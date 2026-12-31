@@ -305,6 +305,94 @@ for (const width of [320, 390, 1280]) {
   });
 }
 
+// Every control that can be seen must take the tap, not the two numbers beside it.
+// On a crowded screen a control may first need to scroll clear of them.
+async function coveredControls(page: Page) {
+  return page.evaluate(async () => {
+    const frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    await frame();
+    const layer = document.querySelector("[data-writing-contacts]")!;
+    const view = visualViewport!;
+    const covered = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const left = Math.max(r.left, 0), right = Math.min(r.right, innerWidth);
+      const top = Math.max(r.top, view.offsetTop), bottom = Math.min(r.bottom, view.offsetTop + view.height);
+      if (right - left < 4 || bottom - top < 4) return false;
+      return [left + 2, (left + right) / 2, right - 2].some(x => [top + 2, (top + bottom) / 2, bottom - 2].some(y => {
+        if (!layer.contains(document.elementFromPoint(x, y))) return false;
+        return document.elementsFromPoint(x, y).find(hit => !layer.contains(hit))?.closest("button, a, input, textarea, select, summary, [role=combobox]") === el;
+      }));
+    };
+    const bad: string[] = [];
+    const root = document.querySelector("[role=dialog]") ?? document;
+    for (const el of root.querySelectorAll("button, a[href], input, textarea, select, summary, [role=combobox]")) {
+      if (layer.contains(el) || !covered(el)) continue;
+      el.scrollIntoView({ block: "center" });
+      await frame();
+      if (covered(el)) bad.push(el.getAttribute("aria-label") || el.textContent || el.tagName);
+    }
+    return bad;
+  });
+}
+const numbersInSight = (page: Page) => page.evaluate(() => {
+  const view = visualViewport!;
+  return ["101", "1201"].map(number => Array.from(document.querySelectorAll(`a[href="tel:${number}"]`)).filter(a => {
+    const r = a.getBoundingClientRect();
+    return r.width >= 44 && r.height >= 44 && r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height &&
+      a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }).length);
+});
+
+for (const colorScheme of ["light", "dark"] as const) for (const zoom of [100, 200])
+  test.describe(`Writing layer · 390 ${colorScheme} ${zoom}`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme });
+    for (const [path, selector] of Object.entries({
+      ...screens, tasks: 'form.quick-add input[name="task"]', today: 'form.quick-add input[name="task"]',
+      tracking: '[role="dialog"] textarea',
+    })) test(path, async ({ page }) => {
+      await open(page, path);
+      await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, zoom);
+      if (path === "tracking") {
+        await page.getByRole("button", { name: "Private pages and log" }).click();
+        await page.getByRole("button", { name: "New private page" }).click();
+      }
+      const field = page.locator(selector).first();
+      for (const [height, offset] of [[844, 0], [500, 0], [500, 80]]) {
+        await page.evaluate(([height, offset]) => {
+          Object.defineProperties(visualViewport!, {
+            height: { value: height, configurable: true }, offsetTop: { value: offset, configurable: true },
+          });
+          visualViewport!.dispatchEvent(new Event("resize"));
+        }, [height, offset]);
+        for (const text of ["", "A note", "פתק קצר", "I want to disappear", "אני רוצה להיעלם"]) {
+          await field.focus();
+          await field.fill(text);
+          const label = [height, offset, text].join("/");
+          const urgent = text.length > 10;
+          // A private page keeps its sentence above the editor and has no Close.
+          const banner = path === "tracking";
+          if (urgent) await expect(banner ? page.locator("[role=dialog] p[role=alert]") : page.locator("[data-writing-help]"), label).toHaveCount(1);
+          await expect.poll(() => numbersInSight(page), label).toEqual(urgent || height === 844 ? [1, 1] : expect.anything());
+          expect(await coveredControls(page), label).toEqual([]);
+          if (!urgent) continue;
+          if (!banner) {
+            await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+            await expect(field).toHaveValue(text);
+            await field.focus();
+            await expect.poll(() => numbersInSight(page), label + " closed").toEqual([0, 0]);
+            await field.press("End");
+            await field.press("!");
+            await expect.poll(() => numbersInSight(page), label + "!").toEqual([1, 1]);
+            await field.focus();
+          }
+          await field.fill("");
+          await expect.poll(() => numbersInSight(page), label + " gone").toEqual([0, 0]);
+          await field.blur();
+        }
+      }
+    });
+  });
+
 for (const width of [320, 390, 1280]) {
   test.describe(`Task actions at ${width}`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: true });

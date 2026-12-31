@@ -9,6 +9,7 @@ import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lin
 import { fold } from "../../apps/web/lib/ai/retired-guard";
 import { VERSION } from "../../apps/web/lib/first-words";
 import { allowed } from "../../apps/web/lib/server/first-words";
+import { shift } from "../../apps/web/lib/insforge/flow/dates";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
@@ -1779,7 +1780,14 @@ for (const editOne of [false, true]) {
 				name: one ? "One task" : "One task per line (2)", exact: true,
 			});
 			const earlier = "buy tape from the corner shop";
-			const latest = "Buy the tapes " + (editOne ? "today" : "tomorrow");
+			// The day word leaves the title and becomes the date in Day.
+			const task = "Buy the tapes";
+			const latest = task + (editOne ? " today" : " tomorrow");
+			const [zone] = await w.rows`select time_zone from user_preferences where user_id = ${w.user.id} and deleted_at is null and zone_chosen`;
+			const now = await w.page.evaluate((timeZone) => new Intl.DateTimeFormat("sv-SE", timeZone ? { timeZone } : {}).format(), (zone?.time_zone as string | null) ?? null);
+			const day = shift(now, editOne ? 0 : 1);
+			const kept = () => w.rows`select id, title, due_on::text as day from tasks where user_id=${w.user.id} and title in (${earlier}, ${task}, ${latest})`;
+			const before = new Set([...await kept()].map(row => row.id));
 			await field.fill("buy tape\nglue");
 			await w.button("Plan tasks").click();
 			await mode(editOne).check();
@@ -1792,7 +1800,8 @@ for (const editOne of [false, true]) {
 			await field.fill(latest);
 			await w.button("Plan tasks").click();
 			await expect(rows).toHaveCount(2);
-			await expect(rows.first()).toContainText(latest);
+			await expect(rows.first().locator(".coach-review-text")).toHaveText(task);
+			await expect(rows.first().getByLabel("Day")).toHaveValue(day);
 			await expect(w.page.getByText("Earlier edits are below the current tasks.")).toBeVisible();
 			await expect(rows.last()).toContainText("Earlier version");
 			await expect(rows.last()).toContainText(earlier);
@@ -1801,8 +1810,8 @@ for (const editOne of [false, true]) {
 			await expect(rows.last().getByRole("checkbox")).not.toBeChecked();
 			await w.button("Accept and save").click();
 			await expect(rows).toHaveCount(0);
-			const saved = await w.rows`select title from tasks where user_id=${w.user.id} and title in (${earlier}, ${latest})`;
-			assert.deepEqual([...saved].map(row => row.title), [latest]);
+			const saved = [...await kept()].filter(row => !before.has(row.id));
+			assert.deepEqual(saved.map(row => [row.title, row.day]), [[task, day]]);
 		},
 	});
 }

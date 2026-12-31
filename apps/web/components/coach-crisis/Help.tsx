@@ -4,7 +4,10 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { answerWords, type SourceChip } from "@/lib/sources/search";
 import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
+import { dismissWriting, judgeWriting } from "./WritingContacts";
 import { concern, emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
+
+judgeWriting(text => concern(text));
 
 const suffix = "\n" + MEDICINE_LINES;
 const originalAnswer = (text: string) => text.endsWith(suffix) ? text.slice(0, -suffix.length) : text;
@@ -14,7 +17,9 @@ function MedicineLines() {
 }
 
 const target = { minWidth: 44, minHeight: 44 };
-const phoneStyle = { ...target, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "1.25rem", textDecoration: "underline" };
+// Above the words around it, whose line boxes can reach into the target.
+// Square, also in focus: round corners take no tap.
+const phoneStyle = { ...target, position: "relative" as const, borderRadius: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "1.25rem", textDecoration: "underline" };
 
 /** A model reply can follow a fixed line. Only the fixed line gets links. */
 export function AnswerText({ text, sources }: { text?: string | null; sources?: readonly SourceChip[] }) {
@@ -45,7 +50,10 @@ export function useHelpGate() {
   }
   return {
     read,
-    close: (warning: Warning | null) => allow(warning?.hint ? warning.key : undefined),
+    close: (warning: Warning | null) => {
+      if (warning) dismissWriting(JSON.parse(warning.key));
+      allow(warning?.hint ? warning.key : undefined);
+    },
     reset: () => allow(undefined),
   };
 }
@@ -162,7 +170,7 @@ export function Help({ hint, close, clear, typing, children }: Actions) {
     </>
   );
   const alert = (
-    <section ref={section} className={host ? "writing-phones" : undefined} role="alert" onKeyDown={(e) => {
+    <section ref={section} className={host ? "writing-phones" : undefined} role="alert" data-writing-help={typing || close ? "" : undefined} onKeyDown={(e) => {
       if (close && e.key === "Escape") {
         e.stopPropagation();
         close();
