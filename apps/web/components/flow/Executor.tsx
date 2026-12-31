@@ -1,18 +1,23 @@
 import { ConnectedAccounts } from "../settings/ConnectedAccounts";
 import { useEffect, useState } from "react";
+import { useBetaAccess } from "@/lib/insforge/beta-entry";
 import { requestConnection } from "./Connections";
+import { betaRoute } from "./routes";
 import { Button, useFlow } from "./ui";
 
 export function Executor() {
   const [localAccounts, setLocalAccounts] = useState(false);
+  const beta = useBetaAccess() !== null;
   useEffect(() => {
+    // On the invite surface the proxy answers 404 for every address that is not a beta route.
+    if (beta && !betaRoute("/settings/local-accounts")) return;
     const controller = new AbortController();
     // The local examples page owns the server-side availability check.
     void fetch("/settings/local-accounts", {
       method: "HEAD", redirect: "error", cache: "no-store", signal: controller.signal,
     }).then(response => setLocalAccounts(response.ok), () => {});
     return () => controller.abort();
-  }, []);
+  }, [beta]);
   return (
     <>
       {localAccounts && (
