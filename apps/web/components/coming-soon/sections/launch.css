@@ -1,3 +1,8 @@
+.tf-page .tf-navin {
+  position: sticky;
+  top: 12px;
+}
+
 .tf-page .tf-nav-bar {
   border-radius: 999px;
   padding: 8px 10px 8px 18px;
@@ -73,14 +78,24 @@
   font-family: Assistant, sans-serif;
 }
 
+/* On narrow screens the bar has several rows, so it scrolls away with the page and covers nothing. */
+@media (max-width: 767px) {
+  .tf-launch .tf-navin {
+    position: relative;
+    top: auto;
+  }
+
+  .tf-launch #demo {
+    scroll-margin-block-start: 16px;
+  }
+}
+
 @media (max-width: 640px) {
   .tf-launch header nav {
     display: contents;
   }
 
   .tf-launch .tf-nav-bar {
-    display: grid;
-    grid-template-columns: 1fr auto;
     gap: 2px 8px;
     padding: 6px 12px 10px;
     border-radius: 30px;
@@ -99,12 +114,7 @@
   }
 
   .tf-launch header a[href="#demo"] {
-    justify-self: center;
     font-size: 15px;
-  }
-
-  .tf-launch #demo {
-    scroll-margin-block-start: 120px;
   }
 
   /* The form can still fill the viewport when the desktop hero would fade out. */
