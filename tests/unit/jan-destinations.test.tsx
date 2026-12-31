@@ -141,11 +141,17 @@ async function bundle() {
           build.onLoad({filter: /.*/, namespace:"fixture"}, () => ({contents: fixture, loader:"js", resolveDir:web}));
           build.onResolve({filter: /^(\\.\\.\\/parts\\/(search\\/Search|rooms\\/Rooms|addons\\/Shelf|local\\/Local|play\\/Play)|\\.\\/Explore)$/},
             ({path, importer}) => importer.endsWith("/flow/registry.tsx") ?
-              {path: web + "/components/flow/" + path + ".tsx", namespace:"observed"} : undefined);
-          build.onLoad({filter: /.*/, namespace:"observed"}, ({path}) => ({
-            contents: "window.loaded.push(" + JSON.stringify(path.split("/").at(-1)) + "); export {" + (path.endsWith("Explore.tsx") ? "Explore" : "default") + "} from " + JSON.stringify(path) + ";",
-            loader:"js",
-          }));
+              {path: "observed/" + path.split("/").at(-1), namespace:"observed"} : undefined);
+          // The wrapper has a name of its own. With the path of the real file Bun sometimes took one for the other.
+          const real = {Search:"parts/search", Rooms:"parts/rooms", Shelf:"parts/addons", Local:"parts/local", Play:"parts/play", Explore:"flow"};
+          build.onLoad({filter: /.*/, namespace:"observed"}, ({path}) => {
+            const name = path.split("/").at(-1);
+            return {
+              contents: "window.loaded.push(" + JSON.stringify(name + ".tsx") + "); export {" + (name === "Explore" ? "Explore" : "default") + "} from " +
+                JSON.stringify(web + "/components/" + real[name] + "/" + name + ".tsx") + ";",
+              loader:"js",
+            };
+          });
         },
       }],
     });
