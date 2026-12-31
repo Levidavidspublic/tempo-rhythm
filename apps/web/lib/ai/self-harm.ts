@@ -118,6 +118,11 @@ const endAll = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (?
 const life = /אין (?:ל\p{L}+ )?(?:יותר )?(?:כו?ח|סיבה|טעם|חשק) (?:יותר )?לחיות|נמאס(?: ל\p{L}+)? לחיות|לחתוך (?:את ה?)?ורידים|עדיף בלעדיי?/u;
 
 // "End" counts only as a whole word: "send it" and "spend my life" are something else.
+// A missing space behind the word that leads to it is only a slip: "toend my life".
+const slip = /(?<![a-z])((?:want)?to|wanna|gonna|will|ll)(?=end(?:ing)?\s)/g;
+// The act is complete, or a mark or a little word goes on. A thing behind it ("life vest", "life-saving") is a thing.
+const little = "a|about|after|again|all|alone|already|also|am|and|any|anymore|anyway|anyways|are|as|asap|at|bc|be|because|before|but|by|bye|can|cant|cause|could|couldn|coz|cuz|did|do|does|doesn|don|dont|due|during|each|ever|every|everyday|first|for|forever|from|gonna|goodbye|had|has|have|he|help|her|here|him|his|how|i|if|im|in|inside|instead|is|isn|it|its|just|last|late|later|like|may|maybe|me|might|my|myself|n|never|next|no|nobody|not|now|of|off|ok|okay|on|once|one|or|our|outside|over|please|pls|rather|right|rn|she|should|shouldn|since|so|some|someday|somehow|sometime|sometimes|somewhere|soon|sooner|sorry|than|thanks|that|the|their|them|then|there|these|they|this|tho|those|though|through|till|to|today|tomorrow|tonight|tonite|too|u|unless|until|very|wanna|was|wasn|we|were|what|when|where|whether|which|while|who|why|will|with|within|without|won|wont|would|wouldn|yes|yet|you|your|[a-z]+ly|(?:mon|tues|wednes|thurs|fri|satur|sun)day";
+const ownLife = new RegExp(String.raw`\btake my own life(?!['‐-]?[a-z\d])(?! (?!(?:${little})(?:'[a-z]+)?(?!['‐-]?[a-z\d]))[a-z])`);
 const direct = /suicid|self[ -]?harm|kill my self|(?<![a-z])end (my life|it all)|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
 const injury = /\b(?:kill|hang|hung|shoot|shot|stab|drown|poison|cut|hurt|harm)\w* (?:my|yours?|him|her|them|our)sel(?:f|ves)\b(?! (?:some slack|(?:a|another) (?:slice|piece)))|(?:^| )[ושכ]*[לאתינמ]?(?:הרו?ג|תל|יר|חת[ךכ]|חתוך|פג|הורג|חות|פוגע|יור|תול|דקור|טביע|רעיל)\p{L}* (?:את |ב)?עצמ\p{L}+/u;
 const past = /\b(?:cut|hurt) \w+sel|(?:^| )[ושכ]*(?:חת[ךכ]|פגע)\p{L}* (?:את |ב)?עצמ/u;
@@ -182,7 +187,7 @@ function sentence(raw: string): Risk {
   const deathWords = masked.replace(deadModifier, "_");
   const literal = deathWords.replace(deadSelf, "want to be dead").replace(deadSelfHe, "$1 מת").replace(idiom, "_").replace(/\b(?:who|when \w+) died|\banniversary of (?:his|her|their) death/g, "_");
   const s = /\b(?:if|wish(?:es|ed)?|hop(?:e[sd]?|ing)|rather|better off|easier)\b/.test(literal) ? literal : literal.replace(facts, "_");
-  if (hasPhrase(s, direct) || inOrder(s, /want /, /to kill me\b/)) return "clear";
+  if (hasPhrase(s, direct) || ownLife.test(s) || inOrder(s, /want /, /to kill me\b/)) return "clear";
   if (life.test(s) || endLife.test(s) || inOrder(s, endAll, /חיי/)) return "clear";
   const intended = /רוצ|רצי|חושב|אומר|מתכוו|עומד|ניס|מנס|מתכנ|בא ל/.test(s);
   if (intended && /לא לחיות|לשים קץ$|לקפוץ (?:מ|לפני )/.test(s)) return "clear";
@@ -229,7 +234,7 @@ const mendPhrases = (text: string) => text.replace(phrases, (found) => found.rep
 export function selfHarm(input: string): Risk {
   const normalized = onTextLimit(() => normalizeText(input), null);
   if (normalized === null) return "clear";
-  const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
+  const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase().replace(slip, "$1 ");
   let risk: Risk = null;
   const seen = new Set<string>();
   const possible = /[a-zא-ת]{2}|d1e/;

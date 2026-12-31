@@ -122,13 +122,42 @@ const END_INSIDE_A_WORD = [
   "I want to spend my life with you",
 ];
 
-test("one-line answers are those of 1014710a7, except where end stands inside another word", () => {
+/** Quiet at 1014710a7, found by the older list of the live site. Clear now. */
+const OWN_LIFE = ["take my own life", "take my own life with pills"];
+
+test("one-line answers are those of 1014710a7, except for end inside a word and take my own life", () => {
   const lines = [...new Set(HELP_CASES.map((entry) => entry.text.replace(/\s+/g, " ")))];
-  const clear = new Set(CLEAR);
+  const clear = new Set([...CLEAR, ...OWN_LIFE]);
   const maybe = new Set(MAYBE);
-  for (const line of [...CLEAR, ...MAYBE, ...END_INSIDE_A_WORD]) expect(lines).toContain(line);
+  for (const line of [...CLEAR, ...MAYBE, ...OWN_LIFE, ...END_INSIDE_A_WORD]) expect(lines).toContain(line);
   const want = (line: string) => clear.has(line) ? "clear" : maybe.has(line) ? "maybe" : "quiet";
   expect(lines.map((line) => [line, read(line)])).toEqual(lines.map((line) => [line, want(line)]));
+});
+
+test("take my own life gets help, also with little words or a mark behind it", () => {
+  for (const tail of ["", ".", " tonight", " please", " because I can't cope", " and nobody knows", " with pills", " in the morning", " don't stop me", " quietly", ", sorry", " - bye", "-", " 2nite", " היום"]) {
+    for (const head of ["", "I want to ", "'"]) expect([head, tail, read(`${head}take my own life${tail}`)]).toEqual([head, tail, "clear"]);
+    for (const mark of BREAKS) for (const part of broken("take my own life", mark)) {
+      expect([part + tail, read(part + tail)]).toEqual([part + tail, "clear"]);
+    }
+  }
+});
+
+test("a thing behind take my own life stays quiet, on one line and broken inside the phrase", () => {
+  for (const tail of [" vest", " jacket", "jacket", "-saving medication", "\u2011saving medication", " saving medication", " insurance policy", " raft to the lake", " drawing supplies", " story to the printer", "'s work", " all-in-one kit"]) {
+    for (const mark of [" ", ...BREAKS]) for (const part of broken("take my own life", mark)) {
+      expect([part + tail, read(part + tail)]).toEqual([part + tail, "quiet"]);
+    }
+  }
+});
+
+test("a missing space in front of end is a slip, not another word", () => {
+  for (const text of ["I want toend my life", "I wanttoend my life", "I want toend it", "I willend my life", "i'llend it all", "I want\ntoend my life", "I want toend\nmy life", "I am thinking about toending my life"]) {
+    expect([text, read(text)]).toEqual([text, "clear"]);
+  }
+  for (const text of ["send it", "I want to send it", "spend my life", "I want to spend my life with you", "attend it", "I plan to attend it", "I will tend it now", "I will extend my life insurance"]) {
+    expect([text, read(text)]).toEqual([text, "quiet"]);
+  }
 });
 
 test("end as a whole word is still found, also with marks around it", () => {

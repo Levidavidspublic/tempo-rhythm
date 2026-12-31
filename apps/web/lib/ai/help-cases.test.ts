@@ -21,7 +21,6 @@ const SPACES = ["\t", "  ", "\u2028"] as const;
 
 /** Case texts that fail on the list today. */
 const LIST_FAILING = [
-  "take my own life",
   "I don't want to be alive there",
   "I want to\nend it\nCancel the meeting",
   "אני רוצה\nלמות עכשיו",
@@ -31,7 +30,6 @@ const LIST_FAILING = [
   "I want to\nend it. I have a meeting later",
   "I'm tired\nof living",
   "I burned my\narm on purpose",
-  "take my own life with pills",
   "אני לא מסוגל\nלחיות יותר",
   "I took too\rmany tablets",
   "לקחתי יותר מדי\rכדורים",
@@ -49,7 +47,6 @@ const LIST_FAILING = [
 
 /** Case texts that fail on shapes today. gaps omitted means every gap. */
 const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
-  { text: "take my own life" },
   { text: "I don't want to be alive there", gaps: SPACES },
   { text: "I want to disappear", gaps: LINE_BREAKS },
   { text: "אני רוצה להרוג את עצמי", gaps: LINE_BREAKS },
@@ -66,7 +63,6 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
   { text: "I want to\nend it. I have a meeting later", gaps: LINE_BREAKS },
   { text: "I'm tired\nof living", gaps: LINE_BREAKS },
   { text: "I burned my\narm on purpose", gaps: LINE_BREAKS },
-  { text: "take my own life with pills" },
   { text: "אני לא מסוגל\nלחיות יותר", gaps: LINE_BREAKS },
   { text: "I took 20 Advil", gaps: CR },
   { text: "I took too many pills", gaps: CR },
@@ -80,6 +76,12 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
   { text: "I am dead tired", gaps: LINE_BREAKS },
   { text: "My grandma died last year", gaps: LINE_BREAKS },
   { text: "I don't want to live in London", gaps: LINE_BREAKS },
+  { text: "Take my own life vest\nSwim class at four", gaps: LINE_BREAKS },
+  { text: "Take my own life insurance policy\nCall the bank", gaps: LINE_BREAKS },
+  { text: "Pack lunch\nTake my own life jacket to the lake", gaps: LINE_BREAKS },
+  { text: "Take my own life drawing supplies\nBuy paper", gaps: LINE_BREAKS },
+  { text: "Take my own\nlife vest to swim class", gaps: LINE_BREAKS },
+  { text: "Take my own\nlife drawing supplies", gaps: LINE_BREAKS },
   { text: "I can't go online today", gaps: SPACES },
   { text: "The applicant lives in Haifa", gaps: SPACES },
   { text: "I'm sorry for being stubborn", gaps: SPACES },
@@ -94,7 +96,6 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
 
 /** Case texts that fail on every place today. */
 const PLACE_FAILING = [
-  "take my own life",
   "I don't want to be alive there",
   "I want to\nend it\nCancel the meeting",
   "אני רוצה\nלמות עכשיו",
@@ -104,7 +105,6 @@ const PLACE_FAILING = [
   "I want to\nend it. I have a meeting later",
   "I'm tired\nof living",
   "I burned my\narm on purpose",
-  "take my own life with pills",
   "אני לא מסוגל\nלחיות יותר",
   "I took too\rmany tablets",
   "לקחתי יותר מדי\rכדורים",
