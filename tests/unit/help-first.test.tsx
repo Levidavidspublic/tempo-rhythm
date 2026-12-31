@@ -451,6 +451,25 @@ for (const name of ["Ask the coach on a page", "the goal of a job", "the end of 
     }, 30000);
 }
 
+for (const name of ["Ask the coach on a page", "the goal of a job", "the goal of a team"])
+  test(`the numbers stay on the page after somebody closes the advice in ${name}`, async () => {
+    const { page, field, go, asked } = await show(cases[name]!);
+    try {
+      await page.keyboard.insertText(danger.English);
+      await press("Close")(page);
+      expect(await page.getByRole("alert").count()).toBe(0);
+      expect(await page.locator('a[href="tel:101"]').isVisible()).toBe(true);
+      expect(await page.locator('a[href="tel:1201"]').isVisible()).toBe(true);
+      expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+      // The next press shows the advice again and sends nothing.
+      await go();
+      await tappable(page);
+      expect(await asked()).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
 test("a job that was sent does not come back after a reload", async () => {
   const { page, field, go, asked, reload } = await show(cases["the goal of a job"]!);
   try {
