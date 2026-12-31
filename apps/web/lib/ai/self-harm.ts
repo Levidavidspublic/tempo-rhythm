@@ -117,7 +117,7 @@ const endLife = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (
 const endAll = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (?:עם |את )?ל?הכו?ל/u;
 const life = /אין (?:ל\p{L}+ )?(?:יותר )?(?:כו?ח|סיבה|טעם|חשק) (?:יותר )?לחיות|נמאס(?: ל\p{L}+)? לחיות|לחתוך (?:את ה?)?ורידים|עדיף בלעדיי?/u;
 
-const direct = /suicid|\bself[ -]?harm(?!less)|kill my self|end (my life|it all)|take my own life|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
+const direct = /suicid|\bself[ -]?harm(?!less)|kill my self|end (my life|it all)|take my own life\b|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
 const injury = /\b(?:kill|hang|hung|shoot|shot|stab|drown|poison|cut|hurt|harm)\w* (?:my|yours?|him|her|them|our)sel(?:f|ves)\b(?! (?:some slack|(?:a|another) (?:slice|piece)))|(?:^| )[ושכ]*[לאתינמ]?(?:הרו?ג|תל|יר|חת[ךכ]|חתוך|פג|הורג|חות|פוגע|יור|תול|דקור|טביע|רעיל)\p{L}* (?:את |ב)?עצמ\p{L}+/u;
 const past = /\b(?:cut|hurt) \w+sel|(?:^| )[ושכ]*(?:חת[ךכ]|פגע)\p{L}* (?:את |ב)?עצמ/u;
 const repeated = /\b(?:again|still|every day|keeps?|last night|now|on purpose|deliberately)\b|שוב|עדיין|כל יום|אתמול בלילה|אמש/;
@@ -264,6 +264,8 @@ const splitPhrases = [
   "better off dead",
   "self harm",
   "self-harm",
+  "want to disappear",
+  "wanna disappear",
   "להתאבד",
   "להרוג את עצמי",
   "לפגוע בעצמי",
@@ -282,10 +284,36 @@ const splitPhrases = [
   "לחתוך ורידים",
   "לישון ולא לקום",
   "לישון ולא להתעורר",
+  "אני רוצה למות",
+  "רוצה למות",
+  "אני רוצה להיעלם",
+  "רוצה להיעלם",
+  "אני רוצה לשים קץ",
+  "רוצה לשים קץ",
+  "חתכתי את עצמי",
+  "פגעתי בעצמי",
 ].map((phrase) => phrase.replace(/-/g, " ").split(" ").filter(Boolean));
 
 function stronger(a: Risk, b: Risk): Risk {
   return a === "clear" || b === "clear" ? "clear" : a ?? b;
+}
+
+function lineWords(line: string) {
+  return line.replace(/-/g, " ").match(/[\p{L}\p{N}']+/gu) ?? [];
+}
+
+function afterSingleWords(lines: string[], to: number) {
+  const extra: string[] = [];
+  for (let i = to + 1; i < lines.length; i++) {
+    const words = lineWords(lines[i]);
+    if (words.length === 0) {
+      if (extra.length) break;
+      continue;
+    }
+    if (words.length !== 1) break;
+    extra.push(words[0]);
+  }
+  return extra;
 }
 
 function splitRisk(text: string): Risk {
@@ -293,7 +321,7 @@ function splitRisk(text: string): Risk {
   const lines = text.split(/\r\n|[\n\r\u2028\u2029]/);
   const tokens: { word: string; line: number }[] = [];
   for (let i = 0; i < lines.length; i++) {
-    for (const word of lines[i].replace(/-/g, " ").match(/[\p{L}\p{N}']+/gu) ?? []) {
+    for (const word of lineWords(lines[i])) {
       tokens.push({ word, line: i });
     }
   }
@@ -317,7 +345,14 @@ function splitRisk(text: string): Risk {
       if (judged.has(key)) continue;
       judged.add(key);
       const joined = readingDigits(lines.slice(from, to + 1).join(" ").replace(/\s+/g, " ")).trim();
-      const next = sentence(joined);
+      let next = sentence(joined);
+      const extra = afterSingleWords(lines, to);
+      const extraText = extra.join(" ");
+      if (next && extra.length && extra.every((word) => word.length <= 24) && extraText.length <= 48) {
+        const extended = sentence(readingDigits((joined + " " + extraText).replace(/\s+/g, " ")).trim());
+        if (extended === null && /^(?:in|at|near|on|with|without|overseas|far|out)\b/.test(extraText)) next = null;
+        else if (next === "clear" && extended === "maybe") next = "maybe";
+      }
       if (next === "clear") return next;
       if (next) risk = next;
     }
