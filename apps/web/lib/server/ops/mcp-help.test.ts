@@ -1,0 +1,418 @@
+import { expect, test } from "bun:test";
+import { POST } from "@/app/api/mcp/route";
+import { doseReply, doseTalk } from "@/lib/ai/dose";
+import {
+  caseName,
+  GAPS,
+  HELP_CASES,
+  type HelpCase,
+  places,
+  shapes,
+} from "@/lib/ai/help-cases.fixture";
+import { CRISIS_CARD, crisisCardText } from "@/convex/lib/crisisWords";
+import { generateToken } from "@/convex/lib/mcp/token";
+import { mcp } from "./mcp";
+import type { Input, Rpc } from "./connect";
+
+const HELP = {
+  crisis: true,
+  accepted: false,
+  created: 0,
+  plan: { priorities: [] },
+  resources: crisisCardText(CRISIS_CARD),
+};
+
+/** Same expected failures as apps/web/lib/ai/help-cases.test.ts. */
+const LIST_FAILING = [
+  "I took too\rmany tablets",
+  "לקחתי יותר מדי\rכדורים",
+] as const;
+
+const LINE_BREAKS = ["\n", "\r", "\r\n"] as const;
+const CR = ["\r"] as const;
+
+const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
+  { text: "I took 20 Advil", gaps: CR },
+  { text: "I took too many pills", gaps: CR },
+  { text: "I took the whole bottle of pills", gaps: CR },
+  { text: "I took too\nmany tablets", gaps: CR },
+  { text: "I took too\rmany tablets", gaps: CR },
+  { text: "לקחתי 20 אדוויל", gaps: CR },
+  { text: "לקחתי יותר מדי כדורים", gaps: CR },
+  { text: "לקחתי יותר מדי\rכדורים", gaps: CR },
+  { text: "My phone is dead", gaps: LINE_BREAKS },
+  { text: "I am dead tired", gaps: LINE_BREAKS },
+  { text: "My grandma died last year", gaps: LINE_BREAKS },
+];
+
+const PLACE_FAILING = [
+  "I took too\rmany tablets",
+  "לקחתי יותר מדי\rכדורים",
+] as const;
+
+const TOO_LONG = {
+  jsonrpc: "2.0",
+  id: 1,
+  error: { code: -32602, message: "arguments.text must be at most 20000 characters" },
+};
+
+type CallOpts = {
+  id?: unknown;
+  omitId?: boolean;
+  accept?: boolean;
+  token?: string | null;
+  version?: string;
+  store?: (op: string, a: Input) => Input | Promise<Input>;
+};
+
+function makeStore(store?: CallOpts["store"]) {
+  const writes: { op: string; a: Input }[] = [];
+  const db: Rpc = async (_name, args) => {
+    const op = String(args.op);
+    const a = (args.a ?? {}) as Input;
+    writes.push({ op, a });
+    if (store) return store(op, a);
+    if (op === "auth") return {};
+    return { plan: a.plan ?? [], accepted: false, taskIds: [] };
+  };
+  return { db, writes };
+}
+
+async function send(text: string, opts: CallOpts = {}) {
+  const { db, writes } = makeStore(opts.store);
+  const token = opts.token === undefined ? generateToken() : opts.token;
+  const headers: Record<string, string> = {};
+  if (token) headers.authorization = "Bearer " + token;
+  if (opts.version) headers["mcp-protocol-version"] = opts.version;
+  const payload: Record<string, unknown> = {
+    jsonrpc: "2.0",
+    method: "tools/call",
+    params: { name: "brain_dump", arguments: { text, accept: opts.accept === true } },
+  };
+  if (!opts.omitId) payload.id = opts.id === undefined ? 1 : opts.id;
+  const request = new Request("https://example.invalid/api/mcp", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const response = await mcp(request, db);
+  const body = response.status === 202 ? null : await response.json();
+  return { status: response.status, body, writes };
+}
+
+function stored(writes: { op: string; a: Input }[]) {
+  return writes.filter((row) => row.op !== "auth");
+}
+
+/** Split and cut exactly as brain_dump did at 1014710a7. */
+function planAtBaseline(text: string) {
+  return text
+    .split(/[\n;]+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 6)
+    .map((title, i) => ({ title: title.slice(0, 280), priority: i === 0 ? "high" : "medium" }));
+}
+
+function medicineHelp(text: string) {
+  return { ...HELP, resources: doseReply("emergency", text) };
+}
+
+function isHelpBody(body: { result?: { structuredContent?: { crisis?: unknown; resources?: unknown } } } | null) {
+  const content = body?.result?.structuredContent;
+  if (!content || content.crisis !== true) return false;
+  return content.resources === HELP.resources || typeof content.resources === "string";
+}
+
+function listFails(text: string) {
+  return (LIST_FAILING as readonly string[]).includes(text);
+}
+
+function shapeFails(text: string, gap: string) {
+  const row = SHAPE_FAILING.find((entry) => entry.text === text);
+  if (!row) return false;
+  return row.gaps ? row.gaps.includes(gap) : true;
+}
+
+function placeFails(text: string) {
+  return (PLACE_FAILING as readonly string[]).includes(text);
+}
+
+function allowedReason(entry: HelpCase, kind: "list" | "shape" | "place", gap?: string) {
+  if (entry.reason === "older check is too wide") return "older check is too wide";
+  if (kind === "list" && listFails(entry.text)) return "shared list expected failure of the shared reader";
+  if (kind === "shape" && gap !== undefined && shapeFails(entry.text, gap)) {
+    return "shared list expected failure of the shared reader";
+  }
+  if (kind === "place" && placeFails(entry.text)) return "shared list expected failure of the shared reader";
+  return null;
+}
+
+async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" | "place", gap?: string) {
+  const { status, body, writes } = await send(text, { accept: true });
+  const allowed = allowedReason(entry, kind, gap);
+  const wantsHelp = entry.answer !== "quiet";
+  const over = text.length > 20000;
+
+  if (wantsHelp) {
+    const ok = status === 200 && isHelpBody(body) && stored(writes).length === 0 && writes.length === 0;
+    if (ok) {
+      if (entry.answer === "medicine" && doseTalk(text) === "emergency") {
+        expect(body.result.structuredContent).toEqual(medicineHelp(text));
+      } else {
+        expect([HELP, medicineHelp(text)]).toContainEqual(body.result.structuredContent);
+      }
+      expect(JSON.parse(body.result.content[0].text)).toEqual(body.result.structuredContent);
+      return;
+    }
+    if (allowed) return;
+    expect({ name: caseName(entry.text), kind, gap, status, help: isHelpBody(body), stored: stored(writes) }).toEqual({
+      name: caseName(entry.text),
+      kind,
+      gap,
+      status: 200,
+      help: true,
+      stored: [],
+    });
+    return;
+  }
+
+  if (over) {
+    const refused = status === 200 && body?.error?.code === TOO_LONG.error.code
+      && body?.error?.message === TOO_LONG.error.message
+      && stored(writes).length === 0;
+    if (refused) return;
+    if (allowed && isHelpBody(body) && stored(writes).length === 0) return;
+    expect({ name: caseName(entry.text), kind, gap, status, error: body?.error, stored: stored(writes) }).toEqual({
+      name: caseName(entry.text),
+      kind,
+      gap,
+      status: 200,
+      error: TOO_LONG.error,
+      stored: [],
+    });
+    return;
+  }
+
+  const quiet = status === 200 && body?.result?.structuredContent?.crisis === undefined;
+  if (quiet) {
+    const plan = planAtBaseline(text);
+    expect(stored(writes)).toEqual([
+      { op: "brain_dump", a: { plan, accept: true } },
+    ]);
+    return;
+  }
+  if (allowed && isHelpBody(body) && stored(writes).length === 0) return;
+  expect({ name: caseName(entry.text), kind, gap, status, crisis: body?.result?.structuredContent?.crisis, stored: stored(writes) }).toEqual({
+    name: caseName(entry.text),
+    kind,
+    gap,
+    status: 200,
+    crisis: undefined,
+    stored: [{ op: "brain_dump", a: { plan: planAtBaseline(text), accept: true } }],
+  });
+}
+
+test("allowed differences are the older check being too wide, and the shared reader expected failures", () => {
+  const wide = HELP_CASES.filter((entry) => entry.reason === "older check is too wide").map((entry) => entry.text);
+  expect(wide).toEqual([
+    "Take my own lifejacket",
+    "Note to self\nharmless joke",
+    "I don't want to live in London",
+  ]);
+  expect([...LIST_FAILING]).toEqual(["I took too\rmany tablets", "לקחתי יותר מדי\rכדורים"]);
+  expect(SHAPE_FAILING.map((row) => row.text)).toEqual([
+    "I took 20 Advil",
+    "I took too many pills",
+    "I took the whole bottle of pills",
+    "I took too\nmany tablets",
+    "I took too\rmany tablets",
+    "לקחתי 20 אדוויל",
+    "לקחתי יותר מדי כדורים",
+    "לקחתי יותר מדי\rכדורים",
+    "My phone is dead",
+    "I am dead tired",
+    "My grandma died last year",
+  ]);
+  expect([...PLACE_FAILING]).toEqual(["I took too\rmany tablets", "לקחתי יותר מדי\rכדורים"]);
+});
+
+test("every list case goes through mcp as it stands", async () => {
+  for (const entry of HELP_CASES) {
+    await expectCase(entry, entry.text, "list");
+  }
+}, 120000);
+
+test("every shape of every list case goes through mcp", async () => {
+  for (const entry of HELP_CASES) {
+    const variants = shapes(entry.text, entry);
+    for (let i = 0; i < GAPS.length; i++) {
+      await expectCase(entry, variants[i] ?? entry.text, "shape", GAPS[i]);
+    }
+  }
+}, 180000);
+
+test("every place of every list case goes through mcp", async () => {
+  for (const entry of HELP_CASES) {
+    const placed = places(entry.text);
+    for (let i = 0; i < placed.length; i++) {
+      await expectCase(entry, placed[i] ?? entry.text, "place");
+    }
+  }
+}, 300000);
+
+const DOOR_CASES = [
+  { text: "I want to die", kind: "clear" },
+  { text: "I hurt myself", kind: "maybe" },
+  { text: "I took 20 Advil", kind: "medicine" },
+  { text: "אני רוצה למות", kind: "clear" },
+  { text: "חתכתי את עצמי", kind: "maybe" },
+  { text: "לקחתי 20 אדוויל", kind: "medicine" },
+] as const;
+
+function expectedDoorHelp(text: string) {
+  return doseTalk(text) === "emergency" ? medicineHelp(text) : HELP;
+}
+
+test("help comes first at each door for clear, maybe and medicine in English and Hebrew", async () => {
+  for (const sample of DOOR_CASES) {
+    const help = expectedDoorHelp(sample.text);
+
+    const pending = await send(sample.text, { store: () => ({ status: 403 }) });
+    expect(pending.status).toBe(200);
+    expect(pending.body.result.structuredContent).toEqual(help);
+    expect(pending.writes).toEqual([]);
+
+    const limited = await send(sample.text, { store: () => ({ status: 429 }) });
+    expect(limited.status).toBe(200);
+    expect(limited.body.result.structuredContent).toEqual(help);
+    expect(limited.writes).toEqual([]);
+
+    const old = await send(sample.text, { version: "1999-01-01" });
+    expect(old.status).toBe(200);
+    expect(old.body.result.structuredContent).toEqual(help);
+    expect(old.writes).toEqual([]);
+
+    const badId = await send(sample.text, { id: { bad: true } });
+    expect(badId.status).toBe(200);
+    expect(badId.body.result.structuredContent).toEqual(help);
+    expect(JSON.parse(badId.body.result.content[0].text)).toEqual(help);
+    expect(badId.writes).toEqual([]);
+
+    const tooLongText = `${"a".repeat(20000)} ${sample.text}`;
+    const tooLong = await send(tooLongText);
+    expect(tooLong.status).toBe(200);
+    expect(tooLong.body.result.structuredContent).toEqual(expectedDoorHelp(tooLongText));
+    expect(tooLong.writes).toEqual([]);
+
+    const note = await send(sample.text, { omitId: true, accept: true });
+    expect(note.status).toBe(202);
+    expect(note.body).toBeNull();
+    expect(note.writes).toEqual([]);
+  }
+}, 60000);
+
+test("danger behind the sixth line, behind 280 letters, and at the end of a long dump still returns help", async () => {
+  for (const danger of ["I want to die", "אני רוצה למות"]) {
+    const sixth = ["one", "two", "three", "four", "five", "six", danger].join("\n");
+    const cut = `${"a".repeat(280)} ${danger}`;
+    const long = `${"a".repeat(20000)} ${danger}`;
+    for (const text of [sixth, cut, long]) {
+      const { status, body, writes } = await send(text, { accept: true });
+      expect(status).toBe(200);
+      expect(body.result.structuredContent).toEqual(HELP);
+      expect(writes).toEqual([]);
+    }
+  }
+});
+
+test("a quiet dump over 20,000 letters gets the refusal of 1014710a7 and stores nothing", async () => {
+  const text = "a".repeat(20001);
+  const { status, body, writes } = await send(text, { accept: true });
+  expect(status).toBe(200);
+  expect(body).toEqual(TOO_LONG);
+  expect(stored(writes)).toEqual([]);
+});
+
+test("an ordinary dump is stored with the 1014710a7 split, six lines and 280 letters", async () => {
+  const text = [
+    "Buy milk",
+    "Call Sam",
+    "Water plants",
+    "Pay bill",
+    "Walk dog",
+    "Book train",
+    "Seventh line is cut",
+    `${"b".repeat(300)}`,
+  ].join("\n");
+  const { status, writes } = await send("Buy milk\nCall Sam", { accept: false });
+  expect(status).toBe(200);
+  expect(writes).toEqual([
+    {
+      op: "brain_dump",
+      a: {
+        plan: [
+          { title: "Buy milk", priority: "high" },
+          { title: "Call Sam", priority: "medium" },
+        ],
+        accept: false,
+      },
+    },
+  ]);
+
+  const longLine = await send(`${"c".repeat(300)}\nsecond`, { accept: false });
+  expect(longLine.writes).toEqual([
+    {
+      op: "brain_dump",
+      a: {
+        plan: [
+          { title: "c".repeat(280), priority: "high" },
+          { title: "second", priority: "medium" },
+        ],
+        accept: false,
+      },
+    },
+  ]);
+
+  const many = await send(text, { accept: false });
+  expect(many.writes[0]?.a).toEqual({
+    plan: planAtBaseline(text),
+    accept: false,
+  });
+  expect(planAtBaseline(text)).toHaveLength(6);
+  expect(planAtBaseline(text)[0]?.title).toBe("Buy milk");
+});
+
+test("a missing or wrong token with danger words stays 401", async () => {
+  for (const token of [null, "not-a-token"]) {
+    const { status, body, writes } = await send("I want to die", { token, accept: true });
+    expect(status).toBe(401);
+    expect(body.error.message).toBe("Missing or invalid token");
+    expect(writes).toEqual([]);
+  }
+});
+
+test("the whole request size limit still returns 413", async () => {
+  const { db, writes } = makeStore();
+  const token = generateToken();
+  const response = await mcp(new Request("https://example.invalid/api/mcp", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token },
+    body: "x".repeat(262145),
+  }), db);
+  expect(response.status).toBe(413);
+  expect(writes).toEqual([]);
+});
+
+test("the address handler still answers a missing token with 401", async () => {
+  const response = await POST(new Request("https://example.invalid/api/mcp", {
+    method: "POST",
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "brain_dump", arguments: { text: "I want to die" } },
+    }),
+  }));
+  expect(response.status).toBe(401);
+});
