@@ -162,6 +162,7 @@ async function start() {
       const box={input:()=><WritingInput aria-label="Words" {...common}/>,area:()=><WritingArea aria-label="Words" {...common}/>,
         field:()=><Field label="Words" {...common}/>,box:()=><Area label="Words" {...common}/>,
         search:()=><Command><CommandInput aria-label="Words" maxLength={40} value={text} onValueChange={write}/></Command>,
+        number:()=><WritingInput aria-label="Words" type="number" {...common}/>,
         raw:()=><Raw aria-label="Words" {...common}/>}[kind.split("-")[0]] ?? (()=>null);
       return <form onSubmit={e=>{e.preventDefault();document.title="sent"}}>
         {!gone && box()}
@@ -248,6 +249,40 @@ for (const kind of ["input", "area", "field", "box", "search"]) for (const [lang
       await page.close();
     }
   }, 30_000);
+
+for (const [language, words] of Object.entries(danger)) for (const [kind, before] of [["input", " ".repeat(40)], ["number", ""]])
+  test(`${language}: ${kind} keeps nothing of a paste that can be seen, and the numbers still stay after it is left`, async () => {
+    const { page, field } = await open(kind);
+    try {
+      await field.focus();
+      await page.keyboard.insertText(before + words);
+      expect((await field.inputValue()).trim()).toBe("");
+      const close = page.getByRole("button", { name: "Close", exact: true });
+      await close.waitFor();
+      await field.blur();
+      await page.waitForTimeout(400);
+      await tappable(page);
+      await close.click();
+      await field.blur();
+      await withdrawn(page);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+test("a number box that throws away ordinary words leaves nothing behind", async () => {
+  const { page, field } = await open("number");
+  try {
+    await field.focus();
+    await page.keyboard.insertText("Buy milk");
+    await page.waitForTimeout(400);
+    expect(await page.getByRole("button", { name: "Close", exact: true }).count()).toBe(0);
+    await field.blur();
+    await withdrawn(page);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
 
 test("a box that goes around the shared field misses the words that were cut", async () => {
   const { page, field } = await open("raw");
@@ -348,6 +383,25 @@ for (const [language, words] of Object.entries(danger))
     }
   }, 30_000);
 
+test("the browser's own question box brings the numbers when the word lists cannot be loaded", async () => {
+  for (const [end, shown] of [["fail", true], ["arrive", false]] as const) {
+    const { page } = await open("none", {}, { late: true });
+    try {
+      page.once("dialog", (dialog) => dialog.accept("Buy bread"));
+      await page.getByRole("button", { name: "Ask" }).click();
+      await page.evaluate(name => (window as never as Record<string, (error?: unknown) => void>)[name]("offline"), end);
+      await page.waitForTimeout(400);
+      expect(await page.locator("[data-writing-contacts] a").count()).toBe(shown ? 2 : 0);
+      if (!shown) continue;
+      await tappable(page);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      await withdrawn(page);
+    } finally {
+      await page.close();
+    }
+  }
+}, 30_000);
+
 test("ordinary words lose the numbers as soon as the word lists are there", async () => {
   const { page, field } = await open("input", {}, { late: true });
   try {
@@ -436,3 +490,18 @@ test("the chat shows help that comes with a refusal, and keeps the message", asy
     await page.close();
   }
 }, 30_000);
+
+for (const [plan, stop, tempo] of [["without answers", { place: "accounts", setting: "PLAN" }, 0], ["with a paused key", { place: "accounts" }, 1]] as const)
+  test(`the chat of a plan ${plan} offers Tempo ${tempo} times, and keeps the message`, async () => {
+    const { page } = await open("chat", { code: "budget", error: "No answer with this key.", stop }, { status: 429 });
+    try {
+      const composer = page.locator("main textarea").first();
+      await composer.fill("Buy milk");
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await page.getByRole("link", { name: "Open Accounts" }).waitFor();
+      expect(await page.getByRole("button", { name: "Use Tempo this time" }).count()).toBe(tempo);
+      expect(await composer.inputValue()).toBe("Buy milk");
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
