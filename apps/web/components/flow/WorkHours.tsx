@@ -32,7 +32,7 @@ export function WorkHours({ quiet, schedule }: {
     }, () => { if (live) fail(true); });
     return () => { live = false; };
   }, []);
-  const { cal, run, create } = useFlow();
+  const { cal, prefs, run, create } = useFlow();
   const draft = usePlannerText("work-hours", "", "", initial ?? {});
   const [review, show] = useState<Reserved[]>();
   const [moving, move] = useState("");
@@ -74,6 +74,8 @@ export function WorkHours({ quiet, schedule }: {
           <Button onClick={() => finish(item.id)}>Keep</Button>
           <Button onClick={() => run(async () => {
             const dueAt = Math.max(Date.now() + 600000, Math.min(item.start - 3600000, Date.now() + 86400000));
+            // As in TaskReminder: without a known time zone nothing is sent. First, so that a second press adds no second task.
+            if (!quiet.timezone && !prefs.timeZone) await schedule({ timezone: cal.timeZone });
             const taskId = await create("tasks", { title: "Arrange cover for " + when, status: "todo", priority: "medium", dueAt });
             const result = await callFlow<{ dueAt?: number }>("reach", "remind", { taskId, dueAt }).catch(() => null);
             tell(result?.dueAt ? "Reminder set for " + dates.when(result.dueAt) + "." :

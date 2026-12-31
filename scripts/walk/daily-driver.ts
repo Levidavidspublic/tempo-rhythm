@@ -133,6 +133,8 @@ daily.push({
     await inspect(page, "reminder");
     const [job] = await rows`select id, due_at, body from coach_outreach where user_id=${user.id} and once_key like 'task:%'`;
     assert.equal(job.body, "Studio 2\nBring paper");
+    // Without a time zone the timer sends nothing, so saving a reminder saves the zone too.
+    assert((await rows`select timezone from outreach_settings where user_id=${user.id}`)[0]?.timezone);
     await flow("tasks");
     // Keep the morning plan out of the same delivery batch.
     assert.equal((await api("reach", "settings", { change: { morningAt: "09:00" } })).status, 200);

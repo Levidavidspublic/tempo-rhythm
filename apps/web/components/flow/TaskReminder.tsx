@@ -11,7 +11,7 @@ type Status = { reminderTimes?: number[]; reminderAt?: number | null; coachOff: 
 export function TaskReminder({ taskId, draftGate, showingHelp }: {
   taskId?: string; draftGate?: ReturnType<typeof useHelpGate>; showingHelp?: boolean;
 }) {
-  const { cal, run, go, rows } = useFlow();
+  const { cal, prefs, run, go, rows } = useFlow();
   const [draft, setDraft] = useState<string>();
   const [saved, show] = useState<number>();
   const [status, report] = useState<Status | null>();
@@ -74,6 +74,8 @@ export function TaskReminder({ taskId, draftGate, showingHelp }: {
           const today = cal.date();
           const at = cal.at(today, time);
           const dueAt = draft === undefined && times.length ? times[0] : at > Date.now() ? at : cal.at(shift(today, 1), time);
+          // Nothing is sent to a person whose time zone is not known yet. The Inbox saves it too, but not everyone goes there first.
+          if (!status?.settings.timezone && !prefs.timeZone) await callFlow("reach", "settings", { change: { timezone: cal.timeZone } });
           const result = await callFlow<{ dueAt?: number; coachOff?: boolean }>("reach", "remind", { taskId, dueAt, previewEndpoint: preview ? endpoint : undefined });
           if (result.coachOff) report(current => current && { ...current, coachOff: true });
           if (result.dueAt) {
