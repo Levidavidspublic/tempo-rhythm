@@ -520,10 +520,9 @@ test("a change of person never shows the words of the one before", async () => {
   await focus(second);
   await second.getByRole("heading", { name: "Pine" }).waitFor();
   expect(await field(second).inputValue()).toBe("");
-  // The notice for Cedar does not touch Pine.
-  await focus(first);
-  await paint(first);
-  expect(await field(second).isVisible()).toBe(true);
+  // The second tab has told that Cedar is out. That does not touch Pine in the first one.
+  await first.waitForTimeout(200);
+  expect(await field(first).isVisible()).toBe(true);
   await context.close();
 }, 20000);
 
@@ -567,12 +566,15 @@ for (const [label, reply] of unclear) {
 test("the same person starts the 55 seconds anew", async () => {
   const { context, pages } = await tabs(1);
   const page = pages[0]!;
-  for (let n = 0; n < 4; n++) {
-    const answered = page.waitForResponse("**/api/auth/insforge/refresh");
-    await page.clock.fastForward(30_001);
-    await answered;
-    await paint(page);
-    expect(await field(page).inputValue()).toBe(words + 0);
-  }
+  const answered = page.waitForResponse("**/api/auth/insforge/refresh");
+  await page.clock.fastForward(30_001);
+  await answered;
+  await paint(page);
+  // 58 seconds after opening, and only 28 after the last answer.
+  await page.clock.fastForward(28_000);
+  await paint(page);
+  // Look now. A later check would bring the words back.
+  expect(await field(page).isVisible()).toBe(true);
+  expect(await field(page).inputValue()).toBe(words + 0);
   await context.close();
 }, 20000);

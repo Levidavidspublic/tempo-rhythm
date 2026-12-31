@@ -290,13 +290,16 @@ test("an outage denies access without rotating, while revocation ends the sessio
   }));
 
 test("a waiting account in this browser ends the session of the person before", () =>
-  afterAccessExpires(async ({ visit, setAccount, rotations }) => {
+  afterAccessExpires(async ({ visit, jar, setAccount, rotations }) => {
     setAccount({ ...gate, approval_status: "pending" });
     // Also when this very request renews the waiting account's own cookies.
     const renewed = await visit("/api/auth/insforge/refresh", "POST");
     expect(rotations()).toBe(1);
     expect(renewed.cookies.has("insforge_refresh_token")).toBe(true);
-    for (const reply of [renewed, await visit("/api/auth/insforge/refresh", "POST")]) {
+    for (const c of renewed.cookies.getAll()) jar.set(c);
+    const next = await visit("/api/auth/insforge/refresh", "POST");
+    expect(rotations()).toBe(1);
+    for (const reply of [renewed, next]) {
       expect(reply.status).toBe(403);
       expect(reply.headers.get("x-tempo-session-ended")).toBe("1");
     }
