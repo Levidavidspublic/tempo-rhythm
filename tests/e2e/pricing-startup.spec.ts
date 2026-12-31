@@ -13,8 +13,19 @@ for (const width of [390, 1280]) {
     page.on("console", (message) => {
       if (/tree hydrated|hydration failed/i.test(message.text())) mismatches++;
     });
-    await page.route("**/_next/**/*.js*", async (route) => {
-      await scripts;
+    // A native disclosure works even if hydration never runs. Observe the
+    // pricing component's effect before exercising it a second time.
+    await page.addInitScript(() => {
+      const listen = MediaQueryList.prototype.addEventListener;
+      MediaQueryList.prototype.addEventListener = function (...args) {
+        listen.apply(this, args);
+        if (this.media === "(prefers-reduced-transparency: reduce)") {
+          document.documentElement.dataset.pricingReady = "true";
+        }
+      };
+    });
+    await page.route("**/*", async (route) => {
+      if (route.request().resourceType() === "script") await scripts;
       await route.continue();
     });
     const button = page.locator("summary").filter({ hasText: "Is there a trial timer?" });
@@ -26,7 +37,7 @@ for (const width of [390, 1280]) {
     } finally {
       release();
     }
-    await page.waitForLoadState("networkidle");
+    await expect(page.locator("html")).toHaveAttribute("data-pricing-ready", "true");
     await expect(answer).toBeVisible();
     await button.click();
     await expect(answer).toBeHidden();

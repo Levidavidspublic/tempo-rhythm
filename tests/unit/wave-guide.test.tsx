@@ -1,3 +1,4 @@
+import { fixtureScript } from "./fixture-script";
 import { acknowledgedAccounts } from "./first-words-fixture";
 acknowledgedAccounts();
 // Tests of the guide area. Its wave 3 branch adds to this file.
@@ -348,7 +349,7 @@ describe("the guide in a browser", () => {
     );
     if (!share) await p.evaluate(() => Reflect.deleteProperty(navigator.mediaDevices, "getDisplayMedia"));
     await p.addStyleTag({ path: join(import.meta.dir, "../../apps/web/components/flow/areas/guide.css") });
-    await p.addScriptTag({ content: bundle });
+    await fixtureScript(p, bundle, "text/javascript");
     return { p, looks, release };
   }
   const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });

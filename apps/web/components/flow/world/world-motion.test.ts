@@ -1,12 +1,13 @@
 import * as Bun from "bun";
 import { expect, test } from "bun:test";
 import { chromium } from "@playwright/test";
+import { launchChrome } from "../../../../../tests/unit/launch-chrome";
 
 test("one entrance and one ring per completion, including preference changes", async () => {
   // Keep the fixture build separate from other suites' Bun plugins.
   const bundle = fixture();
   const css = await Bun.file(import.meta.dir + "/world.css").text();
-  const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
+  const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
   try {
     for (const mode of ["normal", "system", "tempo"]) {
       const page = await browser.newPage({
@@ -68,7 +69,7 @@ test("one entrance and one ring per completion, including preference changes", a
 test("a successful TaskRow move rings at the original checkbox only", async () => {
   const bundle = fixture();
   const css = await Bun.file(import.meta.dir + "/world.css").text();
-  const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
+  const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
   try {
     for (const mode of ["normal", "system", "tempo"]) {
       const page = await browser.newPage({ reducedMotion: mode === "system" ? "reduce" : "no-preference" });
@@ -144,7 +145,7 @@ function fixture() {
 }
 
 test("Strip leaves clear space above its natural edge", async () => {
-  const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
+  const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
   try {
     const page = await browser.newPage();
     await page.setContent("<body></body>");
@@ -175,7 +176,7 @@ test("Strip leaves clear space above its natural edge", async () => {
 
 test("a desktop dialog stays centered throughout its single entrance", async () => {
   const css = await Bun.file(import.meta.dir + "/world.css").text();
-  const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
+  const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     // DialogContent's translate utilities and open-state float.
