@@ -492,9 +492,12 @@ function CoachSettings({ settings, load }: { settings: ReachSettings; load: () =
 const ScheduledReminders = process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1"
   ? lazy(() => import("../parts/reminders/Reminders"))
   : null;
+const Medicine = process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1"
+  ? lazy(() => import("../parts/medtimes/Medicine"))
+  : null;
 
 export function Notifications() {
-  const { rows, run, uid, client, mock, cal, day } = useFlow();
+  const { rows, run, uid, client, mock, cal, day, account } = useFlow();
   const { reach, lost, load, here } = useReach();
   const [, tick] = useState(0);
   const now = Date.now();
@@ -514,6 +517,11 @@ export function Notifications() {
       {ScheduledReminders && reach && <Suspense fallback={<output>Loading reminders…</output>}>
         <ScheduledReminders key={uid} settings={reach.settings} />
       </Suspense>}
+      {Medicine && !mock && uid && !account?.access?.isAgent && (
+        <Suspense key={uid} fallback={<output>Loading medicine reminders…</output>}>
+          <Medicine />
+        </Suspense>
+      )}
       <Newest reach={reach} load={load} now={now} />
       {mock && <p className="quiet">The coach does not write first in practice.</p>}
       {!mock && !lost && !reach && <output>Loading the coach’s messages…</output>}
