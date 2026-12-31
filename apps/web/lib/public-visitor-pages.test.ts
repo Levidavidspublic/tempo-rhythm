@@ -192,7 +192,7 @@ describe("public visitor pages", () => {
 
         // Each plan carries its own text, word for word.
         const section = html.slice(plans, html.indexOf("</section>", plans));
-        const cards = [...section.matchAll(/<article\b[^>]*>(.*?)<\/article>/gs)].map(([, card]) => [
+        const cards = [...section.matchAll(/<article\b[^>]*>([\s\S]*?)<\/article>/g)].map(([, card]) => [
           card?.match(/<h2>(.*?)<\/h2>/)?.[1],
           card?.match(/<p>(.*?)<\/p>/)?.[1],
         ]);
@@ -227,7 +227,7 @@ describe("public visitor pages", () => {
         );
 
         // The hero comes first, with the owner's heading and text.
-        const headings = [...html.matchAll(/<h1\b[^>]*>(.*?)<\/h1>/gs)].map((match) => match[1]?.trim());
+        const headings = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((match) => match[1]?.trim());
         expect(headings).toEqual(["Clear prices."]);
         const hero = html.slice(html.indexOf("<h1"), plans);
         expect(hero).toContain(

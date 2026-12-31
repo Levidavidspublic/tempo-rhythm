@@ -201,14 +201,13 @@ describe("public pages cr", () => {
   });
 
   test("the shared header and footer both mark Pricing when it is the present page", () => {
-    const html = renderPage(() =>
-      createElement(MarketingChrome, {
-        current: "pricing",
-        mainClassName: "",
-        offline: { title: "", body: "", className: "" },
-        children: null,
-      })
-    );
+    const chrome = {
+      current: "pricing" as const,
+      mainClassName: "",
+      offline: { title: "", body: "", className: "" },
+      children: null,
+    };
+    const html = renderPage(() => createElement(MarketingChrome, chrome));
     expect(currentLinks(html)).toHaveLength(2);
     for (const part of ["header", "footer"]) {
       const start = html.indexOf(`<${part}`);
@@ -285,7 +284,7 @@ describe("public pages cr", () => {
 
   test("the start page opens with the owner's heading and text", () => {
     const html = renderToStaticMarkup(createElement(Hero, { waitlist: null })).replaceAll("&#x27;", "'");
-    const headings = [...html.matchAll(/<h1\b[^>]*>(.*?)<\/h1>/gs)];
+    const headings = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)];
     expect(headings).toHaveLength(1);
     expect(headings[0]?.[1]).toStartWith("Find your rhythm.");
     expect(headings[0]?.[1]).toContain("Get things done. Don't burn out.");
