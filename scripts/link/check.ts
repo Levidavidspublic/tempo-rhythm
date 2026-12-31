@@ -80,6 +80,7 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 		async function signIn(page: Page, path: string, address: string) {
 			await page.goto(origin + path);
 			await page.locator("input[type=email]").fill(address);
+			if (path.startsWith("/sign-up")) await page.getByRole("checkbox", { name: "I am at least 13 years old." }).check();
 			await press(page, "Request sign-in code").click();
 			await page.locator("#otp-code").waitFor();
 			await mail.goto(inboxUrl);
@@ -136,6 +137,7 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 		] as const) {
 			await page.goto(origin + "/sign-up?lang=en");
 			await page.locator("input[type=email]").fill(address);
+			await page.getByRole("checkbox", { name: "I am at least 13 years old." }).check();
 			await press(page, "Request sign-in code").click();
 			await page.locator("#otp-code").waitFor();
 		}

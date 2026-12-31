@@ -256,6 +256,7 @@ begin
       select replace(u::text,'-','')||repeat('0',32),u,id,'{}',current_date+1 from page;
     insert into public.part_feedback(id,user_id,report) values(gen_random_uuid(),u,'{}');
     insert into public.first_words(user_id,version) values(u,'v1');
+    insert into public.age_statements(user_id,confirmed_at) values(u,now());
     insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
       values(u,'{"name":"Today","purpose":"Plan","layout":"list","blocks":[{}]}',1,1);
     insert into public.session_handoff(lookup,owner_id,sealed)

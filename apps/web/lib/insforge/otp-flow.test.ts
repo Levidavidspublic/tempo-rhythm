@@ -213,7 +213,7 @@ test("a normalized email stays in memory and only a verified code follows the de
   expect(
     await startInsforgeSignIn(" Learner@Example.Test ", "/tasks?view=week#top", push)
   ).toBeNull();
-  expect(requestCode).toHaveBeenCalledWith("learner@example.test");
+  expect(requestCode).toHaveBeenCalledWith("learner@example.test", false);
   expect(push.mock.calls).toEqual([["/sign-in/verify?next=%2Ftasks%3Fview%3Dweek%23top"]]);
   const challenge = getPendingInsforgeOtp();
   if (!challenge) throw new Error("Expected a pending OTP request");
@@ -224,14 +224,44 @@ test("a normalized email stays in memory and only a verified code follows the de
 
   verifyCode.mockResolvedValueOnce({ status: "invalid-code" });
   expect(await finishInsforgeSignIn(challenge, "010203", replace)).toContain("didn't work");
-  expect(verifyCode).toHaveBeenCalledWith("learner@example.test", "010203");
+  expect(verifyCode).toHaveBeenCalledWith("learner@example.test", "010203", false);
   expect(replace).not.toHaveBeenCalled();
   expect(getPendingInsforgeOtp()).toBe(challenge);
 
   expect(await finishInsforgeSignIn(challenge, "042943", replace)).toBeNull();
-  expect(verifyCode).toHaveBeenLastCalledWith("learner@example.test", "042943");
+  expect(verifyCode).toHaveBeenLastCalledWith("learner@example.test", "042943", false);
   expect(replace.mock.calls).toEqual([["/tasks?view=week#top"]]);
   expect(getPendingInsforgeOtp()).toBeNull();
+});
+
+test("the age statement goes with the request, the check and the resend, and only sign-up asks for it", async () => {
+  await startInsforgeSignIn("learner@example.test", undefined, push, true);
+  const challenge = getPendingInsforgeOtp();
+  if (!challenge) throw new Error("Expected a pending OTP request");
+  expect(requestCode).toHaveBeenCalledWith("learner@example.test", true);
+  expect(challenge.stated).toBe(true);
+  expect(renderToStaticMarkup(createElement(VerifyPage))).not.toContain("only to emails that have an account");
+  await finishInsforgeSignIn(challenge, "010203", replace);
+  expect(verifyCode).toHaveBeenCalledWith("learner@example.test", "010203", true);
+
+  const signUp = renderToStaticMarkup(createElement(SignUpPage));
+  const signIn = renderToStaticMarkup(createElement(SignInPage));
+  const box = /<input[^>]*id="age-statement"[^>]*>/.exec(signUp)?.[0];
+  expect(box).toContain('type="checkbox"');
+  expect(box).toContain("required");
+  expect(box).not.toContain("checked");
+  expect(signUp).toContain("I am at least 13 years old.");
+  expect(signUp).toContain("Testers are 18 or older.");
+  expect(signIn).not.toContain("age-statement");
+  expect(signIn).toContain("Create your account first.");
+  // Help needs neither an account nor the statement.
+  for (const page of [signUp, signIn]) for (const phone of ["101", "1201"]) expect(page).toContain(`href="tel:${phone}"`);
+
+  await startInsforgeSignIn("learner@example.test", undefined, push);
+  const verify = renderToStaticMarkup(createElement(VerifyPage));
+  expect(verify).toContain("only to emails that have an account");
+  expect(verify).toContain('href="/sign-up?next=%2Ftoday"');
+  expect(verify).toContain('href="tel:101"');
 });
 
 test("restarting verification keeps the validated return destination without the email", async () => {
@@ -326,9 +356,9 @@ test("verification and resend failures allow a retry without exposing transport 
   expect(replace).not.toHaveBeenCalled();
 
   requestCode.mockRejectedValueOnce(new Error("transport failure"));
-  expect(await requestInsforgeCode(challenge.email)).toContain("Try again");
-  expect(await requestInsforgeCode(challenge.email)).toBeNull();
-  expect(requestCode).toHaveBeenLastCalledWith("learner@example.test");
+  expect(await requestInsforgeCode(challenge.email, challenge.stated)).toContain("Try again");
+  expect(await requestInsforgeCode(challenge.email, challenge.stated)).toBeNull();
+  expect(requestCode).toHaveBeenLastCalledWith("learner@example.test", false);
   expect(push).toHaveBeenCalledTimes(1);
   expect(getPendingInsforgeOtp()).toBe(challenge);
 });

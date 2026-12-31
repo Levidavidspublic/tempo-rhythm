@@ -33,6 +33,10 @@ const fields: Record<string, readonly string[]> = {
   // The deletion itself. It takes the ticket, which can stop it and never point somewhere else.
   delete_me: ["ticket"],
   delete_person: ["id", "ticket"],
+  // "I am at least 13 years old", for people who were here before sign-up asked. `id` is whom the screen shows.
+  age: ["id"],
+  age_confirm: ["id"],
+  age_close: ["id"],
 };
 
 /** Who is signed in now, asked anew. A deletion goes out only while that is still who said yes. */
@@ -52,6 +56,11 @@ export const makeAccess =
       if (!a.email) return fail("validation");
     }
     if (op === "gone_ticket") return Object.keys(input).length ? fail("validation") : { ticket: goneTicket(u, "look") };
+    if (op === "age" || op === "age_confirm" || op === "age_close") {
+      // Another person may have signed in beside this screen. Their account never gets this answer.
+      if (a.id !== u) return fail("stale");
+      return flowSql(db, "age_statement", u, op, {});
+    }
     const own = op === "delete_ask" || op === "delete_me";
     if (own || op === "delete_ask_person" || op === "delete_person") {
       const asks = op === "delete_ask" || op === "delete_ask_person";

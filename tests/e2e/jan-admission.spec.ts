@@ -215,6 +215,7 @@ async function admission(
 		if (op === "seen")
 			return route.fulfill({ json: { seenTimeZone: timeZone } });
 		if (op === "gone_ticket") return route.fulfill({ json: {} });
+		if (op === "age") return route.fulfill({ json: { ask: false } });
 		return route.fulfill({ status: 404 });
 	});
 
@@ -227,7 +228,16 @@ async function admission(
 					? "We’ll email you a six-digit code. Someone reviews each new account before it opens."
 					: "We’ll email you a six-digit code. No password needed.",
 			);
-			await submit(page, "Email", email, "Request sign-in code");
+			// Sign-up has one stop between the email and the button: the statement.
+			await submit(page, "Email", email, "Request sign-in code", async () => {
+				if (!signup) return;
+				const age = page.getByRole("checkbox", { name: "I am at least 13 years old.", exact: true });
+				await expect(age).toBeFocused();
+				await expect(age).not.toBeChecked();
+				await page.keyboard.press("Space");
+				await expect(age).toBeChecked();
+				await page.keyboard.press("Tab");
+			});
 			await screen(
 				page,
 				"Enter your sign-in code",
@@ -256,12 +266,14 @@ async function submit(
 	label: string,
 	value: string,
 	action: string,
+	between = async () => {},
 ) {
 	const field = page.getByRole("textbox", { name: label, exact: true });
 	await expect(field).toBeEditable();
 	await field.focus();
 	await page.keyboard.type(value);
 	await page.keyboard.press("Tab");
+	await between();
 	await expect(button(page, action)).toBeFocused();
 	await page.keyboard.press("Enter");
 }

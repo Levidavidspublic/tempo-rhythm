@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AccessSheet } from "./AccessSheet";
+import { AgeStatement, HelpNow } from "./AgeStatement";
 import { AgentSignIn } from "./AgentSignIn";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { useBetaAccess } from "@/lib/insforge/beta-entry";
@@ -27,7 +28,8 @@ export type SignInFormProps = {
   onSwitch?: () => void;
 };
 
-type PendingInsforgeOtp = Readonly<{ email: string; nextPath: string }>;
+/** `stated`: the person said that they are at least 13. The server asks for it before a code can make an account. */
+type PendingInsforgeOtp = Readonly<{ email: string; nextPath: string; stated: boolean }>;
 
 let pendingInsforgeOtp: PendingInsforgeOtp | null = null;
 let latestInsforgeSignInAttempt = 0;
@@ -84,10 +86,10 @@ export function SignInErrorMessage({ message }: { message: string }) {
 
 const TOO_MANY_TRIES = "That was a lot of tries in a short time. Wait an hour, then try again.";
 
-export async function requestInsforgeCode(email: string): Promise<string | null> {
+export async function requestInsforgeCode(email: string, stated: boolean): Promise<string | null> {
   let status: Awaited<ReturnType<typeof requestInsforgeOtp>>["status"];
   try {
-    ({ status } = await requestInsforgeOtp(email));
+    ({ status } = await requestInsforgeOtp(email, stated));
   } catch (error) {
     if (unstable_isUnrecognizedActionError(error)) return STALE_SIGN_IN;
     status = "unavailable";
@@ -101,19 +103,20 @@ export async function requestInsforgeCode(email: string): Promise<string | null>
 export async function startInsforgeSignIn(
   rawEmail: string,
   nextPath: string | undefined,
-  navigate: (href: string) => void
+  navigate: (href: string) => void,
+  stated = false
 ): Promise<string | null> {
   if (!clearPendingInsforgeOtp()) return OTP_VERIFY_IN_PROGRESS;
   const attempt = latestInsforgeSignInAttempt;
   const email = normalizeSignInEmail(rawEmail);
   if (!email) return "Enter a valid email address.";
 
-  const error = await requestInsforgeCode(email);
+  const error = await requestInsforgeCode(email, stated);
   if (attempt !== latestInsforgeSignInAttempt) return "Request a new code to continue.";
   if (error) return error;
 
   const destination = getPostAuthDestination(nextPath);
-  pendingInsforgeOtp = { email, nextPath: destination };
+  pendingInsforgeOtp = { email, nextPath: destination, stated };
   navigate(`/sign-in/verify?${new URLSearchParams({ next: destination })}`);
   return null;
 }
@@ -129,7 +132,7 @@ export async function finishInsforgeSignIn(
   isVerifyingInsforgeOtp = true;
   let status: Awaited<ReturnType<typeof verifyInsforgeOtp>>["status"];
   try {
-    ({ status } = await verifyInsforgeOtp(challenge.email, code));
+    ({ status } = await verifyInsforgeOtp(challenge.email, code, challenge.stated));
   } catch (error) {
     if (unstable_isUnrecognizedActionError(error)) return STALE_SIGN_IN;
     status = "unavailable";
@@ -176,7 +179,9 @@ function InsforgeSignInForm({ nextPath, ...props }: SignInFormProps) {
       {...props}
       nextPath={getPostAuthDestination(nextPath)}
       otp={true}
-      requestEmail={(email) => startInsforgeSignIn(email, nextPath, (href) => router.push(href))}
+      requestEmail={(email, stated) =>
+        startInsforgeSignIn(email, nextPath, (href) => router.push(href), stated)
+      }
     />
   );
 }
@@ -204,7 +209,7 @@ function ConvexSignInForm({ nextPath, ...props }: SignInFormProps) {
 
 type EmailSignInFormProps = SignInFormProps & {
   otp?: boolean;
-  requestEmail: (email: string) => Promise<string | null>;
+  requestEmail: (email: string, stated: boolean) => Promise<string | null>;
 };
 
 function EmailSignInForm({
@@ -222,6 +227,8 @@ function EmailSignInForm({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [magicLinkSent, setMagicLinkSent] = useState(false);
+  const [stated, setStated] = useState(false);
+  const [unstated, setUnstated] = useState(false);
   const fieldId = `${flow}-email`;
 
   const isSignUp = flow === "sign-up";
@@ -231,10 +238,14 @@ function EmailSignInForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (disabled || isLoading) return;
+    if (isSignUp && !stated) {
+      setUnstated(true);
+      return;
+    }
     setIsLoading(true);
     setError("");
     try {
-      const requestError = await requestEmail(email);
+      const requestError = await requestEmail(email, isSignUp && stated);
       if (requestError) {
         setError(requestError);
         return;
@@ -351,6 +362,20 @@ function EmailSignInForm({
             </p>
           )}
         </div>
+        {isSignUp ? (
+          <AgeStatement
+            stated={stated}
+            missing={unstated}
+            disabled={busy}
+            onChange={(next) => {
+              setStated(next);
+              setUnstated(false);
+            }}
+            onMissing={() => setUnstated(true)}
+          />
+        ) : (
+          otp && <p>First time here, also with an invitation? Create your account first.</p>
+        )}
         <Button type="submit" size="touch" disabled={busy}>
           {isLoading ? pendingLabel : submitLabel}
         </Button>
@@ -379,6 +404,7 @@ function EmailSignInForm({
           Sign in as an agent
         </Button>
       )}
+      <HelpNow />
     </>
   );
 
