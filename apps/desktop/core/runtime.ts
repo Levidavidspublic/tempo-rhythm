@@ -633,8 +633,10 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     }
     if (service) notification.once("sending", sending);
     else sending();
+    let acknowledge: (() => void) | undefined;
     function finish() {
       clearTimeout(timer);
+      acknowledge?.();
       if (flight === request) flight = undefined;
     }
     function uncertain() {
@@ -734,6 +736,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     notification.once("action", openFromNotice);
     try {
       notification.show();
+      // The inbox awaits each offer. Yield until this attempt releases the
+      // global slot, then check focus, account and cooldown again on the next.
+      if (version !== undefined && flight === request) {
+        return new Promise<boolean>(resolve => { acknowledge = () => resolve(true); });
+      }
       return true;
     } catch {
       rejected();

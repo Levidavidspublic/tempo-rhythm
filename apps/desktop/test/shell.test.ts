@@ -800,6 +800,28 @@ test("notice pacing / Quit while a call is open", async () =>
     }
   }));
 
+test("one inbox look waits for each asynchronous show and drains twenty in order", async () => {
+  const main = windows[0]!;
+  main.webContents.emit("did-finish-load");
+  await settle();
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  main.focused = false;
+  let shown = 0;
+  const due = Date.now() - 5000;
+  delivery = notice => { setImmediate(() => { shown++; notice.emit("show"); }); };
+  try {
+    const { version } = handlers.get("tempo:window-away")(event, "inbox");
+    expect(typeof version).toBe("number");
+    for (let i = 0; i < 20; i++) {
+      const offer = () => handlers.get("tempo:notify")(event, "Task reminder", "Read",
+        `batch-${i}`, "Open task", firstId, due, version);
+      expect(await offer()).toBe(true);
+      expect(shown).toBe(i + 1);
+      expect(await offer()).toBe(false);
+    }
+  } finally { delivery = undefined; main.focused = true; await settle(); }
+});
+
 test("only a current inbox list can protect or retire the delivered occurrence", async () => {
   const main = windows[0]!;
   main.webContents.emit("did-finish-load");
@@ -1664,5 +1686,73 @@ test("Linux notice worker does not hold Quit while native show is stalled", asyn
     expect(performance.now() - start).toBeLessThan(2000);
   } finally {
     child.kill("SIGKILL");
+  }
+});
+
+test("Linux helper inherits only the parent's sandbox switch", async () => {
+  const { workerSwitches } = await import("../core/notice-worker");
+  expect(workerSwitches(["tempo", "--some-flag", "--no-sandbox", "--no-sandbox"])).toEqual(["--no-sandbox"]);
+  expect(workerSwitches(["tempo", "--some-flag", "--no-sandbox-extra"])).toEqual([]);
+  expect(workerSwitches(["tempo", "--", "--no-sandbox"])).toEqual([]);
+});
+
+test("a failed Linux launch uses the alternate transport once before sending", async () => {
+  const { linuxNotices } = await import("../core/notice-worker");
+  const { spawn } = await import("node:child_process");
+  let starts = 0;
+  const service = linuxNotices(() => spawn(process.execPath, ["-e", "process.exit(133)"]), () => {
+    starts++;
+    return spawn(process.execPath, ["-e", `
+      process.stdin.once("data", () => console.log("1 sending\\n1 show\\n1 action"));
+    `]);
+  });
+  try {
+    const notice = service.create({ title: "Practice" }, noop);
+    const events: string[] = [];
+    const result = new Promise<void>(resolve => {
+      for (const name of ["sending", "show", "action", "refused"]) notice.once(name, () => {
+        events.push(name);
+        if (name === "action" || name === "refused") resolve();
+      });
+    });
+    notice.show();
+    await result;
+    expect(starts).toBe(1);
+    expect(events).toEqual(["sending", "show", "action"]);
+  } finally { service.stop(); }
+});
+
+test("a worker lost after sending never starts the fallback", async () => {
+  const { linuxNotices } = await import("../core/notice-worker");
+  const { spawn } = await import("node:child_process");
+  let starts = 0;
+  const service = linuxNotices(() => spawn(process.execPath, ["-e", `
+    process.stdin.once("data", () => {
+      process.stdout.write("1 sending\\n", () => process.exit(133));
+    });
+  `]), () => { starts++; throw new Error("unexpected fallback"); });
+  try {
+    const notice = service.create({ title: "Practice" }, noop);
+    const result = new Promise<string>(resolve => {
+      for (const name of ["failed", "refused"]) notice.once(name, () => resolve(name));
+    });
+    notice.show();
+    expect(await result).toBe("failed");
+    expect(starts).toBe(0);
+  } finally { service.stop(); }
+});
+
+test("Linux worker and monitor stop on pipe loss even when blocked", async () => {
+  if (process.platform !== "linux") return;
+  const { linkedProcess } = await import("../core/notice-worker");
+  const { once } = await import("node:events");
+  for (const pipe of ["stdin", "stdout"] as const) {
+    const child = linkedProcess("/bin/sh", ["-c", "echo ready; exec sleep 30"]);
+    try {
+      await once(child.stdout, "data");
+      const stopped = once(child, "close");
+      child[pipe].destroy();
+      await stopped;
+    } finally { child.kill("SIGKILL"); }
   }
 });

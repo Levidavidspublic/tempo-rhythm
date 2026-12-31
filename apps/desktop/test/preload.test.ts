@@ -376,3 +376,11 @@ test("one attempt per inbox look for duplicate waiting rows and no words in the 
   await settle();
   expect(page.calls.filter(call => call[0] === "tempo:waiting").at(-1)?.[1]).toEqual([]);
 });
+
+test("one inbox look offers at most twenty new notices", async () => {
+  const inbox = Array.from({ length: 25 }, (_, i) => ({ ...items[0]!, id: String(i) }));
+  const page = launch("/today", new Map(), inbox);
+  await settle();
+  expect(page.calls.filter(call => call[0] === "tempo:notify").map(call => call[3]))
+    .toEqual(inbox.slice(0, 20).map(item => item.id));
+});

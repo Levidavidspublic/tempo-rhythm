@@ -370,11 +370,13 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
       }
       const waiting = Array.from(unique.values(), item => [item.id, item.dueAt ?? null]);
       await ipcRenderer.invoke("tempo:waiting", waiting, away.version);
+      let offered = 0;
       for (const item of unique.values()) {
         if (generation !== start) return;
         const title = item.kind === "task" ? "Task reminder" : "Tempo Flow";
         const action = item.kind === "task" ? "Open task" : "Do now";
-        await ipcRenderer.invoke("tempo:notify", title, folded ? "A reminder is waiting" : item.body, item.id, action, item.targetId, item.dueAt, away.version);
+        const accepted = await ipcRenderer.invoke("tempo:notify", title, folded ? "A reminder is waiting" : item.body, item.id, action, item.targetId, item.dueAt, away.version);
+        if (accepted && ++offered >= 20) break;
       }
     } catch {
       // Retry on the next regular inbox check.
