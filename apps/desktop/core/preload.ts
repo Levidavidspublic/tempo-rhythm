@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-type Reminder = { id: string; targetId?: string; body: string; kind: "task" | "start"; state: string };
+type Reminder = { id: string; dueAt?: number; targetId?: string; body: string; kind: "task" | "start"; state: string };
 
 function dueReminders(items: Reminder[]) {
   return items.filter(row => row && typeof row.id === "string" && row.id &&
@@ -47,10 +47,14 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     // A receipt for an earlier capture may arrive during the next keystroke.
     // Keep active edits in the editor until the user queues this particular note.
     let editing = false;
+    // A connection change clears the visible box. A rejected write can
+    // still be retried locally against its retired editor, never a new one.
+    let failed: { text: string; version: number } | undefined;
     function persist() {
       const text = note.value;
       const current = version;
       void ipcRenderer.invoke("tempo:edit", text, current).then((result) => {
+        failed = text && result === "Could not save. Keep this window open." ? { text, version: current } : undefined;
         if (current === version && editing && !note.disabled && note.value === text) status.textContent = result;
       });
     }
@@ -90,6 +94,7 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     ipcRenderer.on("tempo:state", (_, state) => update(state));
     ipcRenderer.on("tempo:save-draft", () => {
       if (editing && !note.disabled) persist();
+      else if (failed) void ipcRenderer.invoke("tempo:edit", failed.text, failed.version);
     });
     void invoke("read").then(update);
     note.addEventListener("input", () => {
@@ -103,7 +108,10 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
       send.disabled = note.disabled = true;
       void invoke("send", note.value).then((state) => {
         if (state.version < version) return;
-        if (state.canStart) editing = false;
+        if (state.canStart) {
+          editing = false;
+          failed = undefined;
+        }
         update(state);
       });
     });
@@ -114,7 +122,7 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
   // reload in this tab. Quitting the desktop app also closes the tab.
   // Only current draft text can acknowledge an edit. Ignore base values,
   // schedules, selections, timer labels and other metadata.
-  type Slot = { id: string; pageBody: boolean; coach: boolean };
+  type Slot = { id: string; pageBody: boolean; coach: boolean; text: string };
   // Pages serializes a final line ending that its editor can omit.
   function pageText(text: string) {
     return text.replace(/(?:\r\n|[\r\n])$/, "");
@@ -133,7 +141,7 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
         if (typeof text !== "string" || !text || text === base) return;
         // Identical text in separate records is ambiguous.
         const slot = {
-          id,
+          id, text,
           pageBody: scope.startsWith("page:") && key === "body",
           coach: scope.startsWith("tempo:coach:") && key === "body",
         };
@@ -169,7 +177,15 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
   let dirty = false;
   let previous: ReturnType<typeof tabDrafts>;
   let blocked = false;
+  const richPage = ".page-sheet .page-paper [contenteditable=true]";
+  const pageSource = ".page-sheet .page-source textarea";
+  function structured(field: HTMLElement) {
+    return field.matches?.(richPage) && field.childElementCount > 0;
+  }
   function value(field: HTMLElement) {
+    // textContent drops block boundaries. Keep a local snapshot so even a
+    // new empty paragraph after a matched draft invalidates its proof.
+    if (structured(field)) return field.innerHTML;
     return "value" in field ? String(field.value) : field.textContent ?? "";
   }
   function remember(field: HTMLElement) {
@@ -219,10 +235,20 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
         edits.delete(field);
         continue;
       }
-      const body = field.matches?.(".page-sheet .page-paper [contenteditable=true], .page-sheet .page-source textarea");
-      const key = body ? pageText(edit.text) : edit.text;
+      const source = field.matches?.(pageSource);
+      const body = source || field.matches?.(richPage);
+      // Blocks renders exactly one Markdown source alongside its rich view.
+      // Only a fresh edit of that same source can confirm the rich snapshot.
+      const sources = structured(field) ? field.closest(".page-sheet")?.querySelectorAll<HTMLTextAreaElement>(pageSource) : undefined;
+      const mirror = sources?.length === 1 ? sources[0] : undefined;
+      const text = mirror ? value(mirror) : edit.text;
+      const key = body ? pageText(text) : text;
       const index = body ? "pageWords" : "words";
-      const slot = key ? stored[index].get(key) : undefined;
+      let slot = key ? stored[index].get(key) : undefined;
+      // A textarea exposes CRLF as LF. No other whitespace is optional
+      // in the Markdown, including the very last newline.
+      if ((source || mirror) && slot?.text.replace(/\r\n?/g, "\n") !== text) slot = undefined;
+      if (structured(field) && (!mirror || !edits.has(mirror))) slot = undefined;
       const localStep = field.closest?.('[data-component="StepsCard"]');
       if (stored.active) {
         edit.sawRecord = true;
@@ -231,7 +257,7 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
         if (edit.slot && stored.present.has(edit.slot) && slot?.id !== edit.slot) edit.slot = undefined;
         if (field.isConnected && !localStep && slot && !previous?.[index].has(key)) {
           const same = fields.filter(other => (body ? pageText(value(other)) : value(other)) === key);
-          if ((same.length === 1 && same[0] === field) || (slot.pageBody && mirrors(same))) {
+          if ((same.length === 1 && same[0] === (mirror ?? field)) || (slot.pageBody && mirrors(same))) {
             edit.slot = slot.id;
           }
         }
@@ -325,7 +351,7 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     active = true;
     const start = generation;
     try {
-      const away = await ipcRenderer.invoke("tempo:window-away");
+      const away = await ipcRenderer.invoke("tempo:window-away", "inbox");
       if (!away || generation !== start) return;
       const response = await fetch("/api/flow/reach", {
         method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store",
@@ -341,7 +367,7 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
         if (generation !== start) return;
         const title = item.kind === "task" ? "Task reminder" : "Tempo Flow";
         const action = item.kind === "task" ? "Open task" : "Do now";
-        await ipcRenderer.invoke("tempo:notify", title, folded ? "A reminder is waiting" : item.body, item.id, action, item.targetId);
+        await ipcRenderer.invoke("tempo:notify", title, folded ? "A reminder is waiting" : item.body, item.id, action, item.targetId, item.dueAt, away.version);
       }
     } catch {
       // Retry on the next regular inbox check.

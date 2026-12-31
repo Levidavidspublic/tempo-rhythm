@@ -21,7 +21,7 @@ import { captureService } from "./capture";
 import { capturePage, firstStartPage, offlinePage, shortcutPage } from "./pages";
 import { installMenu } from "./menu";
 import { permissions } from "./permissions";
-import { readStore, writeStore } from "./store";
+import { readStore, reminderHistory, writeStore } from "./store";
 import { createWinWindow, type ShellWindow } from "../win/window";
 import type { ShellActions, ShellPlatform } from "./types";
 import { updates } from "./updates";
@@ -102,8 +102,6 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     store.serverUrl ? (parseServerAddress(store.serverUrl)?.origin ?? null) : null;
   const allowed = (url: string) =>
     typeof url === "string" && !!origin() && parseServerAddress(url)?.origin === origin();
-  const update = updates(autoUpdater, platform, store, save);
-  if (store.installVersion && (await update.check(false, true))) return;
   let win: ShellWindow;
   let capture: BrowserWindow | undefined;
   let quitting = false;
@@ -112,7 +110,10 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   let down = false;
   let dirty = false;
   let captureDirty = false;
-  let quitPrompt = false;
+  let closingCapture = false;
+  let frontDialog: (() => void) | undefined;
+  const update = updates(autoUpdater, platform, store, save, ask);
+  if (store.installVersion && (await update.check(false, true))) return;
   let accepted: symbol | undefined;
   let onVeto: (() => void) | undefined;
   function navigate(url: string) {
@@ -136,7 +137,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     },
     () => {
       const state = notes.state();
-      if (!capture && quitPrompt) return;
+      if (!capture && frontDialog) return;
       if (!capture && state.offer && state.offer !== prompted && !quitting) showCapture(true);
       prompted = state.offer;
       capture?.webContents.send("tempo:state", state);
@@ -296,7 +297,10 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   let draftSaved: ((saved: boolean) => void) | undefined;
   function retryDraft(editor: BrowserWindow) {
     return new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => finish(false), 1000);
+      const timer = setTimeout(() => {
+        if (capture === editor) captureFrozen = true;
+        finish(false);
+      }, 1000);
       function finish(saved: boolean) {
         clearTimeout(timer);
         draftSaved = undefined;
@@ -310,38 +314,62 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       }
     });
   }
-  async function confirmLeave(quit: boolean) {
-    const editor = quit && capture && !capture.isDestroyed() ? capture : undefined;
-    const owner = captureDirty ? editor : undefined;
-    quitPrompt = quit;
-    try {
-      if (owner) {
-        owner.setAlwaysOnTop(false);
+  // All native questions share one parent and focus policy. A second
+  // permission request must never borrow the first one's answer.
+  async function ask(options: Electron.MessageBoxOptions, owner?: BrowserWindow) {
+    if (frontDialog) {
+      frontDialog();
+      return { response: options.cancelId ?? 0, checkboxChecked: false };
+    }
+    const editor = capture && !capture.isDestroyed() ? capture : undefined;
+    const visible = editor?.isVisible();
+    const returnFocus = visible && win.isVisible();
+    const parent = owner ?? win?.dialogParent;
+    frontDialog = () => {
+      if (owner && !owner.isDestroyed()) {
         if (owner.isMinimized()) owner.restore();
         owner.show();
         owner.focus();
-      } else if (quit) {
-        // Keep the editor alive without covering the main window's dialog.
-        editor?.hide();
-        focusWindow();
-      }
-      const answer = await dialog.showMessageBox(owner ?? win.dialogParent, {
-        message: "Leave this page? Unsaved edits may be lost.",
-        buttons: ["Stay", "Leave"],
-        cancelId: 0,
-        defaultId: 0,
-      });
-      if (answer.response !== 1) return false;
-      if (!quit || !captureDirty) return true;
-      // A failed local write must never turn into a submission or a lost note.
-      return !!owner && owner === capture && !owner.isDestroyed() && await retryDraft(owner);
+      } else if (win && !win.isDestroyed()) focusWindow();
+    };
+    try {
+      if (owner) owner.setAlwaysOnTop(false);
+      else if (visible) editor?.hide();
+      frontDialog();
+      return await (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options));
     } finally {
-      quitPrompt = false;
-      if (owner && !owner.isDestroyed()) {
-        owner.setAlwaysOnTop(true);
-        owner.focus();
-      } else if (quit && !win.isDestroyed()) focusWindow();
+      frontDialog = undefined;
+      if (editor && !editor.isDestroyed()) {
+        if (owner) editor.setAlwaysOnTop(true);
+        if (visible || owner) {
+          editor.show();
+          if (owner || returnFocus) editor.focus();
+          else if (!win.isDestroyed()) win.focus();
+        }
+      }
     }
+  }
+  let quitRequested = false;
+  let mainFrozen = false;
+  let captureFrozen = false;
+  async function confirmLeave(quit: boolean): Promise<boolean> {
+    const editor = capture && !capture.isDestroyed() ? capture : undefined;
+    const warning = captureDirty || captureFrozen;
+    const answer = await ask({
+      message: "Leave this page? Unsaved edits may be lost.",
+      detail: warning ? "Quick capture words could not be saved or confirmed. If you quit, these words may be lost." : undefined,
+      buttons: ["Stay", "Leave"],
+      cancelId: 0,
+      defaultId: 0,
+    }, quit && captureDirty && !captureFrozen ? editor : undefined);
+    if (answer.response !== 1) return false;
+    if (quit || quitRequested) {
+      // Do not let a failed write or a missing renderer veto an informed Leave.
+      if (!warning && (captureDirty || captureFrozen)) return confirmLeave(true);
+      if (captureDirty && editor && editor === capture && !editor.isDestroyed() && !captureFrozen)
+        await retryDraft(editor);
+    }
+    return true;
   }
   let accountVersion = 0;
   async function leavePage(proceed: () => void, action: "notice" | "quit" | "link" = "link", refused = false) {
@@ -351,18 +379,23 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     const current = () => !quitting && !win.isDestroyed() &&
       (before !== accountVersion ? action === "notice" : page === win.webContents.getURL());
     asking = true;
+    quitRequested = action === "quit";
     try {
-      if (watching && !refused) await refreshEdits();
+      if (watching && !refused && !mainFrozen) await refreshEdits();
       if (!current()) return;
-      if (refused || dirty || (action === "quit" && captureDirty)) {
-        if (!await confirmLeave(action === "quit") || !current()) return;
-        if (refused || dirty) accepted = Symbol();
+      if (refused || dirty || mainFrozen || (quitRequested && (captureDirty || captureFrozen))) {
+        if (!await confirmLeave(quitRequested) || !current()) return;
+        if (refused || dirty || quitRequested) accepted = Symbol();
       }
     } catch {
       // A dismissed dialog never grants permission to leave.
       return;
     } finally {
       asking = false;
+    }
+    if (quitRequested) {
+      action = "quit";
+      proceed = finishQuit;
     }
     // A page may start refusing after the check. Keep the action only for
     // this attempt, and retry it only after an explicit Leave.
@@ -393,7 +426,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     showCapture(false);
   }
   function showCapture(confirmed: boolean) {
-    if (quitPrompt) return;
+    if (frontDialog) return;
     if (!origin()) {
       openWindow();
       return;
@@ -412,8 +445,19 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       if (!confirmed) notes.open();
       capture = window;
       guard(window, false);
+      window.webContents.on("unresponsive", () => { if (capture === window) captureFrozen = true; });
+      window.webContents.on("responsive", () => { if (capture === window) captureFrozen = false; });
+      window.on("close", event => {
+        if (!quitting && !closingCapture && (captureDirty || captureFrozen)) {
+          event.preventDefault();
+          window.hide();
+        }
+      });
       window.on("closed", () => {
-        if (capture === window) capture = undefined;
+        if (capture !== window) return;
+        capture = undefined;
+        closingCapture = false;
+        captureFrozen = false;
       });
       void window.loadURL(local("capture")).catch(() => {});
       if (!confirmed) void notes.sync();
@@ -453,7 +497,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     try {
       if (globalShortcut.register(store.shortcut, quickCapture)) return;
     } catch {}
-    void dialog.showMessageBox({
+    void ask({
       message: "Quick capture shortcut unavailable. Choose another in the tray menu.",
     });
   }
@@ -473,8 +517,9 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     const url = event.senderFrame.url;
     return url === event.sender.getURL() && (page ? url === local(page) : allowed(url));
   }
+  const recordReminder = reminderHistory(dir);
   const shownNotes = new Set<string>();
-  ipcMain.handle("tempo:notify", (event, title, body, id, action, targetId) => {
+  ipcMain.handle("tempo:notify", (event, title, body, id, action, targetId, dueAt, version) => {
     if (
       !from(event, win) ||
       typeof title !== "string" ||
@@ -484,9 +529,19 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       return false;
     // A reminder is for when the window is not in front, and only once.
     if (win.isFocused() && win.isVisible() && !win.isMinimized()) return false;
-    const key = typeof id === "string" && id ? `reminder:${id}` : `${title}\n${body}`;
-    if (shownNotes.has(key)) return false;
-    shownNotes.add(key);
+    const server = origin();
+    const person = notes.confirmedUser();
+    if (version !== undefined && (version !== accountVersion || !person)) return false;
+    if (typeof id === "string" && id && server && person) {
+      if (!recordReminder(server, person, id, Number.isSafeInteger(dueAt) ? dueAt : null)) return false;
+    } else {
+      // Older clients can send unscoped notifications. Keep those in memory only.
+      const identity = typeof id === "string" && id ? [id, dueAt] : [title, body];
+      const key = createHash("sha256").update(JSON.stringify(identity)).digest("hex");
+      if (shownNotes.has(key)) return false;
+      shownNotes.add(key);
+      if (shownNotes.size > 1024) shownNotes.delete(shownNotes.values().next().value!);
+    }
     // Linux notice servers can dismiss a body click without a click event. The Open task button still reaches the shell.
     const notification = new Notification({
       title: title.slice(0, 120),
@@ -531,9 +586,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     notification.show();
     return true;
   });
-  ipcMain.handle("tempo:window-away", (event) => {
+  ipcMain.handle("tempo:window-away", (event, request) => {
     if (!from(event, win)) return false;
-    return !win.isFocused() || !win.isVisible() || win.isMinimized();
+    const away = !win.isFocused() || !win.isVisible() || win.isMinimized();
+    if (request === "inbox") return away && !!notes.confirmedUser() && { version: accountVersion };
+    return away;
   });
   ipcMain.handle("tempo:setBadge", (event, count) => {
     if (!from(event, win) || typeof count !== "number" || !Number.isFinite(count)) return false;
@@ -553,9 +610,12 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   });
   ipcMain.handle("tempo:edit", (event, text, version) => {
     if (!from(event, capture, "capture") || typeof text !== "string") return false;
-    captureDirty = !(typeof version === "number" && notes.persist(text, version));
+    closingCapture = false;
+    const saved = typeof version === "number" && notes.persist(text, version);
+    captureDirty = !saved && text !== "";
+    captureFrozen = false;
     draftSaved?.(!captureDirty);
-    return captureDirty ? "Could not save. Keep this window open." : "Draft saved on this device.";
+    return saved ? "Draft saved on this device." : "Could not save. Keep this window open.";
   });
   let error = "";
   ipcMain.handle("tempo:local", (event, action, value, version) => {
@@ -568,7 +628,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
         if (action === "yes") void notes.sync();
         return state;
       }
-      if (action === "send") return { version, ...notes.submit(value) };
+      if (action === "send") {
+        const state = notes.submit(value);
+        if ("canStart" in state && state.canStart) captureDirty = false;
+        return { version, ...state };
+      }
       if (action === "another") return notes.another();
     }
     if (action === "shortcut" && from(event, win, "shortcut")) {
@@ -628,8 +692,10 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       ? createWinWindow({ width, height, x, y, show: false, webPreferences: prefs })
       : fromBrowserWindow(new BrowserWindow({ width, height, x, y, show: false, webPreferences: prefs }));
   guard(win, true);
-  permissions(() => win.webContents, allowed);
+  permissions(() => win.webContents, allowed, ask);
   const web = win.webContents;
+  web.on("unresponsive", () => { mainFrozen = true; });
+  web.on("responsive", () => { mainFrozen = false; });
   ses.webRequest.onErrorOccurred((details) => {
     if (
       details.webContentsId === web.id &&
@@ -722,7 +788,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   function persist() {
     clearTimeout(movement);
     store.window = win.getBounds();
-    save();
+    try {
+      save();
+    } catch {
+      // A failed window-position write must not block Quit.
+    }
   }
   function moved() {
     clearTimeout(movement);
@@ -742,6 +812,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       if ("defaultPrevented" in event && event.defaultPrevented && permission === accepted) {
         accepted = undefined;
         onVeto = undefined;
+        closingCapture = false;
         quitting = false;
       }
     });
@@ -754,17 +825,32 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     } else checkCancellation(event);
   });
   let confirmedQuit = false;
+  function finishQuit() {
+    if (mainFrozen || captureFrozen || (watching && checked)) {
+      persist();
+      app.exit(0);
+      return;
+    }
+    // Main and capture close in either order. The main page's unload
+    // event may already have consumed its own Leave permission.
+    closingCapture = captureDirty && !!accepted;
+    confirmedQuit = true;
+    try {
+      app.quit();
+    } finally {
+      confirmedQuit = false;
+    }
+  }
   app.on("before-quit", (event) => {
-    if ((watching || dirty || captureDirty) && !confirmedQuit && !win.isDestroyed()) {
+    if (!confirmedQuit && (asking || frontDialog)) {
       event.preventDefault();
-      void leavePage(() => {
-        confirmedQuit = true;
-        try {
-          app.quit();
-        } finally {
-          confirmedQuit = false;
-        }
-      }, "quit");
+      if (asking) quitRequested = true;
+      frontDialog?.();
+      return;
+    }
+    if ((watching || dirty || captureDirty || mainFrozen || captureFrozen) && !confirmedQuit && !win.isDestroyed()) {
+      event.preventDefault();
+      void leavePage(finishQuit, "quit");
       return;
     }
     quitting = true;
@@ -805,7 +891,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
           if (response.ok) version = webVersion(await response.json());
         } catch { /* Offline. The installed version is still available. */ }
       }
-      await dialog.showMessageBox(win.dialogParent, {
+      await ask({
         message: "About Tempo Flow",
         detail: [
           (platform.id === "mac" ? aboutText : aboutDetail)(app.getVersion(), version),

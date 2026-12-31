@@ -21,7 +21,7 @@ class Field extends EventEmitter {
 const items = ["one", "two"].map(id => ({
   id, targetId: id === "one" ? "4900b754-275a-44f7-b3e4-4a6fef3aee90" : "bc6def84-e186-4274-a098-c20228180c61", kind: "task", body: "Garden", state: "sent"
 }));
-function launch(path: string, memory = new Map<string, string>(), inbox = items, tasks = items, delay = Promise.resolve()) {
+function launch(path: string, memory = new Map<string, string>(), inbox = items, tasks = items, delay = Promise.resolve(), folded = false) {
   let requests = 0;
   const location = { protocol: path === "capture" ? "tempo-shell:" : "https:", hostname: path,
     pathname: path, replace: (url: string) => navigation.push(url), assign: (url: string) => navigation.push(url) };
@@ -66,6 +66,7 @@ function launch(path: string, memory = new Map<string, string>(), inbox = items,
     location,
     document: { readyState: "loading", getElementById: field, querySelector: field,
       addEventListener() {}, querySelectorAll: (tag: string) => {
+        if (folded && tag === "button") return [{ textContent: "A reminder is waiting" }];
         if (tag === "section" && path === "/notifications") return cards;
         if (tag === ".row[data-task]" && ["/tasks", "/projects"].includes(location.pathname)) return rows;
         if (tag.includes("textarea")) return [...fields.values()].filter(f => f.isConnected);
@@ -327,4 +328,38 @@ test("Quit retries only the current local edit without submitting it", async () 
   ipc.emit("tempo:save-draft");
   await settle();
   expect(calls.slice(before)).toEqual([["tempo:edit", "unfinished", 1]]);
+});
+
+test("folded inbox forwards each reminder's own scheduled time, even in the same minute", async () => {
+  const dueAt = Date.now() - 120000;
+  const inbox = items.map(item => ({ ...item, dueAt }));
+  const page = launch("/today", new Map(), inbox, items, Promise.resolve(), true);
+  await settle();
+  inbox[0]!.dueAt += 60000;
+  page.tick();
+  await settle();
+  expect(page.calls.filter(call => call[0] === "tempo:notify").map(call => [call[2], call[3], call[6]])).toEqual([
+    ["A reminder is waiting", "one", dueAt], ["A reminder is waiting", "two", dueAt],
+    ["A reminder is waiting", "one", dueAt + 60000], ["A reminder is waiting", "two", dueAt],
+  ]);
+});
+
+test("a failed local edit can be retried after going offline only with its original version", async () => {
+  const { field, ipc, calls } = launch("capture");
+  await settle();
+  const invoke = ipc.invoke.bind(ipc);
+  Object.assign(ipc, { async invoke(...args: unknown[]) {
+    await invoke(...args);
+    return "Could not save. Keep this window open.";
+  } });
+  const note = field("text");
+  note.value = "old editor";
+  note.emit("input");
+  await settle();
+  ipc.emit("tempo:state", {}, { version: 2, text: "", locked: false });
+  const before = calls.length;
+  ipc.emit("tempo:save-draft");
+  await settle();
+  expect(note.value).toBe("");
+  expect(calls.slice(before)).toEqual([["tempo:edit", "old editor", 1]]);
 });

@@ -1,7 +1,7 @@
 import { editCases } from "./edit-cases";
 import { beforeAll, test, expect, mock } from "bun:test";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, mkdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeStore, readStore } from "../core/store";
 import type { ShellActions } from "../core/types";
@@ -16,9 +16,13 @@ const windows: Win[] = [];
 let actions: ShellActions;
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 let signedIn = true;
+let person = "one";
+let checkBeforeShow: (() => void) | undefined;
 let healthChecks = 0;
 let revision = "build-one";
 let about = "";
+let holdAbout = false;
+let releaseAbout: (() => void) | undefined;
 const answers: number[] = [];
 let display: (input: object, reply: (streams: unknown) => void) => void;
 const sources = [{ name: "Screen A" }, { name: "Window B" }];
@@ -32,6 +36,8 @@ const loads: string[] = [];
 const notesShown: Array<EventEmitter & { show: () => void; close: () => void }> = [];
 const desktop: { front?: Win } = {};
 let lastPrompt: { parent: unknown; visible: boolean } | undefined;
+let matrixExits: number | undefined;
+let promptText = "";
 let pageWrites = 0;
 let storageAvailable = true;
 class Win extends EventEmitter {
@@ -49,7 +55,7 @@ class Win extends EventEmitter {
     isLoadingMainFrame: () => false,
     setWindowOpenHandler: (handler: typeof this.popup) => { this.popup = handler; },
     send: (name: string, offline: boolean) => {
-      if (name === "tempo:save-draft") {
+      if (name === "tempo:save-draft" && !this.silent) {
         handlers.get("tempo:edit")({sender: this.webContents, senderFrame: this.webContents.mainFrame},
           this.words, this.editorVersion);
       }
@@ -133,6 +139,7 @@ const handlers = new Map();
 let closeResult: "refuse" | "keep" | "quit" = "refuse";
 let closes = 0;
 const app = Object.assign(new EventEmitter(), {
+  exit() { if (matrixExits !== undefined) matrixExits++; else throw Error("unexpected exit"); },
   quit() {
     const main = windows[0]!;
     let cancelled = false;
@@ -144,7 +151,8 @@ const app = Object.assign(new EventEmitter(), {
     if (cancelled) return;
     if (closeResult === "refuse") main.unload();
     else if (!main.veto || main.unload()) {
-      closes++;
+      if (matrixExits !== undefined) matrixExits++;
+      else closes++;
       main.destroy();
     }
   },
@@ -191,15 +199,18 @@ const ses = {
     cleared = origin;
   },
   clearCache: async () => {},
-  fetch: async (url: string) => {
-    if (url.endsWith("/api/flow/pages")) pageWrites++;
+  fetch: async (url: string, init?: { body: string }) => {
+    if (url.endsWith("/api/flow/pages")) {
+      pageWrites++;
+      if (matrixExits !== undefined && init) return Response.json({ saved: true, noteId: JSON.parse(init.body).attemptId });
+    }
     if (url.endsWith("/health")) healthChecks++;
     if (!signedIn && url.endsWith("/refresh")) {
       await Promise.resolve();
       completed({ url, method: "POST", statusCode: 401 });
       return Response.json({ user: null }, { status: 401 });
     }
-    return Response.json({ ok: true, revision, user: { id: "one" } }, { status: online ? 200 : 503 });
+    return Response.json({ ok: true, revision, user: { id: person } }, { status: online ? 200 : 503 });
   },
 };
 mock.module("electron", () => ({
@@ -229,6 +240,7 @@ mock.module("electron", () => ({
   dialog: { showMessageBoxSync: blockingQuestion, showMessageBox: async (_parent: unknown, options?: { detail?: string; message?: string; buttons?: string[] }) => {
     if (options?.message?.startsWith("Leave this page?")) {
       expect(options.buttons).toEqual(["Stay", "Leave"]);
+      promptText = options.message + (options.detail ?? "");
       lastPrompt = {
         parent: _parent,
         visible: _parent instanceof Win && _parent.isVisible() && desktop.front === _parent &&
@@ -237,6 +249,8 @@ mock.module("electron", () => ({
       return new Promise(resolve => questions.push(response => resolve({response})));
     }
     if (options?.detail) about = options.detail;
+    if (holdAbout && options?.message === "About Tempo Flow")
+      await new Promise<void>(resolve => { releaseAbout = resolve; });
     return { response: answers.shift() ?? 0 };
   } },
   Notification: class extends EventEmitter {
@@ -247,6 +261,7 @@ mock.module("electron", () => ({
       this.options = options;
     }
     show = () => {
+      checkBeforeShow?.();
       notesShown.push(this);
     };
     close = () => this.emit("close");
@@ -539,6 +554,47 @@ test("reminders with identical words each notify once by id", async () => {
   await settle();
   expect(loads).toEqual([`${origin}/tasks#task-${firstId}`, `${origin}/tasks?notice=1#task-${secondId}`]);
   main.focused = true;
+});
+
+test("reminder history is on disk before show, survives reload and separates A to B to A", async () => {
+  const main = windows[0]!;
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  const notify = (id: string, due: number, text = "A reminder is waiting") =>
+    handlers.get("tempo:notify")(event, "Task reminder", text, id, "Open task", firstId, due);
+  const due = Date.now() - 120000;
+  const refresh = async (user: string) => {
+    person = user;
+    main.webContents.emit("did-finish-load");
+    await settle();
+  };
+  try {
+    await refresh("one");
+    expect(notify("folded", due)).toBe(false);
+    main.focused = false;
+    checkBeforeShow = () => {
+      const saved = readFileSync(join(dir, "reminders.json"), "utf8");
+      expect(saved).not.toContain("folded");
+      expect(saved).not.toContain("reminder");
+      expect(JSON.parse(saved).length).toBeGreaterThan(0);
+    };
+    expect(notify("folded", due)).toBe(true);
+    expect(notify("second", due)).toBe(true);
+    main.webContents.emit("did-navigate", {}, main.url, 200);
+    await refresh("one");
+    const scope = handlers.get("tempo:window-away")(event, "inbox");
+    expect(typeof scope.version).toBe("number");
+    expect(notify("folded", due, "Unfolded body")).toBe(false);
+    expect(notify("folded", due + 60000)).toBe(true);
+    await refresh("two");
+    expect(handlers.get("tempo:notify")(event, "Task reminder", "Old", "late", "Open task", firstId, due, scope.version)).toBe(false);
+    expect(notify("folded", due)).toBe(true);
+    await refresh("one");
+    expect(notify("folded", due)).toBe(false);
+  } finally {
+    checkBeforeShow = undefined;
+    main.focused = true;
+    await refresh("one");
+  }
 });
 
 let serial = 0;
@@ -992,6 +1048,217 @@ editCases(async pending => {
   }
 });
 
+test("About moves capture aside, and Quit raises the current dialog instead of stacking one", async () => {
+  const { main } = await pageAt("/today");
+  actions.quickCapture();
+  await settle();
+  const editor = windows.at(-1)!;
+  editor.words = "do not send";
+  const before = pageWrites;
+  holdAbout = true;
+  try {
+    const done = actions.showAbout();
+    await settle();
+    expect(editor.isVisible()).toBe(false);
+    expect(desktop.front === main).toBe(true);
+    desktop.front = undefined;
+    actions.quit();
+    await settle();
+    expect(desktop.front === main).toBe(true);
+    expect(questions).toHaveLength(0);
+    releaseAbout!();
+    await done;
+    expect(desktop.front === editor && editor.isAlwaysOnTop() && editor.isVisible()).toBe(true);
+    expect(editor.words).toBe("do not send");
+    expect(pageWrites).toBe(before);
+  } finally {
+    holdAbout = false;
+    releaseAbout?.();
+  }
+});
+
+test("a failed draft stays available on window close and a silent retry cannot trap Leave", async () => {
+  const { main } = await pageAt("/today");
+  actions.quickCapture();
+  await settle();
+  const editor = windows.at(-1)!;
+  const event = { sender: editor.webContents, senderFrame: editor.webContents.mainFrame };
+  editor.editorVersion = handlers.get("tempo:local")(event, "read", "").version;
+  editor.words = "only copy";
+  const before = pageWrites;
+  matrixExits = 0;
+  closeResult = "quit";
+  try {
+    storageAvailable = false;
+    expect(handlers.get("tempo:edit")(event, editor.words, editor.editorVersion)).toContain("Could not save");
+    const preventDefault = mock(noop);
+    editor.emit("close", { preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    actions.quit();
+    await settle();
+    expect(promptText).toContain("could not be saved");
+    questions.shift()!(0);
+    await settle();
+    expect(editor.isVisible() && editor.words === "only copy").toBe(true);
+    expect(matrixExits).toBe(0);
+    editor.silent = true;
+    actions.quit();
+    await settle();
+    const start = performance.now();
+    questions.shift()!(1);
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    expect(matrixExits).toBe(1);
+    expect(performance.now() - start).toBeLessThan(5000);
+    expect(pageWrites).toBe(before);
+  } finally {
+    storageAvailable = true;
+    editor.silent = false;
+    editor.webContents.emit("responsive");
+    main.destroyed = false;
+    matrixExits = undefined;
+    closeResult = "keep";
+    handlers.get("tempo:edit")(event, "", editor.editorVersion);
+  }
+});
+
+const quitRoutes = [
+  ["tray", () => menu.find(item => item.label === "Quit")!.click()],
+  ["menu", () => actions.quit()],
+  ["keyboard", () => app.quit()],
+] as const;
+
+for (const note of ["never opened", "empty", "half typed", "saved draft", "failed save",
+  "failed then working", "sent", "erased", "closed", "frozen"]) {
+  for (const page of ["clean", "half typed", "question open", "closed", "frozen", "server stopped"]) {
+    for (const [route, quit] of quitRoutes) {
+      for (const leave of [false, true]) {
+        test(`Quit matrix / ${note} / ${page} / ${route} / ${leave ? "Leave" : "Stay"}`, async () => {
+          const main = windows[0]!;
+          const previous = windows.at(-1)!;
+          if (previous !== main && !previous.destroyed) {
+            previous.destroy();
+            previous.emit("closed");
+          }
+          const dirty = ["half typed", "question open", "closed", "server stopped"].includes(page);
+          main.words = "";
+          await pageAt("/journal", dirty);
+          main.show();
+          watch(main);
+          closeResult = "quit";
+          matrixExits = 0;
+          const failed = note === "failed save" || note === "failed then working";
+          const ask = failed || dirty || page === "frozen" || note === "frozen";
+          let editor: Win | undefined;
+          const oldOnline = online;
+          try {
+            if (note !== "never opened") {
+              actions.quickCapture();
+              await settle();
+              editor = windows.at(-1)!;
+              const event = { sender: editor.webContents, senderFrame: editor.webContents.mainFrame };
+              const local = handlers.get("tempo:local");
+              const edit = handlers.get("tempo:edit");
+              editor.editorVersion = local(event, "read", "").version;
+              editor.words = note === "empty" ? "" : "pending words";
+              storageAvailable = !(failed || note === "sent" || note === "erased");
+              const result = edit(event, editor.words, editor.editorVersion);
+              expect(result).toContain(storageAvailable ? "saved" : "Could not save");
+              if (note === "erased") {
+                editor.words = "";
+                edit(event, "", editor.editorVersion);
+              }
+              storageAvailable = note !== "failed save";
+              if (note === "sent") {
+                expect(local(event, "send", editor.words, editor.editorVersion).canStart).toBe(true);
+                await settle();
+              }
+              if (note === "saved draft" || note === "closed") {
+                expect(local(event, "read", "").text).toBe(editor.words);
+                editor.destroy();
+                editor.emit("closed");
+                if (note === "saved draft") {
+                  actions.quickCapture();
+                  await settle();
+                  editor = windows.at(-1)!;
+                  const reopened = { sender: editor.webContents, senderFrame: editor.webContents.mainFrame };
+                  editor.words = local(reopened, "read", "").text;
+                  expect(editor.words).toBe("pending words");
+                }
+              }
+              if (note === "frozen") {
+                editor.silent = true;
+                editor.webContents.emit("unresponsive");
+              }
+            }
+            if (page === "closed") main.emit("close", { preventDefault: noop });
+            if (page === "server stopped") {
+              online = false;
+              await ticks[0]!();
+              await settle();
+            }
+            if (page === "frozen") {
+              main.silent = true;
+              main.webContents.emit("unresponsive");
+            }
+            const writes = pageWrites;
+            const words = editor?.words;
+            if (page === "question open") {
+              app.emit("second-instance", {}, ["tempo://pages"]);
+              await settle();
+              expect(questions).toHaveLength(1);
+              desktop.front = undefined;
+            }
+            const start = performance.now();
+            quit();
+            await settle();
+            expect(questions).toHaveLength(ask ? 1 : 0);
+            if (ask) {
+              expect(lastPrompt?.visible).toBe(true);
+              expect(desktop.front === lastPrompt?.parent).toBe(true);
+              if (failed) expect(promptText).toContain("could not be saved");
+              questions.shift()!(leave ? 1 : 0);
+              await settle();
+            }
+            expect(matrixExits).toBe(!ask || leave ? 1 : 0);
+            if (leave && note === "failed then working" && editor) {
+              const event = { sender: editor.webContents, senderFrame: editor.webContents.mainFrame };
+              const current = handlers.get("tempo:local")(event, "read", "");
+              if (page === "server stopped") {
+                expect(current.text).toBe("");
+                const saved = JSON.parse(readFileSync(join(dir, "drafts"), "utf8"));
+                expect(saved.at(-1)).toMatchObject({ user: "", heldFor: "one", text: words, pending: false });
+              } else expect(current.text).toBe(words);
+            }
+            expect(performance.now() - start).toBeLessThan(5000);
+            expect(pageWrites).toBe(writes);
+            if (ask && !leave) {
+              if (dirty) expect(main.words).toBe("unfinished memory");
+              if (editor && note !== "closed") {
+                expect(editor.destroyed).toBe(false);
+                expect(editor.words).toBe(words);
+                expect(editor.isVisible() && editor.isAlwaysOnTop()).toBe(true);
+              }
+            }
+          } finally {
+            storageAvailable = true;
+            online = oldOnline;
+            main.silent = false;
+            main.webContents.emit("responsive");
+            editor?.webContents.emit("responsive");
+            if (editor) editor.silent = false;
+            questions.shift()?.(0);
+            main.destroyed = false;
+            await settle();
+            matrixExits = undefined;
+            main.show();
+            closeResult = "keep";
+          }
+        });
+      }
+    }
+  }
+}
+
 for (const [source, quit] of [
   ["tray", () => menu.find(item => item.label === "Quit")!.click()],
   ["menu", () => actions.quit()],
@@ -1053,7 +1320,7 @@ for (const [source, quit] of [
   }
 }
 
-test("Leave keeps the capture editor if the local retry also fails", async () => {
+test("Leave closes after warning that the local retry may fail", async () => {
   const { main } = await pageAt("/today");
   actions.quickCapture();
   await settle();
@@ -1071,7 +1338,8 @@ test("Leave keeps the capture editor if the local retry also fails", async () =>
     await settle();
     questions.shift()!(1);
     await settle();
-    expect(close).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(promptText).toContain("could not be saved");
     expect(desktop.front === capture && capture.isVisible() && capture.isAlwaysOnTop()).toBe(true);
     expect(capture.words).toBe("still here");
     expect(pageWrites).toBe(before);

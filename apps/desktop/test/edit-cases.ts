@@ -361,6 +361,41 @@ export function editCases(quit: (pending: boolean) => Promise<boolean>) {
       expect(await pending()).toBe(true);
       await store();
     });
+    const pageSheet = '<div class="page-sheet"><div class="page-paper"><div class="ProseMirror" contenteditable="true"><p>Old</p></div></div><details class="page-source"><textarea>Old</textarea></details></div>';
+    for (const [name, markup, markdown] of [
+      ["paragraphs", "<p>One</p><p>Two</p>", "One\n\nTwo\n"],
+      ["heading and list", "<h2>Plan</h2><ul><li><p>Read</p></li><li><p>Rest</p></li></ul>", "## Plan\n\n* Read\n* Rest\n"],
+      ["blank lines", "<p>One</p><p><br></p><p>Two</p>", "One\n\n\n\nTwo\n"],
+    ] as const) {
+      check(`formatted page saved with ${name}`, false, async ({ screen, page, store, pending }) => {
+        await screen("/page/one", pageSheet);
+        await page.locator("[contenteditable]").evaluate((node, html) => { node.innerHTML = html; }, markup);
+        await page.locator("textarea").evaluate((node, text) => { (node as HTMLTextAreaElement).value = text; }, markdown);
+        await store("page:one");
+        expect(await pending()).toBe(true);
+        await store();
+      });
+    }
+    for (const edit of ["line end", "inside blank", "trailing spaces", "new block", "refused save"]) {
+      check(`formatted page unsaved ${edit}`, true, async ({ screen, page, store, pending }) => {
+        await screen("/page/one", pageSheet);
+        await page.evaluate(() => {
+          document.querySelector("[contenteditable]")!.innerHTML = "<p>One</p><p>Two</p>";
+          document.querySelector("textarea")!.value = "One\n\nTwo";
+        });
+        await store("page:one");
+        expect(await pending()).toBe(true);
+        if (edit === "refused save") return;
+        await page.evaluate(action => {
+          const source = document.querySelector("textarea")!;
+          if (action === "line end") source.value += "\n";
+          if (action === "inside blank") source.value = "One\n\n\nTwo";
+          if (action === "trailing spaces") source.value += " ";
+          if (action === "new block") document.querySelector("[contenteditable]")!.append(document.createElement("p"));
+        }, edit);
+        await store();
+      });
+    }
     for (const [what, editor, body, ask] of [
       ["one final LF", "New", "New\n", false],
       ["one final CRLF", "New", "New\r\n", false],

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readStore, writeStore } from "../core/store";
-import { mkdtempSync, mkdirSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expectOnlyThisPersonCanRead } from "./private-file";
@@ -21,4 +21,53 @@ test("writing settings repairs profile file permissions", () => {
   chmodSync(path, 0o644);
   writeStore(dir, store);
   expectOnlyThisPersonCanRead(path);
+});
+
+test("reminder history survives restart and update, separates servers and people, and expires", async () => {
+  const { reminderHistory } = await import("../core/store");
+  const dir = mkdtempSync(join(tmpdir(), "tempo-notices-"));
+  const now = Date.now();
+  const first = reminderHistory(dir);
+  const server = "http://localhost:3171";
+  expect(first(server, "a", "one", now)).toBe(true);
+  expect(first(server, "a", "two", now)).toBe(true);
+  writeStore(dir, { ...readStore(dir), installVersion: "5.0.0" });
+  const after = reminderHistory(dir);
+  expect(after(server, "a", "one", now)).toBe(false);
+  expect(after(server, "b", "one", now)).toBe(true);
+  expect(after("http://localhost:3172", "a", "one", now)).toBe(true);
+  expect(after(server, "a", "one", now)).toBe(false);
+  expect(after(server, "a", "one", now + 60000)).toBe(true);
+  const later = reminderHistory(dir, () => now + 31 * 86400000);
+  expect(later(server, "a", "one", now)).toBe(true);
+});
+
+test("missing, broken and unwritable reminder history never prevents a notice", async () => {
+  const { reminderHistory } = await import("../core/store");
+  const dir = mkdtempSync(join(tmpdir(), "tempo-notices-"));
+  const path = join(dir, "reminders.json");
+  for (const bad of [undefined, "{", '[null,["invalid",0]]', '{}']) {
+    if (bad) writeFileSync(path, bad);
+    const record = reminderHistory(dir);
+    expect(record("server", "person", "first", 1)).toBe(true);
+    expect(record("server", "person", "first", 1)).toBe(false);
+    expectOnlyThisPersonCanRead(path);
+  }
+  const readOnly = reminderHistory(path);
+  expect(readOnly("server", "person", "second", 1)).toBe(true);
+  expect(readOnly("server", "person", "second", 1)).toBe(false);
+});
+
+test("reminder history keeps only recent hashes and timestamps", async () => {
+  const { reminderHistory } = await import("../core/store");
+  const dir = mkdtempSync(join(tmpdir(), "tempo-notices-"));
+  const path = join(dir, "reminders.json");
+  const recent = Date.now();
+  writeFileSync(path, JSON.stringify(Array.from({ length: 1024 }, (_, index) =>
+    [index.toString(16).padStart(64, "0"), recent])));
+  expect(reminderHistory(dir)("server", "person", "third", 2)).toBe(true);
+  const data = JSON.parse(readFileSync(path, "utf8"));
+  expect(data).toHaveLength(1024);
+  expect(data[0][0]).toBe("1".padStart(64, "0"));
+  expect(data.at(-1)).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), expect.any(Number)]);
 });
