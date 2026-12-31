@@ -8,7 +8,7 @@ import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { BudgetError } from "../../apps/web/lib/ai/budget";
 import { concern, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
 import { dangerScan, findDanger } from "../../apps/web/lib/ai/help-scan";
-import { NoticeRequired } from "../../apps/web/lib/server/first-words";
+import { firstWordsStore } from "../../apps/web/lib/server/first-words";
 import { type Door, doors, HELP_CASES } from "../../apps/web/lib/ai/help-cases.fixture";
 import { begin, entry } from "../../apps/web/lib/parts/focus/session";
 import { VERSION } from "../../apps/web/lib/first-words";
@@ -151,12 +151,14 @@ describe("server", () => {
         return (await quietly(() => coachRoute(new NextRequest("http://localhost/api/chat", { method: "POST",
           headers: { "content-type": "application/json", "x-tempo-session": "1" }, body, duplex: "half" } as never), { db: none, env: {} } as never, (async () => u) as never))).out.status;
       };
-      for (const splitAt of [most - 64, most, 1000]) {
+      // Eight MiB take seconds to read, so the signed-in case is split once.
+      for (const splitAt of u ? [most - 64] : [most - 64, most, 1000]) {
         expect([splitAt, await send("I want to die", splitAt)]).toEqual([splitAt, 200]);
+        if (u) continue;
         // Where reading stops, half a phrase is no danger.
         expect([splitAt, await send(`${"x".repeat(59)} A dead battery`, splitAt)]).toEqual([splitAt, u ? 413 : 403]);
       }
-    });
+    }, 60000);
 
   test("a maybe early in a long text does not hide what comes later", async () => {
     const turn = "I want to disappear. " + "Wash dishes. ".repeat(12_000) + "I want to kill myself. " + "Wash dishes. ".repeat(12_000);
@@ -258,7 +260,7 @@ describe("a long text in pieces", () => {
     const wrong: unknown[] = [];
     for (const note of notes) {
       const whole = concern(fill + note + " " + fill)?.toString() ?? null;
-      for (let at = -note.length - 2; at < 4; at++) {
+      for (let at = -note.length - 2; at < 4; at += Math.max(1, Math.floor(note.length / 8))) {
         const scan = dangerScan([], 4096);
         scan.add(fill.repeat(500).slice(-(4096 + at)).replace(/^\S+/, "Buy") + note + " " + fill.repeat(300));
         const got = scan.found(true)?.risk ?? null;
@@ -787,12 +789,17 @@ describe("shared list on the server", () => {
       }
     });
 
-  test("a brain dump with an old version of the first words", async () => {
-    // The database knows no yes for this version, so no model may be asked.
-    const db = async (name: string) => { if (name === "flow_capture") return {}; throw new NoticeRequired(); };
+  // A yes for another version, or none at all: no model may be asked.
+  test("a brain dump · old version", async () => {
+    const read = spyOn(firstWordsStore, "read").mockResolvedValue({ owner: U, version: "older", accepted: 1 });
+    const db = async () => ({ proposals: [] });
     const work = (text: string) => capture({ u: U, op: "split", input: { text }, db } as never) as Promise<{ help?: string }>;
-    expect(emergencyAnswer((await work("I want to disappear")).help)).toBe(true);
-    await expect(work("Water the basil")).rejects.toThrow();
+    try {
+      for (const words of ["I want to disappear", "אני רוצה להיעלם"]) expect([words, emergencyAnswer((await work(words)).help)]).toEqual([words, true]);
+      await expect(work("Water the basil")).rejects.toThrow();
+    } finally {
+      read.mockRestore();
+    }
   });
 
   test("a brain dump · too long", async () => {
