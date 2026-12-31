@@ -1453,3 +1453,64 @@ export const steps: AreaStep[] = [
 		},
 	},
 ];
+
+steps.push({
+	name: "edit history follows a saved page into Private",
+	async run({ rows, user, other, flow, button, page, api }) {
+		const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+			values(${user.id},'Silver maple','Winterleaf',1,1) returning id`;
+		await rows`update notes set title='Spring maple',body='Summerleaf' where id=${note.id}`;
+		const [version] = await rows`select id::text from edit_versions where item=${note.id} and kind='notes'`;
+		await flow("notes");
+		await page.getByText("Edit history", { exact: true }).click();
+		await expect(page.getByText("Winterleaf", { exact: true })).toBeVisible();
+
+		const open = async () => {
+			await flow("tracking");
+			await button("Private pages and log").click();
+		};
+		await open();
+		await page.getByText("Make a saved page or journal entry private").click();
+		await button("Show saved pages").click();
+		await button("Make private · Spring maple").click();
+		await expect(page.getByText("Moved to Private.")).toBeVisible();
+		await flow("notes");
+		const loaded = page.waitForResponse(r => r.url().endsWith("/api/flow/pages") && r.request().postDataJSON()?.op === "versions");
+		await page.getByText("Edit history", { exact: true }).click();
+		expect((await loaded).ok()).toBe(true);
+		const history = await api("pages", "versions");
+		expect(history.status).toBe(200);
+		expect(JSON.stringify(history.data)).not.toContain("Winterleaf");
+		await expect(page.getByText("Winterleaf", { exact: true })).toHaveCount(0);
+		expect((await api("pages", "restore_version", { id: version.id })).status).toBe(404);
+		const [second] = await rows`select flow_pages(${other.id},'restore_version',
+			jsonb_build_object('id',${version.id}::text),edit_history=>true) as result`;
+		expect(second.result.error).toBe("missing");
+		await rows.begin(async tx => {
+			await tx`select set_config('request.jwt.claim.sub',${user.id},true)`;
+			const [saved] = await tx`select my_things(${user.id},'read','Pages','{"personal":true,"offset":0}') as exported,
+				flow_pages(${user.id},'find','{"text":"Summerleaf"}') as found`;
+			expect(Array.isArray(saved.exported.rows)).toBe(true);
+			expect(saved.found.notes).toEqual([]);
+			expect(JSON.stringify(saved.exported)).not.toMatch(/Winterleaf|Summerleaf/);
+		});
+		const token = crypto.randomUUID().replaceAll("-", "").repeat(2);
+		await rows`insert into mcp_tokens(user_id,name,token_hash,prefix,created_at,updated_at)
+			values(${user.id},'Maple',${token},'tmcp_abc',1,1)`;
+		try {
+			const [agent] = await rows`select connect_mcp(${token},'notes_list','{}') as result`;
+			expect(Array.isArray(agent.result.notes)).toBe(true);
+			expect(JSON.stringify(agent.result.notes)).not.toMatch(/Silver maple|Spring maple/);
+		} finally {
+			await rows`delete from mcp_tokens where user_id=${user.id} and token_hash=${token}`;
+		}
+		await open();
+		await page.getByRole("button", { name: /· Spring maple$/ }).click();
+		await expect(page.getByLabel("My words")).toHaveValue("Summerleaf");
+		await button("Erase").click();
+		await button("Yes, erase").click();
+		await expect(page.getByText("Erased.", { exact: true })).toBeVisible();
+		expect(await rows`select id from private_pages.history where id=${note.id}`).toHaveLength(0);
+		expect(await rows`select id from edit_versions where item=${note.id}`).toHaveLength(0);
+	},
+});
