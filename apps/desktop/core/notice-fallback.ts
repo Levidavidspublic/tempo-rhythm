@@ -18,9 +18,15 @@ def signal(bus, sender, path, interface, name, params):
     native = params.unpack()[0]
     if native in live:
         if name == 'NotificationClosed':
-            report(live.pop(native), 'close')
+            i = live[native]
+            report(i, 'close')
+            def forget():
+                if live.get(native) == i:
+                    del live[native]
+                return False
+            GLib.timeout_add(1500, forget)
         elif name == 'ActionInvoked':
-            report(live[native], 'action')
+            report(live[native], 'click' if params.unpack()[1] == 'default' else 'action')
 
 def call(method, args, timeout):
     return bus.call_sync(service, path, service, method, args, None,
@@ -43,7 +49,7 @@ def handle(message):
     except GLib.Error:
         return report(i, 'refused')
     args = GLib.Variant('(susssasa{sv}i)', ('Tempo Flow', 0, '', options['title'],
-        GLib.markup_escape_text(options.get('body', '')), ['default', options['actions'][0]['text']], {}, -1))
+        GLib.markup_escape_text(options.get('body', '')), ['default', 'Open', '0', options['actions'][0]['text']], {}, -1))
     report(i, 'sending')
     try:
         native, = call('Notify', args, 40000).unpack()

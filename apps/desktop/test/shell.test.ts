@@ -915,6 +915,53 @@ async function pageAt(path: string, dirty = false) {
   return { main, origin };
 }
 
+test("old notice protocol opens only the confirmed person's task", async () => {
+  const { main, origin } = await pageAt("/today");
+  const n = notice();
+  const id = (n.options as {id: string}).id;
+  n.emit("close");
+  const click = async () => {
+    app.emit("second-instance", {}, [`tempo://notice/${id}`]);
+    await settle();
+    await settle();
+  };
+  await click();
+  expect(main.url).toBe(`${origin}/tasks#task-${firstId}`);
+  try {
+    person = "two";
+    main.webContents.emit("did-finish-load");
+    await settle();
+    await click();
+    expect(main.url).toBe(`${origin}/today`);
+  } finally {
+    person = "one";
+    main.webContents.emit("did-finish-load");
+    await settle();
+  }
+});
+
+test("second launch without link only focuses, even on a missing page with edits", async () => {
+  const { main } = await pageAt("/missing", true);
+  main.webContents.emit("did-navigate", {}, main.url, 404);
+  main.words = "unfinished memory";
+  handlers.get("tempo:dirty")({ sender: main.webContents, senderFrame: main.webContents.mainFrame });
+  desktop.front = undefined;
+  app.emit("second-instance", {}, ["Tempo"]);
+  await settle();
+  expect(desktop.front).toBe(main);
+  expect(questions).toHaveLength(0);
+  expect(loads).toEqual([]);
+  app.emit("second-instance", {}, [`tempo://tasks#task-${firstId}`]);
+  expect(questions).toHaveLength(1);
+  questions.shift()!(0);
+  await settle();
+  expect(main.words).toBe("unfinished memory");
+  app.emit("second-instance", {}, [`tempo://tasks#task-${firstId}`]);
+  questions.shift()!(1);
+  await settle();
+  expect(new URL(main.url).hash).toBe(`#task-${firstId}`);
+});
+
 for (const path of ["/today", "/pages", "/projects", "/settings", "/notifications", "/tasks", "/tasks?notice=1#task-old"]) {
   test(`click from ${path} loads a new Tasks document with the notice target`, async () => {
     const {main, origin} = await pageAt(path);
@@ -1755,4 +1802,22 @@ test("Linux worker and monitor stop on pipe loss even when blocked", async () =>
       await stopped;
     } finally { child.kill("SIGKILL"); }
   }
+});
+
+test("Linux default action delivered just after close still reaches its notice once", async () => {
+  const { linuxNotices } = await import("../core/notice-worker");
+  const { spawn } = await import("node:child_process");
+  const service = linuxNotices(() => spawn(process.execPath, ["-e", `
+    process.stdin.once("data", () => console.log("1 sending\\n1 show\\n1 close\\n1 click"));
+  `]));
+  try {
+    const n = service.create({ title: "Practice" }, noop);
+    let clicks = 0;
+    n.on("click", () => { clicks++; });
+    const closed = new Promise(resolve => n.once("close", resolve));
+    n.show();
+    await closed;
+    await settle();
+    expect(clicks).toBe(1);
+  } finally { service.stop(); }
 });

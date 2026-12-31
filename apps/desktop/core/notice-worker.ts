@@ -114,7 +114,13 @@ export function linuxNotices(start: () => ChildProcessWithoutNullStreams = launc
         else notice.emit(displayed ? "close" : sent ? "failed" : "refused");
       });
       notice.once("failed", done);
-      notice.once("close", done);
+      // Some daemons dismiss the banner before forwarding its default
+      // action. Keep the pipe route briefly, without treating close as click.
+      notice.once("close", () => {
+        clearTimeout(timer);
+        if (displayed) setTimeout(done, 1500).unref();
+        else done();
+      });
       function send(alternate: boolean) {
         try {
           const child = connect(alternate);

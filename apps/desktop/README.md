@@ -28,6 +28,12 @@ When installed, `dbus-send` checks the service before any message is sent and `d
 
 The desktop profile retains up to 1,024 hashed occurrences in `reminders.json`. Hashes distinguish the server, person, reminder and scheduled time. Timestamps preserve a pending retry across restart. A successful inbox check protects waiting entries beyond 30 days. At capacity the shell evicts the oldest entry no longer waiting first. If the file cannot be replaced, the running app remembers deliveries in memory and retries the write on a subsequent inbox check.
 
+### Opening a delivered reminder
+
+Windows uses the installed `tempo` protocol for both the banner and its button. A signed Mac build reads the launch response and restores click handlers from Notification Center. The shell keeps up to 1,024 native tags, task UUIDs and hashes of the account and server in `notice-routes.json`. It opens Today if the tag is unknown or the signed-in account cannot be matched. An old banner created before routing was added may have no usable address.
+
+Electron registers a default action on Linux when the service advertises actions. The Gio fallback supplies both the default action and a button. The app accepts an action that arrives just after dismissal, but dismissal alone never opens a task. On dunst, a mouse button bound only to `close_current` sends no action. Use a binding that invokes `do_action` to open the task. Standard Linux notification actions need the original D-Bus connection and cannot relaunch a stopped app.
+
 When a reminder is due, the web app can also call:
 
 ```js
@@ -151,6 +157,14 @@ node apps/desktop/walk.cjs
 ```
 
 Expect ad-hoc builds for Apple silicon and Intel, DMG and ZIP. Keep them local.
+
+**Shared manual practice server.** After the local web build and the Windows WSL setup if applicable, run this from the repository root on Linux, macOS or Windows.
+
+```sh
+node apps/desktop/walk.cjs --practice --two-minutes
+```
+
+Keep the server running while closing, reopening or updating the desktop app built for `http://localhost:3691`. Choose any of the eight fresh practice accounts displayed in the terminal. Request a code in the app and enter `mail 1` in the terminal for the first account, or substitute its number. Access expires after two minutes with this flag or twelve hours without it. The same sign-in can renew for 30 days. Enter `end 1` to revoke that person's sessions on the server and check that reopening requires sign-in. Enter `stop` to discard the temporary database. Starting again creates fresh people.
 
 **Walk on each machine.** Stop on a failed command or an unexpected site.
 The driver runs the compiled Electron app with a disposable profile against

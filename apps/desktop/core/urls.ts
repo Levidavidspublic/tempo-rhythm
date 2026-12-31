@@ -69,7 +69,8 @@ export function pathFromTempoLink(raw: string): string | null {
 	const path = url.pathname === "/" ? "" : url.pathname;
 	const joined = host ? `/${host}${path}` : path || "/";
 	if (joined.includes("..") || joined.includes("\\")) return null;
-	return `${joined}${url.search}`;
+	const task = joined === "/tasks" && /^#task-[a-f0-9-]{36}$/i.test(url.hash) ? url.hash : "";
+	return `${joined}${url.search}${task}`;
 }
 
 export function joinServerPath(server: URL, path: string): string {

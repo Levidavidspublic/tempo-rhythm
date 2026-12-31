@@ -7,13 +7,12 @@ const assert = require("node:assert/strict");
 const { createInterface } = require("node:readline");
 const { _electron, expect } = require("@playwright/test");
 const beta = "http://localhost:3691";
-fs.mkdirSync(path.join(__dirname, ".local-tests"), {recursive:true});
-const output = fs.mkdtempSync(path.join(__dirname, ".local-tests", "walk-"));
+
 
 // Reuse the web walk's database, synthetic mailbox and fake provider. Extract
 // only its fixture definitions, server startup and teardown into a scratch module.
-function fixture() {
-  const source = fs.readFileSync("scripts/tempo-walk.ts", "utf8").replaceAll("\r\n", "\n");
+function fixtureSource(short) {
+  const source = fs.readFileSync(path.resolve(__dirname, "../../scripts/tempo-walk.ts"), "utf8").replaceAll("\r\n", "\n");
   function section(start, end) {
     const a = source.indexOf(start), b = source.indexOf(end, a + 1);
     assert(a >= 0 && b > a, "Web fixture changed. Check its setup before running.");
@@ -26,12 +25,22 @@ function fixture() {
     "let server; import { VERSION } from '../apps/web/lib/first-words';",
     section("const children: Bun.Subprocess", 'stage = "browser"'),
     `const user = server.users.get("a");
-    await server.db\`insert into first_words(user_id,version) values (\${user.id},\${VERSION})\`;
+    for (const key of ["a", ...people]) {
+      const account = server.users.get(key);
+      await server.db\`insert into first_words(user_id,version) values (\${account.id},\${VERSION})\`;
+    }
     const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
-    send({email:user.email, certificate:await Bun.file(env.NODE_EXTRA_CA_CERTS).text()});
+    send({email:user.email, people: people.map(key => server.users.get(key).email), certificate:await Bun.file(env.NODE_EXTRA_CA_CERTS).text()});
     for await (const line of console) {
       if (line === "stop") break;
       if (line === "mail") send({code:server.inbox.get(user.email)});
+      if (line.startsWith("mail ") || line.startsWith("end ")) {
+        const [op, number] = line.split(" ");
+        const account = server.users.get(people[Number(number)-1]);
+        if (!account) send({error:"Choose a number from 1 to 8"});
+        else if (op === "mail") send({code:server.inbox.get(account.email)});
+        else { server.sessions.revoke(account.id); send({ended:true}); }
+      }
       if (line === "saved") {
         const rows = await server.db\`select id from notes where user_id=\${user.id} and body like '%Sketch the garden path%'\`;
         send({saved:rows.length});
@@ -42,6 +51,11 @@ function fixture() {
   ].join("\n").replaceAll('"./walk/', '"../../../scripts/walk/')
     .replaceAll('"../apps/', '"../../../apps/').replaceAll("'../apps/", "'../../../apps/")
     .replaceAll('"../packages/', '"../../../packages/');
+  return require("./practice.cjs").withPracticeSessions(code, short);
+}
+function fixture() {
+  fs.mkdirSync(path.join(__dirname, ".local-tests"), {recursive:true});
+  const code = fixtureSource(process.argv.includes("--two-minutes"));
   const temp = "apps/desktop/.local-tests/fixture-" + process.pid + ".ts";
   fs.writeFileSync(temp, code);
   const win = process.platform === "win32";
@@ -72,6 +86,7 @@ function fixture() {
 async function walk() {
   assert.equal(require("./dist/core/site.json"), beta, "Build for the local fixture first");
   const server = fixture();
+  const output = fs.mkdtempSync(path.join(__dirname, ".local-tests", "walk-"));
   let desktop, page;
   try {
     const { email, certificate } = await server.next();
@@ -179,7 +194,23 @@ async function walk() {
     console.log(output);
   }
 }
-walk().catch(error => {
+async function practice() {
+  const server = fixture();
+  try {
+    const { people } = await server.next();
+    console.log(beta);
+    people.forEach((email, i) => console.log(i + 1, email));
+    console.log("Use mail N for the local code, end N to revoke a login, or stop.");
+    for await (const line of createInterface({input: process.stdin})) {
+      if (line === "stop") break;
+      if (!/^(mail|end) [1-8]$/.test(line)) continue;
+      const reply = await server.next(line);
+      console.log(reply.ended ? "Signed out" : reply.code ?? "No pending code");
+    }
+  } finally { server.stop(); }
+}
+module.exports = { fixtureSource };
+if (require.main === module) (process.argv.includes("--practice") ? practice() : walk()).catch(error => {
   console.error(error.name, error.stack?.split("\n").filter(l => l.includes("walk.cjs")).join("\n"));
   process.exitCode = 1;
 });

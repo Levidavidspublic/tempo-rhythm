@@ -1,3 +1,4 @@
+import { Transpiler } from "bun";
 import { expect, mock, test } from "bun:test";
 import { mkdtempSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -506,4 +507,61 @@ test("an input in flight at renewal is recoverable only by the old editor's acco
   who = "second";
   await service.sync();
   expect(service.state().text).toBe("new account");
+});
+
+test("practice refresh after two minutes restores the same draft, revocation shows sign-in with no words", async () => {
+  const { practiceSessions, people } = require("../practice.cjs");
+  expect(new Set(people).size).toBeGreaterThanOrEqual(8);
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "practice-"));
+  let now = Date.now(), ended = false;
+  const accounts = practiceSessions(120, () => now);
+  const user = { id: "practice-one" };
+  let session = accounts.start(user);
+  const original = session;
+  const old = ses.fetch;
+  const restart = () => captureService(profile, () => server, () => {}, () => {}, () => { ended = true; });
+  try {
+    ses.fetch = async () => {
+      if (!accounts.get(session.accessToken)) {
+        const renewed = accounts.refresh({ refresh_token: session.refreshToken });
+        if (!renewed) return new Response(null, {status: 401});
+        session = renewed;
+      }
+      return Response.json({user: session.user});
+    };
+    const first = restart();
+    await first.sync();
+    expect(first.edit("practice draft")).toBe(true);
+    now += 121000;
+    expect(accounts.get(original.accessToken)).toBeUndefined();
+    const second = restart();
+    await second.sync();
+    expect(second.confirmedUser()).toBe(user.id);
+    expect(second.state().text).toBe("practice draft");
+    const concurrent = accounts.refresh({ refreshToken: original.refreshToken });
+    expect(accounts.get(concurrent.accessToken)).toBe(user.id);
+    accounts.revoke(user.id);
+    expect(accounts.refresh({ refresh_token: original.refreshToken })).toBeNull();
+    expect(accounts.get(concurrent.accessToken)).toBeUndefined();
+    const third = restart();
+    await third.sync();
+    expect(ended).toBe(true);
+    expect(third.confirmedUser()).toBeUndefined();
+    expect(third.state().text).toBe("");
+    expect(third.state().message).toContain("Sign in");
+  } finally { ses.fetch = old; }
+});
+
+test("the shared walk installs renewal before checking access and pairs the whole login", () => {
+  const { fixtureSource } = require("../walk.cjs");
+  const source = fixtureSource(true);
+  expect(source).toContain("const sessions = practiceSessions(120)");
+  expect(fixtureSource(false)).toContain("const sessions = practiceSessions(43200)");
+  expect(source).toContain("return json(sessions.start(user))");
+  expect(source).toContain("sessions.paired(token)");
+  expect(source).toContain("server.sessions.revoke(account.id)");
+  expect(source).toContain('url.pathname === "/api/auth/refresh"');
+  expect(source.indexOf("sessions.refresh(body)")).toBeLessThan(source.indexOf('if (!user) return json({ message: "signed out" }'));
+  expect(new Transpiler({ loader: "ts" }).transformSync(source)).toContain("sessions.refresh(body)");
 });

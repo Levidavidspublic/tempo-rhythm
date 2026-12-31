@@ -135,3 +135,27 @@ test("uncertain delivery keeps the remaining pause across restart and spends one
   second("server", "person", "one", 12);
   expect(open().has(key)).toBe(true);
 });
+
+test("Windows body and button and restored Mac notice share an account-bound address", async () => {
+  const { noticeRoutes, windowsToast, restoreMacNotices } = await import("../core/activation");
+  const { EventEmitter } = await import("node:events");
+  const dir = mkdtempSync(join(tmpdir(), "tempo-route-"));
+  const id = "1234567890abcdef";
+  const task = "4900b754-275a-44f7-b3e4-4a6fef3aee90";
+  noticeRoutes(dir).save(id, "server", "first", task);
+  const next = noticeRoutes(dir);
+  expect(next.task(id, "server", "first")).toBe(task);
+  expect(next.task(id, "server", "second")).toBeNull();
+  expect(next.task(id, "server", undefined)).toBeNull();
+  expect(next.task(id, "other", "first")).toBeNull();
+  expect(readFileSync(join(dir, "notice-routes.json"), "utf8")).not.toContain("first");
+  const xml = windowsToast(id, "Title", "A & <B>", "Open task");
+  expect(xml.match(/tempo:\/\/notice\/1234567890abcdef/g)).toHaveLength(2);
+  expect(xml.match(/activationType="protocol"/g)).toHaveLength(2);
+  expect(xml).toContain("A &amp; &lt;B&gt;");
+  const restored = Object.assign(new EventEmitter(), { id });
+  const clicks: string[] = [];
+  await restoreMacNotices(async () => [restored], key => clicks.push(key));
+  restored.emit("click");
+  expect(clicks).toEqual([id]);
+});

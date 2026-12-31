@@ -1,3 +1,4 @@
+import { noticeRoutes, restoreMacNotices, taskUuid, windowsToast } from "./activation";
 import type { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -43,8 +44,6 @@ export interface NoticeService {
   stop(): void;
 }
 
-const taskUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 let started = false;
 let tray: Tray;
 const local = (page: string) => `${LOCAL_SCHEME}://${page}/`;
@@ -86,6 +85,14 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   }
   let path = pathFromArgv(process.argv);
   let ready = false;
+  function activateNotice(id: string) {
+    path = `/notice/${id}`;
+    if (ready) openWindow();
+  }
+  if (platform.id === "mac") app.once("ready", (_, info) => {
+    if (typeof info?.identifier === "string" && info.actionIdentifier !== "com.apple.UNNotificationDismissActionIdentifier")
+      activateNotice(info.identifier);
+  });
   app.on("open-url", (event, url) => {
     event.preventDefault();
     const link = pathFromTempoLink(url);
@@ -95,7 +102,12 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     }
   });
   app.on("second-instance", (_, argv) => {
-    path = pathFromArgv(argv) ?? path;
+    const link = pathFromArgv(argv);
+    if (!link) {
+      if (ready) focusWindow();
+      return;
+    }
+    path = link;
     if (ready) openWindow();
   });
   if (platform.id === "win") app.setAppUserModelId("dev.tempoflow.desktop");
@@ -136,6 +148,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   let generation = 0;
   const ses = session.defaultSession;
   let prompted: string | undefined;
+  let launchConfirmed: (() => void) | undefined;
   const notes = captureService(
     dir,
     origin,
@@ -144,6 +157,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       capture = undefined;
     },
     () => {
+      if (notes.confirmedUser()) launchConfirmed?.();
       const state = notes.state();
       if (!capture && frontDialog) return;
       if (!capture && state.offer && state.offer !== prompted && !quitting) showCapture(true);
@@ -261,11 +275,23 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     }
     load(joinServerPath(new URL(server), "/sign-in"));
   }
+  const routes = noticeRoutes(dir);
+  function taskPath(task: string) {
+    const current = new URL(win.webContents.getURL() || "/", origin()!);
+    const query = current.pathname === "/tasks" && !current.search ? "?notice=1" : "";
+    return `/tasks${query}#task-${task}`;
+  }
   function home() {
     const server = origin();
     if (!server) {
       load(local("start"));
       return;
+    }
+    if (path?.startsWith("/notice/")) {
+      const task = routes.task(path.slice(8), server, notes.confirmedUser());
+      path = task ? taskPath(task) : "/today";
+    } else if (path?.startsWith("/tasks#task-") && taskUuid.test(path.slice(12))) {
+      path = taskPath(path.slice(12));
     }
     const url = joinServerPath(new URL(server), path ?? "/today");
     path = null;
@@ -424,10 +450,12 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     if ((path || notFound) && origin()) {
       const link = path ?? "/today";
       path = null;
+      const notice = link.startsWith("/notice/");
+      const version = accountVersion;
       void leavePage(() => {
-        path = link;
+        path = notice && version !== accountVersion ? "/today" : link;
         home();
-      });
+      }, notice ? "notice" : "link");
     }
   }
   function quickCapture() {
@@ -590,6 +618,8 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       try { prior.notice.close(); } catch { return false; }
       if (shown()) return false;
     }
+    const task = action === "Open task" && typeof targetId === "string" && taskUuid.test(targetId)
+      ? targetId : null;
     let notification: DesktopNotice;
     try {
       const options: Electron.NotificationConstructorOptions = {
@@ -598,6 +628,9 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
         body: body.slice(0, 500),
         actions: [{ type: "button", text: action === "Do now" ? "Do now" : "Open task" }],
       };
+      if (platform.id === "win") {
+        options.toastXml = windowsToast(options.id!, options.title!, options.body!, action === "Do now" ? "Do now" : "Open task");
+      }
       if (service) notification = service.create(options, available);
       else if (Notification.isSupported()) notification = new Notification(options);
       else { refused(); return false; }
@@ -702,20 +735,10 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       }
       notifications.set(key, attempt);
     });
-    const task = action === "Open task" && typeof targetId === "string" && taskUuid.test(targetId)
-      ? targetId : null;
     function followNotice() {
       const server = origin();
       if (!server) return;
-      const url = new URL("/today", server);
-      if (issuedTo === accountVersion && task) {
-        url.pathname = "/tasks";
-        // A fragment-only change does not mount Tasks again. Alternate
-        // the query when already there, even for consecutive notices.
-        const current = new URL(win.webContents.getURL() || "/", server);
-        if (current.pathname === "/tasks" && !current.search) url.search = "?notice=1";
-        url.hash = `task-${task}`;
-      }
+      const url = new URL(issuedTo === accountVersion && task ? taskPath(task) : "/today", server);
       // A page can veto this navigation. Never queue it for a retry.
       void navigate(url.href).catch(() => {});
     }
@@ -735,6 +758,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     notification.once("click", openFromNotice);
     notification.once("action", openFromNotice);
     try {
+      if (scoped && task) routes.save(key.slice(0, 16), server, person, task);
       notification.show();
       // The inbox awaits each offer. Yield until this attempt releases the
       // global slot, then check focus, account and cooldown again on the next.
@@ -1087,10 +1111,23 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   tray.on("click", openWindow);
   if (app.isPackaged) app.setAsDefaultProtocolClient("tempo");
   shortcut();
+  if (platform.id === "mac") {
+    void restoreMacNotices(() => Notification.getHistory(), activateNotice)
+      .then(held => app.once("will-quit", () => held.clear())).catch(() => {});
+  }
+  const coldNotice = path?.startsWith("/notice/");
+  if (coldNotice) {
+    // A pending capture can wait indefinitely for its receipt. Activation
+    // needs only the identity check that precedes delivery.
+    const confirmed = new Promise<void>(resolve => { launchConfirmed = resolve; });
+    await Promise.race([confirmed, notes.sync()]);
+    launchConfirmed = undefined;
+    if (quitting || win.isDestroyed()) return;
+  }
   ready = true;
   home();
   openWindow();
-  void notes.sync();
+  if (!coldNotice) void notes.sync();
   setInterval(() => void probe(), 4000).unref();
   update.schedule();
 }
