@@ -1296,6 +1296,8 @@ export const steps: AreaStep[] = [
 			await part(() => w.rows`update tasks set deleted_at = 1 where user_id = ${w.other.id} and title = ${own}`);
 			await part(() => w.rows`update tasks set deleted_at = 1 where user_id = ${w.user.id} and title in (${first}, ${later})`);
 			await part(() => w.rows`delete from messages where user_id = ${w.other.id} and created_at >= ${since}`);
+			// Every question leaves a turn that holds on to its conversation.
+			await part(() => w.rows`delete from chat_requests where user_id = ${w.other.id} and created_at >= ${since}`);
 			await part(() => w.rows`delete from conversations where user_id = ${w.other.id} and created_at >= ${since}`);
 			await part(async () => {
 				if (!w.page.url().includes("/sign-in")) await leave();
