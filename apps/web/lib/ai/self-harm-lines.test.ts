@@ -199,3 +199,38 @@ test("a dangerous and an ordinary text of 90,000 letters each stay under 200 ms"
   expect(selfHarm(dangerText)).toBe("clear");
   expect(performance.now() - t1).toBeLessThan(200);
 });
+
+function repeatTo(unit: string, letters: number) {
+  let text = "";
+  while (text.length < letters) text += unit;
+  return text.slice(0, letters);
+}
+
+function timeSelfHarm(text: string) {
+  const t0 = performance.now();
+  const got = selfHarm(text);
+  return { got, ms: performance.now() - t0 };
+}
+
+function expectLinear(shortMs: number, longMs: number) {
+  expect(longMs <= shortMs * 10 || longMs < 300).toBe(true);
+}
+
+test("long one-word lines stay linear at 40,000 and 250,000 letters", () => {
+  const cases: { unit: string; want: "maybe" | "clear" | null }[] = [
+    { unit: "want\nto\ndisappear\n", want: "maybe" },
+    { unit: "don't\nwant\nto\nwake\nup\n", want: "clear" },
+    { unit: "milk\neggs\nbread\nrice\n", want: null },
+  ];
+  for (const { unit, want } of cases) {
+    const short = repeatTo(unit, 40_000);
+    const long = repeatTo(unit, 250_000);
+    expect(short.length).toBe(40_000);
+    expect(long.length).toBe(250_000);
+    const a = timeSelfHarm(short);
+    const b = timeSelfHarm(long);
+    expect(a.got).toBe(want);
+    expect(b.got).toBe(want);
+    expectLinear(a.ms, b.ms);
+  }
+}, 60_000);
