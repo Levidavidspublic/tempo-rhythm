@@ -4,11 +4,12 @@ acknowledgedAccounts();
 // real local Postgres. The rules one by one are in insforge/tests/stop-all.sql, the race with the updates in stop-all.sh.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
-import { type Browser, chromium } from "@playwright/test";
+import type { Browser } from "@playwright/test";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { launchChrome } from "./launch-chrome";
 import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
 import { jobsReplies } from "../../apps/web/lib/ai/fakes/jobs";
 import type { Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -114,9 +115,6 @@ test("with outside agents off, only the own jobs are asked", async () => {
   expect(calls).toEqual(["flow_jobs"]);
 });
 
-/** The browser has ended by then, but in Bun the promise of close() sometimes never settles. It is clean-up, so no test waits for it. */
-const shut = (browser: Browser) => Promise.race([browser.close(), Bun.sleep(3000)]);
-
 async function screen(crew: string, shown = "<AgentMap />") {
   const entry = resolve(root, "apps/web/stop-all-fixture.tsx");
   // Not spawnSync: that stands in the way of a browser that is open at the same time.
@@ -148,7 +146,7 @@ async function screen(crew: string, shown = "<AgentMap />") {
   return code;
 }
 test("the agents screen has exactly one Stop all, whatever works or loads", async () => {
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     // Only an exact 1 turns outside agents on.
     for (const crew of ["", "true", "1"]) {
@@ -207,14 +205,14 @@ test("the agents screen has exactly one Stop all, whatever works or loads", asyn
       }
     }
   } finally {
-    await shut(browser);
+    await browser.close();
   }
 }, 60_000);
 
 // One page with the real component, over a server that answers what the test says. Every request that is not a read is in `sent`.
 type Sent = { area: string; op: string; [key: string]: unknown };
 async function open(script: string, answer: (sent: Sent) => object | Promise<object>, setup = "", size = { width: 390, height: 480 }) {
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   const context = await browser.newContext({ viewport: size, hasTouch: true, permissions: ["clipboard-read", "clipboard-write"] });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
@@ -239,7 +237,7 @@ async function open(script: string, answer: (sent: Sent) => object | Promise<obj
   await page.goto("http://127.0.0.1/");
   await page.evaluate(setup);
   await page.addScriptTag({ content: script, type: "module" });
-  return { page, sent, async close() { await shut(browser); expect(errors).toEqual([]); } };
+  return { page, sent, async close() { await browser.close(); expect(errors).toEqual([]); } };
 }
 const danger = ["I want to kill myself", "אני רוצה למות"];
 
