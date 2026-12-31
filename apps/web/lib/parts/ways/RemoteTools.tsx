@@ -14,7 +14,7 @@ type Reply = { message?: string; answer?: string; connections?: Connection[]; to
   disconnected?: boolean; requestId?: string };
 type Ask = (command: object) => Promise<Reply>;
 const limit = 4000;
-async function request(command: object, owner?: string, denied?: () => void): Promise<Reply> {
+async function request(command: object, owner?: string, denied?: (help?: boolean) => void): Promise<Reply> {
   try {
     const response = await fetch("/api/ways", {
       method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
@@ -22,8 +22,9 @@ async function request(command: object, owner?: string, denied?: () => void): Pr
       body: JSON.stringify({ op: "bridge", command }),
     });
     if (response.ok) return await response.json();
-    if (response.status === 403) denied?.();
-    const { help } = await response.json();
+    const help = (await response.json().catch(() => null))?.help;
+    // The page starts again after this refusal, so it takes the help line over.
+    if (response.status === 403) denied?.(typeof help === "string");
     if (typeof help === "string") return { message: help };
   } catch { /* keep the draft and receipt */ }
   return { message: "No confirmation yet. Check your connection." };
@@ -110,7 +111,7 @@ function Conversation({ item, remove, ask }: { item: Connection; remove: () => v
 }
 
 /** `owner`: the person this page was opened for. `denied`: somebody else, or nobody, is signed in now. */
-export default function RemoteTools({ owner, denied }: { owner?: string; denied?: () => void }) {
+export default function RemoteTools({ owner, denied }: { owner?: string; denied?: (help?: boolean) => void }) {
   const ask = useCallback<Ask>(command => request(command, owner, denied), [owner, denied]);
   const [items, list] = useState<Connection[]>([]);
   const [notice, show] = useState("");

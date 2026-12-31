@@ -1,7 +1,7 @@
 "use client";
 
 import { WritingArea } from "@/components/coach-crisis/WritingField";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { watchGone } from "@/lib/access/gone";
@@ -97,7 +97,10 @@ function setup(program: Program, url: string): [string[], string, string] {
 }
 class HelpRequired extends Error {}
 class QuestionChanged extends Error {}
-class Denied extends Error {}
+class Denied extends Error {
+  /** The refusal brought the help line along. */
+  help = false;
+}
 type Ask = (data: object) => ReturnType<typeof request>;
 async function request(data: object, owner?: string) {
   const res = await fetch("/api/agent-link/owner", {
@@ -108,7 +111,11 @@ async function request(data: object, owner?: string) {
   });
   if (res.status === 422) throw new HelpRequired();
   if (res.status === 409) throw new QuestionChanged("Check the latest question before replying.");
-  if (res.status === 403) throw new Denied("Sign in with an approved account.");
+  if (res.status === 403) {
+    const error = new Denied("Sign in with an approved account.");
+    error.help = typeof (await res.json().catch(() => null))?.help === "string";
+    throw error;
+  }
   if (!res.ok)
     throw new Error(
       res.status === 410
@@ -386,11 +393,16 @@ function savedOwner() {
 /** One page belongs to one person. For anybody else, and for nobody, it starts again from empty. */
 export default function ConnectAgent() {
   const [turn, start] = useState(0);
-  const restart = useCallback(() => start((n) => n + 1), []);
-  return <Agents key={turn} restart={restart} />;
+  // Help that came with a refusal outlives the restart that the same refusal causes.
+  const [help, show] = useState(false);
+  const restart = useCallback((helping?: boolean) => {
+    if (helping) show(true);
+    start((n) => n + 1);
+  }, []);
+  return <Agents key={turn} restart={restart} help={help && <Help close={() => show(false)} />} />;
 }
 
-function Agents({ restart }: { restart: () => void }) {
+function Agents({ restart, help }: { restart: (helping?: boolean) => void; help: ReactNode }) {
   // Whose page this is, from the last answer of the server. Every request names this person.
   const owner = useRef<string | undefined>(undefined);
   const [person, setPerson] = useState<string>();
@@ -411,14 +423,14 @@ function Agents({ restart }: { restart: () => void }) {
   const [onFirstPage, setOnFirstPage] = useState(true);
   const [next, setNext] = useState<string | null>(null);
   // Words stay in the tab after a session ended, for the same person. Nobody else gets to see them.
-  const denied = useCallback(() => {
-    if (owner.current) restart();
+  const denied = useCallback((helping?: boolean) => {
+    if (owner.current || helping) restart(helping);
   }, [restart]);
   const ask = useCallback<Ask>(async (data) => {
     try {
       return await request(data, owner.current);
     } catch (e) {
-      if (e instanceof Denied) denied();
+      if (e instanceof Denied) denied(e.help);
       throw e;
     }
   }, [denied]);
@@ -663,6 +675,7 @@ function Agents({ restart }: { restart: () => void }) {
       </details>
       <p>A2A · POST {origin}/api/agent-link/message:send</p>
       <p role="alert">{error}</p>
+      {help}
       <div hidden={!sure}>
         {Remote && person && <Remote owner={person} denied={denied} />}
         {links.map((link) => (

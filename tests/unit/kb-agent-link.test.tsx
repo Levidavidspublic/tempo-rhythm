@@ -212,13 +212,13 @@ type Command = { op: string; words?: string; requestId?: string; command?: Comma
 async function openWays(state: { who: string | null; down?: boolean }, letters: object[] = []) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const sent: Command[] = [];
-  const reply: { next?: (command: Command) => { status?: number; json: object } | undefined } = {};
+  const reply: { next?: (command: Command) => { status?: number; json: object } | undefined; refusal?: object } = {};
   await context.route("**/*", route => {
     const request = route.request();
     if (request.method() !== "POST") return route.fulfill({ contentType: "text/html", body: "<body></body>" });
     if (state.down) return route.abort();
     const meant = request.headers()["x-tempo-owner"];
-    if (!state.who || (meant && meant !== state.who)) return route.fulfill({ status: 403, json: {} });
+    if (!state.who || (meant && meant !== state.who)) return route.fulfill({ status: 403, json: (request.postDataJSON().op !== "list" && reply.refusal) || {} });
     const body = request.postDataJSON() as Command;
     const command = body.command ?? body;
     sent.push(command);
@@ -407,6 +407,29 @@ test("help from the server is shown, also when it comes with a refusal", async (
   await agent.locator(phones).waitFor();
   expect(await agent.innerText()).not.toContain("No confirmation yet");
   await close();
+});
+
+test("help stays when the same refusal ends the session on the page", async () => {
+  const help = "Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support.";
+  for (const [button, box] of [["Send task", "typed by one"], ["Ask agent", "asked by one"]] as const) {
+    const state: { who: string | null } = { who: "one" };
+    const { page, reply, close } = await openWays(state, oneLetters);
+    await fillFirst(page);
+    state.who = null;
+    reply.refusal = { help };
+    await page.getByRole("button", { name: button }).click();
+    await page.getByText("Sign in with an approved account.").waitFor();
+    await expectNothingOfOne(page);
+    // Another look at the server does not take it away. Close does.
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await Bun.sleep(300);
+    await page.locator('[role=alert] a[href="tel:101"]').first().waitFor();
+    expect(await page.locator('[role=alert] a[href="tel:1201"]').first().isVisible()).toBe(true);
+    expect(await kept(page)).toContain(box);
+    await page.getByRole("button", { name: "Close", exact: true }).first().click();
+    await page.locator('[role=alert] a[href="tel:101"]').first().waitFor({ state: "detached" });
+    await close();
+  }
 });
 
 test("a task goes out with its receipt, the same after a lost answer and a new one after an edit", async () => {
