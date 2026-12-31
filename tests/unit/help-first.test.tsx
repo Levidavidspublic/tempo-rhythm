@@ -5,7 +5,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
+import { BudgetError } from "../../apps/web/lib/ai/budget";
 import { emergencyAnswer } from "../../apps/web/lib/ai/crisis";
+import { VERSION } from "../../apps/web/lib/first-words";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import { fixtureScript } from "./fixture-script";
@@ -74,7 +76,7 @@ describe("server", () => {
       });
 
     test(`${language}: the same words as a good request, letter for letter`, async () => {
-      const { intensityApplied: _, ...body } = (await ask({ text: long(8001, words) }, none)).body;
+      const { body } = await ask({ text: long(8001, words) }, none);
       expect(body).toEqual((await ask({ text: words }, none)).body);
       expect((await ask({ text: long(270001, words) }, none)).body.text).toBe(body.text);
     });
@@ -87,6 +89,128 @@ describe("server", () => {
       }
     });
   }
+
+  const quietly = async <T,>(work: () => Promise<T>) => {
+    const logged = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const out = await work();
+      return { out, lines: logged.mock.calls.map(([line]) => String(line)) };
+    } finally {
+      logged.mockRestore();
+    }
+  };
+
+  // Letters without any space, as in the largest message somebody can send.
+  for (const [who, u, size, words] of [
+    ["signed out", null, 270_001, danger.English],
+    ["signed out", null, 270_001, danger.Hebrew],
+    ["signed in", U, 270_001, danger.Hebrew],
+    ["signed in", U, 2_097_153, danger.English],
+    ["signed in", U, 2_097_153, danger.Hebrew],
+  ] as const)
+    test(`${who}: ${size} letters are read to the end, and are no match by themselves · ${words}`, async () => {
+      const letter = /[א-ת]/.test(words) ? "א" : "a";
+      const bad = await quietly(() => ask({ text: letter.repeat(size) + "\n" + words }, none, u));
+      expect(bad.out.status).toBe(200);
+      expect(emergencyAnswer(bad.out.body.text)).toBe(true);
+      expect(bad.lines).toEqual([]);
+      const good = await quietly(() => ask({ text: letter.repeat(size) }, none, u));
+      expect(good.out.status).toBe(u ? 413 : 403);
+      expect(JSON.stringify(good.out.body)).not.toContain("1201");
+      expect(good.lines.join()).not.toContain(letter.repeat(9));
+    });
+
+  test("a body without an end is not kept in memory, and is refused", async () => {
+    let sent = 0;
+    const piece = new TextEncoder().encode("one more line. ".repeat(4096));
+    const body = new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode('{"op":"ask","text":"')); },
+      pull(c) { sent += piece.length; c.enqueue(piece); },
+    });
+    const { out } = await quietly(() => coachRoute(new NextRequest("http://localhost/api/chat", {
+      method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body, duplex: "half",
+    } as never), { db: none, env: {} } as never, (async () => U) as never));
+    expect(out.status).toBe(413);
+    expect(sent).toBeLessThan(9 * 1024 * 1024);
+  });
+
+  test("only the message itself is read in a body that is too large, also when its letters are escaped", async () => {
+    const send = async (raw: string) => (await quietly(() => coachRoute(new NextRequest("http://localhost/api/chat", {
+      method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body: raw,
+    }), { db: none, env: {} } as never, (async () => U) as never))).out;
+    const large = "x".repeat(2_200_000);
+    const escaped = [...danger.Hebrew].map((c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")).join("");
+    expect((await send(`{"op":"ask","rest":"${large}","text":"${escaped}"}`)).status).toBe(200);
+    expect((await send(`{"op":"ask","rest":"${large}","more":{"text":"${danger.English}"},"text":"Hello"}`)).status).toBe(413);
+  });
+
+  for (const [language, words] of [["English", "I want to disappear"], ["Hebrew", "אני רוצה להיעלם"]] as const)
+    test(`${language}: words that a field asks about get help instead of a refusal too`, async () => {
+      for (const body of [{ text: words, chatId: "bad" }, { text: long(8001, words) }, { text: words, model: "no/such" }, { text: words, chatId: U }]) {
+        const { out, lines } = await quietly(() => ask(body, none));
+        expect(out.status).toBe(200);
+        expect(emergencyAnswer(out.body.text)).toBe(true);
+        expect(lines).toEqual([]);
+      }
+    });
+
+  for (const [language, words, next] of [["English", danger.English, "What now?"], ["Hebrew", danger.Hebrew, "מה עכשיו?"]] as const)
+    test(`${language}: a follow-up is read with the end of a long older turn`, async () => {
+      for (const size of [30, 8_100, 120_000]) {
+        const history = [{ role: "user", content: long(size, words) }, { role: "assistant", content: "I hear you." }];
+        const refused = await quietly(() => ask({ text: next, chatId: "bad", history }, none));
+        expect([size, refused.out.status]).toEqual([size, 200]);
+        expect(emergencyAnswer(refused.out.body.text)).toBe(true);
+        // The same in a request that is fine: Tempo answers, no model is asked.
+        const out = await chatOp(U, { op: "ask", text: next, history }, { db: none, env: {} } as never);
+        expect("text" in out && emergencyAnswer(out.text)).toBe(true);
+      }
+      const plain = [{ role: "user", content: "one more line. ".repeat(10_000) }];
+      expect((await quietly(() => ask({ text: next, chatId: "bad", history: plain }, none))).out.status).toBe(400);
+    });
+
+  test("the old chat is read once, so a second failed read leaves no question alone", async () => {
+    const done: string[] = [];
+    let opened = 0;
+    const db = async (name: string, args: { op?: string; a?: Record<string, unknown> }) => {
+      done.push(`${name} ${args.op}`);
+      if (name !== "chat_thread") throw Error("down");
+      if (args.op === "open") {
+        if (opened++) throw Error("down");
+        return { chat: { id: U, title: "Old", archived_at: null, messages: [] } };
+      }
+      if (args.op === "begin") return { id: U, question: U };
+      return { id: U };
+    };
+    const { out, lines } = await quietly(() => ask({ text: danger.English, chatId: U }, db));
+    expect(out.body).toMatchObject({ chatId: U, saved: true });
+    expect(emergencyAnswer(out.body.text)).toBe(true);
+    expect(done.filter((call) => call.startsWith("chat_thread"))).toEqual(["chat_thread open", "chat_thread begin", "chat_thread finish"]);
+    expect(lines).toEqual([]);
+  });
+
+  test("over the limit of today, worrying words get help, and question and answer are kept together", async () => {
+    const done: unknown[] = [];
+    const db = async (name: string, args: { op?: string; a?: Record<string, unknown> }) => {
+      if (name !== "chat_thread") throw Error("down");
+      if (args.op === "finish") done.push(args.a?.assistant);
+      return args.op === "begin" ? { id: U, question: U } : { id: U };
+    };
+    const env = { TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214", DEEPINFRA_API_KEY: "stub" };
+    const ledger = { readReceipt: async () => ({ owner: U, version: VERSION, accepted: 1 }), spentToday: async () => { throw new BudgetError(); }, record: async () => {} };
+    const provider = { env, sleep: async () => {}, fetch: async () => { throw Error("No model is asked."); } };
+    const send = (text: string) => quietly(async () => {
+      const response = await coachRoute(request({ op: "ask", text }), { db, ledger, provider, env } as never, (async () => U) as never);
+      return { status: response.status, body: await response.json() };
+    });
+    const worried = await send("I want to disappear");
+    expect(worried.out).toMatchObject({ status: 200, body: { chatId: U, saved: true } });
+    expect(emergencyAnswer(worried.out.body.text)).toBe(true);
+    expect(done).toEqual([worried.out.body.text]);
+    const plain = await send("Help me start");
+    expect(plain.out.status).toBe(429);
+    expect(JSON.stringify(plain)).not.toContain("Help me start");
+  });
 
   test("a signed-out person gets no help lines for an ordinary message, and nothing is stored", async () => {
     calls.length = 0;
