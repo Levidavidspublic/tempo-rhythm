@@ -19,6 +19,9 @@ declare
   manager boolean;
   k uuid := (a->>'id')::uuid;
   result jsonb;
+  wrote integer;
+  waiting integer;
+  stamp bigint;
 begin
   select coalesce(g.role='admin',false) into manager
     from public.account_gate g join auth.users p on p.id=g.user_id
@@ -30,8 +33,18 @@ begin
     insert into public.part_feedback(id,user_id,report,consent)
       values(k,u,a-'id'-'consent',coalesce((a->>'consent')::boolean,false))
       on conflict do nothing;
+    get diagnostics wrote = row_count;
     if not exists(select from public.part_feedback where id=k and user_id=u
       and report=(a-'id'-'consent')) then return '{"error":"conflict"}'; end if;
+    if wrote > 0 then
+      stamp := trunc(extract(epoch from clock_timestamp()) * 1000)::bigint;
+      insert into public.notifications(user_id,title,body,kind,created_at,updated_at)
+        select g.user_id, 'A message is waiting', 'Open Tell us to read it.', 'system', stamp, stamp
+        from public.account_gate g join auth.users p on p.id=g.user_id
+        where g.role='admin' and g.approval_status='approved' and g.is_active is not false
+          and g.deleted_at is null and p.email_verified and not public.access_is_agent(g.user_id)
+          and g.user_id is distinct from u;
+    end if;
   elsif op='undo' then
     delete from public.part_feedback where id=k and user_id=u;
   elsif op='answer' and manager then
@@ -48,6 +61,10 @@ begin
     select coalesce(jsonb_agg(report || jsonb_build_object('id',id,'state',state,
       'answer',answer) order by created_at desc),'[]') into result
       from public.part_feedback where user_id=u or (op='inbox' and manager);
+    if manager then
+      select count(*) into waiting from public.part_feedback where state='new';
+      return jsonb_build_object('items',result,'manager',manager,'waiting',waiting);
+    end if;
     return jsonb_build_object('items',result,'manager',manager);
   else return '{"error":"forbidden"}';
   end if;

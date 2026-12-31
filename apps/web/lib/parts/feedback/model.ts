@@ -28,6 +28,7 @@ export type Transport = (
 ) => Promise<{
   items?: Item[];
   manager?: boolean;
+  waiting?: number;
   counts?: Record<string, number>;
   ok?: boolean;
   refused?: Waiting["refused"];
