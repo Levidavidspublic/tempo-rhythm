@@ -99,8 +99,9 @@ begin
     perform pg_temp.finish(team);
     perform pg_temp.ok(pg_temp.states(team)='running done done','the parts are ready');
     if i=2 then update public.harness_runs set status='paused',pause_reason='It did not work' where id=team; end if;
-    perform pg_temp.ok(public.flow_jobs(a,'stopAll','{}')->>'jobs'=case i when 1 then '2' else '1' end,'the team counts once');
-    perform pg_temp.ok((select status='stopped' and pause_reason like 'Both parts are finished%' from public.harness_runs where id=team),'it says what is missing');
+    perform pg_temp.ok(public.flow_jobs(a,'stopAll','{}')->>'jobs'=case i when 1 then '2' else '0' end,'the team counts once, and a paused one does nothing');
+    perform pg_temp.ok((select status||': '||pause_reason=case i when 1 then 'stopped: Both parts are finished and saved, but they are not one draft yet.'
+      else 'paused: It did not work' end from public.harness_runs where id=team),'it says what is missing');
     perform pg_temp.ok(pg_temp.act(b,'resume',team)->>'error'='missing','not for another person');
     perform pg_temp.ok(pg_temp.act(a,'resume',team,'{"version":1}')->>'error'='stale','not with an old page');
     perform pg_temp.ok(pg_temp.act(a,'resume',team,'{"version":"x"}')->>'error'='validation','not without a version');

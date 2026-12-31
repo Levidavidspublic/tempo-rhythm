@@ -27,15 +27,14 @@ begin
     update public.harness_runs set status='stopped',deferred=(status='waiting'),version=version+1,
         lease=null,lease_until=null,updated_at=stamp
       where user_id=u and parent is not null and status in ('waiting','running','paused');
-    -- A team is one job. A single job that is paused does nothing by itself and keeps its reason.
+    -- A team is one job. A job that is paused, also after a failed join, does nothing by itself and keeps its reason.
     update public.harness_runs r set status='stopped',deferred=(status='waiting'),version=version+1,
         lease=null,lease_until=null,updated_at=stamp,
         pause_reason=case when team_key is null or status='waiting' then pause_reason
           when exists(select from public.harness_runs c where c.user_id=u and c.parent=r.id and c.status<>'done')
             then 'This team is stopped, and there is no draft yet. What they finished is saved.'
           else 'Both parts are finished and saved, but they are not one draft yet.' end
-      where user_id=u and parent is null
-        and (status in ('waiting','running') or (team_key is not null and status='paused'));
+      where user_id=u and parent is null and status in ('waiting','running');
     get diagnostics n = row_count;
     return jsonb_build_object('stopped',true,'jobs',n);
   end if;

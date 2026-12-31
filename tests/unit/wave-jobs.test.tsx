@@ -19,7 +19,7 @@ test("stop all is one step for the owner it was given, and says what the databas
   });
   expect(calls).toEqual([["flow_jobs", { u: "owner", op: "stopAll", a: {} }]]);
   expect(out).toMatchObject({ stopped: true, jobs: 2 });
-  expect(String((out as { message?: string }).message)).toContain("Stopped 2 jobs. Under Jobs, each job has Resume");
+  expect(String((out as { message?: string }).message)).toContain("Stopped 2 jobs. Under Jobs, you can go on with each job.");
 });
 
 test("jobs sends its operations to its own SQL function, for the owner it was given", async () => {

@@ -17,7 +17,7 @@ export function stoppedWords({ jobs, outside, repeats, wake }: Stopped) {
   if (!all.length) return "Nothing was running or waiting, so nothing was stopped.";
   return [
     `Stopped ${all.join(", ").replace(/, ([^,]*)$/, " and $1")}.`,
-    jobs && "Under Jobs, each job has Resume, or Review plan if it had not started.",
+    jobs && "Under Jobs, you can go on with each job.",
     crew.length && "Outside jobs, repeats and the morning wake must be set up again.",
   ].filter(Boolean).join(" ");
 }

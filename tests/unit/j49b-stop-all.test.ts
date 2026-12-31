@@ -40,7 +40,7 @@ const ask = async (token: unknown, data: Record<string, unknown>, db: Rpc) => {
 
 test("the sentence says what was stopped, and only what was stopped", () => {
   const none = { jobs: 0, outside: 0, repeats: 0, wake: false };
-  const under = " Under Jobs, each job has Resume, or Review plan if it had not started.";
+  const under = " Under Jobs, you can go on with each job.";
   const again = " Outside jobs, repeats and the morning wake must be set up again.";
   expect(stoppedWords(none)).toBe("Nothing was running or waiting, so nothing was stopped.");
   expect(stoppedWords({ ...none, jobs: 1 })).toBe("Stopped 1 job." + under);
@@ -304,23 +304,25 @@ describe.skipIf(!pg)("on a real Postgres", () => {
     expect(await db`select 1 from public.harness_steps where run_id=${asks.id} and position=2 and result is not null`).toHaveLength(0);
   });
 
-  test("a team that was stopped while it joined goes on to its draft", async () => {
-    const id = await team();
-    await tick();
-    for (const { id: part, status } of await pair(id)) if (status === "paused") await change("resume", part, { step: 2 });
-    await tick();
-    while ((await pair(id)).some((x) => x.status === "running")) await tick();
-    expect((await row(id)).status).toBe("running");
-    expect((await act("stopAll")).jobs).toBe(1);
-    await tick();
-    expect((await row(id)).status).toBe("stopped");
-    expect(await db`select 1 from public.flow_proposals where from_id=${id}`).toHaveLength(0);
-    await change("resume", id);
-    await tick();
-    await tick();
-    expect((await row(id)).status).toBe("done");
-    expect(await db`select 1 from public.flow_proposals where from_id=${id} and status='pending'`).toHaveLength(1);
-  });
+  for (const failed of [false, true])
+    test(`a team that was stopped ${failed ? "after its join failed" : "while it joined"} goes on to its draft`, async () => {
+      const id = await team();
+      await tick();
+      for (const { id: part, status } of await pair(id)) if (status === "paused") await change("resume", part, { step: 2 });
+      await tick();
+      while ((await pair(id)).some((x) => x.status === "running")) await tick();
+      expect((await row(id)).status).toBe("running");
+      if (failed) await db`update public.harness_runs set status='paused',pause_reason='It did not work',version=version+1 where id=${id}`;
+      expect((await act("stopAll")).jobs).toBe(failed ? 0 : 1);
+      await tick();
+      expect((await row(id)).status).toBe(failed ? "paused" : "stopped");
+      expect(await db`select 1 from public.flow_proposals where from_id=${id}`).toHaveLength(0);
+      await change("resume", id);
+      await tick();
+      await tick();
+      expect((await row(id)).status).toBe("done");
+      expect(await db`select 1 from public.flow_proposals where from_id=${id} and status='pending'`).toHaveLength(1);
+    });
 
   test("a daily job starts once in a day, also from two tabs, and a correction starts nothing", async () => {
     const { id } = await agent("Fern");
