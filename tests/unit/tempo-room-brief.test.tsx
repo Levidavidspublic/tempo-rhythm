@@ -530,6 +530,8 @@ describe("purpose and open questions wait for a yes", () => {
     await saveUserBrief(U, ROOM, { purpose: "Mine" }, w.db);
     expect(await w.decide("approved", 0, { purpose: "Paint the gate", decisions: ["Buy seeds"] }, 1)).toMatchObject({ kept: true });
     expect(itemFromApproval(w.cards[0] as never)).toMatchObject({ revision: 2, brief: { purpose: "Paint the gate" } });
+    // Also while the clash lasts: the reason is the other card, not the brief.
+    expect(await w.decide("approved", 0, undefined, 1)).toEqual({ ok: false, error: "changed" });
     await saveUserBrief(U, ROOM, { purpose: null }, w.db);
     const before = w.brief();
     // The other view still shows "Plan the garden". It is refused as often as it asks, also without a number.
