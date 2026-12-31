@@ -7,7 +7,7 @@ import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
 import { letGo } from "@/lib/self/morning";
-import { discardTab, discardWork, dropOld, enter, enteredUnder, leftSince, signOutKey, signOutNote, signOutNotes } from "@/lib/self/discard";
+import { discardAll, discardTab, dropOld, enter, enteredUnder, leftSince, signOutKey, signOutNote, signOutNotes } from "@/lib/self/discard";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
 import { Button } from "@/components/ui/button";
 import { FirstWords } from "./FirstWords";
@@ -57,7 +57,7 @@ function channel() {
 
 function announceSignOut(id: string) {
   // First the drafts, so that a full storage has room for the note.
-  discardWork(id);
+  discardAll(id);
   // A suspended tab may miss the message. Keep only the account ID and time.
   try {
     localStorage.setItem(signOutKey(id), String(Date.now()));

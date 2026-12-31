@@ -3,7 +3,7 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { resolve } from "node:path";
 import { VERSION } from "../../apps/web/lib/first-words";
 import { practice } from "../../apps/web/lib/insforge/flow/practice";
-import { discardWork } from "../../apps/web/lib/self/discard";
+import { discardAll, discardWork } from "../../apps/web/lib/self/discard";
 import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
 
@@ -60,14 +60,14 @@ test("a confirmed sign-out clears every kind of draft of this person and nothing
   };
   // No note of the sign-out: a full storage may have refused it.
   const local = { ...draftsOf("moss"), ...others };
-  discardWork("moss", { localStorage: storage(local), sessionStorage: storage({}) });
+  discardAll("moss", { localStorage: storage(local), sessionStorage: storage({}) });
   expect(local).toEqual(others);
 });
 
 test("a draft that will not go, or a blocked tab storage, does not keep the others", () => {
   const local = draftsOf("sage");
   const stuck = "tempo:page:sage:page:1";
-  discardWork("sage", {
+  discardAll("sage", {
     localStorage: { ...storage(local), get length() { return Object.keys(local).length; },
       removeItem(key) { if (key === stuck) throw Error("stuck"); Reflect.deleteProperty(local, key); } },
     get sessionStorage(): Storage { throw Error("unavailable"); },

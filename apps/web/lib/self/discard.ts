@@ -87,12 +87,22 @@ export function discardTab(id: string, browser: Pick<Stores, "sessionStorage"> =
   }
 }
 
-/** Only for a confirmed, chosen sign-out, in the tab where it was chosen. It waits for no note. */
+/** The names of chats and what this tab keeps. Drafts on the device stay: whether the sign-out is confirmed is not known here. */
 export function discardWork(id: string, browser: Stores = window) {
   try {
-    removeAll(browser.localStorage, [`tempo:coach:live:${id}:name:`, ...draftsOf(id)]);
+    removeAll(browser.localStorage, [`tempo:coach:live:${id}:name:`]);
   } catch {
     // Tab storage can still be available.
   }
   discardTab(id, browser);
+}
+
+/** Only for a confirmed, chosen sign-out, in the tab where it was chosen. It waits for no note. */
+export function discardAll(id: string, browser: Stores = window) {
+  try {
+    removeAll(browser.localStorage, draftsOf(id));
+  } catch {
+    // Tab storage can still be available.
+  }
+  discardWork(id, browser);
 }
