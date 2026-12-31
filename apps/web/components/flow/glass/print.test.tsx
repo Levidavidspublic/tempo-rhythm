@@ -95,18 +95,19 @@ test("relative media URLs resolve beside the Next stylesheet on nested routes", 
   }
 });
 
-/** The real workspace on phones, at both text sizes and in both directions. Measured once for the two tests below. */
-async function measurePhones() {
+/** The real workspace with its real styles, open on a phone. `parts` are the switches that are on. */
+async function openPhone<T>(measure: (page: import("@playwright/test").Page) => Promise<T>, ...parts: string[]) {
+  const env = Object.fromEntries([["NODE_ENV", "production"], ...parts.map(part => ["NEXT_PUBLIC_TEMPO_PART_" + part, "1"])]);
   const web = join(import.meta.dir, "../../..");
   const out = mkdtempSync(join(tmpdir(), "large-text-"));
-  const { chromium } = await import("@playwright/test");
-  const browser = await chromium.launch();
+  let browser: Awaited<ReturnType<typeof import("@playwright/test")["chromium"]["launch"]>> | undefined;
   let server: ReturnType<typeof serve> | undefined;
   try {
     // The real workspace with its real styles, in the order the pages load them.
     const built = spawnSync([
       process.execPath, "build", join(import.meta.dir, "../review.fixture.tsx"),
-      "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}',
+      "--target", "browser", "--define", "process.env=" + JSON.stringify(env),
+      ...Object.entries(env).flatMap(([name, value]) => ["--define", `process.env.${name}=${JSON.stringify(value)}`]),
       "--loader", ".svg:file", "--outdir", out,
     ]);
     if (!built.success) throw Error(built.stderr.toString());
@@ -128,9 +129,22 @@ async function measurePhones() {
       const [body, type] = files[new URL(request.url).pathname] ?? [];
       return body ? new Response(body, { headers: { "Content-Type": type + "; charset=utf-8" } }) : new Response(null, { status: 404 });
     } });
+    // Start the browser after the build, which stops this process. A browser that is already connected can hang.
+    const { chromium } = await import("@playwright/test");
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
     await page.goto(server.url.href);
     await page.waitForFunction(() => window.reviewFixture);
+    return await measure(page);
+  } finally {
+    await browser?.close();
+    server?.stop(true);
+    rmSync(out, { recursive: true, force: true });
+  }
+}
+/** The bar and the calendar at both text sizes and in both directions. Measured once for the two tests below. */
+function measurePhones() {
+  return openPhone(async page => {
     await page.evaluate(() => window.reviewFixture.open("/calendar"));
     await page.locator(".cal[aria-busy=false] .cal-tools .primary").waitFor();
     const all = [];
@@ -165,11 +179,7 @@ async function measurePhones() {
       all.push({ label: [width, text, dir].join("/"), ...seen });
     }
     return all;
-  } finally {
-    await browser.close();
-    server?.stop(true);
-    rmSync(out, { recursive: true, force: true });
-  }
+  });
 }
 let measured: ReturnType<typeof measurePhones> | undefined;
 function phones() {
@@ -251,3 +261,27 @@ test("a simple mode still shows three rows and no top bar on a phone", async () 
     await browser.close();
   }
 });
+
+test("the Coach keeps Send and Help above the edge under the bars of the parts", async () => {
+  const seen = await openPhone(async page => {
+    await page.evaluate(() => window.reviewFixture.open("/coach"));
+    await page.locator(".mode-bar").waitFor();
+    await page.getByRole("button", { name: "Send", exact: true }).waitFor();
+    const all = [];
+    for (const mode of ["Standard", "Advanced", "Simple"]) {
+      await page.getByRole("button", { name: mode, exact: true }).click();
+      await page.locator(`.mode-bar[data-mode="${mode.toLowerCase()}"]`).waitFor();
+      all.push({ mode, ...await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const edge = Math.min(box("#flow-content").bottom, innerHeight) + 1;
+        return {
+          send: box("[aria-label=Send]").bottom <= edge,
+          help: box(".coach-row [aria-label='Help is available']").bottom <= edge,
+          messages: box(".coach-scroll").height >= 100,
+        };
+      }) });
+    }
+    return all;
+  }, "MODES", "WELCOME");
+  expect(seen).toEqual(["Standard", "Advanced", "Simple"].map(mode => ({ mode, send: true, help: true, messages: true })));
+}, 60000);
