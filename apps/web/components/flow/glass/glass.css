@@ -2167,7 +2167,7 @@ html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) .coach
 }
 
 /* A window that a part opens from the top bar keeps its own buttons, not the round ones of the bar. */
-html[data-look=glass] .tf[data-tempo-flow] .topbar dialog button {
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar dialog button {
   min-width:44px;
   padding:6px 12px;
   border-radius:20px;
