@@ -49,9 +49,9 @@ export function WhoAnswers() {
   const tab = ownFirst ? session : null;
   // Only public labels, provider and model selections go in the account's tab draft.
   // Passwords and endpoint URLs stay in the mounted form.
-  function remember(scope: string, fields?: Record<string, string>) {
+  function remember(scope: string, fields?: Record<string, string>, title = "") {
     if (!tab) return;
-    if (fields) tab.pages.set(scope, { title: "", body: "", inline: "", base: { title: "", body: "" }, fields });
+    if (fields || title) tab.pages.set(scope, { title, body: "", inline: "", base: { title: "", body: "" }, fields });
     else tab.pages.delete(scope);
     tab.flush();
   }
@@ -181,9 +181,10 @@ export function WhoAnswers() {
               items={options(name)} aria-describedby={ownFirst ? "provider-note" : undefined}
               onChange={e => chooseProvider(e.target.value)} />
             {ownFirst && <p id="provider-note">Choose your provider or select Tempo for built-in answers.</p>}
-            {!tempo && matching.length > 0 && <Select label="Key" disabled={busy} value={keyId || "new"}
+            {!tempo && matching.length > 0 && <Select label="Key" aria-describedby={ownFirst ? "key-note" : undefined} disabled={busy} value={keyId || "new"}
               items={Object.fromEntries([...matching.map(k => [k.id, k.label + " · …" + k.hint]), ["new", "Add another key"]])}
               onChange={e => chooseProvider(provider, e.target.value === "new" ? "" : e.target.value)} />}
+            {ownFirst && !tempo && matching.length > 0 && <p id="key-note">Choose a saved key or add another one for this job.</p>}
             {!tempo && !key && !mock && <form className="who-editor" key={formId} ref={restore}
               onInput={event => { draft().fields = new FormData(event.currentTarget); }}
               onSubmit={event => {
@@ -205,17 +206,14 @@ export function WhoAnswers() {
                   return "Key saved. Choose a model and save this job.";
                 });
             }}>
-              <Field label="Name" name="label" onChange={event => {
-                if (!tab) return;
-                const scope = "settings:label:" + formId;
-                const title = event.target.value;
-                if (title) tab.pages.set(scope, { title, body: "", inline: "", base: { title: "", body: "" } });
-                else tab.pages.delete(scope);
-                tab.flush();
+              <Field label="Name" aria-describedby={ownFirst ? "label-note" : undefined} name="label" onChange={event => {
+                remember("settings:label:" + formId, undefined, event.target.value);
               }} placeholder="Work" maxLength={80} required pattern={".*\\S.*"} disabled={busy} />
-              {custom && <Field label="OpenAI-compatible address" type="url" pattern="https://.+" name="address" placeholder="https://example.org/v1" required disabled={busy} />}
-              <Field label="API key" type="password" name="key" autoComplete="new-password" minLength={5} required disabled={busy} />
-              <p>Tempo encrypts your key and shows only the last four characters.</p>
+              {ownFirst && <p id="label-note">Give this key a name you’ll recognise later.</p>}
+              {custom && <Field label="OpenAI-compatible address" aria-describedby={ownFirst ? "address-note" : undefined} type="url" pattern="https://.+" name="address" placeholder="https://example.org/v1" required disabled={busy} />}
+              {ownFirst && custom && <p id="address-note">Enter the HTTPS address your provider gives you for model requests.</p>}
+              <Field label="API key" aria-describedby={ownFirst ? "secret-note" : undefined} type="password" name="key" autoComplete="new-password" minLength={5} required disabled={busy} />
+              <p id={ownFirst ? "secret-note" : undefined}>Tempo encrypts your key and shows only the last four characters.</p>
               <Button type="submit" disabled={busy}>{custom ? "Save key and load models" : "Save key"}</Button>
             </form>}
             {custom && key && <div className="line">
@@ -223,7 +221,7 @@ export function WhoAnswers() {
               <Button disabled={busy} onClick={() => refresh(key.id, key.version)}>Refresh models</Button>
               {!fresh.includes(key.id) && <span>Refresh to check today’s models.</span>}
             </div>}
-            {(tempo || key || mock) && models.length > 0 && <Select label="Model" disabled={busy} value={selected}
+            {(tempo || key || mock) && models.length > 0 && <Select label="Model" aria-describedby={ownFirst ? "model-note" : undefined} disabled={busy} value={selected}
               items={Object.fromEntries([...(!valid ? [[selected, selected + " · unavailable"]] : []),
                 ...models.map(id => [id, tempo ? id === "quick" ? "Quick" : "Deep" : id])])}
               onChange={e => {
@@ -231,6 +229,7 @@ export function WhoAnswers() {
                 remember("settings:choice:" + name, { provider, model: e.target.value, keyId });
                 say("");
               }} />}
+            {ownFirst && (tempo || key || mock) && models.length > 0 && <p id="model-note">Choose the model you want to use for this job.</p>}
             {!mock && (tempo || key) && <div className="line">
               <Button className="primary" disabled={busy || !valid} onClick={() => run(async () => {
                 const out = await callKeys("choose", { job, provider, model: selected, ...ref });
@@ -240,7 +239,7 @@ export function WhoAnswers() {
                 return jobs[name] + " now uses " + answerName(provider, selected) + ".";
               })}>Save choice</Button>
               {key && <>
-                <Button disabled={busy || !valid} onClick={() => run(async () => {
+                <Button aria-description={ownFirst ? "A test sends a short request that your provider may charge for." : undefined} disabled={busy || !valid} onClick={() => run(async () => {
                   const out = await callKeys("test", { ...ref, job, model: selected });
                   return out.ok ? "Your key works with " + selected + "." : why(out.reason ?? out.code, selected);
                 })}>Test key</Button>

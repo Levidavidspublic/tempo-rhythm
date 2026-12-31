@@ -28,6 +28,7 @@ const Play = process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1" ? lazy(async () => 
     const [attempt, retry] = useState(0);
     useEffect(() => {
       let current = true;
+      if (attempt) fail("");
       void request({ op: "read" }, uid).then(snapshot => {
         if (!current) return;
         set(snapshot);
@@ -67,7 +68,7 @@ const Play = process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1" ? lazy(async () => 
     return <fieldset disabled={busy} aria-busy={busy}>
       {error && <p role="alert">{error} <Button onClick={() => {
         if (pending) write(pending);
-        else { fail(""); retry(n => n + 1); }
+        else retry(n => n + 1);
       }}>Try again</Button></p>}
       {book ? <>
         <label><input type="checkbox" checked={book.settings.on}

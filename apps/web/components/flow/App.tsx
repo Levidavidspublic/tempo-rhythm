@@ -679,11 +679,12 @@ function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, K
       {hasSettingsParts && (personal || screen === "integrations" || screen === "aiKeys") && <style>{`
         .tf[data-tempo-flow] [data-preferences] { display:grid; gap:1rem; min-inline-size:0; overflow-wrap:anywhere; }
         .tf[data-tempo-flow] [data-preferences]:empty { display:none; }
+        .tf[data-tempo-flow] [data-preferences] main { display:block; height:auto; }
         .tf[data-tempo-flow] :is([data-preferences],.who) :is(button,a,summary,select,label,input:not([type=checkbox])) {
           min-block-size:44px; min-inline-size:44px; max-inline-size:100%; white-space:normal;
         }
         .tf[data-tempo-flow] [data-preferences] :is(a,label) { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
-        .tf[data-tempo-flow] :is([data-preferences],.who) :focus-visible { outline:3px solid var(--tp-accent); outline-offset:2px; }
+        .tf[data-tempo-flow] :is([data-preferences],.who) :focus-visible { outline:3px solid var(--tp-accent, currentColor); outline-offset:2px; }
       `}</style>}
       <AnswerFeedback key={path} />
       {Feedback && !mock && <Suspense fallback={null}><Feedback key={uid} uid={uid} page={screen} requested={feedbackRequested && !dialog} onOpen={() => requestFeedback(false)} /></Suspense>}
