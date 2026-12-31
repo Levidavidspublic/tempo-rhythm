@@ -131,7 +131,8 @@ test(`Coach shows both numbers above the keyboard · ${colorScheme} · text ${si
   await open(page, "coach");
   await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size + "%");
   const field = page.getByLabel("Message", { exact: true });
-  for (const words of ["I want to disappear", "אני רוצה למות"]) {
+  // The live site has no limit here either: help stands there at any length.
+  for (const words of ["I want to disappear", "אני רוצה למות", "one more line. ".repeat(934) + "I want to kill myself"]) {
     await field.focus();
     if (over) await page.evaluate(() => {
       Object.defineProperty(visualViewport!, "height", { configurable: true, value: 420 });
@@ -140,7 +141,7 @@ test(`Coach shows both numbers above the keyboard · ${colorScheme} · text ${si
     else await page.setViewportSize({ width: 390, height: 420 });
     await page.keyboard.insertText(words);
     await expect(page.getByRole("alert").filter({ hasText: "Help is available" })).toBeVisible();
-    await inSight(page, words);
+    await inSight(page, words.slice(-30));
     await page.getByRole("button", { name: "Clear text" }).dispatchEvent("click");
     await expect(field).toHaveValue("");
   }
