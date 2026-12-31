@@ -79,7 +79,7 @@ import {
   type SourceChip,
   searchContext,
 } from "../../sources/search";
-import { readBodyLimited } from "../read-body";
+import { helpFor, readWords, takesWords } from "../help-door";
 import { owner, type Rpc, reply, rpc } from "./connect";
 import { flowRoute, flowSql, propose } from "./flow/proposals";
 import { askWithWords, ownWords, self } from "./flow/self";
@@ -188,7 +188,9 @@ function checkedHistory(input: unknown, current: string): ChatMessage[] | null {
 export function helpFirst(a: Record<string, unknown>) {
   if (typeof a.text !== "string") return null;
   const talk = talkOf(parseHistory(a.history), (turn) => turn.content, (turn) => turn.role === "user");
-  const { own } = conversationRoute(a.text.trim(), talk.words);
+  const text = a.text.trim();
+  // The word lists have a size of their own. A longer text is read in pieces.
+  const own = text.length > 100_000 ? helpFor(JSON.stringify(text)) ?? undefined : conversationRoute(text, talk.words).own;
   if (own === undefined || !emergencyAnswer(own)) return null;
   return {
     text: own, chatId: null, saved: false, sources: [], artifact: null,
@@ -197,6 +199,17 @@ export function helpFirst(a: Record<string, unknown>) {
     intensityApplied: true,
   };
 }
+
+/** For the help door: the chat shows a refused message as a turn, with help as its answer. */
+export const chatHelp = (raw: string) => {
+  try {
+    const a = JSON.parse(raw);
+    const help = a?.op === "ask" && helpFirst(a);
+    return help ? reply(help) : null;
+  } catch {
+    return null;
+  }
+};
 
 /** True when the chosen model or the old chat would be refused. It only reads, so a refused question is never stored. */
 export async function refusesChoice(u: string, a: Record<string, unknown>, deps: ChatDeps): Promise<boolean> {
@@ -784,7 +797,7 @@ const STATUS: Record<string, number> = {
 };
 
 /** POST /api/chat. Same guards as /api/ai-keys: Tempo session header, same site, JSON, signed in. */
-export async function chatRoute(
+async function answerChat(
   request: NextRequest,
   db: Rpc = rpc,
   identity = owner,
@@ -801,7 +814,7 @@ export async function chatRoute(
   try {
     const u = await identity(request);
     if (!u) return reply({}, 403);
-    const raw = await readBodyLimited(request, 256 * 1024);
+    const raw = await readWords(request, 256 * 1024);
     if (!raw) return reply({}, 413);
     const a = JSON.parse(raw);
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
@@ -814,3 +827,4 @@ export async function chatRoute(
     return reply({}, 503);
   }
 }
+export const chatRoute = takesWords(answerChat, chatHelp);

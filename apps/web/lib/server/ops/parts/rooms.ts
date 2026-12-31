@@ -5,7 +5,7 @@ import { isAgent, readBetaIdentity } from "../../../access/session";
 import { betaAccess } from "../../../insforge/beta-admission";
 import { type Book, example, RoomNotice } from "../../../parts/rooms/policy";
 import { session, type Store } from "../../../parts/rooms/session";
-import { readBodyLimited } from "../../read-body";
+import { readWords, takesWords } from "../../help-door";
 import { reply, rpc } from "../connect";
 import { liveJobs, needsYouList } from "../rooms";
 
@@ -43,7 +43,7 @@ async function accounts(u: string): Promise<Book | null> {
 }
 const store: Store = async (u, expected, next_body) =>
   (await rpc("life_rooms_state", { u, expected, next_body })) as Awaited<ReturnType<Store>>;
-export async function rooms(request: NextRequest) {
+async function answerRooms(request: NextRequest) {
   const h = request.headers;
   if (
     h.get("x-tempo-session") !== "1" ||
@@ -57,7 +57,7 @@ export async function rooms(request: NextRequest) {
     if (!identity || isAgent(identity) || betaAccess(identity) !== "approved")
       return reply({}, 403);
     const u = identity.user.id;
-    const raw = await readBodyLimited(request, 32000);
+    const raw = await readWords(request, 32000);
     if (!raw) return reply({}, 413);
     const c = JSON.parse(raw);
     if (
@@ -125,3 +125,4 @@ export async function rooms(request: NextRequest) {
     return reply({}, 503);
   }
 }
+export const rooms = takesWords(answerRooms);

@@ -1,10 +1,10 @@
 import type { NextRequest } from "next/server";
 import { concern } from "../../../ai/crisis";
 import { phrases, requestData } from "../../../parts/roadmap/model";
-import { readBodyLimited } from "../../read-body";
+import { readWords, takesWords } from "../../help-door";
 import { owner, reply, rpc } from "../connect";
 
-export async function roadmap(request: NextRequest, identify = owner, db = rpc) {
+async function answerRoadmap(request: NextRequest, identify = owner, db = rpc) {
   if (process.env.NEXT_PUBLIC_TEMPO_PART_ROADMAP !== "1")
     return new Response(null, { status: 404 });
   if (
@@ -16,7 +16,7 @@ export async function roadmap(request: NextRequest, identify = owner, db = rpc) 
   try {
     const u = await identify(request);
     if (!u) return reply({}, 403);
-    const raw = await readBodyLimited(request, 131072);
+    const raw = await readWords(request, 131072);
     if (raw === null) return reply({}, 413);
     const parsed = requestData.safeParse(JSON.parse(raw));
     if (!parsed.success) return reply({}, 400);
@@ -35,3 +35,4 @@ export async function roadmap(request: NextRequest, identify = owner, db = rpc) 
     return reply({}, error instanceof SyntaxError ? 400 : 503);
   }
 }
+export const roadmap = takesWords(answerRoadmap);

@@ -27,7 +27,7 @@ import { practiceProvider } from "../../ai/fakes/keys";
 import { isFakeMode } from "../../ai/provider";
 import { validId } from "../../insforge/flow/contract";
 import type { Resolver } from "../../sources/fetch-link";
-import { readBodyLimited } from "../read-body";
+import { readWords, takesWords } from "../help-door";
 import { owner, type Rpc, reply, rpc } from "./connect";
 
 export type AiKeyView = {
@@ -302,7 +302,7 @@ function refused(code = "unclear") {
 const STATUS: Record<string, number> = { missing: 404, stale: 409, changed: 409 };
 
 /** POST /api/ai-keys. Same guards as /api/connect: Tempo session header, same site, JSON, signed in. */
-export async function aiKeysRoute(request: NextRequest, db: Rpc = rpc, identity = owner) {
+async function answerKeys(request: NextRequest, db: Rpc = rpc, identity = owner) {
   if (
     request.headers.get("x-tempo-session") !== "1" ||
     request.headers.get("sec-fetch-site") === "cross-site" ||
@@ -312,7 +312,7 @@ export async function aiKeysRoute(request: NextRequest, db: Rpc = rpc, identity 
   try {
     const u = await identity(request);
     if (!u) return reply({}, 403);
-    const raw = await readBodyLimited(request, 16 * 1024);
+    const raw = await readWords(request, 16 * 1024);
     if (!raw) return reply({}, 413);
     const a = JSON.parse(raw);
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
@@ -322,3 +322,4 @@ export async function aiKeysRoute(request: NextRequest, db: Rpc = rpc, identity 
     return reply({}, 503);
   }
 }
+export const aiKeysRoute = takesWords(answerKeys);

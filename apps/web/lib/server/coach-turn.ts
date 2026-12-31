@@ -5,13 +5,11 @@ import { conversationRoute } from "../ai/crisis";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
-import { chatOp, chatRoute, helpFirst, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
+import { chatOp, chatRoute, chatHelp, helpFirst, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
-import { readBodyLimited } from "./read-body";
+import { heard, readWords, takesWords } from "./help-door";
 
 const MAX_BODY = 256 * 1024;
-/** A larger message is refused, but still read for words of danger up to here. */
-const MAX_READ = 2 * 1024 * 1024;
 
 const reasons = ["timeout", "rate_limited", "auth", "bad_request", "bad_response", "no_provider", "unavailable"] as const;
 
@@ -106,7 +104,7 @@ function interruptible(provider: ProviderDeps, stop: AbortSignal, asked: string,
   };
 }
 
-export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadlineMs?: number } = { db: rpc, env: process.env }, identity = owner) {
+async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?: number } = { db: rpc, env: process.env }, identity = owner) {
   if (new URL(request.url).searchParams.get("area") === "self") return chatRoute(request, deps.db, identity, deps);
   const started = Date.now();
   let model = "unselected";
@@ -120,12 +118,12 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
     !request.headers.get("content-type")?.startsWith("application/json"))
     return fail(403, "access", "request", "Reload this page before sending.");
   const u = await identity(request).catch(() => null);
-  // Without a session only a body of the usual size is read, and only for words of danger.
-  const raw = await readBodyLimited(request, u ? MAX_READ : MAX_BODY).catch(() => null);
+  // The door behind this function puts help before every refusal. Here it also keeps a refusal out of the log.
+  const raw = await readWords(request, MAX_BODY, !!u);
   let a: Input = {};
   let readable = false;
   try {
-    const body = JSON.parse(raw ?? "");
+    const body = JSON.parse(raw ?? heard(request) ?? "");
     if (body && typeof body === "object" && !Array.isArray(body)) {
       a = body;
       readable = true;
@@ -139,7 +137,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   const refuse = (status: number, place: string, code: string, error: string) =>
     help ? reply(help) : fail(status, place, code, error);
   if (!u) return refuse(403, "access", "session", "Sign in again to send your message.");
-  if (!raw || Buffer.byteLength(raw) > MAX_BODY || Number(request.headers.get("content-length")) > MAX_BODY)
+  if (!raw)
     return refuse(413, "input", "bad_input", "Send a shorter message.");
   if (!readable) return fail(400, "input", "bad_input", "Reload this page and send again.");
   if (a.op !== "ask") {
@@ -295,3 +293,4 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   }), { headers: { "content-type": "application/x-ndjson", "cache-control": "private, no-store, no-transform",
     "x-accel-buffering": "no" } });
 }
+export const coachRoute = takesWords(answerCoach, chatHelp);

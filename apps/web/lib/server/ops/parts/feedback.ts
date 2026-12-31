@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { concern } from "../../../ai/crisis";
 import { states } from "../../../parts/feedback/model";
-import { readBodyLimited } from "../../read-body";
+import { readWords, takesWords } from "../../help-door";
 import { owner, reply, rpc } from "../connect";
 
 const id = z.string().uuid();
@@ -46,7 +46,7 @@ const body = z.discriminatedUnion("op", [
   }),
 ]);
 
-export async function feedback(request: NextRequest, identify = owner, db = rpc) {
+async function answerFeedback(request: NextRequest, identify = owner, db = rpc) {
   if (process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK !== "1")
     return new Response(null, { status: 404 });
   if (
@@ -58,7 +58,7 @@ export async function feedback(request: NextRequest, identify = owner, db = rpc)
   try {
     const u = await identify(request);
     if (!u) return reply({}, 403);
-    const raw = await readBodyLimited(request, 90000);
+    const raw = await readWords(request, 90000);
     if (!raw) return reply({}, 413);
     const parsed = body.safeParse(JSON.parse(raw));
     if (!parsed.success) return reply({}, 400);
@@ -79,3 +79,4 @@ export async function feedback(request: NextRequest, identify = owner, db = rpc)
     return reply({}, 503);
   }
 }
+export const feedback = takesWords(answerFeedback);

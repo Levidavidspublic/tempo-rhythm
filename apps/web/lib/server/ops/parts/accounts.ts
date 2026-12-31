@@ -16,7 +16,7 @@ import {
 } from "../../../parts/accounts";
 
 import type { Rpc } from "../connect";
-import { readBodyLimited } from "../../read-body";
+import { readWords, takesWords } from "../../help-door";
 
 const rpc: Rpc = async (name, args) => (await import("../connect")).rpc(name, args);
 
@@ -193,7 +193,7 @@ export async function practiceStep(
     : { error: "stopped" };
 }
 
-export async function accountsRoute(
+async function answerAccounts(
   request: NextRequest,
   db: Rpc = rpc,
   identity?: (request: NextRequest) => Promise<string | null>
@@ -210,7 +210,7 @@ export async function accountsRoute(
   try {
     const u = await (identity ?? owner)(request);
     if (!u) return reply({}, 403);
-    const raw = await readBodyLimited(request, 8192);
+    const raw = await readWords(request, 8192);
     if (!raw) return reply({}, 413);
     const input = JSON.parse(raw);
     if (!input || typeof input.op !== "string") return reply({}, 400);
@@ -223,3 +223,4 @@ export async function accountsRoute(
     return reply({ error: "unavailable" }, 503);
   }
 }
+export const accountsRoute = takesWords(answerAccounts);

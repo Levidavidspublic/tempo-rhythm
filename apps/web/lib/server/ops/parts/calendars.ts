@@ -12,7 +12,7 @@ import {
   type Rest,
   type Label,
 } from "../../../parts/calendars/model";
-import { readBodyLimited } from "../../read-body";
+import { readWords, takesWords } from "../../help-door";
 import type { Rpc } from "../connect";
 
 type Stored = Feed & { cipher: string };
@@ -39,7 +39,7 @@ function minutes(n: number) {
   if (!Number.isInteger(n) || n < 0 || n > 240) throw Error("Minutes");
   return n;
 }
-export async function serveCalendar(
+async function answerCalendar(
   request: Request,
   db: Rpc,
   identify: () => Promise<string | null>,
@@ -69,7 +69,7 @@ export async function serveCalendar(
       return answer({}, 403);
     const u = await identify();
     if (!u) return answer({}, 403);
-    const raw = await readBodyLimited(request, 8192);
+    const raw = await readWords(request, 8192);
     if (!raw) return answer({}, 413);
     const { owner, zone, revision, change: c } = JSON.parse(raw) as Input;
     if (u !== owner) return answer({}, 403);
@@ -201,6 +201,7 @@ export async function serveCalendar(
     return answer({}, 422);
   }
 }
+export const serveCalendar = takesWords(answerCalendar);
 
 export async function calendars(request: NextRequest) {
   const { rpc, owner } = await import("../connect");

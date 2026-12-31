@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { generateToken, hashToken, isTokenShaped, parseBearer } from "@/convex/lib/mcp/token";
 import { concern } from "../../ai/crisis";
-import { readBodyLimited } from "../read-body";
+import { readWords, takesWords } from "../help-door";
 import type { Input, Rpc } from "./connect";
 
 const id = z.uuid();
@@ -62,7 +62,7 @@ const response = (body: unknown, status: number, media: string) =>
     },
   });
 
-export async function agentLink(
+async function answerLink(
   req: Request,
   protocol: string,
   db: Rpc,
@@ -75,7 +75,7 @@ export async function agentLink(
   try {
     if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== media)
       return json({}, 415);
-    const raw = await readBodyLimited(req, 32768);
+    const raw = await readWords(req, 32768);
     if (!raw) return json({}, 400);
     const body: unknown = JSON.parse(raw);
     const extra = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1"
@@ -199,3 +199,4 @@ export async function agentLink(
     return json({}, e instanceof SyntaxError || e instanceof z.ZodError ? 400 : 503);
   }
 }
+export const agentLink = takesWords(answerLink);

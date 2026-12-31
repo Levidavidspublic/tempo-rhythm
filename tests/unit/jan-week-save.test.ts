@@ -1,3 +1,4 @@
+import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { expect, test } from "bun:test";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { POST } from "../../apps/web/app/api/flow/week/route";
@@ -18,7 +19,9 @@ async function reject(input: object, code: string, status = 400) {
   const response = await flowRoute(request({ op: "apply", approved: true, preview, ...input }), week,
     async () => { calls++; throw Error("Unexpected RPC"); }, async () => "tester");
   expect(response.status).toBe(status);
-  expect(await response.json()).toEqual({ error: code });
+  // Words of danger are still refused, and the fixed help line stands beside the code.
+  const danger = JSON.stringify(input).includes("kill myself");
+  expect(await response.json()).toEqual({ error: code, ...(danger && { help: LINES.emergency[0] }) });
   expect(calls).toBe(0);
 }
 

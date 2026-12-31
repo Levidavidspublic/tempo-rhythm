@@ -14,7 +14,7 @@ import {
   type LinkErrorCode,
 } from "../../sources/fetch-link";
 import { owner, type Rpc, reply, rpc } from "./connect";
-import { readBytesLimited } from "./sources";
+import { readWords, takesWords } from "../help-door";
 
 const BODY_MAX_BYTES = 8 * 1024;
 const NAME_MAX_CHARS = 200;
@@ -158,7 +158,7 @@ export async function linkOp(
 }
 
 /** POST /api/sources/link. Same guards as the upload route, but the body is a small JSON object. */
-export async function sourcesLinkRoute(
+async function answerLink(
   request: NextRequest,
   db: Rpc = rpc,
   identity = owner,
@@ -173,11 +173,11 @@ export async function sourcesLinkRoute(
   try {
     const u = await identity(request);
     if (!u) return reply({}, 403);
-    const bytes = await readBytesLimited(request, BODY_MAX_BYTES);
-    if (!bytes) return reply({ error: LINK_MESSAGES.bad_url, code: "bad_url", link: null }, 413);
+    const raw = await readWords(request, BODY_MAX_BYTES);
+    if (raw === null) return reply({ error: LINK_MESSAGES.bad_url, code: "bad_url", link: null }, 413);
     let body: { url?: unknown; chatId?: unknown } | null;
     try {
-      body = JSON.parse(new TextDecoder().decode(bytes));
+      body = JSON.parse(raw);
     } catch {
       return reply({}, 400);
     }
@@ -193,3 +193,4 @@ export async function sourcesLinkRoute(
     return reply({}, 503);
   }
 }
+export const sourcesLinkRoute = takesWords(answerLink);

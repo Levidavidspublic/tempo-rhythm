@@ -13,7 +13,7 @@ import {
   reason,
 } from "../../../insforge/flow/contract";
 import { isMedicineTask, line } from "../../../ai/dose";
-import { readBodyLimited } from "../../read-body";
+import { readWords, takesWords } from "../../help-door";
 import { type Input, owner, type Rpc, reply, rpc } from "../connect";
 
 /** `u` is the owner from the session. Never read an owner from `input`. */
@@ -97,7 +97,7 @@ const refuse = (code: FailureCode, status = STATUS[code] ?? 503) => reply({ erro
  * Every area route goes through here: Tempo session header, same site, JSON, approved session.
  * `proposals.list|accept|reject|undo` work on every area's address. Any other op goes to the area.
  */
-export async function flowRoute(
+async function areaRoute(
   request: NextRequest,
   area: AreaHandler,
   db: Rpc = rpc,
@@ -112,7 +112,7 @@ export async function flowRoute(
   try {
     const u = await identity(request);
     if (!u) return refuse("session");
-    const raw = await readBodyLimited(request, 512 * 1024);
+    const raw = await readWords(request, 512 * 1024);
     if (raw === null) return refuse("validation", 413);
     let body: unknown;
     try {
@@ -142,3 +142,4 @@ export async function flowRoute(
     return refuse(failureCodes.includes(code) ? code : "unavailable");
   }
 }
+export const flowRoute = takesWords(areaRoute);

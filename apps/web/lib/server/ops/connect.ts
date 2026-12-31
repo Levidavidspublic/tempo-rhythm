@@ -7,7 +7,7 @@ import { createAdminClient } from "@insforge/sdk";
 import type { NextRequest } from "next/server";
 import { betaAccess } from "../../insforge/beta-admission";
 import { readBetaIdentity } from "../../access/session";
-import { readBodyLimited } from "../read-body";
+import { readWords, takesWords } from "../help-door";
 import { generateToken, hashToken, tokenDisplayPrefix } from "@/convex/lib/mcp/token";
 
 export type Input = Record<string, unknown>;
@@ -48,7 +48,7 @@ export async function owner(request: NextRequest, disconnect = false,
     !String(identity.gate?.legacy_convex_id).startsWith("agent:") ? identity.user.id : null;
 }
 
-export async function connect(
+async function answerConnect(
   request: NextRequest,
   action: string,
   db = rpc,
@@ -65,7 +65,7 @@ export async function connect(
     // Who asks comes before what they send. Only a disconnect has to be read first, and that body is small.
     let u = action === "executor" ? null : await identity(request);
     if (!u && action !== "executor") return reply({}, 403);
-    const raw = await readBodyLimited(request, action === "skills" ? 6000000 : 256 * 1024);
+    const raw = await readWords(request, action === "skills" ? 6000000 : 256 * 1024);
     if (!raw) return reply({}, 413);
     const a = JSON.parse(raw);
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
@@ -109,3 +109,4 @@ export async function connect(
     return reply({}, 503);
   }
 }
+export const connect = takesWords(answerConnect);

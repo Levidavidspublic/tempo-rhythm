@@ -3,7 +3,7 @@ import { seal, serverKey } from "../../../ai/byok";
 import { crisis } from "../../../ai/crisis";
 import { chatGPTExample, claudeTrigger, rules, validCompany, validWay } from "../../../parts/ways/rules";
 import { binding, deliver, destination } from "../../../parts/ways/wake";
-import { readBodyLimited } from "../../read-body";
+import { readWords, takesWords } from "../../help-door";
 import type { Input, Rpc } from "../connect";
 
 const invalid = { message: "Check the connection and try again." };
@@ -46,7 +46,7 @@ export async function change(u: string, input: Input, db: Rpc, env = process.env
   return { version: current, company: saved, way: choice, wake: mode, status, links, available, agentAccess: result.agentAccess === true, link: agent, claude, preview };
 }
 
-export async function handle(request: NextRequest, services?: {
+async function answerWays(request: NextRequest, services?: {
   db: Rpc;
   read: typeof import("../../../access/session").readBetaIdentity;
   local?: import("../../../parts/ways/agentBridge").Local;
@@ -63,7 +63,7 @@ export async function handle(request: NextRequest, services?: {
     const identity = await (services?.read ?? readBetaIdentity)(request);
     if (!identity || isAgent(identity) || betaAccess(identity) !== "approved") return reply(denied, 403);
     const u = identity.user.id;
-    const raw = await readBodyLimited(request, 8192);
+    const raw = await readWords(request, 8192);
     if (!raw) return reply(invalid, 400);
     const input = JSON.parse(raw);
     if (!input || typeof input !== "object" || Array.isArray(input)) return reply(invalid, 400);
@@ -77,6 +77,7 @@ export async function handle(request: NextRequest, services?: {
     return reply({ message: "Tempo couldn’t check your settings. Try again." }, 503);
   }
 }
+export const handle = takesWords(answerWays);
 
 // Called only from the authenticated minute tick. No browser operation can claim work.
 export async function tickWays(database?: Rpc, send = deliver, env = process.env) {
