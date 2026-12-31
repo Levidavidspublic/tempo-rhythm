@@ -17,7 +17,9 @@ const LONG = 240;
 
 /** `controls` is the present Agents page. It stays as it is, one press away. */
 export default function AgentRoom({ controls }: { controls: ReactNode }) {
-  const { uid } = useFlow();
+  const { uid, mock } = useFlow();
+  // Practice has no server to ask.
+  if (mock) return controls;
   // Someone else on this device starts with an empty page.
   return <Room key={uid} uid={uid} controls={controls} />;
 }
