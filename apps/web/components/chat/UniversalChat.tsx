@@ -338,6 +338,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
                   <PartAnswer turn={turn} blocked={!!props.help} draft={input}
                     question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
                     retry={text => props.onInput(text, true)}>
+                    <CalendarNote line={turn.calendarLine} />
                     {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
                     {turn.modelFailed && <HelpDoor failure />}{turn.meta && <AnswerLabel meta={turn.meta} />}
                   </PartAnswer>

@@ -173,6 +173,23 @@ export function CoachThread({
     const timer = setTimeout(() => setConflict(false), 4000);
     return () => clearTimeout(timer);
   }, [conflict]);
+  function answerDetails(turn: (typeof turns)[number]) {
+    return (
+      <>
+        <CalendarNote line={turn.calendarLine} />
+        {turn.artifact && (
+          <ReviewChecklist.Provider value={busy || props.uploading ? null : items => {
+            if (input) return setConflict(true);
+            setConflict(false);
+            coach.write(items.join("\n"), false, items);
+            show("draft");
+          }}>
+            <LazyArtifact artifact={turn.artifact} />
+          </ReviewChecklist.Provider>
+        )}
+      </>
+    );
+  }
   function keepTask(text: string) {
     const label = keepTaskLabel(text);
     if (!label) return null;
@@ -361,7 +378,7 @@ export function CoachThread({
                   <PartAnswer turn={turn} blocked={!!props.help || !!inlineHelp} draft={input}
                     question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
                     retry={text => props.onInput(text, true)}>
-                    {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
+                    {answerDetails(turn)}
                     <span>
                         {[
                           turn.sources?.length ? "Used sources" : "",
@@ -380,17 +397,7 @@ export function CoachThread({
                 {turn.role === "assistant" && (
                   <>
                     <ReplyHelp text={turn.content} />
-                    <CalendarNote line={turn.calendarLine} />
-                    {turn.artifact && (
-                      <ReviewChecklist.Provider value={busy || props.uploading ? null : items => {
-                        if (input) return setConflict(true);
-                        setConflict(false);
-                        coach.write(items.join("\n"), false, items);
-                        show("draft");
-                      }}>
-                        <LazyArtifact artifact={turn.artifact} />
-                      </ReviewChecklist.Provider>
-                    )}
+                    {answerDetails(turn)}
                     <div className="coach-used">
                       <span>
                         {[
