@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchChrome } from "./launch-chrome";
 
@@ -321,6 +322,107 @@ test("workspace dispatch, keyboard, touch, result count, drafts and help before 
       }
     }
     expect(await errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 60000);
+
+// The real workspace. Like the app router, the page around it hands over the path without the query.
+const workspace = `
+import {createRoot} from "react-dom/client";
+import {useSyncExternalStore} from "react";
+import {ThemeProvider} from "${web}/components/providers/ThemeProvider";
+import {LocaleProvider} from "${web}/components/providers/LocaleProvider";
+import {Workspace} from "${web}/components/flow/App";
+import {practice} from "${web}/lib/insforge/flow/practice";
+import {AppRouterContext} from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {empty} from "${web}/lib/parts/rooms/state";
+import {example} from "${web}/lib/parts/rooms/policy";
+window.fetch = async (path, init) => {
+  const {op} = JSON.parse(init?.body || "{}");
+  if (path === "/api/rooms/life") return Response.json({owner:"one",revision:1,book:example,existing:[],state:empty()});
+  if (path === "/api/rooms") return Response.json(op === "options" ? {tools:[],fake:false} : {rooms:[]});
+  return Response.json({error:"unavailable"}, {status:503});
+};
+const {account, client} = practice();
+account.user.id = "one";
+account.profile = {name:"One", onboardedAt:1};
+account.access = {status:"approved", isAdmin:false, isAgent:false};
+client.list = async () => [];
+client.connectionStatus = async () => null;
+const heard = new Set();
+for (const name of ["pushState", "replaceState"]) {
+  const given = history[name].bind(history);
+  history[name] = (...args) => { given(...args); heard.forEach(tell => tell()); };
+}
+const watch = tell => { heard.add(tell); addEventListener("popstate", tell); return () => heard.delete(tell); };
+const session = {account, client, status:"approved"};
+function Page() {
+  const path = useSyncExternalStore(watch, () => location.pathname);
+  return <Workspace session={session} path={path} mock={false} exit={() => {}} invalidate={() => {}} />;
+}
+createRoot(document.querySelector("main")).render(<AppRouterContext.Provider value={{push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}, forward() {}}}>
+  <LocaleProvider><ThemeProvider><Page /></ThemeProvider></LocaleProvider></AppRouterContext.Provider>);
+`;
+
+test("Life rooms keeps its own name on a click, by its address, after a reload and on Back", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "life-rooms-"));
+  symlinkSync(join(web, "node_modules"), join(scratch, "node_modules"));
+  await Bun.write(join(scratch, "entry.tsx"), workspace);
+  const build = (flag: string) => {
+    const result = Bun.spawnSync([process.execPath, "build", join(scratch, "entry.tsx"), "--target", "browser",
+      "--tsconfig-override", join(web, "tsconfig.json"), "--loader", ".css:text",
+      "--define", "process.env=" + JSON.stringify({ NODE_ENV: "production", NEXT_PUBLIC_TEMPO_PART_ROOMS: flag })], { cwd: web });
+    if (!result.success) throw new Error(result.stderr.toString());
+    return result.stdout.toString();
+  };
+  const scripts = { on: build("1"), off: build("01") };
+  const browser = await launchChrome({ args: ["--no-sandbox"] });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", (route) => route.request().resourceType() === "document"
+      ? route.fulfill({ contentType: "text/html", body: "<!doctype html><main></main>" }) : route.abort());
+    const start = async (load: () => Promise<unknown>, js = scripts.on) => {
+      await load();
+      // The hosted build has this object. Optional destinations look for it.
+      await page.addScriptTag({ content: "window.process={env:{}};\n" + js });
+      await page.locator("main h1").first().waitFor();
+    };
+    const at = async (address: string, name: string, screen: string) => {
+      await page.locator(`[data-screen="${screen}"]`).waitFor();
+      expect((await page.locator("main h1").first().innerText()).trim()).toBe(name);
+      expect(await page.evaluate("location.pathname + location.search")).toBe(address);
+      const own = page.getByRole("button", { name: "Make my own", exact: true });
+      if (screen === "lifeRooms") await own.waitFor();
+      else expect(await own.count()).toBe(0);
+    };
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await start(() => page.goto("https://tempo.test/rooms"));
+      await at("/rooms", "Agent rooms", "rooms");
+      // From one list of rooms to the other: the path stays the same, only the query changes.
+      await page.keyboard.press("Control+k");
+      await page.getByPlaceholder("Find a screen, task or page").fill("Life rooms");
+      await page.getByRole("option", { name: "Life rooms" }).first().click();
+      await at("/rooms?life=1", "Life rooms", "lifeRooms");
+      await start(() => page.reload());
+      await at("/rooms?life=1", "Life rooms", "lifeRooms");
+      await start(() => page.goto("https://tempo.test/command"));
+      await page.getByRole("button", { name: "Life rooms", exact: true }).click();
+      await at("/rooms?life=1", "Life rooms", "lifeRooms");
+      await page.evaluate(() => history.back());
+      await page.locator('[data-screen="command"]').waitFor();
+      await page.evaluate(() => history.forward());
+      await at("/rooms?life=1", "Life rooms", "lifeRooms");
+      await start(() => page.goto("https://tempo.test/rooms?life=1"));
+      await at("/rooms?life=1", "Life rooms", "lifeRooms");
+    }
+    await start(() => page.goto("https://tempo.test/rooms?life=1"), scripts.off);
+    await at("/rooms?life=1", "Agent rooms", "rooms");
+    expect(errors).toEqual([]);
   } finally {
     await browser.close();
   }

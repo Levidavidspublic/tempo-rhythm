@@ -17,6 +17,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   type FailureCode,
@@ -131,12 +132,20 @@ function workspace(props: Props) {
   return <AccountWorkspace key={props.session.account.user.id} {...props} />;
 }
 
-function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, Knowledge, domains, brief }: Props & {
+const watchAddress = (changed: () => void) => {
+  window.addEventListener("popstate", changed);
+  return () => window.removeEventListener("popstate", changed);
+};
+
+function AccountWorkspace({ appearance, session, path: pathname, mock, exit, invalidate, Knowledge, domains, brief }: Props & {
   Knowledge?: GraphModule["Knowledge"];
   domains?: ReturnType<GraphModule["useDomains"]>;
   brief?: string;
 }) {
   const { client } = session;
+  // The app router passes only the path. A place whose address has a query, such as Life rooms, is a place of its own.
+  const search = useSyncExternalStore(watchAddress, () => location.search, () => "");
+  const path = search && resolve(pathname + search)?.valid ? pathname + search : pathname;
   // This workspace is keyed by account. Drafts never leave the session.
   const [drafts] = useState(() => {
     const owner = session.account.user.id;
