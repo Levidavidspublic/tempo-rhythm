@@ -156,6 +156,21 @@ begin
       resource,redirect_uri,client_row_id,return_to,expires_at,created_at,updated_at)
       values(u,'executor',repeat(md5(u::text),2),'fixture',1,'https://app.invalid',
         'https://app.invalid/mcp','https://app.invalid/callback',client,'settings',10,1,1);
+    if to_regclass('public.offline_receipts') is not null then
+      insert into public.offline_receipts(user_id,token) values(u,gen_random_uuid());
+    end if;
+    if to_regclass('public.private_journal') is not null then
+      insert into public.private_journal(user_id,kind,day,words) values(u,'day',current_date,'{}');
+    end if;
+    if to_regclass('public.part_controls') is not null then
+      insert into public.part_controls(user_id) values(u);
+    end if;
+    if to_regclass('public.part_roadmap') is not null then
+      insert into public.part_roadmap(user_id,kind,content) values(u,'path','{}');
+    end if;
+    if to_regclass('public.repeat_slots') is not null then
+      insert into public.repeat_slots(user_id,task_id) values(u,task);
+    end if;
     insert into public.day_plans(user_id,local_date,status,created_at,updated_at) values(u,current_date,'draft',1,1);
     insert into public.time_blocks(user_id,local_date,title,start_minute,duration_minutes,starts_at_ms,ends_at_ms,
       kind,status,source,created_at,updated_at) values(u,current_date,'Block',0,5,0,300000,'focus','planned','user',1,1);

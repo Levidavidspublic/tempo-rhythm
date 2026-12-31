@@ -53,6 +53,12 @@ export const parts: readonly Part[] = [
   row(null, "Local tools", "NEXT_PUBLIC_TEMPO_PART_LOCAL", [], false, "Check the offline state without downloading a model.", pending),
   row(null, "Phone app", "NEXT_PUBLIC_TEMPO_PART_PHONEAPP", ["EXPO_PUBLIC_INSFORGE_URL"], false, "Open the day and check offline help.", pending),
   row(null, "Plans", "NEXT_PUBLIC_TEMPO_PART_PLANS", account, true, "Check the free plan with charging disabled.", pending, ["TEMPO_PLANS_OWNER_ID", "TEMPO_PLANS_CHARGING", "TEMPO_PLANS_ESSENTIAL_AI_CENTS", "TEMPO_PLANS_PLUS_AI_CENTS", "PADDLE_API_KEY", "PADDLE_WEBHOOK_SECRET", "NEXT_PUBLIC_PADDLE_CLIENT_TOKEN"]),
+  row(null, "Looks", "NEXT_PUBLIC_TEMPO_PART_LOOKS", account, false, "Change the palette for this device and undo.", pending),
+  row(null, "Journal", "NEXT_PUBLIC_TEMPO_PART_JOURNAL", account, false, "Write a private entry and reopen it.", pending),
+  row(null, "Controls", "NEXT_PUBLIC_TEMPO_PART_CONTROLS", account, false, "Change a coaching preference and reload.", pending),
+  row(null, "Owner", "NEXT_PUBLIC_TEMPO_PART_OWNER", [...account, "TEMPO_OWNER_ID"], false, "Check the owner panel and verify access is denied to a second person.", pending, ["TEMPO_TEST_REVISION", "TEMPO_LIVE_REVISION"]),
+  row(null, "Offline", "NEXT_PUBLIC_TEMPO_PART_OFFLINE", account, false, "Save a task offline and reconnect.", pending),
+  row(null, "Roadmap", "NEXT_PUBLIC_TEMPO_PART_ROADMAP", account, false, "Save a path and reopen it.", pending),
 ];
 
 function enabled(env: Environment, flag: string) {

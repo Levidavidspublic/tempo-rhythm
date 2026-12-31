@@ -109,7 +109,17 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
   });
   useEffect(watchTyped, []);
   const leave = () => {
-    if (hasUnsavedChanges(drafts) &&
+    let offline = false;
+    try {
+      offline = !mock && !!localStorage.getItem("tempo:offline:v1:" + session.account.user.id);
+    } catch {
+      // Unavailable storage must not block sign-out.
+    }
+    if (offline) {
+      if (!window.confirm(
+        "Signing out removes unsaved changes and this device’s offline copy, including unsynced words. Cancel to save them online first. Sign out?"
+      )) return;
+    } else if (hasUnsavedChanges(drafts) &&
       !window.confirm("Leave and discard your unsaved changes?")) return;
     stopRef.current?.();
     // Keep the first account’s theme for the next sign-in if this device had no choice.
