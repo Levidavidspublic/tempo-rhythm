@@ -1070,7 +1070,7 @@ export function Pages() {
   if (screen === "daily" || screen === "weekly") return <PeriodPage period={screen} />;
   if (screen === "page") {
     const note = rows.notes.find((n) => n._id === id);
-    return note ? <MarkdownEditor note={note} /> : <MissingPage />;
+    return note ? <MarkdownEditor key={note._id} note={note} /> : <MissingPage />;
   }
   if (screen !== "journal" && screen !== "notes") return <Templates key={screen + id} />;
   const journal = screen === "journal";
