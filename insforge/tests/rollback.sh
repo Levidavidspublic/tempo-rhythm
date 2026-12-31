@@ -82,6 +82,8 @@ fixtures
 sql -f insforge/tests/rollback/seed.sql
 sql -f insforge/tests/rollback/plan.sql
 # Both compatibility rehearsals undo tasks_due-day, which needs the pre-review validator.
+# Stop all stands around the same function, so it goes first and comes back last.
+apply insforge/undo/stop_all.sql
 apply insforge/undo/task_review.sql
 sql -f insforge/tests/rollback/compat.sql
 # Roll back this partial rehearsal so the full cycle still has a pending approval.
@@ -90,6 +92,7 @@ sql -c 'begin; set local role project_admin' -f insforge/undo/tasks_due-day.sql 
   -f insforge/migrations/*_restore-days.sql \
   -c "do \$\$ begin assert exists(select from public.tasks where title='Return' and due_on='2027-01-04'); end \$\$;" -c rollback
 apply insforge/migrations/*_task-review.sql
+apply insforge/migrations/*_stop-all.sql
 for ((i=${#part[@]}-1;i>=0;i--)); do undo "${part[i]}"; done
 echo "Undid ${#part[@]} migrations newest first"
 for f in "${part[@]}"; do apply "$f"; done
