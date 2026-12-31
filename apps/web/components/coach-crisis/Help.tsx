@@ -50,22 +50,31 @@ export function useHelpGate() {
   };
 }
 
+/** Screens whose writing field shares a small window with the phone row. */
+const writing = "form.quick-add, .self-plan, .page-coach, .jobs-layout, .guide, .beside";
+
 // A page editor scrolls inside main. Give the phone sentence a separate
-// grid row. Inside a task sheet it must stay within the dialog's focus trap.
-function useAlertHost(typing?: boolean) {
+// grid row. Inside a task sheet or the welcome guide it must stay within the
+// dialog's focus trap.
+function useAlertHost(typing?: boolean, closable?: boolean) {
   const section = useRef<HTMLElement>(null);
+  /** Where the alert was written. In its own row it no longer stands there. */
+  const place = useRef<Element | null>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const node = section.current!;
-    if (!typing) return;
+    place.current ??= section.current!.parentElement;
+    const node = place.current!;
+    const guide = node.closest<HTMLElement>("[data-welcome] dialog");
+    const quick = guide ?? node.closest<HTMLElement>(writing);
+    // A pressed button moves the focus to the row, but the row stays where it was.
+    if (!typing && !(closable && quick)) return;
     const sheet = node.closest<HTMLElement>('[role="dialog"]');
-    const quick = node.closest("form.quick-add");
-    const page = (quick ?? node.closest(".capture, .self-plan"))?.closest("main");
-    const parent = sheet?.querySelector('textarea[name="description"]') ? sheet : page;
+    const page = (quick ?? node.closest(".capture"))?.closest("main");
+    const parent = guide ?? (sheet?.querySelector('textarea[name="description"]') ? sheet : page);
     if (!parent) return;
     setHost(parent);
     const view = window.visualViewport;
-    const pane = quick?.closest<HTMLElement>(".content");
+    const pane = guide ?? quick?.closest<HTMLElement>(".content");
     let touching = false;
     const touch = (event: TouchEvent) => { touching = event.touches.length > 0; };
     const fit = (event?: Event) => {
@@ -81,7 +90,9 @@ function useAlertHost(typing?: boolean) {
       if (pane && field) {
         const bounds = pane.getBoundingClientRect();
         // A horizontal scrollbar takes space inside the project list pane.
-        const edge = bounds.top + pane.clientTop + pane.clientHeight;
+        // In the welcome guide the row lies over the end of the sheet.
+        const row = section.current!.getBoundingClientRect();
+        const edge = Math.min(bounds.top + pane.clientTop + pane.clientHeight, guide ? row.top : Number.POSITIVE_INFINITY);
         const top = Math.max(bounds.top, view?.offsetTop ?? 0);
         const box = field.getBoundingClientRect();
         pane.scrollTop += Math.min(box.top - top - 2, Math.max(0, box.bottom - edge + 2));
@@ -109,7 +120,7 @@ function useAlertHost(typing?: boolean) {
       parent.style.removeProperty("--help-inset");
       setHost(null);
     };
-  }, [typing]);
+  }, [typing, closable]);
   return { section, host };
 }
 
@@ -141,11 +152,11 @@ type Actions = { hint?: string; close?: () => void; clear?: () => void; typing?:
 export function Help({ hint, close, clear, typing, children }: Actions) {
   const phone = useRef<HTMLAnchorElement>(null);
   const focus = !!close && !typing;
+  const { section, host } = useAlertHost(typing, !!close);
   // Don't steal the caret from an editable field or move focus through old replies.
   useEffect(() => {
     if (focus) phone.current?.focus();
-  }, [focus]);
-  const { section, host } = useAlertHost(typing);
+  }, [focus, host]);
   const title = close ? <h2>Help is available</h2> : <h3>Help is available</h3>;
   const details = (
     <>

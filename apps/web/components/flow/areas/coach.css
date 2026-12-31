@@ -496,7 +496,7 @@
   padding-block: 4px;
 }
 /* At double text size adjacent glyph boxes can extend into a link. */
-.tf[data-tempo-flow] main[data-quick-help] > .writing-phones a[href^="tel:"],
+.tf[data-tempo-flow] [data-quick-help] > .writing-phones a[href^="tel:"],
 .tf[data-tempo-flow] .coach-contacts a[href^="tel:"] {
   position: relative;
   margin-block: clamp(0px, 1rem - 20px, 2px);
@@ -537,9 +537,25 @@
   margin: 0;
   background: var(--tp-paper);
 }
-.tf[data-tempo-flow] main > .writing-phones {
+.tf[data-tempo-flow] main > section.writing-phones {
+  background: var(--tp-paper);
   margin-bottom: var(--help-inset);
+  /* The page above keeps its padding when no height is left for it. */
+  position: relative;
+  z-index: 1;
 }
+/* The welcome guide scrolls as one sheet, behind the same row. */
+.tf[data-tempo-flow] [data-welcome] dialog:has(> .writing-phones) { padding-block: 8px 0; }
+.tf[data-tempo-flow] [data-welcome] dialog > .writing-phones {
+  position: sticky;
+  bottom: var(--help-inset);
+  z-index: 1;
+  gap: 5px;
+  padding: 4px 0;
+  background: var(--tp-paper);
+}
+.tf[data-tempo-flow] [data-welcome] dialog > .writing-phones > p { line-height: 1.25; }
+.tf[data-tempo-flow] [data-welcome] dialog > .writing-phones > div { max-height: 44px; }
 .tf[data-tempo-flow] [role="dialog"] > .writing-phones {
   position: sticky;
   bottom: var(--help-inset);

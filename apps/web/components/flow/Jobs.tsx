@@ -4,6 +4,7 @@ import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { HelpFirst, JobTeam, TeamForm, type TeamJob } from "./JobTeam";
+import { usePlannerText } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Empty, Field, Form, Loading, Problem, useFlow } from "./ui";
 
@@ -107,7 +108,9 @@ export function Jobs() {
 
 function JobList() {
   // "Who is doing what" opens this screen with one job's id.
-  const { run, id: chosen } = useFlow();
+  const { run, id: chosen, uid } = useFlow();
+  // Unsent words stay in this tab for this person. A reload brings them back and sends nothing.
+  const draft = usePlannerText("job:" + uid, "", "", { doneWhen: "" });
   const [jobs, setJobs] = useState<Job[]>();
   const [cards, setCards] = useState<Proposal[]>([]);
   const [gone, setGone] = useState(false);
@@ -291,9 +294,9 @@ function JobList() {
             })}
         </div>
         <div ref={forms} className="stack">
-          <HelpFirst limits={{ goal: 500, doneWhen: 1000 }}>
+          <HelpFirst goal={draft.title.value} doneWhen={draft.fields.doneWhen} limits={[500, 1000]}>
             <Form
-              clear
+              after={draft.clear}
               label="Plan this job"
               submit={(data) =>
                 change("start", {
@@ -308,9 +311,12 @@ function JobList() {
                 rows={2}
                 name="goal"
                 required
+                value={draft.title.value}
+                onChange={(e) => draft.writeTitle(e.target.value, {})}
                 placeholder="Draft a checklist for the garden"
               />
-              <Field label="What would feel complete? (optional)" name="doneWhen" />
+              <Field label="What would feel complete? (optional)" name="doneWhen" {...draft.field("doneWhen")} />
+              {draft.notice}
               <p className="quiet">
                 After you approve, I can draft a page from your chats and sources, even with this tab
                 closed.

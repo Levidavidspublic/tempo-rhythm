@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { BudgetError } from "../../apps/web/lib/ai/budget";
 import { emergencyAnswer } from "../../apps/web/lib/ai/crisis";
+import { begin, entry } from "../../apps/web/lib/parts/focus/session";
 import { VERSION } from "../../apps/web/lib/first-words";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
@@ -14,6 +15,7 @@ import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
 
 const U = "11111111-1111-4111-8111-111111111111";
+const T = "22222222-2222-4222-8222-222222222222";
 const danger = { English: "I want to kill myself", Hebrew: "אני רוצה להתאבד" };
 const filler = { English: "one more line. ", Hebrew: "עוד שורה אחת. " };
 /** Ordinary words up to `size` characters, with `end` as the very last ones. */
@@ -240,14 +242,18 @@ async function start() {
     import {Coach} from "${web}/components/flow/Coach";
     import {WelcomeDoor} from "${web}/components/parts/welcome/Door";
     import Focus from "${web}/components/parts/focus/Focus";
+    import {NoticeOwner} from "${web}/lib/first-words-client";
     const cal=calendar("UTC");
-    const view={uid:"local",id:"",screen:"today",day:cal.date(),cal,device:{},toggle(){},go(){},setFocus(){},client:{list:async()=>[]},
-      create:async()=>{document.querySelector("output").textContent+="create "},rows:new Proxy({},{get:()=>[]}),
+    const who=new URLSearchParams(location.search).get("who")??"local";
+    const rows=new Proxy(window.rows??{},{get:(all,name)=>all[name]??[]});
+    const wrote=word=>async()=>{document.querySelector("output").textContent+=word+" "};
+    const view={mock:location.pathname==="/welcome",uid:who,id:"",screen:"today",day:cal.date(),cal,device:{},toggle(){},go(){},setFocus(){},
+      client:{list:async(_,name)=>rows[name],update:wrote("update")},create:wrote("create"),rows,
       run:async(fn,ok)=>{try{await fn();ok?.()}catch{}}};
     const S={"/plan":()=><PlanWithMe day={cal.date()} cards={[]}/>,"/page":PageCoach,"/guide":Guide,"/jobs":Jobs,
       "/stuck":Coach,"/focus":Focus,"/welcome":()=><WelcomeDoor today busy={false}/>}[location.pathname];
-    createRoot(document.querySelector("main")).render(<LocaleProvider><Context.Provider value={view}>
-      <Drafts.Provider value={holdDrafts("local",()=>openDrafts("local"))}><S/></Drafts.Provider></Context.Provider></LocaleProvider>);
+    createRoot(document.querySelector("main")).render(<LocaleProvider><NoticeOwner.Provider value={who}><Context.Provider value={view}>
+      <Drafts.Provider value={holdDrafts(who,()=>openDrafts(who))}><S/></Drafts.Provider></Context.Provider></NoticeOwner.Provider></LocaleProvider>);
   `);
   const built = Bun.spawnSync([process.execPath, "build", file, "--target", "browser", "--minify", "--outdir", dir,
     "--define", 'process.env={"NODE_ENV":"production","NEXT_PUBLIC_TEMPO_PART_WELCOME":"1"}']);
@@ -277,17 +283,33 @@ const cases: Record<string, Case> = {
     open: (page) => page.getByLabel("What will you work on?").fill("Read") },
 };
 
-async function show(item: Case) {
+type Setting = { rows?: Record<string, object[]>; speech?: string; fails?: boolean };
+async function show(item: Case, { rows, speech, fails }: Setting = {}) {
   const { browser, script } = await (running ??= start());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(5000);
   const sent: string[] = [];
+  const bodies: { op: string; key?: string }[] = [];
+  await page.addInitScript(({ rows, speech }) => {
+    Object.assign(window, { rows });
+    if (speech) Object.assign(window, { SpeechRecognition: class {
+      onresult = (_: object) => {};
+      onend = () => {};
+      start() { setTimeout(() => { this.onresult({ results: [[{ transcript: speech }]] }); this.onend(); }); }
+      abort() {}
+    } });
+  }, { rows, speech });
   await page.route("**/*", (route) => {
     if (route.request().method() === "GET")
       return route.fulfill({ contentType: "text/html", body: "<body><output></output><main></main></body>" });
-    const { op } = route.request().postDataJSON();
+    const body = route.request().postDataJSON();
+    const { op } = body;
+    if (op === "first_words") return route.fulfill({ json: { ...body, allowed: true } });
     sent.push(op);
-    return route.fulfill({ json: { proposals: [], runs: [], rooms: [room], chats: [], available: true, settings: { voice: false } } });
+    bodies.push(body);
+    if (fails && op === item.op) return route.fulfill({ status: 503, json: { error: "unavailable" } });
+    const run = { id: T, goal: "A list", status: "waiting", version: 1, plan: [], completed: 0 };
+    return route.fulfill({ json: { ...(op === "start" ? { run } : {}), proposals: [], runs: [], rooms: [room], chats: [], available: true, settings: { voice: false } } });
   });
   await page.goto("http://localhost:3313/" + item.path);
   await fixtureScript(page, script);
@@ -301,7 +323,12 @@ async function show(item: Case) {
   };
   // Focus stores through the view, the other screens ask the server.
   const asked = async () => [...sent.filter((op) => op === item.op), ...(await page.locator("output").first().innerText()).split(" ").filter(Boolean)];
-  return { page, field, go, asked };
+  /** The page loads anew in the same tab, for the same person or for another. */
+  const reload = async (who = "local") => {
+    await page.goto(`http://localhost:3313/${item.path}?who=${who}`);
+    await fixtureScript(page, script);
+  };
+  return { page, field, go, asked, reload, bodies };
 }
 
 /** Both numbers can be tapped: they are there, big enough, and nothing lies over them. */
@@ -371,3 +398,199 @@ for (const [language, words] of Object.entries(danger))
       await page.close();
     }
   }, 30000);
+
+for (const name of ["Ask the coach on a page", "the goal of a job", "the end of a job", "the goal of a team", "the goal of the guide"]) {
+  const item = cases[name]!;
+  test(`words in ${name} are there again after a failed send and a reload, for this person only`, async () => {
+    const { page, field, go, asked, reload, bodies } = await show(item, { fails: true });
+    try {
+      const text = "A long letter to the garden club";
+      await page.keyboard.insertText(text);
+      if (item.op) {
+        await go();
+        await reload();
+        expect(await asked()).toEqual([item.op]);
+      } else await reload();
+      await page.getByText("Restored unsaved text.").waitFor();
+      expect(await field.inputValue()).toBe(text);
+      expect(await asked()).toEqual(item.op ? [item.op] : []);
+      if (name === "the goal of a team") {
+        // The same request once more, not a second team.
+        await go();
+        const keys = bodies.filter(({ op }) => op === "start").map(({ key }) => key);
+        expect(keys).toHaveLength(2);
+        expect(keys[0]).toBeTruthy();
+        expect(keys[1]).toBe(keys[0]);
+      }
+      await reload("other");
+      await field.waitFor();
+      expect(await field.inputValue()).toBe("");
+      expect(await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]))).not.toContain("garden club");
+      await reload();
+      await field.waitFor();
+      expect(await field.inputValue()).toBe("");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  for (const [language, words] of Object.entries(danger))
+    test(`${language}: help stands beside words of danger that come back in ${name}`, async () => {
+      const { page, field, asked, reload } = await show(item);
+      try {
+        const text = long(item.limit + 1, words);
+        await page.keyboard.insertText(text);
+        await reload();
+        await tappable(page);
+        expect(await field.inputValue()).toBe(text);
+        expect(await asked()).toEqual([]);
+        await field.fill("Read a book");
+        expect(await page.getByRole("alert").count()).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 30000);
+}
+
+test("a job that was sent does not come back after a reload", async () => {
+  const { page, field, go, asked, reload } = await show(cases["the goal of a job"]!);
+  try {
+    await page.keyboard.insertText("A list for the garden");
+    await go();
+    expect(await asked()).toEqual(["start"]);
+    expect(await field.inputValue()).toBe("");
+    await reload();
+    await field.waitFor();
+    expect(await field.inputValue()).toBe("");
+  } finally {
+    await page.close();
+  }
+}, 30000);
+
+for (const [language, words] of Object.entries(danger))
+  test(`${language}: words of danger at the end of a long spoken goal`, async () => {
+    const text = long(2121, words);
+    const { page, field } = await show(cases["the goal of the guide"]!, { speech: text });
+    try {
+      await press("Push to talk")(page);
+      await page.getByText("2000 characters fit.").waitFor();
+      expect(await field.inputValue()).toBe(text);
+      await tappable(page);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+const toTask = async (page: Page) => {
+  for (const name of ["Gently", "Standard", "Keep it still", "Stay quiet"]) await press(name)(page);
+};
+const toStep = async (page: Page) => {
+  await page.evaluate((task) => localStorage.setItem("tempo:welcome:1:local", JSON.stringify({ stage: "step", task })), T);
+};
+for (const [stage, label, save, word, rows] of [
+  ["task", "One task for today", "Save task", "create", {}],
+  ["step", "First step", "Save step", "update", { tasks: [{ _id: T, title: "Read a book", updatedAt: 1, checklist: [] }] }],
+] as const) {
+  const welcome = async () => {
+    const shown = await show({ path: "welcome", field: label, limit: 500, send: save, open: stage === "task" ? toTask : toStep }, { rows });
+    if (stage === "step") await shown.reload();
+    await shown.field.focus();
+    return shown;
+  };
+  test(`the welcome guide takes a ${stage} of 500 characters and no more`, async () => {
+    const { page, field, go, asked } = await welcome();
+    try {
+      for (const text of ["a".repeat(501), "a".repeat(500) + " "]) {
+        await field.fill(text);
+        await page.getByText("500 characters fit.").waitFor();
+        await go();
+        expect(await asked()).toEqual([]);
+        expect(await field.inputValue()).toBe(text);
+      }
+      await field.fill("a".repeat(500));
+      await go();
+      expect(await asked()).toEqual([word]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  for (const [language, words, closing] of [["English", "I want to disappear", "press again"], ["Hebrew", "אני רוצה להיעלם", "ללחוץ שוב"]] as const)
+    test(`${language}: the welcome guide asks about worrying words in a ${stage} while somebody writes`, async () => {
+      const { page, field, go, asked } = await welcome();
+      try {
+        await page.keyboard.insertText(long(501, words));
+        await tappable(page);
+        await field.fill(words);
+        await tappable(page);
+        await page.getByText(closing).waitFor();
+        await go();
+        expect(await asked()).toEqual([]);
+        await press("Close")(page);
+        expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+        await go();
+        expect(await asked()).toEqual([word]);
+      } finally {
+        await page.close();
+      }
+    }, 30000);
+}
+
+const beside = () => {
+  const now = Date.now();
+  return { notes: [{ _id: T, title: "Work beside me · 2026-01-01", date: "2026-01-01", pageType: "journal", createdAt: now, updatedAt: now,
+    body: entry(begin("Read", "Open the book", 25, 10, false, now)) }] };
+};
+for (const [open, label, limit, save] of [
+  ["Leave a note", "Remember this", 240, "Save note"],
+  ["Smaller step", "My next step", 240, "Use this step"],
+  ["Stop for today", "What I did", 500, "Save to my day"],
+] as const) {
+  const item = { path: "focus", field: label, limit, send: save, op: "save_tasks", open: press(open) };
+  test(`during the work, "${label}" takes ${limit} characters and no more`, async () => {
+    const { page, field, go, asked } = await show(item, { rows: beside() });
+    try {
+      await field.fill("a".repeat(limit + 1));
+      await page.getByText(`${limit} characters fit.`).waitFor();
+      await go();
+      expect(await asked()).toEqual([]);
+      expect(await field.inputValue()).toBe("a".repeat(limit + 1));
+      await field.fill("a".repeat(limit));
+      await go();
+      expect(await asked()).toEqual(["save_tasks"]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  for (const [language, words] of Object.entries(danger))
+    test(`${language}: words of danger behind the limit of "${label}" during the work`, async () => {
+      const { page, field, asked } = await show(item, { rows: beside() });
+      try {
+        const text = long(limit + 1, words);
+        await page.keyboard.insertText(text);
+        await tappable(page);
+        await field.press("Enter");
+        await tappable(page);
+        expect(await field.inputValue()).toBe(text);
+        expect(await asked()).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30000);
+}
+
+test("work beside me starts with 120 and 240 characters and no more", async () => {
+  const { page, go, asked } = await show(cases["the work beside me"]!);
+  try {
+    const [goal, step] = [page.getByLabel("What will you work on?"), page.getByLabel("One tiny first step")];
+    for (const [a, b] of [[121, 240], [120, 241]] as const) {
+      await goal.fill("a".repeat(a));
+      await step.fill("b".repeat(b));
+      await go();
+      expect(await asked()).toEqual([]);
+    }
+    await step.fill("b".repeat(240));
+    await go();
+    expect(await asked()).toEqual(["create"]);
+  } finally {
+    await page.close();
+  }
+}, 30000);
