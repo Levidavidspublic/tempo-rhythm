@@ -4,7 +4,7 @@ import { DATA_BACKEND } from "./lib/backend-flag";
 import { E2E_WIRING_ROUTES } from "./lib/e2eWiringRoutes";
 import { GONE_HEADER } from "./lib/access/client";
 import { sessionForRequest } from "./lib/access/renew";
-import { isAccessAdmin, isAgent, readBetaIdentity } from "./lib/access/session";
+import { AGENT_COOKIE, isAccessAdmin, isAgent, readBetaIdentity } from "./lib/access/session";
 import { betaAccess, type BetaIdentity } from "./lib/insforge/beta-admission";
 import { readInsforgeEntryIdentity } from "./lib/insforge/server-session";
 import {
@@ -24,6 +24,7 @@ import {
   ACCESS_ROUTE,
   appProxyApplies,
   BETA_API_POSTS,
+  betaPart,
   betaSignOutPath,
   sameOriginSignOut,
   type ComingSoonDecision,
@@ -193,6 +194,11 @@ export async function betaProxy(
       ? NextResponse.next()
       : closed();
 
+  const part = betaPart(request.nextUrl, method, headers);
+  if (part === null || part?.access === "paid") return closed();
+  if (part?.access === "public" || part?.access === "delivery" || part?.access === "feed")
+    return NextResponse.next();
+
   // The browser fetches its message worker by itself. A static file, without private data.
   if (pathname === "/sw.js" && method === "GET") return NextResponse.next();
 
@@ -311,16 +317,18 @@ export async function betaProxy(
   const statusApi = pathname === "/api/coach-status" && (reading || method === "POST");
   if ((statusPage || statusApi) && !(await isAccessAdmin(identity))) return finish(closed());
 
-  if (process.env.NEXT_PUBLIC_TEMPO_PART_ROOMS === "1") {
-    if (reading && pathname === "/rooms/life")
-      return finish(NextResponse.redirect(new URL("/rooms?life=1", request.url)));
-    if (method === "POST" && pathname === "/api/rooms/life")
-      return finish(NextResponse.next(forward()));
+  if (part?.access === "owner" || part?.access === "personal") {
+    if (isAgent(identity) || headers.has("authorization")) return finish(closed());
+    if (part.access === "owner" && (
+      request.cookies.has(AGENT_COOKIE) || !identity || identity.user.id !== process.env.TEMPO_OWNER_ID ||
+      (part.switchboard && identity.user.id !== process.env.TEMPO_SWITCHBOARD_OWNER_ID)
+    )) return finish(closed());
   }
+  if (part?.redirect) return finish(NextResponse.redirect(new URL(part.redirect, request.url)));
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
     (reading && pathname === "/explainers" && process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS === "1") ||
-    statusPage || statusApi || (reading && betaRoute(pathname)) ||
+    part || statusPage || statusApi || (reading && betaRoute(pathname)) ||
     (method === "POST" && (reminders || BETA_API_POSTS.has(pathname) || (workshop && pathname === "/api/flow/workshop"))) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
