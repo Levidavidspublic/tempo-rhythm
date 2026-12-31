@@ -244,6 +244,7 @@ const serviceFunctions = new Set([
 	"flow_proposal",
 	"part_feedback_op",
 	"flow_access",
+	"age_statement",
 	"dashboard_access",
 	"dashboard_message",
 	"flow_reminders",
