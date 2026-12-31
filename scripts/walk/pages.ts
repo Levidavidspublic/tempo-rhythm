@@ -1697,7 +1697,7 @@ for (const period of ["daily", "weekly"]) steps.push({
 	name: "replacement " + period + " page stays separate from a removed draft",
 	async run(area) {
 		const { rows, user } = area;
-		const { tab, visit, type, source } = await recoveryDevice(area);
+		const { tab, visit, type, source, room } = await recoveryDevice(area);
 		const path = period === "daily" ? "daily-note" : "week";
 		try {
 			await visit(path);
@@ -1723,6 +1723,25 @@ for (const period of ["daily", "weekly"]) steps.push({
 			expect((await rows`select body from notes where id=${replacement}`)[0].body).toBe("New page edited");
 			await visit("notes/" + id);
 			await expect(tab.getByText(/Call your local emergency number now/)).toBeVisible();
+			if (period === "daily") {
+				await tab.getByText("Discard draft").click();
+				await tab.getByText("Yes, discard").click();
+				await visit(path);
+				await type("Private pencil");
+				const moved = await area.api("pages", "private.move", {
+					account: user.id, id: replacement, title: date, body: "New page edited", day: date,
+				});
+				expect(moved.status).toBe(200);
+				await visit(path);
+				await expect(tab.getByText(/now in Private/)).toBeVisible();
+				await expect(tab.getByLabel("Your draft", { exact: true })).toHaveCount(0);
+				await expect(await source()).not.toHaveValue(/Private pencil/);
+				await type("New daily words");
+				await tab.getByRole("button", { name: "Save page" }).click();
+				await expect(tab.locator("[data-page-draft]")).toHaveCount(0);
+				await room();
+				await expect(tab.getByLabel("Unsaved words")).toHaveValue(/Private pencil/);
+			}
 		} finally {
 			await tab.context().close();
 		}
