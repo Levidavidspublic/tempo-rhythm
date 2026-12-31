@@ -79,7 +79,7 @@ import {
   type SourceChip,
   searchContext,
 } from "../../sources/search";
-import { helpFor, readWords, takesWords } from "../help-door";
+import { readWords, takesWords, talkHelp } from "../help-door";
 import { owner, type Rpc, reply, rpc } from "./connect";
 import { flowRoute, flowSql, propose } from "./flow/proposals";
 import { askWithWords, ownWords, self } from "./flow/self";
@@ -187,11 +187,8 @@ function checkedHistory(input: unknown, current: string): ChatMessage[] | null {
  */
 export function helpFirst(a: Record<string, unknown>) {
   if (typeof a.text !== "string") return null;
-  const talk = talkOf(parseHistory(a.history), (turn) => turn.content, (turn) => turn.role === "user");
-  const text = a.text.trim();
-  // The word lists have a size of their own. A longer text is read in pieces.
-  const own = text.length > 100_000 ? helpFor(JSON.stringify(text)) ?? undefined : conversationRoute(text, talk.words).own;
-  if (own === undefined || !emergencyAnswer(own)) return null;
+  const own = talkHelp(a.text, a.history);
+  if (own === null) return null;
   return {
     text: own, chatId: null, saved: false, sources: [], artifact: null,
     ...(a.cards === true ? { proposals: [], forget: [] } : {}),

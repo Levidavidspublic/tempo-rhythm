@@ -5,11 +5,12 @@
 // The numbers beside the field come from WritingContacts, which stands once in LocaleProvider.
 // tests/unit/help-once-screen.test.tsx finds every box in the code, and is red when one goes around this file.
 import { type ComponentProps, type Ref, useCallback } from "react";
-import { judgeWriting, meantWriting, needHelp } from "./WritingContacts";
+import { awaitWords, judgeWriting, meantWriting, needHelp } from "./WritingContacts";
 
 let reading: Promise<unknown> | undefined;
 /** The word lists come with the first visit to a field, so a page without one stays light. */
 function loadWords() {
+  awaitWords();
   reading ??= import("@/lib/ai/crisis").then(({ concern }) => {
     judgeWriting(concern);
     return concern;

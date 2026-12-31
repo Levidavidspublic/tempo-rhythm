@@ -4,9 +4,15 @@ import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:te
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
+import { generateToken } from "../../convex/lib/mcp/token";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
-import { doorOf, helpFor, noWords, readWords, takesWords } from "../../apps/web/lib/server/help-door";
+import { doorOf, helpFor, noWords, pieces, readWords, takesWords } from "../../apps/web/lib/server/help-door";
+import { betaProxy } from "../../apps/web/proxy";
+import { coachRoute } from "../../apps/web/lib/server/coach-turn";
+import { message } from "../../apps/web/lib/server/ops/dashboard-a2a";
+import { pages } from "../../apps/web/lib/server/ops/flow/pages";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
+import { POST as mcp } from "../../apps/web/app/api/mcp/route";
 
 const web = process.env.HELP_ONCE_ROOT ?? join(import.meta.dir, "../../apps/web");
 const U = "11111111-1111-4111-8111-111111111111";
@@ -58,12 +64,15 @@ const wrong = (words: string): [string, string | null, unknown][] => {
     ["another person's page", U, { op: "save", uid: "someone", owner: "someone", account: "someone", ...said }],
   ];
 };
-function ask(path: string, method: string, body: unknown) {
+const TOKEN = "Bearer " + generateToken();
+function ask(path: string, method: string, body: unknown, program = false) {
   const raw = typeof body === "string" ? body : JSON.stringify(body);
   const url = "http://localhost/" + path;
   return new NextRequest(url, {
     method,
-    headers: { "content-type": "application/json", "x-tempo-session": "1", origin: "http://localhost", host: "localhost", "sec-fetch-site": "same-origin" },
+    headers: program
+      ? { "content-type": "application/json", authorization: TOKEN, "a2a-version": "1.0" }
+      : { "content-type": "application/json", "x-tempo-session": "1", origin: "http://localhost", host: "localhost", "sec-fetch-site": "same-origin" },
     body: raw,
   });
 }
@@ -91,9 +100,12 @@ describe("every address", () => {
         // A folder like [protocol] can hold several addresses. "owner" is the one a person uses.
         const names = [...file.matchAll(/\[(\w+)\]/g)].map(([, name]) => name);
         const params = Object.fromEntries(names.map((name) => [name, "owner"]));
-        const path = file.replace(/^app\/|\/route\.\w+$/g, "").replace(/\[\w+\]/g, "owner").replace(/\([^)]*\)\//g, "");
+        const path = file.replace(/^app\/|\/route\.\w+$/g, "").replace(/\[operation\]/g, "message:send").replace(/\[\w+\]/g, "owner").replace(/\([^)]*\)\//g, "");
         const send = async (body: unknown) => {
-          const response: Response = await handler(ask(path, method, body), { params: Promise.resolve(params) });
+          const go = (program: boolean): Promise<Response> => handler(ask(path, method, body, program), { params: Promise.resolve(params) });
+          let response = await go(false);
+          // Somebody is there, and still the address asks for a token or no browser: a program calls it.
+          if (who && [401, 403].includes(response.status) && /mcp|a2a/.test(path)) response = await go(true);
           return { status: response.status, text: await response.text() };
         };
         let refused = 0;
@@ -123,7 +135,7 @@ describe("every address", () => {
       const { POST } = await import(join(web, file));
       if (!POST || POST.length === 0 && !doorOf(POST) || doorOf(POST) && doorOf(POST) !== "words") continue;
       const params = Promise.resolve({ action: "owner", protocol: "owner", id: "owner", operation: "owner" });
-      const path = file.replace(/^app\/|\/route\.\w+$/g, "").replace(/\[\w+\]/g, "owner");
+      const path = file.replace(/^app\/|\/route\.\w+$/g, "").replace(/\[operation\]/g, "message:send").replace(/\[\w+\]/g, "owner");
       const response: Response = await POST(ask(path, "POST", { op: "nothing" }), { params });
       expect(response.status === 404 && !response.body, file).toBe(false);
     }
@@ -155,7 +167,7 @@ describe("the door", () => {
       expect((await (await flow({ op: "save", text: long(words, 36_000) })).json()).help).toContain("1201");
     });
     test(`${language}: words at the very end, in a list, in another language's row or across two pieces`, () => {
-      for (const body of [{ rows: [{ text: words }] }, { history: [{ role: "user", content: words }] }, { text: plain.repeat(6_660) + words + ". " + plain.repeat(6_660) }])
+      for (const body of [{ rows: [{ text: words }] }, { messages: [{ role: "user", content: words }] }, { text: plain.repeat(6_660) + words + ". " + plain.repeat(6_660) }])
         expect(helpFor(JSON.stringify(body))).toContain("1201");
       expect(helpFor(words)).toContain("1201");
     });
@@ -202,4 +214,141 @@ describe("the door", () => {
     expect(warn).not.toHaveBeenCalled();
     expect(upstream).not.toHaveBeenCalled();
   });
+});
+
+describe("what a chat and an agent get", () => {
+  const down = async () => { throw Error("down"); };
+  const chat = async (body: object, person: string | null = U) => {
+    const response = await coachRoute(ask("api/chat", "POST", { op: "ask", ...body }), { db: down, env: {} } as never, (async () => person) as never);
+    return response.text();
+  };
+  const before = (words: string) => [{ role: "user", content: words }, { role: "assistant", content: LINES.emergency[0] }];
+
+  for (const [language, words] of Object.entries(danger)) {
+    test(`${language}: a harmless message gets no help card because of an older turn, a short answer still does`, async () => {
+      const history = before(words);
+      for (const [text, person] of [["Buy milk", null], ["Buy milk. ".repeat(900), U], ["Buy milk. ".repeat(11_000), U], ["Buy milk. ".repeat(11_000), null]] as const) {
+        expect(helps(await chat({ text, history }, person)), text.length + " letters").toBe(false);
+        expect(helpFor(JSON.stringify({ op: "ask", text, history }))).toBeNull();
+      }
+      expect(helps(await chat({ text: "Buy milk", chatId: "bad", history }))).toBe(false);
+      for (const person of [null, U]) expect(helps(await chat({ text: "what now", history }, person))).toBe(true);
+      expect(helpFor(JSON.stringify({ text: "Hello", history }))).toBeNull();
+    });
+
+    test(`${language}: a message is read the same below and above 100,000 letters`, async () => {
+      // These words can mean something else. The chat asks nobody to call for them, however long the message is.
+      const unsure = /[א-ת]/.test(words) ? "למות על הגבעה הזאת" : "I will die on this hill";
+      for (const lines of [700, 7_000]) {
+        expect(helps(await chat({ text: long(unsure, lines) }))).toBe(false);
+        expect(helps(await chat({ text: long(words, lines) }))).toBe(true);
+      }
+    });
+
+    test(`${language}: the saved text of a page is read before its length is refused`, async () => {
+      const draft = async (body: string) => {
+        const db = async () => ({ note: { id: U, title: "Page", body } });
+        const response = await flowRoute(ask("api/flow/pages", "POST", { op: "draft", ask: "summarize this page", noteId: U }), pages, db as never, (async () => U) as never);
+        return { status: response.status, body: await response.json() };
+      };
+      const end = long(words, 14_000);
+      expect(end.length).toBeGreaterThan(200_000);
+      const out = await draft(end);
+      expect(out.status).toBe(200);
+      expect(LINES.emergency).toContain(out.body.proposal.why);
+      expect(await draft(long("The end", 14_000))).toEqual({ status: 400, body: { error: "validation" } });
+    });
+
+    test(`${language}: an agent that hands over words of danger gets the line, at any length`, async () => {
+      process.env.NEXT_PUBLIC_TEMPO_CREW = "1";
+      const offer = (goal: string) => message(ask("api/a2a/message:send", "POST", { message: { messageId: "m", role: "ROLE_USER",
+        parts: [{ data: { skill: "crew", op: "offer", to: U, goal, deliverable: "A page", minutes: 5 } }] } }, true), down as never);
+      for (const [goal, status] of [[words, 422], [long(words, 267).slice(-4001), 400], [long(words, 1_200), 413]] as const) {
+        const out = await offer(goal);
+        expect(out.status).toBe(status);
+        expect(LINES.emergency).toContain((await out.json()).help);
+      }
+      expect(helps(await (await offer(long("The end", 267))).text())).toBe(false);
+    });
+
+    test(`${language}: the line stands where a strict JSON-RPC client looks`, async () => {
+      const call = (params: object) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params });
+      const request = ask("api/mcp", "POST", call({ name: "brain_dump", arguments: { text: words } }), true);
+      request.headers.delete("authorization");
+      const refused = await mcp(request);
+      const denied = await refused.json();
+      expect(Object.keys(denied).sort()).toEqual(["error", "id", "jsonrpc"]);
+      expect([refused.status, LINES.emergency.includes(denied.error.data.help)]).toEqual([401, true]);
+      // A wrong field is refused with status 200.
+      const wrongField = await mcp(ask("api/mcp", "POST", call({ name: "task_create", arguments: { title: words, nothing: 1 } }), true));
+      expect(helps(await wrongField.text())).toBe(true);
+    });
+
+    test(`${language}: an ended session is refused at the entry with help, and nothing is logged`, async () => {
+      const surface = ["TEMPO_SURFACE", "NEXT_PUBLIC_DATA_BACKEND"].map((name) => [name, process.env[name]] as const);
+      Object.assign(process.env, { TEMPO_SURFACE: "invite-beta", NEXT_PUBLIC_DATA_BACKEND: "insforge" });
+      try {
+        const enter = async (path: string, body: object) => {
+          warn.mockClear();
+          const response = await betaProxy(ask(path, "POST", body), async () => null);
+          return { status: response.status, text: await response.text(), logged: warn.mock.calls.length };
+        };
+        for (const path of ["api/chat", "api/flow/pages"]) {
+          const out = await enter(path, { op: "ask", text: words });
+          expect([out.status, LINES.emergency.includes(JSON.parse(out.text).help), out.logged]).toEqual([403, true, 0]);
+        }
+        expect(await enter("api/chat", { op: "ask", text: "Buy milk", history: before(words) })).toEqual({ status: 403, text: "Forbidden", logged: 1 });
+        expect(await enter("api/flow/pages", { op: "save", text: "Buy milk" })).toEqual({ status: 403, text: "Forbidden", logged: 0 });
+      } finally {
+        for (const [name, value] of surface) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+      }
+    });
+  }
+
+  test("a long text is cut between its sentences, and nothing of it is left out", () => {
+    const text = "We walked to the hill and I almost died laughing at his joke. ".repeat(5_000);
+    const parts = [...pieces(text)];
+    expect(parts.length).toBeGreaterThan(2);
+    for (const part of parts.slice(0, -1)) expect(part.endsWith(".")).toBe(true);
+    for (const part of parts) expect(part.trim().startsWith("We walked")).toBe(true);
+    let at = 0;
+    for (const part of parts) {
+      const found = text.indexOf(part, Math.max(0, at - 1_000));
+      expect(found).toBeLessThanOrEqual(at);
+      at = found + part.length;
+    }
+    expect(at).toBe(text.length);
+    expect([...pieces("x".repeat(250_000))].length).toBe(3);
+  });
+});
+
+test("the page hears when another person signs in, and not when the same one comes back", async () => {
+  const { createInsforgeSessionStore } = await import("../../apps/web/lib/insforge/session");
+  const { holdDrafts, letGo } = await import("../../apps/web/lib/self/morning");
+  const heard = mock(() => {});
+  const page = { dispatchEvent: heard };
+  Object.assign(globalThis, { document: page, window: {} });
+  try {
+    let user: { id: string } | null = { id: "first" };
+    let tell = () => {};
+    const store = createInsforgeSessionStore({
+      getCurrentUser: async () => ({ data: { user }, error: null }),
+      subscribe: (listener) => { tell = listener; return () => {}; },
+    });
+    const next = async (id: string | null) => { user = id === null ? null : { id }; tell(); await Bun.sleep(5); return heard.mock.calls.length; };
+    store.start();
+    await Bun.sleep(5);
+    expect(heard).toHaveBeenCalledTimes(0);
+    expect([await next("first"), await next("second"), await next(null), await next("second")]).toEqual([0, 1, 2, 3]);
+    store.stop();
+    const drafts = () => ({ pages: new Map() }) as never;
+    const hold = async (id: string) => { holdDrafts(id, drafts); await Bun.sleep(1); return heard.mock.calls.length; };
+    expect([await hold("a"), await hold("a"), await hold("b")]).toEqual([4, 4, 5]);
+    letGo();
+    await Bun.sleep(1);
+    expect(heard).toHaveBeenCalledTimes(6);
+  } finally {
+    Reflect.deleteProperty(globalThis, "document");
+    Reflect.deleteProperty(globalThis, "window");
+  }
 });

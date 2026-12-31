@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { personChanged } from "../access/person-changed";
 import { makeInsforgeSessionSource } from "./client";
 
 /**
@@ -79,9 +80,16 @@ export function createInsforgeSessionStore(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let privacyTimer: ReturnType<typeof setTimeout> | undefined;
 
+  let person: string | null | undefined;
   const set = (next: InsforgeSession) => {
     if (sameSession(snapshot, next)) return;
     snapshot = next;
+    // Not while nobody can say who it is: the same person can come back.
+    if (next.status !== "loading") {
+      const uid = next.status === "signedIn" ? next.uid : null;
+      if (person !== undefined && person !== uid) personChanged();
+      person = uid;
+    }
     for (const listener of listeners) listener();
   };
 

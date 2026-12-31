@@ -2,8 +2,8 @@
 // `flowRoute` and the chat are behind it already, so a new area needs nothing. Any other address exports
 // `takesWords(handler)`, or `noWords(reason, handler)` when nobody writes to it.
 // tests/unit/help-once.test.tsx asks every address, and is red when one refuses words of danger without help.
-import { crisis, phoneLine } from "../ai/crisis";
-import { line } from "../ai/dose";
+import { conversationRoute, crisis, emergencyAnswer, phoneLine } from "../ai/crisis";
+import { line, talkOf } from "../ai/dose";
 import { readBodyLimited } from "./read-body";
 
 /** A body over its limit is refused, but still read for words of danger up to here. */
@@ -28,7 +28,40 @@ export async function readWords(request: Request, limit: number, known = true): 
 /** What `readWords` read, whole, also when it was over the limit. */
 export const heard = (request: Request) => bodies.get(request) ?? null;
 
-/** Everything in a body that a person can have written. Not what the coach or an agent said before. */
+/**
+ * A long text in pieces that the word lists can read, one piece for a usual text. A piece ends with a sentence where
+ * there is one: half a sentence can say something nobody wrote. The pieces overlap, so nothing is lost between them.
+ */
+export function* pieces(text: string): Generator<string> {
+  let start = 0;
+  while (text.length - start > PIECE) {
+    let end = start + PIECE;
+    const stop = Math.max(...[".", "!", "?", "\n"].map((mark) => text.lastIndexOf(mark, end - 1)));
+    if (stop >= end - OVERLAP) end = stop + 1;
+    yield text.slice(start, end);
+    const from = end - OVERLAP;
+    const next = /[.!?\n]/.exec(text.slice(from, end - 1));
+    start = next ? from + next.index + 1 : from;
+  }
+  yield text.slice(start);
+}
+
+/**
+ * The help line for a message in a talk, or null. A short answer like "what now" can mean the turn before it, so the
+ * talk is read along. An ordinary message stays ordinary, whatever was said before, and so does a long one.
+ */
+export function talkHelp(text: string, history: unknown): string | null {
+  const turns = (Array.isArray(history) ? history : []).filter((turn): turn is { role: string; content: string } =>
+    !!turn && typeof turn === "object" && typeof turn.content === "string" && ["user", "assistant"].includes(turn.role));
+  const earlier = talkOf(turns.slice(-20), (turn) => turn.content, (turn) => turn.role === "user").words;
+  for (const piece of pieces(text.trim())) {
+    const { own } = conversationRoute(piece, earlier);
+    if (own !== undefined && emergencyAnswer(own)) return own;
+  }
+  return null;
+}
+
+/** Everything in a body that a person writes now. Not what was said before, by anybody. */
 function* written(value: unknown): Generator<string> {
   if (typeof value === "string") {
     // Pictures and files are no words.
@@ -37,7 +70,7 @@ function* written(value: unknown): Generator<string> {
     for (const item of value) yield* written(item);
   } else if (value && typeof value === "object") {
     if ("role" in value && ["assistant", "system", "tool"].includes(String(value.role))) return;
-    for (const item of Object.values(value)) yield* written(item);
+    for (const [key, item] of Object.entries(value)) if (key !== "history") yield* written(item);
   }
 }
 
@@ -49,12 +82,13 @@ export function helpFor(raw: string): string | null {
   } catch {
     body = raw;
   }
+  if (body && typeof body === "object" && "op" in body && body.op === "ask" && "text" in body && typeof body.text === "string")
+    return talkHelp(body.text, "history" in body ? body.history : null);
   let left = MAX_READ;
   for (const text of written(body)) {
     const own = text.split("\n").filter((row) => !phoneLine(row)).join("\n").slice(0, left);
     left -= own.length;
-    for (let at = 0; at < own.length; at += PIECE - OVERLAP)
-      if (crisis(own.slice(at, at + PIECE))) return line("emergency", own);
+    for (const piece of pieces(own)) if (crisis(piece)) return line("emergency", own);
     if (left <= 0) break;
   }
   return null;
@@ -64,10 +98,31 @@ export function helpFor(raw: string): string | null {
 async function besideRefusal(response: Response, help: string) {
   const body: unknown = await response.clone().json().catch(() => null);
   if (body && typeof body === "object" && "help" in body) return response;
+  if (body && typeof body === "object" && "jsonrpc" in body) return beside(response, inRpc(body as Record<string, unknown>, help));
+  return beside(response, { ...(body && typeof body === "object" ? body : {}), help });
+}
+function beside(response: Response, body: object) {
   const headers = new Headers(response.headers);
   headers.delete("content-length");
   if (!headers.get("content-type")?.includes("json")) headers.set("content-type", "application/json");
-  return new Response(JSON.stringify({ ...(body && typeof body === "object" ? body : {}), help }), { status: response.status, headers });
+  return new Response(JSON.stringify(body), { status: response.status, headers });
+}
+/** JSON-RPC has two places for it, and strict clients drop an answer with any other field. */
+function inRpc(body: Record<string, unknown>, help: string) {
+  if (body.error && typeof body.error === "object") return { ...body, error: { ...body.error, data: { help } } };
+  const result = body.result as { content?: unknown[] } | undefined;
+  return { ...body, result: { ...result, content: [...(result?.content ?? []), { type: "text", text: help }] } };
+}
+/** JSON-RPC refuses with status 200. Those answers are small, and only they are read here. */
+export async function rpcRefuses(response: Response) {
+  const body = await response.clone().json().catch(() => null);
+  return !!body && typeof body === "object" && ("error" in body || (body as { result?: { isError?: unknown } }).result?.isError === true);
+}
+
+/** The help line for a request that is refused before anybody has read it. Reads a body of a usual size at most. */
+export async function doorHelp(request: Request): Promise<string | null> {
+  const raw = await readBodyLimited(request, MAX_UNKNOWN).catch(() => null);
+  return raw && helpFor(raw);
 }
 
 type Answer = (raw: string) => Response | null;
@@ -77,10 +132,12 @@ const kind = Symbol.for("tempo.help-door");
  * Puts help before every refusal of `handler`: length, id, version, limit, session, rights, model, or a failure.
  * What is refused leaves only through here, together with the raw words that came in.
  * `answer`: for an address whose screen shows a reply of its own, like the chat.
+ * `refuses`: for an address that can refuse with status 200.
  */
 export function takesWords<A extends [Request, ...unknown[]]>(
   handler: (...args: A) => Response | Promise<Response>,
-  answer?: Answer
+  answer?: Answer,
+  refuses?: (response: Response) => Promise<boolean>
 ) {
   const door = async (...args: A): Promise<Response> => {
     const [request] = args;
@@ -92,7 +149,7 @@ export function takesWords<A extends [Request, ...unknown[]]>(
       failure = error;
     }
     // An address that is switched off is closed. It has no body, and says nothing.
-    if (response && (response.status < 400 || (response.status === 404 && !response.body))) return response;
+    if (response && (response.status < 400 ? !(await refuses?.(response)) : response.status === 404 && !response.body)) return response;
     const raw = bodies.has(request)
       ? bodies.get(request)
       : await readBodyLimited(request, MAX_UNKNOWN).catch(() => null);
