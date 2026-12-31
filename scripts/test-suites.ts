@@ -79,6 +79,9 @@ const BUNDLE_SUITES = [
   "tests/unit/wave-today-look.test.tsx",
   "tests/unit/wave-word-timing.test.ts",
   "tests/unit/jan-destinations.test.tsx",
+  "tests/unit/jan-capture-tools.test.tsx",
+  "tests/unit/jan-feeds-planner.test.ts",
+  "tests/unit/jan-start-join.test.ts",
 ];
 
 const mode = process.argv[2] ?? "all";
