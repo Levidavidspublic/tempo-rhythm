@@ -3,7 +3,7 @@ import { GONE_HEADER } from "@/lib/access/client";
 import { goneRoute } from "@/lib/access/delete";
 import { connect, owner, reply, rpc } from "@/lib/server/ops/connect";
 import { enabled } from "@/lib/server/ops/crew";
-import { readBodyLimited } from "@/lib/server/read-body";
+import { readWords, takesWords } from "@/lib/server/help-door";
 import { z } from "zod";
 
 const journal = z.strictObject({
@@ -34,7 +34,7 @@ async function history(request: NextRequest) {
   try {
     const u = await owner(request);
     if (!u) return reply({}, 403);
-    const raw = await readBodyLimited(request, 1024);
+    const raw = await readWords(request, 1024);
     if (raw === null) return reply({}, 413);
     let value: unknown;
     try {
@@ -60,7 +60,7 @@ async function history(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest, context: { params: Promise<{ action: string }> }) {
+async function answer(request: NextRequest, context: { params: Promise<{ action: string }> }) {
   const { action } = await context.params;
   // Was this account deleted? Whoever asks has no session any more, and this is an address the proxy opens without one.
   if (action === "tokens" && request.headers.has(GONE_HEADER)) return goneRoute(request);
@@ -68,3 +68,4 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
     return history(request);
   return connect(request, action);
 }
+export const POST = takesWords(answer);

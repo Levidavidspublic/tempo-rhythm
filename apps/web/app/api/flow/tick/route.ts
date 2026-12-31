@@ -4,6 +4,7 @@ import { budgetRpc } from "@/lib/ai/budget";
 import { reply, rpc } from "@/lib/server/ops/connect";
 import { CRON_HEADER, cronAllowed } from "@/lib/surface";
 import { runTick, tickClock } from "./run";
+import { noWords } from "@/lib/server/help-door";
 
 // Leave time for the scheduler to receive a reply before its next minute.
 // A timeout never retries a claim or exposes the provider's error.
@@ -28,7 +29,7 @@ async function forwardMessages() {
 }
 
 /** The one wake-up address. A scheduler calls it every minute with the TEMPO_CRON_SECRET header. */
-export async function POST(request: NextRequest) {
+async function answer(request: NextRequest) {
   if (!cronAllowed(request.headers.get(CRON_HEADER))) return reply({ error: "forbidden" }, 403);
   const now = tickClock((await readBodyLimited(request, 1024)) ?? "");
   const tasks: Promise<boolean>[] = [];
@@ -61,3 +62,4 @@ export async function POST(request: NextRequest) {
   if (!(await forwardMessages().catch(() => false))) return reply({ ...out, ok: false }, 503);
   return reply(out, out.ok ? 200 : 503);
 }
+export const POST = noWords("The scheduler sends a time.", answer);

@@ -1,5 +1,6 @@
 import { version } from "../../../package.json";
 import { NextRequest } from "next/server";
+import { noWords } from "../../../lib/server/help-door";
 import type { Snapshot } from "../../../lib/parts/owner/data";
 
 export const dynamic = "force-dynamic";
@@ -78,5 +79,5 @@ async function post(request: NextRequest) {
 }
 
 // Share the server read with both views without adding a route export or making an HTTP round trip.
-export const POST = Object.assign(post, { read });
+export const POST = Object.assign(noWords("One fixed read, nothing else is accepted.", post), { read });
 export { closed as GET, closed as PUT, closed as PATCH, closed as DELETE, closed as OPTIONS };

@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { takesWords } from "@/lib/server/help-door";
 
 const closed = () => new Response(null, { status: 404 });
 const denied = () =>
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
   return (await import("@/lib/server/ops/parts/calendars")).calendars(request);
 }
 
-export async function POST(request: NextRequest) {
+async function answer(request: NextRequest) {
   if (!(await calendarsOn())) return closed();
   if (!ownOrigin(request) || request.headers.has("authorization")) return denied();
   const { isAgent, readBetaIdentity } = await import("@/lib/access/session");
@@ -32,6 +33,7 @@ export async function POST(request: NextRequest) {
   if (!identity || isAgent(identity)) return denied();
   return (await import("@/lib/server/ops/parts/calendars")).calendars(request);
 }
+export const POST = takesWords(answer);
 
 export async function PUT() {
   return closed();

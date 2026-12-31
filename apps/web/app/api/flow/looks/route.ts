@@ -1,7 +1,8 @@
 import type { NextRequest } from "next/server";
+import { takesWords } from "@/lib/server/help-door";
 
 // Both preference routes use this adapter. Load only the requested, enabled operation.
-export async function POST(request: NextRequest) {
+async function answer(request: NextRequest) {
   const path = new URL(request.url).pathname;
   const operation =
     path === "/api/flow/looks" && process.env.NEXT_PUBLIC_TEMPO_PART_LOOKS === "1"
@@ -57,3 +58,6 @@ export async function POST(request: NextRequest) {
   );
   return conflict ? reply(conflict, 409) : response;
 }
+
+// The latest copy after a conflict leaves beside flowRoute, so the door stands here.
+export const POST = takesWords(answer);

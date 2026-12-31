@@ -9,6 +9,7 @@ import {
   parseWaitlistBody,
   waitlistDocumentId,
 } from "@/lib/waitlist";
+import { noWords } from "@/lib/server/help-door";
 
 /**
  * POST /api/waitlist — the coming-soon join form.
@@ -29,7 +30,7 @@ function json(body: { ok: boolean; reason?: string; upstream?: number }, status:
 }
 
 /** Handles one join: checks the request, then writes the pending email to InsForge. */
-export async function POST(request: Request): Promise<Response> {
+async function answer(request: Request): Promise<Response> {
   const origin = request.headers.get("origin");
   if (!origin || !isSameOrigin(origin, request.headers.get("host"))) {
     return json({ ok: false, reason: "forbidden" }, 403);
@@ -90,3 +91,4 @@ export async function POST(request: Request): Promise<Response> {
     502
   );
 }
+export const POST = noWords("An email address, no message.", answer);

@@ -3,6 +3,7 @@ import { GcpAuthError, readGcpConfig } from "@/lib/server/gcp-access-token";
 import { logServerProblem } from "@/lib/server/log";
 import { readBodyLimited } from "@/lib/server/read-body";
 import { mapWhopEvent, membershipEventsCollection, verifyWhopSignature } from "@/lib/whop-webhook";
+import { noWords } from "@/lib/server/help-door";
 
 /**
  * POST /api/whop/webhook — Whop tells us when a membership (the $1 trial) starts or changes.
@@ -30,7 +31,7 @@ function reply(
 }
 
 /** Handles one Whop delivery: checks the signature, then stores the membership event. */
-export async function POST(request: Request): Promise<Response> {
+async function answer(request: Request): Promise<Response> {
   const secret = process.env.WHOP_WEBHOOK_SECRET;
   if (!secret) {
     return reply({ received: false, reason: "not_configured" }, 503);
@@ -101,3 +102,4 @@ export async function POST(request: Request): Promise<Response> {
     return reply({ received: false, reason: "unavailable" }, 502);
   }
 }
+export const POST = noWords("A signed notice from the payment service.", answer);

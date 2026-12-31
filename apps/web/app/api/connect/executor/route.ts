@@ -3,7 +3,7 @@ import { services } from "@/lib/connected-services";
 import type { NextRequest } from "next/server";
 import { connect, owner, reply, rpc } from "@/lib/server/ops/connect";
 import { accounts } from "@/lib/server/ops/accounts";
-import { readBodyLimited } from "@/lib/server/read-body";
+import { readWords, takesWords } from "@/lib/server/help-door";
 
 const server = z.url({ protocol: /^https$/ });
 const builtIn = z.enum(Object.keys(services));
@@ -27,7 +27,7 @@ const command = z.union([
   }),
 ]);
 
-export async function POST(request: NextRequest) {
+async function answer(request: NextRequest) {
   const h = request.headers;
   if (h.get("x-tempo-accounts") !== "1") return connect(request, "executor");
   if (
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
     (h.has("sec-fetch-site") && h.get("sec-fetch-site") !== "same-origin")
   )
     return reply({}, 403);
-  const raw = await readBodyLimited(request, 16384);
+  const raw = await readWords(request, 16384);
   if (raw === null) return reply({}, 413);
   let input: z.infer<typeof command>;
   try {
@@ -52,3 +52,4 @@ export async function POST(request: NextRequest) {
     return reply({}, 503);
   }
 }
+export const POST = takesWords(answer);
