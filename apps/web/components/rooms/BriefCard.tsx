@@ -7,8 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import Link from "next/link";
-import { useId, useState } from "react";
-import { HelpLines } from "@/components/coach-crisis/Help";
+import { useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type BriefDraft,
@@ -61,11 +60,19 @@ export function BriefCard({
   const [error, setError] = useState<string | null>(null);
   const settled = isSettled(outcome);
   // Typed words stay in sight until all of them are saved, also when the answer came from another device.
-  const typing = draft !== null && (!settled || outcome === "already" || outcome === "kept");
+  const typing = draft !== null && (!settled || outcome === "already");
   const { before, after } = suggestionWords(suggestion);
   const help = useBriefHelp(Object.values(draft ?? {}).join("\n"));
 
+  const { refuse } = help;
+  const latest = useRef(refuse);
+  latest.current = refuse;
+  useEffect(() => {
+    if (outcome === "help" && !busy) latest.current();
+  }, [outcome, busy]);
+
   const edit = (next: Partial<BriefDraft> | null) => {
+    help.reset();
     setDraft(next);
     setError(null);
   };
@@ -85,7 +92,11 @@ export function BriefCard({
     if (!takeOut.length && !Object.values(draft ?? {}).some((text) => text.trim()))
       return setError(t("needs.brief.empty"));
     setError(null);
-    onDecide(item, "approved", { ...parsed.edit, questions_done: takeOut });
+    onDecide(item, "approved", {
+      ...parsed.edit,
+      questions_done: takeOut,
+      ...(help.read && { acknowledged: true }),
+    });
   };
   const words = (label: MessageKey, lines: string[]) => (
     <div>
@@ -184,7 +195,6 @@ export function BriefCard({
       >
         {t(outcome ? OUTCOME_WORD[outcome] : "needs.brief.waiting")}
       </p>
-      {outcome === "help" && <HelpLines />}
       {settled && typing && (
         <Button type="button" data-action="close" onClick={() => { edit(null); onEdit?.(item, false); }}>
           {t("needs.brief.close")}

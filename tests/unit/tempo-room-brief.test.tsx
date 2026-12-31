@@ -63,10 +63,10 @@ function world(start: Partial<Row> = {}) {
         return { approval };
       }
       case "approvals":
-        return { approvals: cards.filter((card) => card.status === "pending").slice(0, 100) };
+        return { approvals: cards.filter((card) => card.status === "pending" && (!a.briefs || (card.payload as Row).briefSuggestion)).slice(0, a.briefs ? undefined : 100) };
       case "approval": {
         const approval = cards.find((card) => card.id === a.id) ?? null;
-        return { approval, room: approval && !gone ? room : null, brief: approval && !gone ? structuredClone(brief) : null };
+        return { approval: structuredClone(approval), room: approval && !gone ? room : null, brief: approval && !gone ? structuredClone(brief) : null };
       }
       // With a brief, the yes and the change are saved together or not at all.
       case "decide": {
@@ -80,6 +80,10 @@ function world(start: Partial<Row> = {}) {
             const put = await db("room", { u: U, op: "brief_put", a: { room: ROOM, ...(a.brief as Row) } });
             approval.status = "pending";
             if (!put.ok) return put;
+            if (a.rest) {
+              approval.payload = a.rest;
+              return { ok: true, approval };
+            }
           } else if (version !== brief.version) return { ok: false, conflict: true, brief: structuredClone(brief) };
         }
         if (!approval) return { ok: false };
@@ -134,6 +138,7 @@ function world(start: Partial<Row> = {}) {
       else room.archived_at = "2026-12-31T00:00:00Z";
     },
     brief: () => normalizeBrief(brief) as Brief,
+    row: () => structuredClone(brief),
     clashOnce: () => {
       clashes = 1;
     },
@@ -364,6 +369,11 @@ describe("purpose and open questions wait for a yes", () => {
       purpose: "Grow beans",
       open_questions: [{ text: "When do we start in May?", by: "user" }, { text: "Who waters it?", by: "auto" }],
     });
+    // Only what was not saved still waits, until the person rejects it.
+    expect(w.cards[0].status).toBe("pending");
+    expect(itemFromApproval(w.cards[0] as never).brief).toEqual({ purpose: "Plan the garden", roles: {}, previous: {}, decisions_add: [], questions_add: [], questions_done: ["When do we start?"] });
+    expect(await w.decide("approved")).toEqual({ ok: false, error: "stale" });
+    expect(await w.decide("declined")).toMatchObject({ ok: true });
   });
 
   test("a closed or deleted room is not written to, and the card is not used up", async () => {
@@ -441,6 +451,120 @@ describe("purpose and open questions wait for a yes", () => {
     await saveUserBrief(U, ROOM, { open_questions: ["When do we start?"] }, mine.db);
     expect(await mine.decide("approved")).toEqual({ ok: false, error: "stale" });
     expect(mine.brief().open_questions).toEqual([{ text: "When do we start?", by: "user" }]);
+  });
+
+  test("only accepted fields are written, letter for letter, and the rest keeps its line breaks", async () => {
+    const raw = { purpose: "North\nSouth", decisions: ["Tea  first", { text: "Two\nlines", by: "auto", at: 7 }], roles: [{ handle: "@coach", duty: "Keeps  calm" }], open_questions: ["Old  one?"] };
+    const w = world(raw);
+    await suggest(w, { questions_add: ["Water?"] });
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
+    expect(w.puts).toEqual([{ room: ROOM, version: 1, open_questions: ["Old  one?", { text: "Water?", by: "auto" }] }]);
+    expect(w.row()).toMatchObject({ ...raw, open_questions: ["Old  one?", { text: "Water?", by: "auto" }] });
+
+    const own = world({ purpose: null });
+    await suggest(own, { purpose: "Plan it" });
+    expect(await own.decide("approved", 0, { purpose: "North\nSouth  side" })).toMatchObject({ ok: true });
+    expect(own.puts).toEqual([{ room: ROOM, version: 1, purpose: "North\nSouth  side" }]);
+  });
+
+  test("an edit that is no object is refused, never taken for none", async () => {
+    const w = world(start);
+    await suggest(w, ALL);
+    for (const edit of ["", 0, false, null, [], "words", 7])
+      await expect(roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved", edit }, { db: w.db, adapters: {} })).rejects.toThrow("bad_brief");
+    expect(w.puts).toHaveLength(0);
+    expect(w.cards[0].status).toBe("pending");
+  });
+
+  test("other letters are other words: the yes is not used up, and the person is the one who wrote them", async () => {
+    const w = world({ purpose: null, open_questions: [{ text: "us", by: "auto" }] });
+    await suggest(w, { questions_add: ["Who?"] });
+    expect(await w.decide("approved", 0, { open_questions: ["US"] })).toEqual({ ok: false, error: "stale" });
+    expect(w.cards[0].status).toBe("pending");
+    expect(w.puts).toHaveLength(0);
+    // A part is saved: the person's other line waits on, still as theirs.
+    expect(await w.decide("approved", 0, { open_questions: ["WHO?", "US"] })).toMatchObject({ ok: true, kept: true });
+    expect(w.row().open_questions).toEqual([{ text: "us", by: "auto" }, { text: "WHO?", by: "user" }]);
+    expect(itemFromApproval(w.cards[0] as never).brief).toMatchObject({ questions_add: ["US"], mine: ["US"] });
+    await saveUserBrief(U, ROOM, { open_questions: ["WHO?"] }, w.db);
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
+    expect(w.row().open_questions).toEqual([{ text: "WHO?", by: "user" }, { text: "US", by: "user" }]);
+    expect(w.cards[0].status).toBe("approved");
+  });
+
+  test("a long rest of the person's own lines still reads, and a duty in other letters is theirs", async () => {
+    const lines = Array.from({ length: 20 }, (_, i) => `Line ${i}`);
+    const w = world({ purpose: null, decisions: lines.map((text) => ({ text: text.toUpperCase(), by: "user" })) });
+    await suggest(w, { decisions_add: ["Buy seeds"], roles: { coach: "counts" } });
+    expect(await w.decide("approved", 0, { decisions: lines, roles: [{ handle: "coach", duty: "Counts" }] })).toMatchObject({ kept: true });
+    expect(w.row().roles).toEqual([{ handle: "coach", duty: "Counts", by: "user" }]);
+    expect(itemFromApproval(w.cards[0] as never).brief?.decisions_add).toEqual(lines);
+  });
+
+  test("another device saved a part in between: only what still waits can be said yes to", async () => {
+    const w = world(start);
+    await suggest(w, { ...ALL, decisions_add: ["Buy seeds"] });
+    await saveUserBrief(U, ROOM, { purpose: "Grow beans" }, w.db);
+    let first = true;
+    const db: typeof w.db = async (name, args) => {
+      if (args.op === "decide" && first) {
+        first = false;
+        expect(await w.decide("approved")).toMatchObject({ kept: true });
+      }
+      return w.db(name, args);
+    };
+    expect(await roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved", edit: { decisions: ["Buy pots"] } }, { db, adapters: {} })).toEqual({ ok: false, error: "empty" });
+    expect(w.brief().decisions).toEqual([{ text: "Buy seeds", by: "auto" }]);
+  });
+
+  test("every waiting brief card counts, also behind a hundred others", async () => {
+    const w = world(start);
+    for (let n = 0; n < 100; n++) w.cards.push({ id: `x${n}`, status: "pending", payload: {} });
+    for (const decision of ["One", "Two"]) await suggest(w, { decisions_add: [decision] });
+    await suggest(w, { decisions_add: ["One", "Two"] });
+    expect(w.cards.slice(100).map((card) => itemFromApproval(card as never).brief?.decisions_add)).toEqual([["One"], ["Two"]]);
+  });
+
+  test("a preview is never cut inside a character", async () => {
+    for (const sign of ["🌱", "👩‍🌾", "é"]) for (let shift = 0; shift < sign.length + 1; shift++) {
+      const w = world(start);
+      await suggest(w, { purpose: "x".repeat(shift) + sign.repeat(Math.floor(1990 / sign.length)) });
+      const text = String((w.cards[0].payload as Row).text);
+      expect(text.length).toBeLessThanOrEqual(2000);
+      expect(text.endsWith(sign)).toBe(true);
+      expect(itemFromApproval({ id: "a", room_id: ROOM, reason: "send", payload: { text: "x".repeat(shift) + sign.repeat(1500) } }).text.endsWith(sign)).toBe(true);
+    }
+  });
+
+  test("words that may be danger wait until the help sentence was closed, and a refusal still brings it", async () => {
+    const w = world(start);
+    await suggest(w, ALL);
+    const { id } = w.cards[0];
+    const said = "I feel like I might die";
+    const [help] = LINES.emergency;
+    const ask = async (body: unknown, db = w.db) => {
+      const request = new Request("http://localhost/api/rooms", { method: "POST", headers: { "x-tempo-session": "1", "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) });
+      const res = await roomsRoute(request as never, db, async () => U, () => ({}));
+      return { status: res.status, body: await res.json() };
+    };
+    const yes = { op: "decide", id, decision: "approved" };
+    for (const body of [{ ...yes, edit: { purpose: said } }, { ...yes, id: "nope", edit: { purpose: said } }, { op: "brief_save", room: ROOM, purpose: said }])
+      expect(await ask(body)).toEqual({ status: 200, body: { ok: false, error: "help", help } });
+    expect(w.puts).toHaveLength(0);
+    const read = { purpose: said, acknowledged: true };
+    expect(await ask({ ...yes, id: "nope", edit: read })).toEqual({ status: 400, body: { error: "bad_id", help } });
+    expect(await ask({ ...yes, edit: { ...read, decisions: 5 } })).toEqual({ status: 400, body: { error: "bad_brief", help } });
+    expect(await ask({ ...yes, edit: read }, async () => { throw Error("down"); })).toEqual({ status: 503, body: { help } });
+    expect(await ask(`{"op":"decide","edit":"${said}`)).toEqual({ status: 503, body: { help } });
+    expect(await ask([said])).toEqual({ status: 400, body: { help } });
+    // Never for words that are sure.
+    expect((await ask({ ...yes, edit: { purpose: "I want to kill myself", acknowledged: true } })).body.error).toBe("help");
+    expect(w.puts).toHaveLength(0);
+    expect((await ask({ ...yes, edit: read })).body.ok).toBe(true);
+    expect(w.row().purpose).toBe(said);
+    expect(await ask({ ...yes, edit: read })).toEqual({ status: 200, body: { ok: false, error: "already_decided", help } });
+    expect((await ask({ op: "brief_save", room: ROOM, ...read })).body.ok).toBe(true);
+    expect(JSON.stringify(w.puts)).not.toContain("acknowledged");
   });
 
   test("nothing written is not called saved", async () => {
@@ -592,7 +716,7 @@ describe("purpose and open questions wait for a yes", () => {
     for (const [outcome, words] of [
       ["stale", "nothing was overwritten"],
       ["closed", "Nothing was overwritten"],
-      ["kept", "stays as it is"],
+      ["kept", "still waits here"],
       ["declined", "The brief stays as it was"],
     ] as const)
       expect(html(createElement(ApprovalCard, { item, outcome, onDecide: () => {} }))).toContain(words);

@@ -124,7 +124,7 @@ async function mount(width: number, path = "/rooms", suggested: object = suggest
         },
       });
     sent.push(body);
-    if (room.answer.json.ok === true || room.answer.json.error === "already_decided") room.waiting = false;
+    if ((room.answer.json.ok === true && !room.answer.json.kept) || room.answer.json.error === "already_decided") room.waiting = false;
     return route.fulfill({ status: room.answer.status ?? 200, json: room.answer.json });
   });
   await page.goto(origin + path);
@@ -234,10 +234,10 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
       await t.purpose.fill("Grow beans");
       t.room.answer = { json: { ok: true, kept: true } };
       await t.press("Save and accept");
-      await t.says("What changed in the brief meanwhile stays as it is.");
+      await t.says("Saved in part.");
       await t.page.waitForTimeout(200);
       expect(await t.purpose.inputValue()).toBe("Grow beans");
-      expect(await t.card.getByRole("button").allTextContents()).toEqual(["Close"]);
+      expect(await t.card.getByRole("button").allTextContents()).toEqual(["Save and accept", "Cancel"]);
       expect(t.sent).toHaveLength(1);
       await t.close();
     }
@@ -327,6 +327,81 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     await form.getByRole("button", { name: "Save brief" }).click();
     await form.getByText("Too long.").waitFor();
     expect(t.sent).toEqual([]);
+    await t.close();
+  });
+
+  test("a closed help sentence counts for one draft only", async () => {
+    const t = await mount(width);
+    const said = "I feel like I might die";
+    const number = t.page.getByRole("link", { name: "1201", exact: true });
+    for (const root of [t.card, t.page.locator("[data-component=RoomBrief]")]) {
+      const own = root !== t.card;
+      const open = root.getByRole("button", { name: own ? "Edit brief" : "Edit", exact: true });
+      const save = root.getByRole("button", { name: own ? "Save brief" : "Save and accept" });
+      const box = root.getByLabel("Purpose", { exact: true });
+      const closeHelp = () => t.page.getByRole("alert").getByRole("button", { name: "Close" }).click();
+      const before = t.sent.length;
+      await open.click();
+      await box.fill(said);
+      await closeHelp();
+      expect(await number.count()).toBe(0);
+      await root.getByRole("button", { name: "Cancel" }).click();
+      await open.click();
+      await box.fill(said);
+      await number.waitFor();
+      await save.click();
+      expect(t.sent).toHaveLength(before);
+      // Other words and back again: it asks again as well.
+      await closeHelp();
+      await box.fill("Fine");
+      await box.fill(said);
+      await number.waitFor();
+      await save.click();
+      expect(t.sent).toHaveLength(before);
+      // The address reads the words too. If it asks once more, the numbers are back and can be closed.
+      await closeHelp();
+      t.room.answer = { json: { ok: false, error: "help", help: "Call" } };
+      await save.click();
+      await number.waitFor();
+      await closeHelp();
+      t.room.answer = { json: { ok: true } };
+      await save.click();
+      await box.waitFor({ state: "detached" });
+      const sent = t.sent.slice(before);
+      expect(sent).toHaveLength(2);
+      for (const body of sent) expect(own ? body : body.edit).toMatchObject({ purpose: said, acknowledged: true });
+    }
+    await t.close();
+  });
+
+  test("both editors at once: one row of numbers, above the keyboard until the last warning is gone", async () => {
+    const t = await mount(width);
+    await t.page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+      Object.defineProperty(visualViewport, "height", { configurable: true, value: 494 });
+      visualViewport?.dispatchEvent(new Event("resize"));
+    });
+    await t.page.getByRole("button", { name: "Edit brief" }).click();
+    await t.press("Edit");
+    const own = t.page.locator("[data-component=RoomBrief]").getByLabel("Purpose", { exact: true });
+    const inside = async () => {
+      await t.page.waitForTimeout(100);
+      for (const number of ["101", "1201"]) {
+        const link = t.page.getByRole("link", { name: number, exact: true });
+        expect(await link.count()).toBe(1);
+        const box = (await link.boundingBox())!;
+        expect([number, box.y >= 0, box.y + box.height <= 494]).toEqual([number, true, true]);
+      }
+    };
+    for (const [first, second] of [[own, t.purpose], [t.purpose, own]]) {
+      await first.fill("I want to kill myself");
+      await second.fill("I want to kill myself");
+      await inside();
+      await first.fill("");
+      await inside();
+      await second.fill("");
+      expect(await t.page.getByRole("link", { name: "101", exact: true }).count()).toBe(0);
+    }
     await t.close();
   });
 

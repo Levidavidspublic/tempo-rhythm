@@ -2,7 +2,7 @@
 // for a yes. Pure code, no server or browser APIs, so the screens and the server share it.
 
 import type { Change } from "./apps";
-import { type BriefSuggestion, suggestionOf } from "./brief";
+import { type BriefSuggestion, cut, suggestionOf } from "./brief";
 
 export type NeedsYouKind = "room" | "job";
 
@@ -59,7 +59,7 @@ export function itemFromApproval(ap: ApprovalRow, roomTitle?: string | null): Ne
     ...(brief ? { brief } : {}),
     id: ap.id,
     reason: ap.reason,
-    text: (str(p.text) ?? str(p.message) ?? "").slice(0, 2000),
+    text: cut(str(p.text) ?? str(p.message) ?? "", 2000),
     from: str(p.from),
     to: str(p.to),
     hop: typeof p.hop === "number" ? p.hop : null,

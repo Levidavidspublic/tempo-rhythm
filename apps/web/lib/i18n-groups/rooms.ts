@@ -112,7 +112,8 @@ export const en = {
   "needs.brief.help": "Nothing was saved. Help is available.",
   "needs.brief.close": "Close",
   "needs.brief.saved": "Saved.",
-  "needs.brief.kept": "Saved. What changed in the brief meanwhile stays as it is.",
+  "needs.brief.kept":
+    "Saved in part. The rest clashes with what the brief says now, so it still waits here.",
   "needs.brief.notSaved": "Not saved. The brief stays as it was.",
   "needs.brief.stale": "The brief changed meanwhile, so nothing was overwritten. You can reject this or edit the brief yourself.",
   "needs.brief.closed": "You can't change this room any more. Nothing was overwritten.",

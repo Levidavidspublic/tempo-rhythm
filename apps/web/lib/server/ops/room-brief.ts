@@ -17,6 +17,8 @@ import {
   type BriefPatch,
   type BriefSuggestion,
   briefFields,
+  cut,
+  exactBrief,
   normalizeBrief,
   parseBriefPatch,
   sameText,
@@ -132,76 +134,85 @@ function withoutDose(patch: BriefPatch | null): BriefPatch | null {
 }
 
 /** What this patch would change in the brief and what does not wait for an answer already. Null: nothing new. */
-function newSuggestion(b: Brief, patch: BriefPatch, waiting: BriefSuggestion[]): BriefSuggestion | null {
+function newSuggestion(row: Input, patch: BriefPatch, waiting: BriefSuggestion[]): BriefSuggestion | null {
+  const b = normalizeBrief(row);
+  if (!b) return null;
+  // What was there is kept letter for letter, so that a yes can tell whether it is still the same.
+  const exact = exactBrief(row);
   const preview = applyAutoPatch(b, patch).brief;
   const without = (items: Brief["decisions"], old: Brief["decisions"], asked: (s: BriefSuggestion) => string[]) =>
-    items.map((q) => q.text).filter((text) => !old.some((o) => sameText(o.text, text)) &&
+    items.map((q) => q.text).filter((text) => text.trim() && !old.some((o) => sameText(o.text, text)) &&
       !waiting.some((s) => asked(s).some((w) => sameText(w, text))));
   const s: BriefSuggestion = {
     roles: {},
     previous: {},
     decisions_add: without(preview.decisions, b.decisions, (w) => w.decisions_add),
     questions_add: without(preview.open_questions, b.open_questions, (w) => w.questions_add),
-    questions_done: without(b.open_questions, preview.open_questions, (w) => w.questions_done),
+    questions_done: without(exact.open_questions, preview.open_questions, (w) => w.questions_done),
   };
   if (preview.purpose && preview.purpose !== b.purpose && !waiting.some((w) => w.purpose))
     s.purpose = preview.purpose;
   for (const { handle, duty } of preview.roles) {
-    const old = b.roles.find((r) => r.handle === handle)?.duty;
-    if (old === duty || waiting.some((w) => w.roles[handle] === duty)) continue;
+    if (b.roles.some((r) => r.handle === handle && r.duty === duty)) continue;
+    if (waiting.some((w) => w.roles[handle] === duty)) continue;
     s.roles[handle] = duty;
+    const old = exact.roles.find((r) => r.handle === handle)?.duty;
     if (old) s.previous[handle] = old;
   }
   return suggestionWords(s).after.length ? s : null;
 }
 
+/** What a brief card holds. The text is a short preview for lists; the card itself is drawn from the suggestion. */
+function cardOf(briefSuggestion: BriefSuggestion) {
+  const { before, after } = suggestionWords(briefSuggestion);
+  const text = ["Update the room brief?", ...before.map((line) => `Before: ${line}`), ...after].join("\n");
+  return { text: cut(text, 2000), briefSuggestion };
+}
+
 /** One card for the whole patch. The database takes it only when no other brief card and no edit came in
  *  between; then we look again, so two rounds that end together never ask the same thing twice. */
-async function suggestBrief(u: string, room: string, before: Brief, patch: BriefPatch, db: Rpc) {
-  let brief: Brief | null = before;
-  for (let i = 0; i < CARD_TRIES && brief; i++) {
-    const { approvals } = await roomCall(u, "approvals", { room }, db);
-    const cards = (Array.isArray(approvals) ? (approvals as RoomApproval[]) : [])
-      .map((a) => ({ id: a.id, suggestion: suggestionOf(a.payload?.briefSuggestion) }))
-      .filter((c): c is { id: string; suggestion: BriefSuggestion } => c.suggestion !== null);
-    const briefSuggestion = newSuggestion(brief, patch, cards.map((c) => c.suggestion));
+async function suggestBrief(u: string, room: string, before: Input, patch: BriefPatch, db: Rpc) {
+  let row: Input | null = before;
+  for (let i = 0; i < CARD_TRIES && row; i++) {
+    const { approvals } = await roomCall(u, "approvals", { room, briefs: true }, db);
+    const cards = (Array.isArray(approvals) ? (approvals as RoomApproval[]) : []).filter((a) => a.payload?.briefSuggestion);
+    const briefSuggestion = newSuggestion(row, patch, cards.flatMap((c) => suggestionOf(c.payload.briefSuggestion) ?? []));
     if (!briefSuggestion) return;
-    const { before: old, after } = suggestionWords(briefSuggestion);
-    // The text is a short preview for lists. The card itself is drawn from the suggestion.
-    const text = ["Update the room brief?", ...old.map((line) => `Before: ${line}`), ...after].join("\n").slice(0, 2000);
     const out = await roomCall(u, "approval_add", {
-      room, reason: "plan", payload: { text, briefSuggestion }, seen: cards.map((c) => c.id), version: brief.version,
+      room, reason: "plan", payload: cardOf(briefSuggestion), seen: cards.map((c) => c.id), version: row.version,
     }, db);
     if (out.error !== "again") return;
-    brief = await getBrief(u, room, db);
+    row = (await roomCall(u, "brief_get", { room }, db)).brief as Input | null;
   }
 }
 
 export type BriefAnswer = "saved" | "kept" | "same" | "stale" | "empty" | "no_room" | "already_decided" | "not_saved";
 
 /** A yes to a brief card. Null: this is no brief card. Only the server's saved suggestion, or the person's
- *  edit of it, is applied, always to the newest brief. The yes and the change are saved together or not at all,
- *  so after every answer but the first three the card still waits. */
+ *  edit of it, is applied, always to the newest brief. The yes and the change are saved together or not at all.
+ *  What could not be saved stays on the waiting card ("kept"); after any refusal all of it does. */
 export async function acceptBrief(u: string, id: string, db: Rpc, edit?: BriefEdit): Promise<BriefAnswer | null> {
-  const found = await roomCall(u, "approval", { id }, db);
-  const card = found.approval as RoomApproval | null;
-  const suggestion = card?.reason === "plan" ? suggestionOf(card.payload?.briefSuggestion) : null;
-  if (!card || !suggestion)
-    return card?.payload?.briefSuggestion ? "stale" : edit ? "already_decided" : null;
-  if (card.status !== "pending") return "already_decided";
-  if (!found.room || (found.room as Input).archived_at) return "no_room";
-  let brief = normalizeBrief(found.brief);
-  for (let i = 0; i < BRIEF_TRIES && brief; i++) {
-    const next = applySuggestion(brief, suggestion, edit);
-    if (next.empty) return "empty";
-    if (next.kept && !next.changed) return "stale";
+  for (let i = 0; i < BRIEF_TRIES; i++) {
+    // Card and brief are read together each time: another device may have saved a part of this card.
+    const found = await roomCall(u, "approval", { id }, db);
+    const card = found.approval as RoomApproval | null;
+    const suggestion = card?.reason === "plan" ? suggestionOf(card.payload?.briefSuggestion) : null;
+    if (!card || !suggestion)
+      return card?.payload?.briefSuggestion ? "stale" : edit ? "already_decided" : null;
+    if (card.status !== "pending") return "already_decided";
+    const brief = found.brief as Input | null;
+    if (!found.room || (found.room as Input).archived_at || !brief) return "no_room";
+    const { fields, rest, empty } = applySuggestion(brief, suggestion, edit);
+    if (empty) return "empty";
+    const changed = Object.keys(fields).length > 0;
+    if (rest && !changed) return "stale";
     const out = await roomCall(u, "decide", {
-      id, decision: "approved", brief: { version: brief.version, ...(next.changed && briefFields(next.brief)) },
+      id, decision: "approved", brief: { version: brief.version, ...fields },
+      ...(rest && { rest: { ...card.payload, ...cardOf(rest) } }),
     }, db);
-    if (out.ok === true) return !next.changed ? "same" : next.kept ? "kept" : "saved";
+    if (out.ok === true) return rest ? "kept" : changed ? "saved" : "same";
     if (out.error === "no_room" || out.error === "already_decided") return out.error;
     if (!out.conflict) break;
-    brief = normalizeBrief(out.brief);
   }
   return "not_saved";
 }
@@ -232,7 +243,7 @@ export async function autoPatchBrief(
     });
     const patch = withoutDose(parseBriefPatch(out.text));
     if (!patch) return { changed: false, brief: before };
-    await suggestBrief(u, room, before, patch, deps.db).catch(() => undefined);
+    await suggestBrief(u, room, row as Input, patch, deps.db).catch(() => undefined);
     return { changed: false, brief: before };
   } catch {
     return { changed: false, brief: before };

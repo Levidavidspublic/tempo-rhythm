@@ -57,6 +57,20 @@ begin
   assert (select purpose is null and version=1 from public.room_briefs where room_id=rid);
 
   -- The yes and the change are saved together, once.
+  -- A part is saved: the card waits on with the rest, and untouched words keep their line breaks.
+  update public.room_briefs set purpose=E'North\nSouth',decisions='["Tea  first"]' where room_id=rid;
+  answer := public.room(person,'decide',jsonb_build_object('id',card,'decision','approved',
+    'brief','{"version":1,"open_questions":[{"text":"Water?","by":"auto"}]}'::jsonb,
+    'rest','{"text":"Rest","briefSuggestion":{"decisions_add":["TEA first"]}}'::jsonb));
+  assert answer#>>'{approval,status}'='pending' and answer#>>'{approval,payload,text}'='Rest';
+  assert (select purpose=E'North\nSouth' and decisions='["Tea  first"]' and version=2 from public.room_briefs where room_id=rid);
+  update public.room_briefs set purpose=null,version=1 where room_id=rid;
+  -- Every waiting brief card counts, also past the first hundred cards.
+  insert into public.room_approvals(user_id,room_id,reason,created_at)
+    select person,rid,'send',now()-interval '1 day' from generate_series(1,100);
+  assert jsonb_array_length(public.room(person,'approvals',jsonb_build_object('room',rid,'briefs',true))->'approvals')=2;
+  assert public.room(other,'approvals',jsonb_build_object('room',rid,'briefs',true))='{"approvals":[]}';
+
   answer := public.room(person,'decide',yes);
   assert answer->>'ok'='true' and answer#>>'{approval,status}'='approved';
   assert (select purpose='Plan the garden' and version=2 from public.room_briefs where room_id=rid);

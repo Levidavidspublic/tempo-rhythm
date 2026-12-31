@@ -190,6 +190,25 @@ if (socket) {
       const [saved] = await db`select purpose,open_questions,version from room_briefs where room_id=${garden}`;
       verify(answers.filter((x) => x.ok).length === 1 && saved.version === 2 && saved.purpose === "Plan the garden" &&
         saved.open_questions.length === 1, "one of two yeses at once is saved, with the change");
+      // Only the accepted field is written. The rest of a yes that was saved in part waits on, on both servers.
+      const said = (patch: object) => async () => ({ text: JSON.stringify(patch) }) as never;
+      const round = (patch: object, link = db) =>
+        autoPatchBrief(u, garden, [{ from: "human", text: "We plan a garden." }], { db: on(link), chat: said(patch) });
+      await db`update room_briefs set purpose=${"North\nSouth"},open_questions='[{"text":"us","by":"auto"}]' where room_id=${garden}`;
+      await db`insert into room_approvals(user_id,room_id,reason) select ${u},${garden},'send' from generate_series(1,100)`;
+      await round({ questions_add: ["Water?"] });
+      await round({ decisions_add: ["🌱".repeat(140), "🌱 ".repeat(90), "a" + "🌱".repeat(139), ...Array.from({ length: 6 }, (_, i) => i + "🌱".repeat(139))] }, second);
+      await round({ questions_add: ["Water?"] });
+      const open = await db`select id,payload from room_approvals where room_id=${garden} and status='pending' and payload ? 'briefSuggestion' order by created_at`;
+      verify(open.length === 2 && !/[\ud800-\udbff]$/.test(open[1].payload.text), `two different cards behind a hundred others, ${open.length} found`);
+      const word = (link: typeof db, edit?: object) =>
+        decideApproval(u, { id: open[0].id, decision: "approved", edit }, { db: on(link), adapters: {} });
+      const parts = await Promise.all([db, second].map((link) => word(link, { open_questions: ["Water?", "US"] })));
+      const [half] = await db`select purpose,open_questions from room_briefs where room_id=${garden}`;
+      const [waits] = await db`select status,payload from room_approvals where id=${open[0].id}`;
+      verify(parts.filter((x) => x.ok).length === 1 && half.purpose === "North\nSouth" && half.open_questions.length === 2 &&
+        waits.status === "pending" && waits.payload.briefSuggestion.questions_add.join() === "US", "a part is saved once, the rest waits, line breaks stay");
+      await db`update room_approvals set status='declined' where room_id=${garden} and status='pending'`;
     } finally {
       await second.close();
     }

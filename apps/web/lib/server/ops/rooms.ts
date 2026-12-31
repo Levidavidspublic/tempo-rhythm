@@ -752,7 +752,7 @@ export type DecideResult =
   | {
       ok: true;
       decision: Decision;
-      /** A brief card: some lines changed meanwhile and stay as the person left them. */
+      /** A brief card: a part is saved. The rest clashes with newer words of the person and still waits. */
       kept?: true;
       /** A brief card: all of it was in the brief already, so nothing was written. */
       same?: true;
@@ -1030,18 +1030,26 @@ export function roomOptions(env: Record<string, string | undefined> = process.en
 
 // ---------- HTTP: /api/rooms and /api/rooms/agent-reply ----------
 
-/** The fixed help line when the words in this input speak of danger, as the message boxes read it. */
-function helpLine(input: unknown): string | null {
+const BRIEF_WORDS = new Set<unknown>(["brief_save", "decide", "decide_job"]);
+
+/** The fixed help line when words speak of danger, or may do so, as the message boxes read them. */
+function helpFor(words: string) {
+  const read = concern(words);
+  return read && { sure: read === "clear", line: LINES.emergency[/\p{Script=Hebrew}/u.test(words) ? 1 : 0] };
+}
+
+/** The same for what a person sends for a brief. Null for every other op. */
+function briefHelp(a: Input) {
+  if (!BRIEF_WORDS.has(a.op)) return null;
   const words: string[] = [];
   const read = (v: unknown) => {
     if (typeof v === "string") {
       if (!isUuid(v)) words.push(v);
-    }
-    else if (v && typeof v === "object") Object.values(v).forEach(read);
+    } else if (v && typeof v === "object") Object.values(v).forEach(read);
   };
-  read(input);
-  const text = words.join("\n");
-  return concern(text) === "clear" ? LINES.emergency[/\p{Script=Hebrew}/u.test(text) ? 1 : 0] : null;
+  const { op: _op, decision: _decision, ...rest } = a;
+  read(rest);
+  return helpFor(words.join("\n"));
 }
 
 const PASS_THROUGH = new Set([
@@ -1117,10 +1125,10 @@ export function liveDeps(
 export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<Input> {
   const op = a.op;
   // Words for a brief are read whole before anything is refused or saved. The screens show the numbers as well.
-  if (op === "brief_save" || op === "decide" || op === "decide_job") {
-    const help = helpLine(a);
-    if (help) return { ok: false, error: "help", help };
-  }
+  // Words that may speak of danger go on once the person has closed the help sentence for them.
+  const help = briefHelp(a);
+  const closed = a.acknowledged === true || (a.edit as Input | undefined)?.acknowledged === true;
+  if (help && (help.sure || !closed)) return { ok: false, error: "help", help: help.line };
   if (typeof op !== "string") throw new RoomInputError("bad_op");
   if (["u", "user", "user_id", "userId", "owner"].some((k) => k in a))
     throw new RoomInputError("owner_in_input");
@@ -1180,9 +1188,13 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   if (op === "needs_you") return needsYouList(u, deps);
   if (op === "decide" || op === "decide_job") {
     if (!isUuid(a.id)) throw new RoomInputError("bad_id");
-    const edit = a.edit === undefined ? undefined : a.edit && typeof a.edit === "object" && editFromInput(a.edit as Input);
-    // Only a yes to a brief card can carry words.
-    if (edit === null || edit === false || (edit && (op !== "decide" || a.decision !== "approved")))
+    const given = a.edit;
+    const edit =
+      given === undefined ? undefined
+      : given && typeof given === "object" && !Array.isArray(given) ? editFromInput(given as Input)
+      : null;
+    // Only a yes to a brief card can carry words. An edit that cannot be read is never taken for none.
+    if (edit === null || (edit && (op !== "decide" || a.decision !== "approved")))
       throw new RoomInputError("bad_brief");
     const input = { id: a.id, decision: decisionOf(a.decision), ...(edit && { edit }) };
     const out =
@@ -1204,6 +1216,9 @@ export async function roomsRoute(
     !request.headers.get("content-type")?.startsWith("application/json")
   )
     return json({}, 403);
+  let help: string | undefined;
+  // A refusal after the words were read brings the help line for them.
+  const refuse = (body: Input, status: number) => json({ ...body, ...(help && { help }) }, status);
   try {
     const u = await identity(request);
     if (!u) return json({}, 403);
@@ -1215,17 +1230,18 @@ export async function roomsRoute(
     try {
       a = JSON.parse(raw);
     } catch {
-      return json({}, long ? 413 : 503);
+      help = helpFor(raw)?.line;
+      return refuse({}, long ? 413 : 503);
     }
-    if (long) {
-      const help = helpLine(a);
-      return json(help ? { ok: false, error: "help", help } : {}, help ? 200 : 413);
-    }
-    if (!a || typeof a !== "object" || Array.isArray(a)) return json({}, 400);
-    return json(await roomsOp(u, a, adapters ? { db, adapters: adapters(u) } : liveDeps(u, db)));
+    const object = !!a && typeof a === "object" && !Array.isArray(a);
+    help = (object ? briefHelp(a) : helpFor(raw))?.line;
+    if (long) return help ? json({ ok: false, error: "help", help }) : json({}, 413);
+    if (!object) return refuse({}, 400);
+    const out = await roomsOp(u, a, adapters ? { db, adapters: adapters(u) } : liveDeps(u, db));
+    return out.ok === false ? refuse(out, 200) : json(out);
   } catch (e) {
-    if (e instanceof RoomInputError) return json({ error: e.code }, 400);
-    return json({}, 503);
+    if (e instanceof RoomInputError) return refuse({ error: e.code }, 400);
+    return refuse({}, 503);
   }
 }
 

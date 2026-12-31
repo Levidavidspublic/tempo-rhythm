@@ -35,7 +35,14 @@ const RESERVED = new Set(["all", "everyone", "here", "you", "me", "human", "syst
 export const isBriefHandle = (v: unknown): v is string =>
   typeof v === "string" && HANDLE.test(v) && !RESERVED.has(v);
 
-const clip = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
+/** At most `max` long, and never cut inside a character. */
+export function cut(s: string, max: number): string {
+  if (s.length <= max) return s;
+  for (const { index, segment } of new Intl.Segmenter().segment(s))
+    if (index + segment.length > max) return s.slice(0, index);
+  return s;
+}
+const clip = (s: string, max: number) => cut(s.replace(/\s+/g, " ").trim(), max);
 /** Two texts are the same item when they match without case and extra spaces. */
 export const sameText = (a: string, b: string) =>
   clip(a, 10_000).toLowerCase() === clip(b, 10_000).toLowerCase();
@@ -196,21 +203,25 @@ export function applyAutoPatch(
 export type BriefSuggestion = Required<Omit<BriefPatch, "purpose">> & {
   purpose?: string;
   previous: Record<string, string>;
+  /** Lines of a card that was saved in part which the person worded, not Tempo. */
+  mine?: string[];
 };
 
-/** Reads a saved suggestion. Cards from before purpose and questions waited here have fewer keys. */
+const kept = z.array(z.string().min(1)).default([]);
+const SuggestionSchema = z.object({
+  purpose: z.string().min(1).optional(),
+  roles: z.record(z.string(), z.string().min(1)).default({}),
+  previous: z.record(z.string(), z.string()).default({}),
+  decisions_add: kept,
+  questions_add: kept,
+  questions_done: kept,
+  mine: z.array(z.string()).optional(),
+});
+
+/** Reads a saved suggestion, letter for letter. Cards from before purpose and questions waited here have fewer keys. */
 export function suggestionOf(raw: unknown): BriefSuggestion | null {
-  const patch = raw && typeof raw === "object" ? parseBriefPatch(JSON.stringify(raw)) : null;
-  if (!patch) return null;
-  const { previous } = raw as { previous?: Record<string, string> };
-  return {
-    roles: {},
-    decisions_add: [],
-    questions_add: [],
-    questions_done: [],
-    ...patch,
-    previous: previous && typeof previous === "object" ? previous : {},
-  };
+  const out = SuggestionSchema.safeParse(raw);
+  return out.success ? out.data : null;
 }
 
 /** The lines a suggestion takes away and the lines it brings, as the card shows them. */
@@ -240,69 +251,113 @@ export function suggestionDraft(s: BriefSuggestion): Partial<BriefDraft> {
   };
 }
 
+type Exact<T> = T & { row: unknown };
+export type ExactBrief = {
+  purpose: string;
+  roles: Exact<BriefRole>[];
+  decisions: Exact<BriefItem>[];
+  open_questions: Exact<BriefItem>[];
+};
+
+/** The stored brief letter for letter. `row` is each line as it lies in the database, so that it can go back unchanged. */
+export function exactBrief(raw: Record<string, unknown>): ExactBrief {
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  const word = (v: unknown) => (typeof v === "string" ? v : "");
+  const item = (row: unknown) => {
+    const { text, by } = (typeof row === "string" ? { text: row } : (row ?? {})) as Record<string, unknown>;
+    return { text: word(text), by: asBy(by, "user"), row };
+  };
+  return {
+    purpose: word(raw.purpose),
+    roles: list(raw.roles).map((row) => {
+      const { handle, duty, by } = (row ?? {}) as Record<string, unknown>;
+      return { handle: word(handle).replace(/^@/, ""), duty: word(duty), by: asBy(by, "user"), row };
+    }),
+    decisions: list(raw.decisions).map(item),
+    open_questions: list(raw.open_questions).map(item),
+  };
+}
+
 /**
- * Applies a suggestion the person said yes to, or their edit of it, to the newest brief.
- * What the person changed meanwhile stays as it is; `kept` says that this happened, `empty` that
- * the edit left nothing to save. A question is taken out only word for word as the card showed it.
+ * Applies a suggestion the person said yes to, or their edit of it, to the newest brief. Done, unchanged and
+ * who wrote it are decided on the exact words. `fields` holds only what changes. `rest` is what could not be
+ * saved, because the person changed that line meanwhile or the list is full. `empty`: the edit left nothing.
  */
 export function applySuggestion(
-  brief: Brief,
+  raw: Record<string, unknown>,
   s: BriefSuggestion,
   edit?: BriefEdit
-): { brief: Brief; changed: boolean; kept: boolean; empty: boolean } {
+): { fields: Partial<Record<"purpose" | "roles" | "decisions" | "open_questions", unknown>>; rest: BriefSuggestion | null; empty: boolean } {
+  const b = exactBrief(raw);
+  const texts = (lines: string[] = []) => lines.map((line) => line.trim()).filter(Boolean);
   // An edit can only fill the parts that were suggested. An emptied part is left out,
   // and a question is taken out only when the edit names it.
-  const wanted = edit
-    ? {
-        purpose: (s.purpose && clip(edit.purpose ?? "", BRIEF_LIMITS.purpose)) || undefined,
-        roles: Object.keys(s.roles).length
-          ? Object.fromEntries((edit.roles ?? []).map((r) => [r.handle, r.duty]))
-          : {},
-        decisions_add: s.decisions_add.length ? (edit.decisions ?? []) : [],
-        questions_add: s.questions_add.length ? (edit.open_questions ?? []) : [],
-        questions_done: s.questions_done.filter((q) => edit.questions_done?.includes(q)),
-      }
-    : s;
-  const { questions_done: done, ...adds } = wanted;
-  const dutyOf = (b: Brief, handle: string) => b.roles.find((r) => r.handle === handle)?.duty;
-  const roles = Object.fromEntries(
-    Object.entries(adds.roles).filter(([handle]) => dutyOf(brief, handle) === s.previous[handle])
-  );
+  const purpose = (edit ? s.purpose && edit.purpose : s.purpose)?.trim();
+  const duties = edit
+    ? Object.keys(s.roles).length ? (edit.roles ?? []).map((r) => [r.handle, r.duty.trim()]) : []
+    : Object.entries(s.roles);
+  const decisions = texts(edit ? (s.decisions_add.length ? edit.decisions : []) : s.decisions_add);
+  const questions = texts(edit ? (s.questions_add.length ? edit.open_questions : []) : s.questions_add);
+  const done = edit ? s.questions_done.filter((q) => edit.questions_done?.includes(q)) : s.questions_done;
+
+  const fields: ReturnType<typeof applySuggestion>["fields"] = {};
+  const rest: BriefSuggestion = { roles: {}, previous: {}, decisions_add: [], questions_add: [], questions_done: [] };
+  const mine: string[] = [];
+  const author = (text: string, suggested: boolean): BriefBy =>
+    suggested && !s.mine?.includes(text) ? "auto" : "user";
+  const left = (text: string, by: BriefBy) => {
+    if (by === "user") mine.push(text);
+    return text;
+  };
+
+  if (purpose && purpose !== b.purpose) {
+    if (b.purpose.trim()) rest.purpose = purpose;
+    else fields.purpose = purpose;
+  }
+  const add = (old: ExactBrief["decisions"], lines: string[], suggested: string[], max: number, wait: string[]) => {
+    const out = [...old];
+    for (const text of lines) {
+      if (out.some((item) => item.text === text)) continue;
+      const line = { text, by: author(text, suggested.includes(text)) };
+      // The same line in other letters is the person's to choose. Both would read as one.
+      if (out.length >= max || out.some((item) => sameText(item.text, text))) wait.push(left(text, line.by));
+      else out.push({ ...line, row: line });
+    }
+    return out;
+  };
+  const rows = (items: { row: unknown }[]) => items.map((item) => item.row);
+  const nextDecisions = add(b.decisions, decisions, s.decisions_add, BRIEF_LIMITS.decisions, rest.decisions_add);
+  if (nextDecisions.length > b.decisions.length) fields.decisions = rows(nextDecisions);
+
   const goes = (q: BriefItem) => q.by === "auto" && done.includes(q.text);
-  const out = brief.open_questions.filter(goes);
-  const { brief: next, changed } = applyAutoPatch(
-    { ...brief, open_questions: brief.open_questions.filter((q) => !goes(q)) },
-    { ...adds, roles }
-  );
-  // Words the person changed on the card are their own from now on.
-  const own = (old: BriefItem[], items: BriefItem[], suggested: string[]) =>
-    items.map((item) =>
-      old.includes(item) || suggested.some((text) => sameText(text, item.text))
-        ? item
-        : { ...item, by: "user" as const }
-    );
-  next.decisions = own(brief.decisions, next.decisions, s.decisions_add);
-  next.open_questions = own(brief.open_questions, next.open_questions, s.questions_add);
-  next.roles = next.roles.map((r) =>
-    r.duty === dutyOf(brief, r.handle) || r.duty === s.roles[r.handle] ? r : { ...r, by: "user" }
-  );
-  const missing = (items: BriefItem[], texts: string[]) =>
-    texts.some((text) => clip(text, 1) && !items.some((item) => sameText(item.text, text)));
-  const kept =
-    (!!adds.purpose && !sameText(next.purpose ?? "", adds.purpose)) ||
-    missing(next.decisions, adds.decisions_add) ||
-    missing(next.open_questions, adds.questions_add) ||
-    out.length < done.length ||
-    Object.entries(adds.roles).some(
-      ([handle, duty]) => dutyOf(next, handle) !== clip(duty, BRIEF_LIMITS.duty)
-    );
-  const empty = !(
-    adds.purpose ||
-    done.length ||
-    Object.keys(adds.roles).length ||
-    [...adds.decisions_add, ...adds.questions_add].some((text) => clip(text, 1))
-  );
-  return { brief: next, changed: changed || out.length > 0, kept, empty };
+  const stays = b.open_questions.filter((q) => !goes(q));
+  rest.questions_done = done.filter((text) => !b.open_questions.some((q) => goes(q) && q.text === text));
+  const nextQuestions = add(stays, questions, s.questions_add, BRIEF_LIMITS.questions, rest.questions_add);
+  if (stays.length < b.open_questions.length || nextQuestions.length > stays.length)
+    fields.open_questions = rows(nextQuestions);
+
+  const nextRoles = [...b.roles];
+  let dutiesChanged = false;
+  for (const [handle, duty] of duties) {
+    const at = nextRoles.findIndex((r) => r.handle === handle);
+    const old = nextRoles[at];
+    const before = Object.hasOwn(s.previous, handle) ? s.previous[handle] : undefined;
+    if (!duty || old?.duty === duty) continue;
+    const line = { handle, duty, by: author(duty, s.roles[handle] === duty) };
+    if (old?.duty !== before || old?.by === "user" || (!old && nextRoles.length >= BRIEF_LIMITS.roles)) {
+      rest.roles[handle] = left(duty, line.by);
+      if (before !== undefined) rest.previous[handle] = before;
+      continue;
+    }
+    nextRoles.splice(old ? at : nextRoles.length, old ? 1 : 0, { ...line, row: line });
+    dutiesChanged = true;
+  }
+  if (dutiesChanged) fields.roles = rows(nextRoles);
+
+  if (mine.length) rest.mine = mine;
+  const waits = suggestionWords(rest).after.length > 0;
+  const empty = !(purpose || done.length || decisions.length || questions.length || duties.some(([, duty]) => duty));
+  return { fields, rest: waits ? rest : null, empty };
 }
 
 // ---------- the person's edit ----------
@@ -314,6 +369,8 @@ export type BriefEdit = {
   open_questions?: string[];
   /** Only on a card: the suggested removals the person left in. */
   questions_done?: string[];
+  /** The person closed the help sentence for exactly these words. Read by the address, never saved. */
+  acknowledged?: boolean;
 };
 
 /** Reads an edit sent by the screen. Null when its shape is wrong. */

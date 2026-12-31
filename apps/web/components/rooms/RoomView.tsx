@@ -77,7 +77,7 @@ export type RoomViewBodyProps = {
   gone?: boolean;
   /** The room brief (P16). Shown at the top when `onSaveBrief` is set. */
   brief?: Brief | null;
-  onSaveBrief?: (edit: BriefEdit, version?: number) => Promise<boolean | Brief>;
+  onSaveBrief?: (edit: BriefEdit, version?: number) => Promise<boolean | "help" | Brief>;
 };
 
 function senderName(m: RoomMessage, agents: readonly RoomAgent[], you: string, tempo: string) {
@@ -435,7 +435,7 @@ export function RoomScreen({ id }: { id: string }) {
         const latest = await roomsApi({ op: "brief_get", room: id });
         return normalizeBrief(latest.brief) ?? false;
       }
-      return out.ok === true;
+      return out.error === "help" ? "help" : out.ok === true;
     } catch {
       return false;
     } finally {

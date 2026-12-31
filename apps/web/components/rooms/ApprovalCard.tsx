@@ -23,7 +23,7 @@ export type Decision = "approved" | "declined";
 /** What a card shows after its request: done (approved / declined), already decided, or an error.
  *  A brief card has some of its own (BriefCard.tsx). */
 export type CardOutcome = Decision | "already" | "error" | "stale" | BriefOutcome;
-/** Saved, but lines changed meanwhile stay; nothing to write; no right to this room any more; nothing saved, still waiting. */
+/** A part is saved and the rest still waits; nothing to write; no right to this room any more; nothing saved, still waiting. */
 type BriefOutcome = "kept" | "same" | "closed" | "unsaved" | "empty" | "help";
 
 type T = (key: MessageKey) => string;
@@ -83,7 +83,7 @@ export type ApprovalCardProps = {
 export function isSettled(outcome?: CardOutcome | null) {
   return (
     outcome === "approved" || outcome === "declined" || outcome === "already" ||
-    outcome === "kept" || outcome === "same"
+    outcome === "same"
   );
 }
 
