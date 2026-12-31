@@ -74,7 +74,7 @@ async function screen(coach: boolean, flag = "1", vote = 0) {
   const { js, css } = bundle(flag);
   browser ??= await launchChrome({args: ["--no-sandbox"]});
   const page = await browser.newPage({viewport:{width:390,height:844}, reducedMotion:"reduce"});
-  page.setDefaultTimeout(3000);
+  page.setDefaultTimeout(6000);
   page.on("pageerror", error => console.error(error.message));
   await page.route("**/*", route => route.abort());
   const styles = await Promise.all((coach

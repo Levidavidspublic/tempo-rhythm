@@ -500,7 +500,10 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               onIntensity={props.onIntensity}
             />
             {props.onStop ? (
-              <button type="button" className="tp-btn" onClick={props.onStop}>Stop</button>
+              <button key="stop" type="button" className="tp-btn" onClick={event => {
+                event.preventDefault();
+                props.onStop?.();
+              }}>Stop</button>
             ) : <button
               className="tp-btn tp-btn--primary tp-btn--sm"
               type="submit"
