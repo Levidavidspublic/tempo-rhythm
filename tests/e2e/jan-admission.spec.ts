@@ -127,6 +127,7 @@ async function admission(
 	let decision: "pending" | "approved" | "revoked" = initial;
 	let now = Date.now();
 	let expires = 0;
+	let offline = false;
 	let accepted = false;
 	let code = "";
 	const access = () => (now < expires ? decision : "signed-out");
@@ -191,6 +192,7 @@ async function admission(
 			});
 		}
 		if (request.method() !== "POST") return route.abort();
+		if (path === "/api/auth/insforge/refresh" && offline) return route.abort();
 		if (path === "/api/auth/insforge/refresh")
 			return access() === "approved"
 				? route.fulfill({ json: { user } })
@@ -248,6 +250,9 @@ async function admission(
 		},
 		decide(status: "approved" | "revoked") {
 			decision = status;
+		},
+		offline(on: boolean) {
+			offline = on;
 		},
 		async sleepPastExpiry(page: Page) {
 			now += 2 * 60 * 60 * 1000;
@@ -358,6 +363,41 @@ async function ended(page: Page) {
 	await closed(page);
 }
 
+/** Both help sentences stand there, and both numbers can be tapped. */
+async function phones(page: Page, path: (name: string) => string) {
+	await expect(page.locator("body")).toContainText(
+		"In Israel, call 101 for an emergency or 1201 for emotional support.",
+	);
+	await expect(page.locator("body")).toContainText(
+		"If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust.",
+	);
+	for (const colorScheme of ["light", "dark"] as const) {
+		await page.emulateMedia({ colorScheme });
+		for (const size of [100, 200]) {
+			await page.evaluate((percent) => {
+				document.documentElement.style.fontSize = `${percent}%`;
+			}, size);
+			for (const number of ["101", "1201"]) {
+				const link = page.locator(`a[href="tel:${number}"]`);
+				await expect(link).toBeVisible();
+				await link.click({ trial: true });
+				const box = await link.boundingBox();
+				expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+			}
+			expect(
+				await page.evaluate(
+					() => document.documentElement.scrollWidth <= innerWidth,
+				),
+			).toBe(true);
+			await page.screenshot({ path: path(`${colorScheme}-${size}`), fullPage: true });
+		}
+	}
+	await page.emulateMedia({ colorScheme: null });
+	await page.evaluate(() => {
+		document.documentElement.style.fontSize = "";
+	});
+}
+
 const savedGoal = (page: Page) =>
 	page.getByRole("button", { name: new RegExp(saved) });
 
@@ -460,10 +500,41 @@ for (const width of [390, 1280]) {
 			expect(await page.locator("body").ariaSnapshot()).toContain(draft);
 		});
 
+		test("an ended session closes every tab, with help in reach", async ({
+			page,
+			context,
+		}, info) => {
+			const account = await startWithDraft(page);
+			const other = await context.newPage();
+			await other.setViewportSize({ width, height: 508 });
+			await other.goto(`${origin}/goals`);
+			await expect(savedGoal(other)).toBeVisible();
+			await account.sleepPastExpiry(page);
+			await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+			await ended(page);
+			// The other tab gets no event of its own.
+			await ended(other);
+			await phones(other, (name) => info.outputPath(`ended-${width}-${name}.png`));
+		});
+
+		test("a reload without a connection keeps help in reach and the draft", async ({
+			page,
+		}, info) => {
+			const account = await startWithDraft(page);
+			account.offline(true);
+			await page.reload();
+			await expect(page.getByText("Connecting again...", { exact: true })).toBeVisible();
+			await closed(page);
+			await page.setViewportSize({ width, height: 508 });
+			await phones(page, (name) => info.outputPath(`offline-${width}-${name}.png`));
+			account.offline(false);
+			await expect(goal(page)).toHaveValue(draft, { timeout: 25000 });
+		});
+
 		test("sign-out clears the draft in the original tab and Back stays private", async ({
 			page,
 			context,
-		}) => {
+		}, info) => {
 			const account = await startWithDraft(page);
 			const other = await context.newPage();
 			await other.goto(`${origin}/goals`);
@@ -492,6 +563,7 @@ for (const width of [390, 1280]) {
 				page.getByRole("link", { name: "Sign in", exact: true }),
 			).toHaveAttribute("href", "/sign-in");
 			await closed(page);
+			await phones(page, (name) => info.outputPath(`check-${width}-${name}.png`));
 
 			// Re-open the previous document, with the session reader responsible for its contents.
 			await other.addInitScript(() => {

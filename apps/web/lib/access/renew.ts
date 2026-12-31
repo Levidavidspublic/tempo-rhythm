@@ -112,15 +112,19 @@ export async function sessionForRequest(
 ): Promise<BetaIdentity> {
   // The beta proxy deliberately answers 403 for both outages and denials.
   // Only an explicit refusal on the session endpoint can end the browser session.
-  function ended() {
+  function ended(write?: (response: NextResponse) => void) {
     if (request.nextUrl.pathname === "/api/auth/insforge/refresh")
-      renewed((response) => response.headers.set("x-tempo-session-ended", "1"));
+      renewed((response) => {
+        write?.(response);
+        response.headers.set("x-tempo-session-ended", "1");
+      });
     return null;
   }
   function checked(identity: BetaIdentity) {
     if (visitRefused(request)) return ended();
     if (identity && !identity.gate && identity.user.emailVerified) unavailable?.();
-    if (identity?.gate && (betaAccess(identity) === "revoked" ||
+    // A waiting account has no workspace, so an open one belongs to somebody else or is closed now.
+    if (identity?.gate && (["revoked", "pending"].includes(betaAccess(identity)) ||
         identity.gate.deleted_at != null || identity.gate.is_active === false)) {
       ended();
     }
@@ -185,14 +189,16 @@ export async function sessionForRequest(
     const state = betaAccess(identity);
     if (!identity && request.cookies.has(access) && !visitRefused(request)) unavailable?.();
     if (state !== "approved" && state !== "pending") return checked(identity);
-    renewed((response) => {
+    const write = (response: NextResponse) => {
       const expiry = accessTokenCookieOptions(tokens.accessToken).expires;
       const expires = new Date(Math.min(expiry?.getTime() ?? nextEnd, nextEnd));
       setAuthCookies(response.cookies, tokens, {
         options: { accessToken: { secure: true, expires }, refreshToken: { secure: true } },
       });
       persist(response.cookies, tokens.refreshToken, nextEnd);
-    });
+    };
+    renewed(write);
+    if (state === "pending") ended(write);
     return identity;
   } catch {
     unavailable?.();

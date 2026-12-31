@@ -6,6 +6,9 @@ import { answerWords, type SourceChip } from "@/lib/sources/search";
 import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
 import { dismissWriting, judgeWriting } from "./WritingContacts";
 import { concern, emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
+import { Advice, HelpLines, PhoneSentence, phoneStyle, target } from "./HelpLines";
+
+export { HelpLines };
 
 judgeWriting(text => concern(text));
 
@@ -15,11 +18,6 @@ const originalAnswer = (text: string) => text.endsWith(suffix) ? text.slice(0, -
 function MedicineLines() {
   return <span lang="en" dir="ltr" style={{ display: "block", whiteSpace: "pre-line" }}>{MEDICINE_LINES}</span>;
 }
-
-const target = { minWidth: 44, minHeight: 44 };
-// Above the words around it, whose line boxes can reach into the target.
-// Square, also in focus: round corners take no tap.
-const phoneStyle = { ...target, position: "relative" as const, borderRadius: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "1.25rem", textDecoration: "underline" };
 
 /** A model reply can follow a fixed line. Only the fixed line gets links. */
 export function AnswerText({ text, sources }: { text?: string | null; sources?: readonly SourceChip[] }) {
@@ -135,29 +133,6 @@ function useAlertHost(typing?: boolean) {
     return () => view?.removeEventListener("resize", cap);
   });
   return { section, host };
-}
-
-function PhoneSentence({ phone }: { phone?: React.Ref<HTMLAnchorElement> }) {
-  return (
-    <p>
-      In Israel, call{" "}
-      <a ref={phone} href="tel:101" style={phoneStyle}>101</a> for an emergency or{" "}
-      <a href="tel:1201" style={phoneStyle}>1201</a> for emotional support.
-    </p>
-  );
-}
-
-function Advice() {
-  return (
-    <p>
-      If you are in danger or thinking of hurting yourself, contact your local emergency number
-      now. Reach out to someone you trust.
-    </p>
-  );
-}
-
-export function HelpLines({ phone }: { phone?: React.Ref<HTMLAnchorElement> }) {
-  return <><PhoneSentence phone={phone} /><Advice /></>;
 }
 
 type Actions = { hint?: string; close?: () => void; clear?: () => void; typing?: boolean; children?: ReactNode };
