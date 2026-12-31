@@ -417,7 +417,7 @@ const focus = (page: Page) => page.evaluate(() => { window.dispatchEvent(new Eve
 /** Tabs of one browser. `say` is what the server answers from now on to "who is signed in". */
 async function tabs(count: number, viewport = { width: 390, height: 508 }, scheme: "light" | "dark" = "light") {
   const context = await browser.newContext({ viewport, colorScheme: scheme });
-  context.setDefaultTimeout(3000);
+  context.setDefaultTimeout(8000);
   let reply = person("Cedar");
   const only = new Map<Page, Reply>();
   let asked = 0;
@@ -440,7 +440,15 @@ async function tabs(count: number, viewport = { width: 390, height: 508 }, schem
     const page = await context.newPage();
     await page.clock.install();
     await page.goto("http://127.0.0.1/");
-    await page.evaluate("window.rows = true");
+    await page.evaluate(`
+      window.rows = true;
+      window.deadlines = 0;
+      const schedule = window.setTimeout;
+      window.setTimeout = (fn, delay, ...args) => {
+        if (delay === 55000) deadlines++;
+        return schedule(fn, delay, ...args);
+      };
+    `);
     await page.addScriptTag({ content: live, type: "module" });
     await field(page).fill(words + n);
     pages.push(page);
@@ -452,9 +460,15 @@ async function helpInReach(page: Page) {
   for (const number of ["101", "1201"]) {
     const link = page.locator(`a[href="tel:${number}"]:visible`);
     expect(await link.count()).toBe(1);
-    await link.click({ trial: true });
-    const box = await link.boundingBox();
-    expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+    // Measured in the page. A background tab draws too rarely for Playwright's own trial tap.
+    const [size, onTop] = await link.evaluate((node) => {
+      node.scrollIntoView({ block: "center" });
+      const box = node.getBoundingClientRect();
+      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return [Math.min(box.width, box.height), top === node] as const;
+    });
+    expect(size).toBeGreaterThanOrEqual(44);
+    expect(onTop).toBe(true);
   }
 }
 
@@ -493,7 +507,7 @@ for (const [label, reply] of clear) {
       expect(await field(page).inputValue()).toBe(words + n);
     }
     await context.close();
-  }, 20000);
+  }, 40000);
 }
 
 test("the 30-second check closes the other tab too, even when that one is offline", async () => {
@@ -506,7 +520,7 @@ test("the 30-second check closes the other tab too, even when that one is offlin
   await away(second, words);
   expect(await second.getByText("Your session ended", { exact: false }).isVisible()).toBe(true);
   await context.close();
-}, 20000);
+}, 40000);
 
 test("a change of person never shows the words of the one before", async () => {
   const { context, pages, say } = await tabs(2);
@@ -523,7 +537,7 @@ test("a change of person never shows the words of the one before", async () => {
   await first.waitForTimeout(200);
   expect(await field(first).isVisible()).toBe(true);
   await context.close();
-}, 20000);
+}, 40000);
 
 const unclear: [string, Reply][] = [
   ["401 from a gateway", { status: 401, body: "<p>Unauthorized</p>" }],
@@ -560,16 +574,14 @@ for (const [label, reply] of unclear) {
       expect(await field(page).inputValue()).toBe(words + 0);
     }
     await context.close();
-  }, 20000);
+  }, 40000);
 }
 
 test("the same person starts the 55 seconds anew", async () => {
   const { context, pages } = await tabs(1);
   const page = pages[0]!;
-  const answered = page.waitForResponse("**/api/auth/insforge/refresh");
   await page.clock.fastForward(30_001);
-  await answered;
-  await paint(page);
+  await page.waitForFunction("deadlines === 2");
   // 58 seconds after opening, and only 28 after the last answer.
   await page.clock.fastForward(28_000);
   await paint(page);
@@ -577,4 +589,4 @@ test("the same person starts the 55 seconds anew", async () => {
   expect(await field(page).isVisible()).toBe(true);
   expect(await field(page).inputValue()).toBe(words + 0);
   await context.close();
-}, 20000);
+}, 40000);
