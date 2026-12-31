@@ -5,6 +5,7 @@ import { mkdtempSync, readdirSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { launchChrome } from "../../tests/unit/launch-chrome";
 import { SQL } from "bun";
 import { openMcpSession } from "../../convex/lib/connections/mcpClient";
 import { agentLink } from "../../apps/web/lib/server/ops/agent-link";
@@ -91,6 +92,69 @@ function outside() {
     },
   });
   return { service, visits, problems };
+}
+
+// A document in memory, with every request intercepted except the local API.
+async function screen(origin: string, endpoint: (path: string) => string) {
+  const entry = process.cwd() + "/apps/web/lib/parts/ways/RemoteTools.tsx";
+  const built = await Bun.build({
+    entrypoints: [entry], target: "browser", define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [{
+      name: "mount",
+      setup(builder) {
+        builder.onLoad({ filter: /RemoteTools\.tsx$/ }, async ({ path }) => ({
+          loader: "tsx", contents: 'import {createRoot} from "react-dom/client";\n' +
+            await Bun.file(path).text() + '\ncreateRoot(document.body).render(<RemoteTools/>);',
+        }));
+      },
+    }],
+  });
+  if (!built.success) throw new AggregateError(built.logs);
+  const browser = await launchChrome({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 360, height: 740 } });
+    page.setDefaultTimeout(5000);
+    await page.context().addCookies([{ name: "owner", value: "one", url: origin }]);
+    await page.route("**/*", route => {
+      const req = route.request();
+      if (req.url() === origin + "/api/ways" && req.method() === "POST") return route.continue();
+      if (req.url() === origin + "/") return route.fulfill({ contentType: "text/html", body: "<body></body>" });
+      return route.abort();
+    });
+    await page.goto(origin + "/");
+    await page.addScriptTag({ type: "module", content: await built.outputs[0].text() });
+    async function add(path: string, kind: string) {
+      await page.getByLabel("Type", { exact: true }).selectOption(kind);
+      await page.getByLabel("Full HTTPS endpoint").fill(endpoint(path));
+      await page.getByLabel("End date").fill(new Date(Date.now() + 86400000).toISOString().slice(0, 10));
+      await page.getByRole("button", { name: "Connect", exact: true }).click();
+      const pane = page.getByRole("article").filter({ hasText: endpoint(path) });
+      await pane.waitFor();
+      return pane;
+    }
+    const pane = await add("mcp", "mcp");
+    await pane.getByText("List tools").click();
+    await pane.getByLabel("Tool", { exact: true }).selectOption("count");
+    await pane.getByRole("textbox").fill(JSON.stringify({ text: "seven  " }));
+    await pane.getByText("Run tool").click();
+    await pane.getByText("7", { exact: true }).waitFor();
+    await pane.getByText("Disconnect").click();
+    await pane.waitFor({ state: "detached" });
+    const words = "  Plan my morning  ";
+    for (const path of ["screen", "slow", "broken", "endless", "refused"]) {
+      const form = await add(path, "a2a");
+      const field = form.getByRole("textbox");
+      await field.fill(words);
+      await form.getByText("Ask agent").click();
+      await form.getByText(path === "screen" ? "Received Plan my morning" : "No answer came back").waitFor();
+      assert.equal(await field.inputValue(), words);
+      await form.getByText("Disconnect").click();
+      await form.waitFor({ state: "detached" });
+    }
+    console.log("PASS local browser tool selection, results in place, all four failure drafts and disconnect");
+  } finally {
+    await browser.close();
+  }
 }
 
 async function walk() {
@@ -271,6 +335,11 @@ async function walk() {
     await assert.rejects(target("https://example.org", undefined, async () => ["10.0.0.1"]));
     assert.equal((await db`select count(*)::int n from public.ways_answers where words=${ask.words}`)[0].n, 7);
     console.log("PASS A2A reply, replay, drafts, help, medicine, refused, broken, size, slow, endless, redirect, DNS and headers");
+    for (const saved of (await remote({ op: "connections" })).connections) {
+      assert.equal((await remote({ op: "disconnect", id: saved.id })).disconnected, true);
+    }
+    await screen(server.url.origin, address);
+    assert.deepEqual(problems, []);
   } finally {
     await server.stop(true);
     await service.stop(true);
