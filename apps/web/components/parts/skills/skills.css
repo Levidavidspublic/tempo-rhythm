@@ -1,0 +1,103 @@
+.tf[data-tempo-flow] .coach-tools .personalPractice {
+  max-inline-size: 36rem;
+  inline-size: 100%;
+  margin-inline: auto;
+  padding-block: 12px 32px;
+  color: var(--tp-ink);
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .personalPractice.practiceStack,
+.tf[data-tempo-flow] .personalPractice .practiceStack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  justify-items: start;
+}
+.tf[data-tempo-flow] .personalPractice :is(section, form, label, .practiceStack, .practiceRow) {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+.tf[data-tempo-flow] .personalPractice :is(p, button, summary, textarea, a, label, span, div) {
+  font-size: max(18px, 1.125rem);
+  line-height: 1.5;
+}
+.tf[data-tempo-flow] .personalPractice :is(h2, h3, p) {
+  margin: 0;
+}
+.tf[data-tempo-flow] .personalPractice h2 {
+  font-size: clamp(26px, 4vw, 36px);
+  line-height: 1.2;
+  color: var(--tp-accent);
+}
+.tf[data-tempo-flow] .personalPractice h3 {
+  font-size: 1.35rem;
+}
+.tf[data-tempo-flow] .coach-tools .practiceSession .personalPractice button {
+  font-size: max(18px, 1.125rem);
+  white-space: normal;
+  block-size: auto;
+  min-block-size: 48px;
+  max-inline-size: 100%;
+  text-align: start;
+}
+.tf[data-tempo-flow] .personalPractice .practiceStack > button:not(.primary) {
+  padding-inline: 0;
+  justify-content: start;
+}
+.tf[data-tempo-flow] .personalPractice :is(summary, a) {
+  cursor: pointer;
+  min-block-size: 44px;
+  color: var(--tp-accent);
+  padding-block: 8px;
+}
+.tf[data-tempo-flow] .personalPractice a {
+  display: block;
+  text-decoration: underline;
+}
+.tf[data-tempo-flow] .personalPractice .practiceRow {
+  border-block-end: 1px solid var(--tp-edge);
+  padding-block-end: 8px;
+}
+.tf[data-tempo-flow] .personalPractice :focus-visible {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 2px;
+}
+.tf[data-tempo-flow] .personalPractice output:empty {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf[data-tempo-flow] .personalPractice * {
+    animation: none;
+    transition: none;
+  }
+}
+.tf[data-tempo-flow] .coach-tools .practiceSession .personalPractice[data-large="true"] :is(button, p, textarea, label, span) {
+  font-size: max(22px, 1.375rem);
+}
+.tf[data-tempo-flow] .coach-tools .practiceSession .personalPractice[data-spaced="true"] :is(button, p, textarea, label, span) {
+  line-height: 2;
+}
+.tf[data-tempo-flow] .personalPractice [aria-pressed="true"] {
+  text-decoration: underline;
+}
+.tf[data-tempo-flow] .personalPractice details {
+  max-inline-size: 100%;
+}
+.tf[data-tempo-flow] .personalPractice :is(input, output) {
+  font-size: max(18px, 1.125rem);
+}
+/* A private answer must not be mistaken for a message to the chat provider.
+   Preserve the app's help control and the stop button for an earlier reply. */
+.tf[data-tempo-flow] .coach-space:has(.practiceSession) [data-component="Composer"] > textarea,
+.tf[data-tempo-flow] .coach-space:has(.practiceSession) .coach-row > :not([aria-label="Help is available"], [aria-label="Stop"], [role="alert"]) {
+  display: none;
+}
+.tf[data-tempo-flow] .coach-space:has(.practiceSession) [data-component="Composer"] {
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  min-height: 0;
+}
+.tf[data-tempo-flow] .coach-space:has(.practiceSession) .coach-row [aria-label="Help is available"] span {
+  font-size: max(18px, 1.125rem);
+}

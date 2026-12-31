@@ -1,0 +1,35 @@
+.sheet {
+  max-inline-size: 38rem;
+  display: grid;
+  gap: 1rem;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+.sheet fieldset, .sheet label {
+  min-inline-size: 0;
+  display: grid;
+  gap: .6rem;
+  padding: 0;
+  border: none;
+}
+.sheet fieldset { gap: 1.2rem; }
+/* Keep the phone layout’s nested label rule from shrinking form text. */
+.sheet fieldset label { font-size: 1.125rem !important; }
+.sheet :is(select, input, textarea, button, p, summary) { font-size: 1.125rem; }
+.sheet :is(select, input, textarea) {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  inline-size: 100%;
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  border: 1px solid currentColor;
+  padding: .65rem;
+  border-radius: .4rem;
+}
+.sheet :is(article, details) {
+  border-block-start: 1px solid currentColor;
+  padding-block: 1rem;
+  white-space: pre-line;
+}
+.sheet summary { min-block-size: 44px; cursor: pointer; }
+.actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-block-start: .6rem; }

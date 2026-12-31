@@ -29,7 +29,7 @@ test("dashboard columns, words and controls fit the signed-in workspace", async 
       "-e",
       `
     require("postcss")([require("@tailwindcss/postcss")()]).process(
-      '@import "./app/globals.css"; @import "@tempo/ui/theme/tempo-flow-tokens.css"; @import "./components/flow/flow.css"; @import "./components/flow/areas/dashboards.css";',
+      '@import "./app/globals.css"; @import "@tempo/ui/theme/tempo-flow-tokens.css"; @import "./components/flow/flow.css"; @import "./components/flow/areas/dashboards.css"; @import "./components/flow/areas/artifacts.css";',
       {from:process.cwd()+"/fixture.css"}).then(result=>process.stdout.write(result.css))
   `,
     ],
@@ -217,6 +217,18 @@ test("dashboard columns, words and controls fit the signed-in workspace", async 
       await check.press("Space");
       await page.locator(".dash-task [aria-checked=true]").nth(1).waitFor();
       expect(errors).toEqual([]);
+      await button("Artifact gallery").click();
+      await page.locator(".art-line circle").first().waitFor();
+      const offsets = await page.locator(".art-line circle").evaluateAll((points) => {
+        const labels = document.querySelectorAll(".art-week b");
+        const center = (node: Element) => {
+          const box = node.getBoundingClientRect();
+          return box.left + box.width / 2;
+        };
+        return points.map((point, i) => Math.abs(center(point) - center(labels[i])));
+      });
+      expect(offsets).toHaveLength(7);
+      expect(Math.max(...offsets)).toBeLessThan(1);
       await page.close();
     }
   } finally {

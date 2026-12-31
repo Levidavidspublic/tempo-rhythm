@@ -92,6 +92,25 @@ export const steps: AreaStep[] = [
 		name: "nobody works yet",
 		async run(walk) {
 			await opens(walk);
+			if (process.env.NEXT_PUBLIC_TEMPO_CREW === "1") {
+				await expect(walk.page.getByText("Agents draft work for your approval, and built-in agents use practice replies. When work is active or scheduled, choose “Stop all jobs and repeats” below.", { exact: true })).toBeVisible();
+				await expect(walk.page.getByText("Connections and permissions", { exact: true })).toBeVisible();
+			} else {
+				await expect(walk.page.locator(".crew")).toHaveCount(0);
+				const { request } = walk.page;
+				const origin = new URL(walk.page.url()).origin;
+				const path = origin + "/api/a2a/tasks/" + crypto.randomUUID();
+				const headers = { "accept-encoding": "identity", "x-tempo-session": "1" };
+				const data = { op: "crew", command: { op: "list" } };
+				const control = origin + "/api/connect/agents";
+				const responses = await Promise.all([
+					request.get(path, { headers }),
+					request.post(path + ":cancel", { headers }),
+					request.post(control, { headers, data }),
+					request.post(control, { headers: { ...headers, "x-tempo-journal": "1" }, data }),
+				]);
+				assert.deepEqual(responses.map(r => r.status()), [404, 404, 404, 404]);
+			}
 			const { data } = await walk.api("updates", "map");
 			const empty = walk.page.getByText(/^No agents are working/);
 			if (data.agents.length) await expect(empty).toBeHidden();

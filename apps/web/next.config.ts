@@ -1,3 +1,4 @@
+import { buildSwitches } from "./lib/parts/switchboard/catalog";
 import { CONTACT_EMAIL } from "./lib/contact";
 import { isReleaseBuild } from "./lib/release-build";
 import { execFileSync } from "node:child_process";
@@ -40,7 +41,11 @@ if (process.env.NODE_ENV === "production" && !CONTACT_EMAIL) {
 }
 
 const nextConfig: NextConfig = {
-  env: { TEMPO_BUILD_REVISION: buildRevision() },
+  env: {
+    TEMPO_BUILD_REVISION: buildRevision(),
+    // Inline explicit zeros so disabled client imports can be removed at build time.
+    ...buildSwitches(process.env),
+  },
   output: "standalone",
   outputFileTracingRoot: workspaceRoot,
   transpilePackages: ["@tempo/ui", "@tempo/types", "@tempo/utils"],

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CrewJournal } from "./CrewJournal";
 import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
@@ -101,8 +102,14 @@ export async function withChosen<T extends { id: string }>(
 }
 
 export function Jobs() {
-  const { uid } = useFlow();
-  return <JobList key={uid} />;
+  const { uid, mock } = useFlow();
+  const crew = process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
+  return (
+    <>
+      {!mock && crew && <CrewJournal key={"history-" + uid} />}
+      <JobList key={uid} />
+    </>
+  );
 }
 
 function JobList() {

@@ -12,5 +12,9 @@ export async function POST(request: NextRequest) {
   // Let an idle period end and notify admins even when no new questions arrive.
   // The ledger uses its own clock. Notices cannot prevent reminders from running.
   const [out] = await Promise.all([runTick(now), budgetRpc(rpc, "summary", {}).catch(() => null)]);
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_MESSAGES === "1") {
+    try { await (await import("@/lib/server/ops/parts/messages")).forward(); }
+    catch { return reply({ ...out, ok: false }, 503); }
+  }
   return reply(out, out.ok ? 200 : 503);
 }

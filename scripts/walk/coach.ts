@@ -933,3 +933,64 @@ export const steps: AreaStep[] = [
 		},
 	},
 ];
+
+// Run with the matching avatar-enabled production build (TEMPO_WALK_BUILT=1).
+if (process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1") steps.push({
+	name: "printed characters follow workspace motion and theme",
+	async run(w) {
+		const { page } = w;
+		const shell = page.locator(".tf[data-tempo-flow]");
+		const print = shell.locator("[data-voice-guides] .voice-print:not(.voice-print-thumb)");
+		async function choose() {
+			await w.button("Add").click();
+			await w.button("Voice preview").click();
+			await w.button("Enable preview").click();
+			await page.getByRole("radio", { name: /^Dalia/ }).check();
+			await page.getByText("Dalia · Ready", { exact: true }).waitFor();
+			await w.button("Done").click();
+			await print.locator("canvas").waitFor();
+			await page.waitForTimeout(300); // Let the selected print decode before sampling motion.
+		}
+		async function moves() {
+			const before = await print.screenshot();
+			await page.waitForTimeout(900);
+			return !before.equals(await print.screenshot());
+		}
+		async function preferences(theme: "Dark" | "Light", still: boolean) {
+			await w.navigate("settings");
+			const settled = page.locator(".tf .content > fieldset[aria-busy=false]");
+			const motion = page.getByRole("checkbox", { name: "Reduce motion", exact: true });
+			if ((await motion.isChecked()) !== still) await motion.click();
+			await expect(motion).toBeChecked({ checked: still });
+			await settled.waitFor();
+			const field = page.getByRole("combobox", { name: "Theme" });
+			await field.click();
+			await page.getByRole("option", { name: theme, exact: true }).click();
+			await settled.waitFor();
+			await expect(shell).toHaveAttribute("data-zen-theme", theme.toLowerCase());
+			await w.navigate("coach");
+			await choose();
+		}
+		const tinted = () => print.evaluate(el => getComputedStyle(el).filter !== "none");
+		await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+		await preferences("Dark", true);
+		await expect(shell).toHaveAttribute("data-still", "true");
+		const dark = await tinted();
+		const moving = await moves();
+		// A browser without a local theme should pick up the saved account choice.
+		await page.evaluate(() => localStorage.removeItem("tempo-theme"));
+		await w.flow("coach");
+		await expect(shell).toHaveAttribute("data-zen-theme", "dark");
+		await choose();
+		const accountDark = await tinted();
+		await page.evaluate(() => localStorage.setItem("tempo-theme", "dark"));
+		await w.flow("coach");
+		await choose();
+		const afterReload = await moves();
+		await preferences("Light", false);
+		const light = await tinted();
+		const resumed = await moves();
+		assert.deepEqual({ dark, accountDark, moving, afterReload, light, resumed },
+			{ dark: true, accountDark: true, moving: false, afterReload: false, light: false, resumed: true });
+	},
+});

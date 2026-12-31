@@ -1,0 +1,45 @@
+.tf .tempo-messages {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  font-size: 1.125rem;
+  color: var(--tp-ink);
+}
+.tf .tempo-messages :is(button,p,label,strong) {
+  font-size: 1.125rem;
+  white-space: normal;
+  height: auto;
+  max-inline-size: 100%;
+}
+.tf .tempo-messages .message-sheet {
+  padding-block: 1rem;
+  border-block-end: 1px solid var(--tp-line);
+}
+.tf .tempo-messages fieldset {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  border: none;
+  padding: 0;
+}
+.tf .tempo-messages article {
+  inline-size: 100%;
+  border-block-end: 1px solid var(--tp-line);
+  padding-block: 1rem;
+}
+.tf .tempo-messages article p {
+  white-space: pre-wrap;
+  margin-block: 0.5rem;
+}
+.tf .tempo-messages :is(.message-row,label) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-block-size: 44px;
+}
+.tf .tempo-messages input {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  accent-color: var(--tp-accent);
+}

@@ -43,9 +43,10 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { Directory, entries, type Entry } from "./shell/Directory";
 
 // A pending receipt can add a task read even on screens that load tasks separately.
-const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily"]);
+const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily", "insights"]);
 
 const Find = lazy(() => import("./shell/Find"));
+const Feedback = process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1" ? lazy(() => import("../parts/feedback/Launcher")) : null;
 
 type Props = {
   session: Extract<Session, { status: "approved" }>;
@@ -220,7 +221,14 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
     },
     [mock, navigate]
   );
+  const [feedbackRequested, requestFeedback] = useState(false);
   const choose = (key: Entry) => {
+    if (key === "reminders") return go("notifications");
+    if (key === "feedback") {
+      if (dialog) close();
+      requestFeedback(true);
+      return;
+    }
     if (key === "mailbox") return open("mailbox");
     go(key === "updates" ? "agentMap" : key);
   };
@@ -617,6 +625,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
       data-still={device.reducedMotion}
     >
       <AnswerFeedback key={path} />
+      {Feedback && !mock && <Suspense fallback={null}><Feedback key={uid} uid={uid} page={screen} requested={feedbackRequested && !dialog} onOpen={() => requestFeedback(false)} /></Suspense>}
       <a className="skip" href="#flow-content">
         Skip to content
       </a>

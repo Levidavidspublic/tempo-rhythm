@@ -1,0 +1,103 @@
+.find-desk {
+  max-inline-size: 42rem;
+  margin-inline: auto;
+  color: var(--tp-ink);
+  overflow-wrap: anywhere;
+  font: 1.125rem / 1.55 var(--tp-font-sans, system-ui);
+}
+.find-desk :is(fieldset, form, label, article, section) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0;
+  border: none;
+  min-inline-size: 0;
+  margin: 0;
+}
+.find-desk fieldset {
+  gap: 1.5rem;
+}
+.find-desk :is(p, h2) {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.find-desk h2 {
+  font: 600 1.6rem / 1.3 var(--tp-font-serif, Georgia);
+}
+.find-desk article {
+  padding-block: 1rem;
+  border-block-start: 1px solid var(--tp-line);
+  gap: 0.5rem;
+}
+.find-desk .find-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.find-desk :is(button, input, textarea, label, a) {
+  font: inherit;
+  font-size: 1.125rem;
+  min-block-size: 44px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+}
+.find-desk :is(input, textarea, button) {
+  color: inherit;
+  background: var(--tp-paper);
+  border: 1px solid var(--tp-ink-muted);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.85rem;
+  height: auto;
+}
+.find-desk :is(input, textarea) {
+  width: 100%;
+}
+.find-desk button {
+  cursor: pointer;
+  justify-self: start;
+  white-space: normal;
+  text-align: start;
+}
+.find-desk button:is(.link, .text, [aria-pressed]) {
+  color: var(--tp-accent);
+  border-color: transparent;
+  padding-inline: 0.25rem;
+}
+.find-desk :is(a, button.link, [aria-pressed="true"]) {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+.find-desk button.primary {
+  color: var(--tp-paper);
+  background: var(--tp-accent);
+  border-color: transparent;
+  padding-inline: 1.5rem;
+}
+.find-desk mark {
+  background: color-mix(in srgb, var(--tp-accent) 18%, var(--tp-paper));
+  color: inherit;
+  font-weight: bold;
+}
+.find-desk :focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+.find-desk output:not(:empty) {
+  display: block;
+  padding-block-end: 1rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .find-desk * {
+    transition: none;
+    animation: none;
+  }
+}
+.tf[data-tempo-flow] .find-desk fieldset form label[data-slot],
+.find-desk fieldset label {
+  font-size: max(18px, 1.125rem);
+}
+.find-desk:has([role="alert"]) * {
+  animation: none;
+  transition: none;
+}

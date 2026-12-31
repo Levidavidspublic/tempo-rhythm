@@ -10,6 +10,7 @@ import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { PartAnswer } from "../parts/answers/Door";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -68,6 +69,7 @@ const UPLOAD_ERROR: Record<
 };
 
 export type Turn = {
+  vote?: -1 | 0 | 1;
   id: string;
   role: "user" | "assistant";
   content: string;
@@ -328,10 +330,19 @@ export function UniversalChatView(props: UniversalChatViewProps) {
       {notice ? <p className="tp-small tp-muted">{notice}</p> : null}
       <div className="tp-coach-thread" data-component="UniversalThread" aria-live="polite">
         {turns.length === 0 ? <p className="tp-muted">{t("uc.empty")}</p> : null}
-        {turns.map((turn) => (
+        {turns.map((turn, index) => (
           <div key={turn.id} className="tp-msg" data-role={turn.role}>
             <p className="tp-xs tp-muted">{turn.role === "user" ? t("uc.you") : t("uc.tempo")}</p>
-            <p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
+            {PartAnswer && turn.role === "assistant" ? (
+                <Suspense fallback={<><AnswerText text={turn.content} sources={turn.sources}/><ReplyHelp text={turn.content}/>{turn.modelFailed && <HelpDoor failure />}{turn.meta && <AnswerLabel meta={turn.meta} />}</>}>
+                  <PartAnswer turn={turn} blocked={!!props.help} draft={input}
+                    question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
+                    retry={text => props.onInput(text, true)}>
+                    {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
+                    {turn.modelFailed && <HelpDoor failure />}{turn.meta && <AnswerLabel meta={turn.meta} />}
+                  </PartAnswer>
+                </Suspense>
+              ) : <><p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
               {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
             </p>
             {turn.role === "assistant" && <ReplyHelp text={turn.content} />}
@@ -351,7 +362,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               >
                 <ReadAloudButton id={turn.id} text={answerWords(turn.content, turn.sources)} />
               </div>
-            ) : null}
+            ) : null}</>}
           </div>
         ))}
         {busy ? (
@@ -512,6 +523,7 @@ export function toTurns(raw: unknown): Turn[] {
         turn.role === "assistant" && isIntensity(turn.intensity)
           ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok, ...(named && { key }), ...(typeof extra?.provider === "string" && { provider: extra.provider }) }
           : undefined,
+      ...(PartAnswer && (extra?.vote === 1 || extra?.vote === -1) ? { vote: extra.vote as 1 | -1 } : {}),
       ...(sources.length ? { sources } : {}),
       ...(extra && parseArtifact(extra.artifact)
         ? { artifact: parseArtifact(extra.artifact) ?? undefined }
@@ -850,7 +862,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         const words = medicineWords(reply, text);
         announce(reply);
         const meta = out.meta as AnswerMeta;
-        const answerId = newId();
+        const answerId = PartAnswer && typeof out.answerId === "string" ? out.answerId : newId();
         setTurns((all) => [
           ...all,
           {

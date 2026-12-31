@@ -175,6 +175,18 @@ export async function betaProxy(
   if (action)
     return (signIn || pathname === "/sign-up") && method === "POST" ? NextResponse.next() : closed();
 
+  // Match only the two crew task operations. The handler requires an agent
+  // bearer and verifies task membership, independently of browser sessions.
+  if (pathname.startsWith("/api/a2a/tasks/")) {
+    const crew = process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
+    const task = /^\/api\/a2a\/tasks\/[\da-fA-F]{8}-[\da-fA-F]{4}-4[\da-fA-F]{3}-[89abAB][\da-fA-F]{3}-[\da-fA-F]{12}(:cancel)?$/.exec(pathname);
+    if (!crew || !task || method !== (task[1] ? "POST" : "GET") ||
+        headers.has("origin") || headers.has("cookie")) return closed();
+    return NextResponse.next();
+  }
+  const reminders = process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1" && pathname === "/api/flow/reminders";
+  if (reminders && method === "GET" && request.nextUrl.searchParams.has("stop")) return NextResponse.next();
+
   // No session here. The route checks the same secret again.
   if (pathname === TICK_PATH)
     return method === "POST" && cronAllowed(headers.get(CRON_HEADER))
@@ -184,6 +196,11 @@ export async function betaProxy(
   // The browser fetches its message worker by itself. A static file, without private data.
   if (pathname === "/sw.js" && method === "GET") return NextResponse.next();
 
+  const workshop = process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1";
+  if (!workshop && ["/workshop", "/workshop-share", "/api/flow/workshop"].includes(pathname)) return closed();
+  if (workshop && ((reading && pathname === "/workshop-share") ||
+      (method === "POST" && pathname === "/api/flow/workshop" && headers.has("x-workshop-view"))))
+    return NextResponse.next();
   const launch = decideLaunchRequest(pathname, method, false);
   // The launch allowlist selects the exact connector paths. Their handlers own admission.
   const connector = launch.action === "next" && pathname.startsWith("/api/connect/");
@@ -294,11 +311,17 @@ export async function betaProxy(
   const statusApi = pathname === "/api/coach-status" && (reading || method === "POST");
   if ((statusPage || statusApi) && !(await isAccessAdmin(identity))) return finish(closed());
 
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_ROOMS === "1") {
+    if (reading && pathname === "/rooms/life")
+      return finish(NextResponse.redirect(new URL("/rooms?life=1", request.url)));
+    if (method === "POST" && pathname === "/api/rooms/life")
+      return finish(NextResponse.next(forward()));
+  }
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
     (reading && pathname === "/explainers" && process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS === "1") ||
     statusPage || statusApi || (reading && betaRoute(pathname)) ||
-    (method === "POST" && BETA_API_POSTS.has(pathname)) ||
+    (method === "POST" && (reminders || BETA_API_POSTS.has(pathname) || (workshop && pathname === "/api/flow/workshop"))) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
     const response = NextResponse.next(forward());
@@ -316,6 +339,8 @@ function withPreviewSignInHint(response: Response, cookies: string[]): Response 
 /** Picks the surface first: coming-soon requests never reach the app's sign-in proxy. */
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
   if (request.nextUrl.pathname === "/explainers" && process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS !== "1")
+    return publicSurfaceResponse(request, { action: "not-found" });
+  if (request.nextUrl.pathname === "/api/feedback" && process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK !== "1")
     return publicSurfaceResponse(request, { action: "not-found" });
   const surface = requestSurface(request.headers, request.nextUrl.hostname);
   if (surface === "invite-beta") return betaProxy(request);

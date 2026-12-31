@@ -47,12 +47,14 @@ const Calm = calmEnabled
   ? lazy(() => import("../parts/calm/Corner")) : null;
 
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
+const Workshop = process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? lazy(() => import("../parts/workshop")) : null;
 export function Content({ screen }: { screen: Screen }): ReactNode {
   switch (screen) {
     case "beside":
       return Beside && <Suspense fallback={<output>Loading…</output>}><Beside /></Suspense>;
     case "tutor":
       return Tutor && <Suspense fallback={<p>Opening tutor…</p>}><Tutor Help={Help} HelpFirst={HelpFirst} useHelpGate={useHelpGate} /></Suspense>;
+    case "workshop": return Workshop ? <Suspense fallback={null}><Workshop /></Suspense> : null;
     case "today":
       return <Today />;
     case "dump":
