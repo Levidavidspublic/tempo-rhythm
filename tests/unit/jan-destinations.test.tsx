@@ -15,7 +15,7 @@ const tools = [
 ] as const;
 
 // Evaluate each build in a fresh module graph. Never change the test runner's switches.
-function catalogue(enabled: string[], other = "0") {
+function catalogue(enabled: string[], other = "0", form: "hosted" | "self" | "desktop" = "hosted") {
   const script = `
     import {createElement} from "react";
     import {renderToStaticMarkup} from "react-dom/server";
@@ -29,7 +29,9 @@ function catalogue(enabled: string[], other = "0") {
   const result = Bun.spawnSync([process.execPath, "-e", script], {
     cwd: web,
     env: { ...Object.fromEntries(tools.map(([flag]) =>
-      ["NEXT_PUBLIC_TEMPO_PART_" + flag, enabled.includes(flag) ? "1" : other])) },
+      ["NEXT_PUBLIC_TEMPO_PART_" + flag, enabled.includes(flag) ? "1" : other])),
+      NEXT_PUBLIC_TEMPO_SELF_HOST: form === "self" ? "1" : "0",
+      NEXT_PUBLIC_TEMPO_DESKTOP: form === "desktop" ? "1" : "0" },
   });
   if (!result.success) throw new Error(result.stderr.toString());
   return JSON.parse(result.stdout.toString());
@@ -44,11 +46,20 @@ test("only exact, independent switches add destinations and buttons", () => {
   for (const [flag, path, name] of tools) {
     const on = catalogue([flag]);
     const added = on.paths.filter((p: string) => !off.paths.includes(p));
-    expect(added).toEqual(["SEARCH", "OFFLINE"].includes(flag) ? [] : [path]);
+    expect(added).toEqual(["SEARCH", "OFFLINE", "LOCAL"].includes(flag) ? [] : [path]);
     expect(on.practice).toEqual(off.practice);
     if (flag === "OFFLINE") {
       expect(off.html).not.toContain('href="/offline"');
       expect(on.html).toContain('href="/offline"');
+    } else if (flag === "LOCAL") {
+      const button = 'aria-label="' + name + '"';
+      expect(off.html).not.toContain(button);
+      expect(on.html).not.toContain(button);
+      for (const form of ["self", "desktop"] as const) {
+        const shown = catalogue(["LOCAL"], "0", form);
+        expect(shown.paths.filter((p: string) => !off.paths.includes(p))).toEqual(["/local"]);
+        expect(shown.html.split(button)).toHaveLength(2);
+      }
     } else {
       const button = 'aria-label="' + name + '"';
       if (flag !== "SEARCH") expect(off.html).not.toContain(button);
@@ -168,7 +179,8 @@ test("workspace dispatch, keyboard, touch, result count, drafts and help before 
     const mount = async (on: boolean) => {
       await page.goto("https://tempo.test/command");
       await page.addStyleTag({content:css});
-      const env = Object.fromEntries(tools.map(([flag])=>["NEXT_PUBLIC_TEMPO_PART_"+flag,on?"1":"true"]));
+      const env = { ...Object.fromEntries(tools.map(([flag])=>["NEXT_PUBLIC_TEMPO_PART_"+flag,on?"1":"true"])),
+        NEXT_PUBLIC_TEMPO_SELF_HOST: "0", NEXT_PUBLIC_TEMPO_DESKTOP: on ? "1" : "0" };
       await page.addScriptTag({content:'window.loaded=[];window.process={env:'+JSON.stringify(env)+'};\n'+js});
       await page.getByRole("button",{name:"Search",exact:true}).waitFor();
     };
