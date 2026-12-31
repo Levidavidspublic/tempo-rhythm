@@ -1,5 +1,6 @@
 import { SESSION_REQUEST_HEADER } from "./insforge/session-header";
 import { normalizeSignInEmail } from "./email-link-sign-in";
+import { SHARE_PICTURE_PATH } from "./share-picture";
 
 /**
  * Which surface this deployment serves.
@@ -27,8 +28,8 @@ export const COMING_SOON_PATH = "/coming-soon";
  */
 export const COMING_SOON_API_PATHS = ["/api/waitlist", "/api/whop/webhook", "/api/health"] as const;
 
-/** Static files the coming-soon page itself needs. Its scripts, styles and fonts live under /_next. */
-export const COMING_SOON_STATIC_PATHS = ["/favicon.ico"] as const;
+/** Static files the public pages need, by exact path. Their scripts, styles and fonts live under /_next. */
+export const COMING_SOON_STATIC_PATHS = ["/favicon.ico", SHARE_PICTURE_PATH] as const;
 
 type SurfaceEnv = Record<string, string | undefined>;
 
@@ -109,7 +110,7 @@ export function decideLaunchRequest(
   if (pathname === "/") return { action: "rewrite", to: COMING_SOON_PATH };
   if (
     pathname === "/api/health" ||
-    pathname === "/favicon.ico" ||
+    (COMING_SOON_STATIC_PATHS as readonly string[]).includes(pathname) ||
     (LAUNCH_ASSET_PATH.test(pathname) &&
       !pathname.split("/").some((part) => part === "." || part === ".."))
   ) {

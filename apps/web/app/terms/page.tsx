@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CONTACT_EMAIL as EMAIL } from "@/lib/contact";
+import { publicPageMetadata } from "@/lib/public-metadata";
 import { type LegalDoc, LegalDraft } from "../privacy/LegalDraft";
 
 /**
@@ -9,11 +10,12 @@ import { type LegalDoc, LegalDraft } from "../privacy/LegalDraft";
  * pricing. The limits section is marked for legal review. Amit reviews before release.
  */
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: "Terms (draft) — Tempo Flow",
   description:
     "A plain first draft of the rules for using Tempo Flow during the beta. To be reviewed.",
-};
+  path: "/terms",
+});
 
 const en: LegalDoc = {
   title: "Terms of use",
