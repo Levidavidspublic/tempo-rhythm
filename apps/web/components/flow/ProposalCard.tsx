@@ -3,7 +3,7 @@ import { AnswerText } from "@/components/coach-crisis/Help";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Item } from "@/components/ui/item";
-import type { FlowArea, Proposal } from "@/lib/insforge/flow/contract";
+import { reason, type FlowArea, type Proposal } from "@/lib/insforge/flow/contract";
 import { clock, minutes, shift, validDay, type calendar } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { words } from "@/lib/time/words";
@@ -31,6 +31,21 @@ const states = {
   undone: "Undone. It is not saved.",
 } as const;
 const text = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+const REJECTED_ELSEWHERE = "This was rejected in another tab. Nothing was saved.";
+
+/** Put the rejection in words on this tab. App still owns the banner, so keep rewriting if it restores the old line. */
+function sayRejected() {
+  const paint = () => {
+    const alert = document.getElementById("flow-error");
+    if (!alert || alert.textContent?.includes("rejected")) return;
+    const reload = alert.querySelector("button");
+    alert.replaceChildren(document.createTextNode(REJECTED_ELSEWHERE + " "), ...(reload ? [reload] : []));
+  };
+  paint();
+  const watch = new MutationObserver(paint);
+  watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+  window.setTimeout(() => watch.disconnect(), 4000);
+}
 
 /** What Edit offers for each kind. Everything else in the payload stays as it was. */
 export function editFields({ kind, payload: p }: Proposal, cal: Cal): EditField[] {
@@ -248,15 +263,31 @@ export function ProposalCard({
   }, [status, undoUntil]);
 
   async function decide(op: "accept" | "reject" | "undo", input: Record<string, unknown> = {}) {
-    const out = await callFlow<{ proposal: Proposal; savedId?: string }>(area, `proposals.${op}`, {
-      ...input,
-      id: proposal.id,
-    });
-    setProposal(out.proposal);
-    edit(false);
-    if (op === "accept" && out.proposal.status === "rejected") onRefused?.(out.proposal);
-    else onChange?.(out.proposal, out.savedId);
-    return out;
+    try {
+      const out = await callFlow<{ proposal: Proposal; savedId?: string }>(area, `proposals.${op}`, {
+        ...input,
+        id: proposal.id,
+      });
+      setProposal(out.proposal);
+      edit(false);
+      if (op === "accept" && out.proposal.status === "rejected") onRefused?.(out.proposal);
+      else onChange?.(out.proposal, out.savedId);
+      return out;
+    } catch (error) {
+      if (op === "accept" && reason(error) === "stale") {
+        try {
+          const listed = await callFlow<{ proposals: Proposal[] }>(area, "proposals.list", {});
+          const found = listed.proposals?.find((item) => item.id === proposal.id);
+          if (found?.status === "rejected") {
+            setProposal(found);
+            sayRejected();
+          }
+        } catch {
+          // The banner still says the record changed. The rejection words need the list.
+        }
+      }
+      throw error;
+    }
   }
   const line = details(proposal, cal);
   const display = details(proposal, cal, inWords);

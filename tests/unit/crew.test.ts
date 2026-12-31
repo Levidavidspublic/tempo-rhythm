@@ -81,6 +81,32 @@ test("ambiguous requests from owners and outside agents stop before storage", as
   }
 });
 
+test("a second daily offer inside the gap is refused in words", async () => {
+  const out = await control(
+    "person",
+    {
+      op: "offer",
+      to: crypto.randomUUID(),
+      goal: "Water the trays",
+      deliverable: "A note",
+      minutes: 5,
+      cents: 0,
+      format: "document",
+      project: "Garden",
+      instructions: "",
+      file: "",
+      daily: true,
+    },
+    async (_name, args) => {
+      if (args.op === "list")
+        return { projects: [{ brief: { project: "Garden" }, next_run: new Date(Date.now() + 3600000).toISOString() }] };
+      throw Error("must not offer");
+    },
+  );
+  expect(out.status).toBe(409);
+  expect(String(out.help)).toContain("24 hours");
+});
+
 test("failed crew wake-up preserves the three area outcomes", async () => {
   const prior = process.env.NEXT_PUBLIC_TEMPO_CREW;
   process.env.NEXT_PUBLIC_TEMPO_CREW = "1";

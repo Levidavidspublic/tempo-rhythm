@@ -74,6 +74,14 @@ function Agents() {
     };
   }, [load]);
 
+  async function stopAll() {
+    turn.current++;
+    try {
+      await callFlow("jobs", "stopAll");
+    } finally {
+      await load();
+    }
+  }
   async function choose(everyMinutes: number) {
     turn.current++;
     try {
@@ -104,6 +112,7 @@ function Agents() {
   return (
     <>
       {collaboration && <AgentControl />}
+      <Button onClick={() => run(stopAll)}>Stop all</Button>
       {lost && (
         <Problem action={{ label: "Try again", onClick: load }}>I couldn’t refresh this page.</Problem>
       )}
