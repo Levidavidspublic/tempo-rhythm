@@ -169,7 +169,8 @@ export function WhoAnswers() {
             const first = keys.find(k => Object.hasOwn(list, k.provider));
             if (pending && Object.hasOwn(list, pending.provider)) {
               chooseProvider(pending.provider, pending.keyId, pending.model, true);
-            } else if (ownFirst && saved?.provider === "missing") {
+            } else if (ownFirst && !current) {
+              // Nothing is saved, or the key is gone. A saved choice, also Tempo, opens as it is.
               chooseProvider(first?.provider ?? Object.keys(list)[0], first?.id, "", true);
             } else {
               chooseProvider(current?.provider ?? "tempo", current?.id ?? undefined, current?.model, true);
