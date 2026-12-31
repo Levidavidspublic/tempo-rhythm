@@ -204,6 +204,7 @@ export async function keyboardGate(
 		await page.evaluate((s) => Reflect.get(window, "start")(s), s);
 		await button("Coach").waitFor();
 	}
+	if (gate === "offline-steady") return offlineReturn(page, variant, true);
 	if (gate === "offline-return") return offlineReturn(page, variant);
 	if (gate === "offline-list") return offlineList(page, variant);
 	if (["cached", "heading", "growing", "tight", "tightPlain"].includes(gate))

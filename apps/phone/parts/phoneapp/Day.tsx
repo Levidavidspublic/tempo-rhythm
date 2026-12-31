@@ -150,6 +150,9 @@ export function Day({
 	const [unavailable, setUnavailable] = useState<{ id: string; tap: number }>();
 	const reason = useRef<Text>(null);
 	const measurement = useRef(0);
+	const stopReveal = useCallback(() => {
+		measurement.current++;
+	}, []);
 	const [message, setMessage] = useState("");
 	const [error, setError] = useState("");
 	const lock = useRef(false);
@@ -167,14 +170,21 @@ export function Day({
 	const [editing, setEditing] = useState(false);
 	const room = useRoom(safeTop);
 	const [moreHelp, indicate] = useState("");
-	// A scroll event can be lost while Today is away or the list is resized.
-	// Compare the live screen rectangles, then scroll in content coordinates.
-	const revealReason = useCallback(() => {
+	// Each tap mounts a fresh label. Only that commit may reveal it, and a
+	// scroll while native measurements are pending gives control back to the user.
+	useLayoutEffect(() => {
+		if (!unavailable) return;
 		const label = reason.current;
 		const list = scroll.current;
 		if (!label || !list) return;
 		if (Platform.OS === "web") {
-			(label as unknown as HTMLElement).scrollIntoView({ block: "nearest" });
+			const viewport = list.getNativeScrollRef() as unknown as HTMLElement;
+			const view = viewport.getBoundingClientRect();
+			const box = (label as unknown as HTMLElement).getBoundingClientRect();
+			if (box.top < view.top)
+				viewport.scrollTop += Math.floor(box.top - view.top);
+			else if (box.bottom > view.bottom)
+				viewport.scrollTop += Math.ceil(box.bottom - view.bottom);
 			return;
 		}
 		const request = ++measurement.current;
@@ -187,7 +197,7 @@ export function Day({
 			label.measureInWindow((_x, y, _w, size) => {
 				if (!current() || !size) return;
 				const above = y < top;
-				if (!above && y + size + 8 <= top + height) return;
+				if (!above && y + size <= top + height) return;
 				// SDK 54 exposes the content view on ScrollView in addition to the viewport.
 				const content = (
 					list as ScrollView & { getInnerViewRef(): View | null }
@@ -205,7 +215,7 @@ export function Day({
 				});
 			});
 		});
-	}, []);
+	}, [unavailable]);
 	function go(next: Page) {
 		setEditing(false);
 		dismiss(false);
@@ -374,10 +384,7 @@ export function Day({
 			void run(load);
 		}
 		const subscription = AppState.addEventListener("change", (state) => {
-			if (state === "active") {
-				revealReason();
-				if (!session.state().busy) void run(reload);
-			}
+			if (state === "active" && !session.state().busy) void run(reload);
 		});
 		const retry =
 			!busy && writing.pending && error
@@ -648,10 +655,18 @@ export function Day({
 			)}
 			<ScrollView
 				ref={scroll}
-				onLayout={revealReason}
-				onContentSizeChange={revealReason}
+				onScrollBeginDrag={stopReveal}
+				onScroll={stopReveal}
+				scrollEventThrottle={16}
 				keyboardShouldPersistTaps="handled"
-				style={{ flexBasis: 0, flexGrow: 1, minHeight: 48 }}
+				style={{
+					flexBasis: 0,
+					flexGrow: 1,
+					minHeight: 48,
+					...(Platform.OS === "web" &&
+						page === "Today" &&
+						!data && { overflowAnchor: "none" }),
+				}}
 				contentContainerStyle={[
 					s.frame,
 					s.stack,
@@ -796,7 +811,6 @@ export function Day({
 													}
 													style={s.text}
 													accessibilityLiveRegion="polite"
-													onLayout={revealReason}
 												>
 													{offlineReason}
 												</Text>

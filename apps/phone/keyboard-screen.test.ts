@@ -17,16 +17,19 @@ for (const gate of [
 	"cached",
 	"offline-list",
 	"offline-return",
+	"offline-steady",
 	"opening",
 	"heading",
 	"growing",
 	"tight",
 ])
-	for (const variant of gate === "offline-list"
-		? ["native", "browser", "android", "ios"]
-		: gate === "opening" || gate === "offline-return"
-			? ["android", "ios"]
-			: ["native", "browser"]) {
+	for (const variant of gate === "offline-steady"
+		? ["android", "ios", "browser"]
+		: gate === "offline-list"
+			? ["native", "browser", "android", "ios"]
+			: gate === "opening" || gate === "offline-return"
+				? ["android", "ios"]
+				: ["native", "browser"]) {
 		test(gate + " gate on " + variant + " phone screens", async () => {
 			const driver = Bun.spawnSync(
 				[

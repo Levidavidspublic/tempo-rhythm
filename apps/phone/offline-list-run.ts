@@ -129,29 +129,46 @@ export async function offlineList(page: Page, variant: string) {
 	console.log(variant, checks, "offline task taps");
 }
 
-export async function offlineReturn(page: Page, variant: string) {
+export async function offlineReturn(
+	page: Page,
+	variant: string,
+	steady = false,
+) {
 	await page.context().setOffline(true);
-	await page.addStyleTag({ content: "#root * {overflow-anchor:none}" });
-	expect(await page.evaluate(() => Reflect.get(window, "dayPlatform"))).toBe(
-		variant,
-	);
+	if (variant !== "browser") {
+		await page.addStyleTag({ content: "#root * {overflow-anchor:none}" });
+		expect(await page.evaluate(() => Reflect.get(window, "dayPlatform"))).toBe(
+			variant,
+		);
+	}
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
 	const titles = page.getByRole("button", { name: /^Open Plant / });
 	const message = page.getByText(reason, { exact: true });
 	async function start(count: number) {
-		await page.evaluate(async (count) => {
-			Reflect.set(
-				window,
-				"cachedTasks",
-				Array.from({ length: count }, (_, i) => ({
-					id: crypto.randomUUID(),
-					title: "Plant " + (i + 1),
-					done: false,
-				})),
-			);
-			await Reflect.get(window, "start")("cached");
-		}, count);
+		await page.evaluate(
+			async ({ count, steady }) => {
+				Reflect.set(
+					window,
+					"cachedTasks",
+					Array.from({ length: count }, (_, i) => ({
+						id: crypto.randomUUID(),
+						// A wrapped second and last row give even five tasks room to scroll
+						// beyond the first message on the tallest phone.
+						title:
+							"Plant " +
+							(i + 1) +
+							(steady &&
+							((count === 5 && i === 1) || (count <= 12 && i === count - 1))
+								? " water the garden".repeat(i === 1 ? 29 : 60)
+								: ""),
+						done: false,
+					})),
+				);
+				await Reflect.get(window, "start")("cached");
+			},
+			{ count, steady },
+		);
 		await expect(titles).toHaveCount(count);
 		await expect(titles.first()).toBeEnabled();
 		await titles.first().evaluate((node) => {
@@ -221,6 +238,155 @@ export async function offlineReturn(page: Page, variant: string) {
 				reason,
 			);
 	}
+	if (steady) {
+		const box = (n: number) =>
+			page.getByRole("checkbox", { name: "Plant " + n, exact: true });
+		const settle = async () =>
+			page.evaluate(async () => {
+				for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+				return Reflect.get(window, "list").scrollTop;
+			});
+		if (variant !== "browser") {
+			// Hold the native viewport reply until after the user has scrolled.
+			// A late callback must never take the list back to the first row.
+			await page.setViewportSize({ width: 360, height: 640 });
+			await start(30);
+			await page.evaluate(() => {
+				const list = Reflect.get(window, "list");
+				const measure = list.measureInWindow;
+				list.measureInWindow = (callback: (...args: number[]) => void) => {
+					list.measureInWindow = measure;
+					measure.call(list, (...args: number[]) => {
+						Reflect.set(window, "finishMeasure", () => callback(...args));
+					});
+				};
+			});
+			await titles.first().tap();
+			await page.waitForFunction(() => Reflect.has(window, "finishMeasure"));
+			await page.mouse.move(160, 340);
+			await page.mouse.wheel(0, 990);
+			await page.waitForFunction(
+				() => Reflect.get(window, "list").scrollTop > 800,
+			);
+			const before = await settle();
+			await page.evaluate(() => Reflect.get(window, "finishMeasure")());
+			expect(await settle(), "late native measurement").toBe(before);
+		}
+		for (const [width, height] of [
+			[360, 640],
+			[320, 568],
+			[412, 915],
+		]) {
+			await page.setViewportSize({ width, height });
+			for (const scale of [1, 1.3]) {
+				const css = await page.addStyleTag({
+					content:
+						scale === 1
+							? " "
+							: '#root [aria-live=polite],#root [style*="font-size: 19px"]{font-size:24.7px!important;line-height:37.7px!important}',
+				});
+				for (const count of [30, 12, 5]) {
+					const context = [variant, width, scale, count].join(" ");
+					await start(count);
+					await titles.first().tap();
+					await visible(context);
+					const target = Math.floor((count * 2) / 3);
+					await box(target).evaluate((node) => {
+						const list = Reflect.get(window, "list");
+						const top =
+							node.getBoundingClientRect().top -
+							list.getBoundingClientRect().top +
+							list.scrollTop;
+						list.scrollTop = Math.min(
+							top - 44,
+							list.scrollHeight - list.clientHeight - 100,
+						);
+					});
+					const offset = await settle();
+					expect(offset, context).toBeGreaterThan(0);
+					expect(
+						await message.evaluate(
+							(node) =>
+								node.getBoundingClientRect().bottom <=
+								Reflect.get(window, "list").getBoundingClientRect().top,
+						),
+						context + " reason offscreen",
+					).toBe(true);
+					async function still(event: string) {
+						expect(await settle(), context + " " + event).toBe(offset);
+					}
+					async function hit(n: number) {
+						const b = await box(n).boundingBox();
+						if (!b) throw Error(context + " missing checkbox");
+						const x = b.x + b.width / 2,
+							y = b.y + b.height / 2;
+						expect(
+							await page.evaluate(
+								({ x, y }) =>
+									document
+										.elementFromPoint(x, y)
+										?.closest("[role=checkbox],input[type=checkbox]")
+										?.getAttribute("aria-label"),
+								{ x, y },
+							),
+							context,
+						).toBe("Plant " + n);
+						return { x, y };
+					}
+					const finger = await hit(target);
+					await page.touchscreen.tap(finger.x, finger.y);
+					await expect(box(target)).toHaveCount(0);
+					await still("tick");
+					const next = await hit(target + 1);
+					await page.evaluate(() => {
+						for (const state of ["background", "active"]) {
+							const lifecycle = Reflect.get(window, "lifecycle");
+							if (lifecycle) lifecycle(state);
+							else {
+								Object.defineProperty(document, "visibilityState", {
+									configurable: true,
+									value: state === "active" ? "visible" : "hidden",
+								});
+								document.dispatchEvent(new Event("visibilitychange"));
+							}
+						}
+					});
+					await still("resume");
+					await page.evaluate(() => Reflect.get(window, "syncTasks")());
+					await still("sync");
+					await button("Reload").evaluate((node) =>
+						(node as HTMLElement).click(),
+					);
+					await still("reload");
+					await page.setViewportSize({ width: height, height: width });
+					await still("turn");
+					await page.setViewportSize({ width, height });
+					await still("portrait");
+					await page.evaluate(
+						(h) => Reflect.get(window, "raise")(h - 220, 220),
+						height,
+					);
+					await still("keyboard open");
+					await page.evaluate(() => Reflect.get(window, "raise")(Infinity, 0));
+					await still("keyboard closed");
+					const larger = await page.addStyleTag({
+						content:
+							"#root [aria-live=polite]{font-size:29px!important;line-height:42px!important}",
+					});
+					await still("text change");
+					await larger.evaluate((node) => node.parentNode?.removeChild(node));
+					await still("text restored");
+					expect(await hit(target + 1), context).toEqual(next);
+					await page.touchscreen.tap(next.x, next.y);
+					await expect(box(target + 1)).toHaveCount(0);
+					await expect(titles).toHaveCount(count - 2);
+					await expect(box(1)).toHaveCount(1);
+				}
+				await css.evaluate((node) => node.parentNode?.removeChild(node));
+			}
+		}
+		return;
+	}
 	for (const [width, height] of [
 		[360, 640],
 		[412, 915],
@@ -267,28 +433,28 @@ export async function offlineReturn(page: Page, variant: string) {
 	await down();
 	await lowest("before rotation");
 	await page.setViewportSize({ width: 640, height: 360 });
-	await visible("landscape");
+	await lowest("landscape");
 	await page.setViewportSize({ width: 360, height: 640 });
-	await visible("portrait");
+	await lowest("portrait");
 	await page.evaluate(() => Reflect.get(window, "raise")(390, 250));
 	await page.waitForFunction(
 		() =>
 			document.querySelector("[data-testid=phone-room]")?.clientHeight === 390,
 	);
-	await visible("keyboard open");
+	await lowest("keyboard open");
 	await page.evaluate(() => Reflect.get(window, "raise")(640, 0));
 	await page.waitForFunction(
 		() =>
 			document.querySelector("[data-testid=phone-room]")?.clientHeight === 640,
 	);
-	await visible("keyboard closed");
+	await lowest("keyboard closed");
 	const css = await page.addStyleTag({
 		content:
 			'#root [aria-live=polite],#root [style*="font-size: 19px"]{font-size:24.7px!important;line-height:37.7px!important}',
 	});
-	await visible("larger text");
+	await lowest("larger text");
 	await css.evaluate((n) => n.parentNode?.removeChild(n));
-	await visible("normal text");
+	await lowest("normal text");
 
 	// Keep Day mounted for changes to the cached list, including a removed row.
 	await page.getByRole("checkbox", { name: "Plant 1", exact: true }).tap();
