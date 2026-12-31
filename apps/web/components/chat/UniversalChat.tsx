@@ -9,7 +9,7 @@
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
-import { createContext, lazy, type ReactNode, Suspense, useCallback, useImperativeHandle, useLayoutEffect, type Ref, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, lazy, type ComponentProps, type ReactNode, Suspense, useCallback, useImperativeHandle, useLayoutEffect, type Ref, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ThreadDrafts } from "./JoinedTools";
 import { PartAnswer } from "../parts/answers/Door";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
@@ -54,6 +54,23 @@ const modes = process.env.NEXT_PUBLIC_TEMPO_PART_MODES === "1";
 const Usage = modes || accounts
   ? lazy(() => import("./JoinedTools").then(module => ({ default: module.Usage })))
   : null;
+
+// ReplyHelp renders the fixed suffix. Keep the same words exactly once
+// when the warning came from the question alone.
+export function AnswerTools({ turn, children, ...props }: ComponentProps<NonNullable<typeof PartAnswer>>) {
+  if (!PartAnswer) return null;
+  if (turn.content === MEDICINE_LINES) return <AnswerText text={MEDICINE_LINES} />;
+  const suffix = "\n" + MEDICINE_LINES;
+  const appended = turn.content.endsWith(suffix);
+  if (appended && props.blocked) return <><AnswerText text={turn.content} /><ReplyHelp text={turn.content} /></>;
+  const body = appended ? turn.content.slice(0, -suffix.length) : turn.content;
+  return (
+    <PartAnswer {...props} turn={appended ? { ...turn, content: body } : turn}>
+      {appended && medicineWords(body) === body && <AnswerText text={MEDICINE_LINES} />}
+      {children}
+    </PartAnswer>
+  );
+}
 
 export function AnswerUsage({ turn }: { turn: Turn }) {
   return Usage && turn.role === "assistant" && turn.meta
@@ -375,13 +392,13 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             <p className="tp-xs tp-muted">{turn.role === "user" ? t("uc.you") : t("uc.tempo")}</p>
             {PartAnswer && turn.role === "assistant" ? (
                 <Suspense fallback={<><AnswerText text={turn.content} sources={turn.sources}/><ReplyHelp text={turn.content}/>{turn.modelFailed && <HelpDoor failure />}{turn.meta && <AnswerLabel meta={turn.meta} />}</>}>
-                  <PartAnswer turn={turn} blocked={!!props.help} draft={input}
+                  <AnswerTools turn={turn} blocked={!!props.help} draft={input}
                     question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
                     retry={text => props.onInput(text, true)}>
                     <CalendarNote line={turn.calendarLine} />
                     {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
                     {turn.modelFailed && <HelpDoor failure />}{turn.meta && <AnswerLabel meta={turn.meta} />}
-                  </PartAnswer>
+                  </AnswerTools>
                 </Suspense>
               ) : <><p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
               {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
