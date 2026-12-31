@@ -10,22 +10,22 @@ const readingText = 'h1, h2, h3, p, small, output, legend';
 // Close belongs to the field somebody wrote in last, and only while its words
 // stand. A visit to another field, a changed word or a new account ends it.
 let visited: HTMLElement | undefined;
-let closed: { field: HTMLElement; text: string } | undefined;
+let closedFor: { field: HTMLElement; text: string } | undefined;
 export function dismissWriting(warned: readonly (string | undefined)[]) {
   const text = visited ? words(visited).trim() : "";
   // A warning can be about a title or several lines. It closes a field only
   // when that field holds the words itself.
   const own = !!text && warned.some(w => w && (w.trim() === text || w.split("\n").some(line => line.trim() === text)));
-  closed = visited && own ? { field: visited, text: words(visited) } : undefined;
+  closedFor = visited && own ? { field: visited, text: words(visited) } : undefined;
   document.dispatchEvent(new Event("tempo:help-closed"));
 }
 function visit(field: HTMLElement) {
-  if (closed && closed.field !== field) closed = undefined;
+  if (closedFor && closedFor.field !== field) closedFor = undefined;
   visited = field;
 }
 function isClosed(field: HTMLElement) {
-  if (closed?.field === field && closed.text !== words(field)) closed = undefined;
-  return closed?.field === field;
+  if (closedFor?.field === field && closedFor.text !== words(field)) closedFor = undefined;
+  return closedFor?.field === field;
 }
 
 // Screens that can warn hand over their reading of the words. Pages without
@@ -127,7 +127,7 @@ export function WritingContacts() {
     document.addEventListener("focusin", follow);
     document.addEventListener("focusout", afterBlur);
     return () => {
-      visited = closed = undefined;
+      visited = closedFor = undefined;
       document.removeEventListener("focusin", follow);
       document.removeEventListener("focusout", afterBlur);
     };
