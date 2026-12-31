@@ -309,6 +309,21 @@ test("a sleeping tab that wakes by itself closes the old screen without a messag
   await context.close();
 }, 60000);
 
+test("a sleeping tab that nobody touches closes the old screen at its next check", async () => {
+  const { server, context, typed } = await person();
+  const { page, other } = await typed(asleep);
+  await other.clock.install();
+  // Its checks start anew on this clock.
+  await other.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await description(other).fill("Quiet words again");
+  await leave(page);
+  server.signedIn = true;
+  await other.clock.fastForward(31_000);
+  await other.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("textarea[name=description]")?.value === "");
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
 test("a tab that was elsewhere does not bring its words back", async () => {
   const { goal, server, context, open, typed } = await person();
   const { page, other } = await typed();

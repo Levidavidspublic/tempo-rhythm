@@ -125,9 +125,9 @@ export function openDrafts(owner: string | null): SessionDrafts {
   try {
     const raw = store.getItem(draftKey);
     if (!raw) return drafts;
-    const { owner: id, session, savedAt, data } = JSON.parse(raw);
+    const { owner: id, savedAt, data } = JSON.parse(raw);
     const age = Date.now() - savedAt;
-    if (owner !== id || leftSince(owner, session) || !Number.isSafeInteger(savedAt) || age < 0 || age >= TASK_DRAFT_TTL_MS) {
+    if (owner !== id || !Number.isSafeInteger(savedAt) || age < 0 || age >= TASK_DRAFT_TTL_MS) {
       drafts.clear();
       return drafts;
     }
