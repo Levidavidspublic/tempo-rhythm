@@ -80,11 +80,16 @@ export async function authorize(
   }
   // A denied edit must not consume even the practice allowance.
   if (request.input) checkTarget(request.input.messages, feature, p.READ, saved.values);
+  // Practice answers use one simulated cent.
+  return reserve(db, u, feature, saved, 1);
+}
+
+async function reserve(db: Rpc, u: string, feature: AI, saved: Saved, cents: number) {
+  const p = settings(saved.values, feature);
   const usage = await flowSql(db, name, u, "reserve", {
     version: saved.version,
     feature,
-    // Fake answers only. One simulated cent per request, never a charge.
-    cents: 1,
+    cents,
   });
   const all = settings(saved.values, "ALL");
   const warning =
@@ -251,6 +256,30 @@ export async function controlled(
     },
     service
   );
+  return applyPreferences(input, feature, p, values, service);
+}
+
+export async function prepareCoach(input: ChatInput, db: Rpc) {
+  const saved = await read(db, input.userId);
+  if (!permits(saved.values, "COACH", { sources: [], remember: false, action: "answer" }))
+    return fail("unavailable");
+  const p = settings(saved.values, "COACH");
+  const filtered = applyPreferences(input, "COACH", p, saved.values, stub);
+  // Who answers is pinned separately. Never send a display label as a model ID.
+  filtered.model = input.model;
+  return {
+    input: filtered,
+    async reserve(maximum?: number) {
+      const capped = ["AI-ALL-DAY", "AI-ALL-MONTH", "AI-COACH-DAY", "AI-COACH-MONTH"]
+        .some(key => saved.values[key] !== undefined);
+      if (maximum === undefined && capped) return fail("rate-limit");
+      // Check the same preferences version under the row lock on every attempt.
+      await reserve(db, input.userId, "COACH", saved, Math.max(1, Math.ceil((maximum ?? 0) * 100)));
+    },
+  };
+}
+
+function applyPreferences(input: ChatInput, feature: AI, p: Values, values: Values, service: AnswerService): ChatInput {
   // withFakePlan registers a request-specific reply before chatWithBudget.
   // Rebuild only that request's example from the filtered context. Its owner
   // removes the registration in finally, even on cancellation.

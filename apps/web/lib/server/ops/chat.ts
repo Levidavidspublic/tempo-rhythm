@@ -14,6 +14,7 @@
 // page that holds it, and every fact that quotes it, except its own replacement: lib/ai/retired-guard.ts, right before the messages are built.
 // When the retired wordings cannot be read, nothing saved goes to the AI and a search shows no chats.
 import type { NextRequest } from "next/server";
+import type { Receipt, chatAccount } from "../../parts/accounts/chat";
 import { NoticeRequired } from "../first-words";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { ByokError, userEndpointResolver } from "../../ai/byok";
@@ -97,7 +98,7 @@ export type ChatDeps = {
 };
 
 /** A saved turn, with its OpenUI card and source chips when the answer has them (P11). */
-export type SavedChatTurn = SavedTurn & { vote?: -1 | 1; key?: AnswerMeta["key"]; provider?: string; artifact?: ChatArtifact; sources?: SourceChip[] };
+export type SavedChatTurn = SavedTurn & { receipt?: Receipt; vote?: -1 | 1; key?: AnswerMeta["key"]; provider?: string; artifact?: ChatArtifact; sources?: SourceChip[] };
 
 export type SavedChat = {
   private?: true;
@@ -116,7 +117,7 @@ export type ChatReply =
   | { ok: boolean }
   | ({ intensityApplied: boolean } | { replayed: true }) & {
       text: string;
-      meta: AnswerMeta;
+      meta: AnswerMeta & { receipt?: Receipt };
       calendarLine?: CalendarLine;
       modelFailed?: true;
       chatId: string | null;
@@ -244,7 +245,7 @@ async function openChat(
   const turns: SavedChatTurn[] = parseSavedTurns(chat.messages);
   if (withExtras) {
     await addExtras(u, id, turns, deps);
-    if (turns.some(turn => turn.byok)) {
+    if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" || turns.some(turn => turn.byok)) {
       const history = await deps.db("answer_settings", { u, op: "history", a: { id } })
         .catch(() => undefined);
       const providers = history?.providers as Record<string, string> | undefined;
@@ -254,6 +255,10 @@ async function openChat(
         if (turn.byok && typeof name === "string") turn.provider = name;
         const key = sources?.[turn.id]?.key;
         if (turn.byok && key) turn.key = key;
+        if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1") {
+          const source = sources?.[turn.id] as { receipt?: Receipt } | undefined;
+          if (source?.receipt) turn.receipt = source.receipt;
+        }
       }
     }
   }
@@ -400,6 +405,12 @@ export async function chatOp(
 
   const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env, "chat", a.tempoOnce === true), clockNow);
 
+  let account: ReturnType<typeof chatAccount> | undefined;
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" && own === undefined) {
+    account = (await import("../../parts/accounts/chat")).chatAccount(
+      deps.db, u, provider, a.tempoOnce === true, pick.byok ? pick.id : undefined
+    );
+  }
   if (provider.select) {
     const select = provider.select;
     let pending: ReturnType<typeof select> | undefined;
@@ -407,7 +418,7 @@ export async function chatOp(
       pending ??= select(id);
       const route = await pending;
       if (route.intensity) intensity = route.intensity;
-      if (pick.byok && !route.endpoint && !route.intensity) {
+      if (!account && pick.byok && !route.endpoint && !route.intensity) {
         // An older shell can still name a key model. Never send that choice to a built-in endpoint.
         const endpoint = await userEndpointResolver(deps.db, deps.env)(id, pick.id).catch(() => null);
         if (!endpoint) throw new KeyFailure(new ByokError("missing"));
@@ -417,21 +428,47 @@ export async function chatOp(
     };
   }
   const cards = a.cards === true && !privateTalk;
-  const call = (input: Omit<ChatInput, "userId" | "model" | "intensity">) =>
-    chatWithBudget(
-      {
-        userId: u,
-        model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id,
-        intensity,
-        ...input,
-        messages: withSaveRule(input.messages, cards ? keepTaskLabel(text) : null),
+  const call = async (input: Omit<ChatInput, "userId" | "model" | "intensity">) => {
+    const question: ChatInput = {
+      userId: u,
+      model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id,
+      intensity,
+      ...input,
+      messages: withSaveRule(input.messages, cards ? keepTaskLabel(text) : null),
+    };
+    const controls = process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS === "1"
+      ? await (await import("./parts/controls")).prepareCoach(question, deps.db)
+        .catch(() => { throw new BudgetError(true); })
+      : undefined;
+    const base = deps.ledger ?? rpcLedger(deps.db);
+    async function before(maximum?: number) {
+      await account?.check(maximum);
+      await controls?.reserve(maximum).catch(() => { throw new BudgetError(true); });
+    }
+    const ledger: Ledger = !account && !controls ? base : {
+      ...base,
+      async reserve(id, usd, site) {
+        await before(site.maximum ?? usd);
+        if (!base.reserve) throw new BudgetError(true);
+        return base.reserve(id, usd, site);
       },
-      {
-        ownOnly: pick.byok || a.ownOnly === true,
-        ledger: deps.ledger ?? rpcLedger(deps.db),
-        deps: provider,
-      }
-    );
+      async reserveOwn(id, app, company, model, maximum) {
+        await before(maximum);
+        if (!base.reserveOwn) throw new BudgetError(false, true);
+        return base.reserveOwn(id, app, company, model, maximum);
+      },
+      async record(row, extra) {
+        if (extra?.estimate !== undefined) await before(0.01);
+        const result = await base.record(row, extra);
+        account?.record(row);
+        return result;
+      },
+    };
+    const result = await chatWithBudget(controls?.input ?? question, {
+      ownOnly: pick.byok || a.ownOnly === true, ledger, deps: provider,
+    });
+    return account ? account.verify(result) : result;
+  };
   let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "key" | "byok" | "intensityApplied">;
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
@@ -561,7 +598,10 @@ export async function chatOp(
     try {
       got = await send().catch(ofMark);
     } catch (e) {
-      if (e instanceof KeyFailure) return { error: e.message, code: "own_key" };
+      if (e instanceof KeyFailure) return {
+        error: account ? e.message + " Check your key or choose Tempo for this answer." : e.message,
+        code: "own_key",
+      };
       if (e instanceof NoticeRequired) return { error: e.message, code: "first_words" };
       if (e instanceof BudgetError) return { error: e.message, code: "budget" };
       return { error: plainError(e), code: "provider" };
@@ -589,12 +629,16 @@ export async function chatOp(
   const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
   const answer = finishAnswer(spoken, found, factsOn(deps.env));
   const answerText = answer.text || nothing;
+  const receipt = account?.receipt();
+  const source = receipt ? { ...sourceOf(out, intensity), receipt } : out.key ? sourceOf(out) : undefined;
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let answerId: string | undefined;
   let saved = false;
   if (!privateTalk) try {
-    const row = await withSource(deps.db, out.key ? sourceOf(out) : undefined)(partAnswers ? "part_answers" : "chat_thread", {
+    // The coach adapter finishes a previously saved question. Preserve that boundary.
+    const inline = receipt && (partAnswers || deps.provider?.resolveUserEndpoint);
+    const row = await withSource(deps.db, inline ? undefined : source)(partAnswers ? "part_answers" : "chat_thread", {
       u,
       op: "save",
       a: {
@@ -602,6 +646,7 @@ export async function chatOp(
         title: chatTitleFrom(text),
         user: text,
         assistant: answerText,
+        ...(inline && { answer_source: source }),
         ...(partAnswers && { artifact: split.artifact ?? undefined,
           sources: await (await import("./parts/answers")).snapshots(answer.sources, found) }),
         model,
@@ -663,7 +708,7 @@ export async function chatOp(
           || /חירום|חדר מיון|למיון|בית חולים|אמבולנס|מד["״]?א|ער["״]?ן|התאבד/.test(words);
       }, true)
       && { calendarLine }),
-    meta: { model, intensity, byok: out.byok, ...(out.byok && { provider: out.provider }), ...(out.key && { key: out.key }) },
+    meta: { model, intensity, byok: out.byok, ...(receipt && { receipt }), ...(out.byok && { provider: out.provider }), ...(out.key && { key: out.key }) },
     ...(modelFailed && { modelFailed: true as const }),
     intensityApplied: out.intensityApplied,
     chatId,
