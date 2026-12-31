@@ -16,9 +16,12 @@ begin
   update public.notes set title='Forest',body='Cedar' where user_id=u and id=k;
   h := public.flow_pages(u,'versions','{}',edit_history=>true)#>'{items,0}';
   assert h#>>'{words,body}'='Birch';
+  assert public.flow_private(u,'revision','{}')->>'revision'='0';
   assert public.flow_private(b,'move',a)->>'error'='missing';
   assert public.flow_private(u,'move',a)#>>'{entry,body}'='Cedar';
   assert public.flow_private(u,'draft',a)->>'ordinary'='false';
+  assert public.flow_private(u,'revision','{}')->>'revision'='1';
+  assert public.flow_private(b,'revision','{}')->>'revision'='0';
   assert public.flow_private(b,'draft',a)->>'ordinary'='true';
   assert public.flow_pages(u,'versions','{}',edit_history=>true)->'items'='[]'::jsonb;
   assert public.flow_pages(u,'restore_version',h,edit_history=>true)->>'error'='missing';

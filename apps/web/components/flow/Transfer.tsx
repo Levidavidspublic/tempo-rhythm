@@ -1,3 +1,4 @@
+import { callFlow } from "@/lib/insforge/flow/operations";
 import { useEffect, useRef, useState } from "react";
 import getInsforgeClient from "@/lib/insforge/client";
 import { Button, useFlow } from "./ui";
@@ -195,7 +196,7 @@ export function Transfer() {
   const [status, say] = useState("");
   const [busy, working] = useState(false);
   const [preview, show] = useState<Book>();
-  const [ready, save] = useState<{ file: Blob; expires: number }>();
+  const [ready, save] = useState<{ file: Blob; expires: number; pages: number }>();
   const current = useRef<AbortController | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const result = useRef<HTMLOutputElement>(null);
@@ -236,9 +237,16 @@ export function Transfer() {
         "Couldn’t finish. Keep your file and try again. Anything already added stays here.");
     } finally { current.current = null; working(false); }
   }
+  // Check again before handing a prepared archive to the browser.
+  async function pageRevision(signal: AbortSignal) {
+    const { revision } = await callFlow<{ revision: number }>("pages", "private.revision", { account: uid });
+    signal.throwIfAborted();
+    if (!Number.isSafeInteger(revision)) throw Error("transfer");
+    return revision;
+  }
   async function deliver(copy: NonNullable<typeof ready>, signal: AbortSignal) {
     const { now } = await request(uid, "check", "Pages", {}, signal);
-    if (now >= copy.expires) { save(undefined); say("This copy expired. Make a new one."); return; }
+    if (now >= copy.expires || copy.pages !== await pageRevision(signal)) { save(undefined); say("This copy expired. Make a new one."); return; }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(copy.file);
     a.download = "My things.zip";
@@ -248,6 +256,7 @@ export function Transfer() {
   }
   async function download(signal: AbortSignal) {
     save(undefined); show(undefined);
+    const pages = await pageRevision(signal);
     const book: Book = new Map();
     for (const kind of kinds) {
       const rows: Item[] = [];
@@ -263,7 +272,7 @@ export function Transfer() {
     say("Packing your files…");
     const archive = await makeZip(book, signal);
     const { now } = await request(uid, "check", "Pages", {}, signal);
-    const copy = { file: archive, expires: now + 86400000 };
+    const copy = { file: archive, pages, expires: now + 86400000 };
     save(copy);
     await deliver(copy, signal);
   }

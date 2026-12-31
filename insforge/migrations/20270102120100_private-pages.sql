@@ -88,6 +88,10 @@ begin
       from private_pages.entries e where owner_id=u
     ),'[]'::jsonb));
   end if;
+  if op = 'revision' then
+    if public.access_is_agent(u) then raise insufficient_privilege; end if;
+    return jsonb_build_object('revision',(select count(*) from private_pages.moved where owner_id=u));
+  end if;
   if op = 'draft' then
     return jsonb_build_object('ordinary', k is not null and not exists(
       select from private_pages.moved where owner_id=u and id=k));

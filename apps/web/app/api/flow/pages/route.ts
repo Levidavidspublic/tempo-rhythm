@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
     if (input.account !== u) return fail("session");
     const { id, rev, kind, day, title, body, tags, score, yes } = input;
     const run = (args: Record<string, unknown>) => flowSql(db, "flow_private", u, op, args);
-    if (op === "open") return run({});
+    if (op === "open" || op === "revision") return run({});
     if (op === "remind" && Number.isSafeInteger(input.due)) return run({ due: input.due });
     if (typeof id !== "string" || !validId(id)) return fail("validation");
     if (op === "draft") return run({ id });
