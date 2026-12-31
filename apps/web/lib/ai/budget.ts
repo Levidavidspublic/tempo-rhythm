@@ -83,6 +83,18 @@ function priced(model: string, input: number, output: number) {
   return (input * Math.round(p.inPer1k * 1e6) + output * Math.round(p.outPer1k * 1e6)) / 1e9;
 }
 
+// The database resolves the current tier while holding the person's lock.
+async function planLimits(userId: string) {
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_PLANS !== "1") return {};
+  const { benefits } = await import("../server/ops/parts/plans");
+  return { plans: {
+    boss: userId === process.env.TEMPO_PLANS_OWNER_ID,
+    paid: process.env.TEMPO_PLANS_CHARGING === "sandbox",
+    essential: benefits("essential", process.env).monthlyAiCents,
+    voice: benefits("voice", process.env).monthlyAiCents,
+  } };
+}
+
 /** The ledger backed by the `ai_budget` database function (service role only). */
 export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agentSession): Ledger {
   // The visit of an agent account that asks. It pays, also when another device is busy at the same moment.
@@ -97,7 +109,10 @@ export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agent
       return Number.isFinite(usd) ? usd : 0;
     },
     async reserve(userId, usd, { app, cap, maximum, feature }) {
-      const out = await budgetRpc(db, "reserve", { user_id: userId, usd, app, cap, maximum, feature, ...(await visit()) });
+      const args = { user_id: userId, usd, app, cap, maximum, feature, ...(await visit()) };
+      const monthly = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" && feature !== "jobs" && feature !== "rooms";
+      const out = await budgetRpc(db, "reserve", monthly ? { ...args, meter: "monthly",
+        ...(await planLimits(userId)) } : args);
       const hold = typeof out.hold === "string" ? out.hold : null;
       return { ok: out.ok === true && hold !== null, hold, period: out.period === true };
     },
@@ -119,6 +134,7 @@ export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agent
         tokens_out: row.tokensOut,
         cost_usd: row.costUsd,
         own_estimate_usd: row.ownEstimateUsd,
+        ...(process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" && !row.byok && extra.hold && { meter: "monthly" }),
         exact_usd: row.tokensIn > 0 ? priced(row.model, row.tokensIn, row.tokensOut) : undefined,
         byok: row.byok,
         price_known: row.priceKnown,
