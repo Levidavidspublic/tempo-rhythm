@@ -195,13 +195,13 @@ async function readFixed(id: string, text: string, check: VoiceCheck) {
   if (!voice) {
     const allowed = await check();
     if (!current()) return;
-    if (!allowed || !api) {
+    if (!allowed || !api || !voice) {
       setPlaying(null);
       reportVoice({ id, unavailable: true });
       return;
     }
   }
-  speak(id, text, lang, api, false, false, voice);
+  speak(id, text, lang, api, false, true, voice);
 }
 
 /** Manual and automatic playback share one request. A stopped answer cannot play later. */
