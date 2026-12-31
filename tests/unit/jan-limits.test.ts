@@ -6,6 +6,7 @@ import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import type { Ledger } from "../../apps/web/lib/ai/budget";
 import { aiKeys, aiKeysRoute } from "../../apps/web/lib/server/ops/ai-keys";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
+import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { change } from "../../apps/web/lib/server/ops/parts/ways";
 import { providerRows } from "../../apps/web/lib/server/ops/flow/keys";
@@ -103,7 +104,7 @@ function setup() {
     keys({ op: "add", provider, label: provider + " work", key, models: [model], baseUrl: "https://example.invalid/v1" });
   const ask = (input: Input = {}, u = owner) => chatOp(u, { op: "ask", text: "Plan a picnic", ...input },
     { db, env, ledger, provider: { env, fetch, sleep: async () => {} } });
-  return { events, data, keys, add, rows, ask };
+  return { events, data, keys, add, rows, ask, db, env, ledger, fetch };
 }
 
 test("every preset checks before storing and returns only a short hint", async () => {
@@ -274,4 +275,34 @@ test("a disabled part stays out of the other part's request", async () => {
     expect(events).toContain(i === 0 ? "part_controls_op.reserve" : "part_accounts.read");
     process.env[flags[i]] = "1";
   }
+});
+
+const turn = crypto.randomUUID();
+const coachRequest = () => new Request("https://example.invalid/api/chat", {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-tempo-session": "1", accept: "application/x-ndjson" },
+  body: JSON.stringify({ op: "ask", turn, text: "Plan a picnic" }),
+}) as NextRequest;
+
+test("account progress agrees with the completed turn", async () => {
+  const { db, env, ledger } = setup();
+  let finished = false;
+  const response = await coachRoute(coachRequest(), {
+    env, ledger,
+    db: async (name, args) => {
+      if (name !== "chat_thread") return db(name, args);
+      if (args.op === "finish") finished = true;
+      return { id: other, question: turn };
+    },
+    provider: { env, sleep: async () => {}, fetch: async () => {
+      const chunks = ["Pack fruit. ", "Bring a blanket."].map((content, i) =>
+        "data: " + JSON.stringify({ choices: [{ delta: { content }, finish_reason: i ? "stop" : null }] }) + "\n\n");
+      return new Response(chunks.join("") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+    } },
+  }, async () => owner);
+  const frames = (await response.text()).trim().split("\n").map(line => JSON.parse(line));
+  const result = frames.at(-1).result;
+  expect(finished).toBe(true);
+  expect(result.text).toBe("Pack fruit. Bring a blanket.");
+  expect(frames.every(frame => !frame.preview || frame.preview === result.text)).toBe(true);
 });
