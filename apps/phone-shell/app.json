@@ -1,0 +1,57 @@
+{
+  "expo": {
+    "name": "Tempo",
+    "slug": "tempo-phone-shell",
+    "version": "0.1.0",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "plugins": [
+      "expo-notifications",
+      "./plugins/with-android-privacy.js",
+      "./plugins/with-share-intent.js"
+    ],
+    "ios": {
+      "bundleIdentifier": "dev.tempoflow.phone",
+      "buildNumber": "2",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "Tempo uses the camera only when you choose to take a picture.",
+        "NSMicrophoneUsageDescription": "Tempo uses the microphone only when a page asks for it.",
+        "NSPhotoLibraryUsageDescription": "Tempo opens your photos only when you choose one."
+      }
+    },
+    "android": {
+      "package": "dev.tempoflow.phone",
+      "versionCode": 2,
+      "edgeToEdgeEnabled": true,
+      "allowBackup": false,
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO",
+        "READ_MEDIA_IMAGES",
+        "READ_EXTERNAL_STORAGE",
+        "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE"
+      ],
+      "intentFilters": [
+        {
+          "action": "SEND",
+          "category": ["DEFAULT"],
+          "data": [{ "mimeType": "text/plain" }]
+        },
+        {
+          "action": "SEND",
+          "category": ["DEFAULT"],
+          "data": [{ "mimeType": "image/*" }]
+        },
+        {
+          "action": "SEND",
+          "category": ["DEFAULT"],
+          "data": [{ "mimeType": "*/*" }]
+        }
+      ]
+    },
+    "web": { "bundler": "metro" }
+  }
+}
