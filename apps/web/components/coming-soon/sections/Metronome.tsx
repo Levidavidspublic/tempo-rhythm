@@ -134,8 +134,10 @@ export function Metronome() {
           </svg>
           <p
             style={{
-              fontWeight: "600",
-              fontSize: "15px",
+              fontFamily: "'IBM Plex Mono',monospace",
+              fontSize: "13px",
+              letterSpacing: ".08em",
+              textTransform: "uppercase",
               color: "var(--tp-accent)",
               margin: "0",
             }}
@@ -184,12 +186,12 @@ export function Metronome() {
             style={
               {
                 "--i": "0",
-                background: "var(--tf-glass-low)",
+                background: "rgba(251,249,244,.66)",
                 WebkitBackdropFilter: "blur(14px) saturate(140%)",
                 backdropFilter: "blur(14px) saturate(140%)",
-                border: "1px solid var(--tf-rim)",
+                border: "1px solid rgba(255,255,255,.7)",
                 boxShadow:
-                  "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
+                  "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
                 borderRadius: "18px",
                 padding: "24px 20px",
                 position: "relative",
@@ -359,12 +361,12 @@ export function Metronome() {
             style={
               {
                 "--i": "1",
-                background: "linear-gradient(180deg,var(--tf-sea),var(--tf-sea-low))",
+                background: "linear-gradient(180deg,rgba(224,231,238,.9),rgba(224,231,238,.55))",
                 WebkitBackdropFilter: "blur(14px) saturate(140%)",
                 backdropFilter: "blur(14px) saturate(140%)",
-                border: "1px solid var(--tf-rim)",
+                border: "1px solid rgba(255,255,255,.7)",
                 boxShadow:
-                  "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
+                  "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
                 borderRadius: "18px",
                 padding: "24px 20px",
                 position: "relative",
@@ -827,12 +829,12 @@ export function Metronome() {
             style={
               {
                 "--i": "2",
-                background: "var(--tf-glass-low)",
+                background: "rgba(251,249,244,.66)",
                 WebkitBackdropFilter: "blur(14px) saturate(140%)",
                 backdropFilter: "blur(14px) saturate(140%)",
-                border: "1px solid var(--tf-rim)",
+                border: "1px solid rgba(255,255,255,.7)",
                 boxShadow:
-                  "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
+                  "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
                 borderRadius: "18px",
                 padding: "24px 20px",
                 position: "relative",
@@ -1001,12 +1003,12 @@ export function Metronome() {
             style={
               {
                 "--i": "3",
-                background: "var(--tf-glass-low)",
+                background: "rgba(251,249,244,.66)",
                 WebkitBackdropFilter: "blur(14px) saturate(140%)",
                 backdropFilter: "blur(14px) saturate(140%)",
-                border: "1px solid var(--tf-rim)",
+                border: "1px solid rgba(255,255,255,.7)",
                 boxShadow:
-                  "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
+                  "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
                 borderRadius: "18px",
                 padding: "24px 20px",
                 position: "relative",

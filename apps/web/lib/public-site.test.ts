@@ -15,22 +15,40 @@ describe("the public site", () => {
 
 describe("public contact setting", () => {
   test("a release fails clearly without a usable address", () => {
-    for (const address of ["", "invalid", "founder@example.invalid"]) {
-      const result = spawnSync([process.execPath, "-e", 'import "./next.config.ts"'], {
+    for (const address of ["", "amitlevin@amitlevin.tech"]) {
+      // The address is a constant in lib/contact.ts. This build gets another one in its place.
+      const result = spawnSync([process.execPath, "-e", `
+        import { plugin } from "bun";
+        plugin({ name: "address", setup(build) {
+          build.onLoad({ filter: /lib[\\/]contact\\.ts$/ }, () => ({
+            contents: "export const CONTACT_EMAIL = " + ${JSON.stringify(JSON.stringify(address))}, loader: "ts",
+          }));
+        } });
+        await import("./next.config.ts");
+      `], {
         cwd: `${import.meta.dir}/..`,
-        env: {
-          ...process.env,
-          NODE_ENV: "production",
-          GITHUB_REF_NAME: "release",
-          NEXT_PUBLIC_CONTACT_EMAIL: address,
-        },
+        env: { ...process.env, NODE_ENV: "production", GITHUB_REF_NAME: "release" },
       });
-      if (address === "founder@example.invalid") {
+      if (address) {
         expect(result.exitCode).toBe(0);
       } else {
         expect(result.exitCode).not.toBe(0);
         expect(result.stderr.toString()).toContain("NEXT_PUBLIC_CONTACT_EMAIL is missing or invalid");
       }
+    }
+  });
+
+  test("an old build setting does not change or remove the address", () => {
+    for (const setting of ["", "invalid", "founder@example.invalid"]) {
+      const result = spawnSync([process.execPath, "-e", `
+        await import("./next.config.ts");
+        process.stdout.write((await import("./lib/contact")).CONTACT_EMAIL);
+      `], {
+        cwd: `${import.meta.dir}/..`,
+        env: { ...process.env, NODE_ENV: "production", GITHUB_REF_NAME: "release", NEXT_PUBLIC_CONTACT_EMAIL: setting },
+      });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString()).toBe("amitlevin@amitlevin.tech");
     }
   });
 });

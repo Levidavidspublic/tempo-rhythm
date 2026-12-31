@@ -98,7 +98,19 @@ describe("/ask-founder", () => {
     expect(html).toContain('<span dir="ltr">founder@example.invalid</span>');
   });
 
-  test("no mail link without a setting", () => {
+  test("the page shows the same address as the public pages", () => {
+    expect(original.CONTACT_EMAIL).toBe("amitlevin@amitlevin.tech");
+    mock.module("./contact", () => original);
+    try {
+      const html = renderAskFounder("en");
+      expect(html).toContain('href="mailto:amitlevin@amitlevin.tech"');
+      expect(html).toContain('<span dir="ltr">amitlevin@amitlevin.tech</span>');
+    } finally {
+      mock.module("./contact", () => ({ CONTACT_EMAIL: example }));
+    }
+  });
+
+  test("no mail link without an address", () => {
     mock.module("./contact", () => ({ CONTACT_EMAIL: null }));
     try {
       expect(renderAskFounder("en")).not.toContain("mailto:");

@@ -42,12 +42,12 @@ for (const { Page, other, ids } of [
       `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, NEXT_PUBLIC_CONTACT_EMAIL: address } });
       expect(rendered.exitCode).toBe(0);
       const content = rendered.stdout.toString();
-      if (address === "founder@example.invalid") {
-        expect(content).toContain('<a href="mailto:founder@example.invalid" dir="ltr"');
-      } else {
-        expect(content).not.toContain("mailto:");
-        expect(content).toContain("Email contact is currently unavailable.");
-      }
+      // The address is one constant now, so an old build setting can neither hide nor replace it.
+      const mails = [...content.matchAll(/<a href="mailto:([^"]*)" dir="ltr"/g)].map((match) => match[1]);
+      expect(mails.length).toBeGreaterThan(0);
+      expect(new Set(mails)).toEqual(new Set(["amitlevin@amitlevin.tech"]));
+      expect(content).not.toContain("example.invalid");
+      expect(content).not.toContain("Email contact is currently unavailable.");
     }
   });
 }

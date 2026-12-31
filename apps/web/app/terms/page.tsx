@@ -1,5 +1,6 @@
-import { CONTACT_EMAIL as EMAIL } from "@/lib/contact";
 import type { Metadata } from "next";
+import { CONTACT_EMAIL as EMAIL } from "@/lib/contact";
+import { publicPageMetadata } from "@/lib/public-metadata";
 import { type LegalDoc, LegalDraft } from "../privacy/LegalDraft";
 
 /**
@@ -9,21 +10,22 @@ import { type LegalDoc, LegalDraft } from "../privacy/LegalDraft";
  * pricing. The limits section is marked for legal review. Amit reviews before release.
  */
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: "Terms (draft) — Tempo Flow",
   description:
     "A plain first draft of the rules for using Tempo Flow during the beta. To be reviewed.",
-};
+  path: "/terms",
+});
 
 const en: LegalDoc = {
   title: "Terms of use",
-  updated: "Draft of 16 October 2026",
+  updated: "Draft of 31 December 2026",
   lede: "The rules for using Tempo Flow during the beta, in plain words.",
   sections: [
     {
       id: "who",
       heading: "Who you're dealing with",
-      blocks: [EMAIL ? `Tempo Flow is built and run by one person, Amit. Contact: ${EMAIL}.` : "Tempo Flow is built and run by one person, Amit."],
+      blocks: [`Tempo Flow is built and run by one person, Amit. Contact: ${EMAIL}.`],
     },
     {
       id: "beta",
@@ -95,7 +97,7 @@ const en: LegalDoc = {
       id: "price",
       heading: "Price",
       blocks: [
-        "Tempo is free during the beta. Signing up asks for no card and charges nothing. If paid plans come later, these terms will change first.",
+        "Tempo is free during the beta. Signing up asks for no card and charges nothing. When it opens to everyone, there are three plans. These terms will change first.",
       ],
     },
     {
@@ -119,7 +121,7 @@ const en: LegalDoc = {
     {
       id: "contact",
       heading: "Contact",
-      blocks: [EMAIL ? `Questions about these terms: ${EMAIL}.` : "Email contact is currently unavailable."],
+      blocks: [`Questions about these terms: ${EMAIL}.`],
     },
   ],
 };

@@ -116,29 +116,37 @@ describe("invite-beta proxy", () => {
   });
 
   test("payment and framework escape paths are closed before reading any session", async () => {
-    const read = mock(async () => ({ user, gate }));
-    for (const path of [
-      "/checkout",
-      "/checkout/",
-      "/api/checkout",
-      "/api/checkout/start",
-      "/api/checkout-session",
-      "/success",
-      "/billing",
-      "/billing/trial-end",
-      "/pricing",
-      "/premium",
-      "/upgrade",
-      "/settings/billing",
-      "/_next/image",
-      "/_next/data/build/today.json",
-      "/_next/static/app.js.map",
-    ]) {
-      for (const method of ["GET", "HEAD", "POST"]) {
-        expect((await betaProxy(request(path, method), read)).status).toBe(404);
+    const signedIn = mock(async () => ({ user, gate }));
+    const visitor = mock(async () => null);
+    for (const read of [visitor, signedIn]) {
+      for (const path of [
+        "/checkout",
+        "/checkout/",
+        "/api/checkout",
+        "/api/checkout/start",
+        "/api/checkout-session",
+        "/success",
+        "/billing",
+        "/billing/trial-end",
+        "/pricing",
+        "/premium",
+        "/upgrade",
+        "/settings/billing",
+        "/_next/image",
+        "/_next/data/build/today.json",
+        "/_next/static/app.js.map",
+      ]) {
+        for (const method of ["GET", "HEAD", "POST"]) {
+          const openPricing = path === "/pricing" && (method === "GET" || method === "HEAD");
+          if (openPricing) {
+            expect((await betaProxy(request(path, method), read)).headers.get("x-middleware-next")).toBe("1");
+          } else {
+            expect((await betaProxy(request(path, method), read)).status).toBe(404);
+          }
+        }
       }
+      expect(read).not.toHaveBeenCalled();
     }
-    expect(read).not.toHaveBeenCalled();
   });
 
   test("the real proxy and checkout handler fail closed on a production host", async () => {
@@ -154,11 +162,17 @@ describe("invite-beta proxy", () => {
       process.env.NEXT_PUBLIC_DATA_BACKEND = "convex";
       expect((await proxy(request("/sign-in"), event)).status).toBe(404);
       process.env.NEXT_PUBLIC_DATA_BACKEND = "insforge";
+      // The live start page answers "/", and the live visitor pages also answer HEAD.
+      const alsoHead = new Set<string>(["/", "/about", "/about/amit", "/contact"]);
       for (const path of BETA_SITE_GET_PATHS) {
-        const response = await proxy(request(path), event);
-        expect(response.headers.get("x-middleware-next")).toBe("1");
-        expect(response.headers.has("x-middleware-rewrite")).toBe(false);
-        for (const method of ["HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+        for (const method of alsoHead.has(path) ? ["GET", "HEAD"] : ["GET"]) {
+          const response = await proxy(request(path, method), event);
+          expect(response.status).toBe(200);
+          expect(response.headers.get("x-middleware-next")).toBe(path === "/" ? null : "1");
+          expect(response.headers.get("x-middleware-rewrite")).toBe(path === "/" ? `${origin}/coming-soon` : null);
+        }
+        const shut = ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", ...(alsoHead.has(path) ? [] : ["HEAD"])];
+        for (const method of shut) {
           expect((await proxy(request(path, method), event)).ok).toBe(false);
         }
         for (const header of ["next-action", "x-nextjs-data"]) {

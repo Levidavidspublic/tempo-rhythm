@@ -1,7 +1,6 @@
 // Ported from the design export (public-coming-soon.html). Markup is the export's, converted to JSX;
 // colours are the export's tokens (--tp-*). Change the design in the export first, then here.
 import type { CSSProperties } from "react";
-import { Button } from "@/components/ui/button";
 
 export function Demo() {
   return (
@@ -117,8 +116,10 @@ export function Demo() {
           </svg>
           <p
             style={{
-              fontWeight: "600",
-              fontSize: "15px",
+              fontFamily: "'IBM Plex Mono',monospace",
+              fontSize: "13px",
+              letterSpacing: ".08em",
+              textTransform: "uppercase",
               color: "var(--tp-accent)",
               margin: "0",
             }}
@@ -171,7 +172,7 @@ export function Demo() {
                   flex: "none",
                 }}
               ></span>
-              Type it as it comes. Messy is fine.
+              Talk or type. Messy is fine.
             </li>
             <li
               style={{
@@ -193,7 +194,7 @@ export function Demo() {
                   flex: "none",
                 }}
               ></span>
-              Steps as big or as small as you choose.
+              Steps sized to today's energy, not an ideal day.
             </li>
             <li
               style={{
@@ -215,35 +216,56 @@ export function Demo() {
                   flex: "none",
                 }}
               ></span>
-              Changed your mind? Undo an accepted card within five minutes.
+              Undo anything for five minutes.
+            </li>
+            <li
+              style={{
+                display: "flex",
+                gap: "10px",
+                alignItems: "flex-start",
+                fontSize: "17px",
+                color: "var(--tp-ink)",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  marginTop: "8px",
+                  width: "8px",
+                  height: "8px",
+                  borderRadius: "99px",
+                  background: "var(--tp-sakura)",
+                  flex: "none",
+                }}
+              ></span>
+              Write in any language.
             </li>
           </ul>
-          {/* Off until ComingSoonEffects listens, so an early press is not lost. */}
           <div
             role="tablist"
             aria-label="Product demo"
             style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}
           >
-            <Button disabled type="button" role="tab" className="tf-tab" aria-selected="true" data-go="1">
+            <button type="button" role="tab" className="tf-tab" aria-selected="true" data-go="1">
               1 · Pour it out
-            </Button>
-            <Button disabled type="button" role="tab" className="tf-tab" aria-selected="false" data-go="2">
+            </button>
+            <button type="button" role="tab" className="tf-tab" aria-selected="false" data-go="2">
               2 · Tempo finds the beat
-            </Button>
-            <Button disabled type="button" role="tab" className="tf-tab" aria-selected="false" data-go="3">
+            </button>
+            <button type="button" role="tab" className="tf-tab" aria-selected="false" data-go="3">
               3 · Stay in rhythm
-            </Button>
+            </button>
           </div>
         </div>
         <div
           className="tf-glass tf-tilt"
           style={{
-            background: "var(--tf-glass)",
+            background: "rgba(251,249,244,.58)",
             WebkitBackdropFilter: "blur(18px) saturate(150%)",
             backdropFilter: "blur(18px) saturate(150%)",
-            border: "1px solid var(--tf-rim)",
+            border: "1px solid rgba(255,255,255,.75)",
             boxShadow:
-              "inset 0 1px 0 var(--tf-gleam),0 24px 48px -24px var(--tf-cast),0 2px 6px -2px var(--tf-hair)",
+              "inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08)",
             flex: "999 1 560px",
             minWidth: "0",
             borderRadius: "20px",
@@ -257,7 +279,7 @@ export function Demo() {
               alignItems: "center",
               gap: "8px",
               padding: "12px 16px",
-              borderBottom: "1px solid var(--tf-hair)",
+              borderBottom: "1px solid rgba(28,27,25,.08)",
             }}
           >
             <span
@@ -290,8 +312,8 @@ export function Demo() {
             <span
               style={{
                 marginInlineStart: "12px",
-                fontWeight: "600",
-                fontSize: "15px",
+                fontFamily: "'IBM Plex Mono',monospace",
+                fontSize: "13px",
                 color: "var(--tp-ink-muted)",
               }}
             >
@@ -303,15 +325,46 @@ export function Demo() {
               <div
                 className="tf-step-in"
                 style={{
-                  paddingBottom: "18px",
-                  borderBottom: "1px solid var(--tf-hair)",
-                  fontFamily: "'Newsreader Opsz',Newsreader,serif",
-                  fontSize: "20px",
+                  alignSelf: "flex-end",
+                  maxWidth: "440px",
+                  background: "var(--tp-accent)",
+                  color: "var(--tp-on-accent)",
+                  borderRadius: "18px 18px 4px 18px",
+                  padding: "14px 16px",
+                  fontSize: "16px",
                   lineHeight: "1.5",
                 }}
               >
                 ugh. dentist call, Dana's email, groceries, the tax form thing, I promised mum I'd
                 call… also gym?
+              </div>
+              <div
+                className="tf-step-in s2"
+                style={{
+                  alignSelf: "flex-end",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  fontSize: "13px",
+                  color: "var(--tp-ink-muted)",
+                }}
+              >
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "flex-end",
+                    gap: "3px",
+                    height: "22px",
+                  }}
+                  aria-hidden="true"
+                >
+                  <span className="tf-bar"></span>
+                  <span className="tf-bar b2"></span>
+                  <span className="tf-bar b3"></span>
+                  <span className="tf-bar b4"></span>
+                  <span className="tf-bar b5"></span>
+                </span>
+                Voice note · 0:14
               </div>
               <div
                 className="tf-step-in s3"
@@ -470,7 +523,18 @@ export function Demo() {
                   </svg>
                 </div>
                 <div
-                  style={{ paddingTop: "12px", fontSize: "17px", lineHeight: "1.5", color: "var(--tp-ink)" }}
+                  style={{
+                    background: "rgba(251,249,244,.66)",
+                    WebkitBackdropFilter: "blur(14px) saturate(140%)",
+                    backdropFilter: "blur(14px) saturate(140%)",
+                    border: "1px solid rgba(255,255,255,.7)",
+                    boxShadow:
+                      "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+                    borderRadius: "18px 18px 18px 4px",
+                    padding: "12px 14px",
+                    fontSize: "16px",
+                    color: "var(--tp-ink)",
+                  }}
                 >
                   That's a lot for one head. Let's put it all down here first.
                 </div>
@@ -584,16 +648,30 @@ export function Demo() {
                   </svg>
                 </div>
                 <div
-                  style={{ paddingTop: "12px", fontSize: "17px", lineHeight: "1.5", color: "var(--tp-ink)" }}
+                  style={{
+                    background: "rgba(251,249,244,.66)",
+                    WebkitBackdropFilter: "blur(14px) saturate(140%)",
+                    backdropFilter: "blur(14px) saturate(140%)",
+                    border: "1px solid rgba(255,255,255,.7)",
+                    boxShadow:
+                      "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+                    borderRadius: "18px 18px 18px 4px",
+                    padding: "12px 14px",
+                    fontSize: "16px",
+                    color: "var(--tp-ink)",
+                  }}
                 >
-                  Six things, six cards. Here are three for today, if you say yes:
+                  Six things. Let's not do six at once. Here's a medium-energy day:
                 </div>
               </div>
               <div
                 className="tf-step-in s2"
                 style={{
-                  borderBottom: "1px solid var(--tf-hair)",
-                  padding: "6px 4px 16px",
+                  background: "var(--tp-paper)",
+                  border: "1px solid var(--tp-line)",
+                  borderRadius: "14px",
+                  padding: "14px 16px",
+                  boxShadow: "0 1px 2px rgba(27,25,22,.05),0 4px 10px -8px rgba(27,25,22,.16)",
                   display: "flex",
                   gap: "12px",
                   alignItems: "center",
@@ -602,8 +680,8 @@ export function Demo() {
                 <span
                   dir="ltr"
                   style={{
-                    fontWeight: "600",
-                    fontSize: "15px",
+                    fontFamily: "'IBM Plex Mono',monospace",
+                    fontSize: "14px",
                     color: "var(--tp-accent)",
                     width: "52px",
                   }}
@@ -611,13 +689,16 @@ export function Demo() {
                   10:00
                 </span>
                 <span style={{ flex: "1" }}>Call the dentist</span>
-                <span style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>5 min</span>
+                <span style={{ fontSize: "13px", color: "var(--tp-ink-muted)" }}>5 min</span>
               </div>
               <div
                 className="tf-step-in s3"
                 style={{
-                  borderBottom: "1px solid var(--tf-hair)",
-                  padding: "6px 4px 16px",
+                  background: "var(--tp-paper)",
+                  border: "1px solid var(--tp-line)",
+                  borderRadius: "14px",
+                  padding: "14px 16px",
+                  boxShadow: "0 1px 2px rgba(27,25,22,.05),0 4px 10px -8px rgba(27,25,22,.16)",
                   display: "flex",
                   gap: "12px",
                   alignItems: "center",
@@ -626,22 +707,28 @@ export function Demo() {
                 <span
                   dir="ltr"
                   style={{
-                    fontWeight: "600",
-                    fontSize: "15px",
+                    fontFamily: "'IBM Plex Mono',monospace",
+                    fontSize: "14px",
                     color: "var(--tp-accent)",
                     width: "52px",
                   }}
                 >
                   11:30
                 </span>
-                <span style={{ flex: "1" }}>Email Dana</span>
-                <span style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>30 min</span>
+                <span style={{ flex: "1" }}>
+                  {"Email Dana "}
+                  <span style={{ fontSize: "13px", color: "var(--tp-done)" }}>· I drafted it</span>
+                </span>
+                <span style={{ fontSize: "13px", color: "var(--tp-ink-muted)" }}>10 min</span>
               </div>
               <div
                 className="tf-step-in s4"
                 style={{
-                  borderBottom: "1px solid var(--tf-hair)",
-                  padding: "6px 4px 16px",
+                  background: "var(--tp-paper)",
+                  border: "1px solid var(--tp-line)",
+                  borderRadius: "14px",
+                  padding: "14px 16px",
+                  boxShadow: "0 1px 2px rgba(27,25,22,.05),0 4px 10px -8px rgba(27,25,22,.16)",
                   display: "flex",
                   gap: "12px",
                   alignItems: "center",
@@ -650,8 +737,8 @@ export function Demo() {
                 <span
                   dir="ltr"
                   style={{
-                    fontWeight: "600",
-                    fontSize: "15px",
+                    fontFamily: "'IBM Plex Mono',monospace",
+                    fontSize: "14px",
                     color: "var(--tp-accent)",
                     width: "52px",
                   }}
@@ -659,13 +746,27 @@ export function Demo() {
                   16:00
                 </span>
                 <span style={{ flex: "1" }}>Groceries on the walk home</span>
-                <span style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>20 min</span>
+                <span style={{ fontSize: "13px", color: "var(--tp-ink-muted)" }}>20 min</span>
               </div>
               <div
                 className="tf-step-in s4"
-                style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}
+                style={{ fontSize: "14px", color: "var(--tp-ink-muted)" }}
               >
-                The tax form, the gym and the call to mum wait in Tasks.
+                {"Parked for tomorrow: tax form, gym, call mum (Sunday, like you said). "}
+                <button
+                  type="button"
+                  style={{
+                    border: "none",
+                    background: "none",
+                    color: "var(--tp-accent)",
+                    fontWeight: "600",
+                    fontSize: "14px",
+                    cursor: "pointer",
+                    minHeight: "44px",
+                  }}
+                >
+                  Undo
+                </button>
               </div>
             </div>
           </div>
@@ -682,11 +783,15 @@ export function Demo() {
               <div
                 className="tf-step-in"
                 style={{
-                  borderBottom: "1px solid var(--tf-hair)",
-                  padding: "6px 4px 16px",
+                  background: "var(--tp-paper)",
+                  border: "1px solid var(--tp-line)",
+                  borderRadius: "14px",
+                  padding: "14px 16px",
+                  boxShadow: "0 1px 2px rgba(27,25,22,.05),0 4px 10px -8px rgba(27,25,22,.16)",
                   display: "flex",
                   gap: "12px",
                   alignItems: "center",
+                  opacity: ".75",
                 }}
               >
                 <span
@@ -700,28 +805,33 @@ export function Demo() {
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    fontSize: "15px",
+                    fontSize: "14px",
                   }}
                 >
                   ✓
                 </span>
                 <span style={{ flex: "1", textDecoration: "line-through" }}>Call the dentist</span>
-                <span style={{ fontSize: "15px", color: "var(--tp-done)" }}>Done</span>
+                <span style={{ fontSize: "13px", color: "var(--tp-done)" }}>Done</span>
               </div>
               <div
                 className="tf-step-in s2"
                 style={{
-                  padding: "6px 4px 0",
+                  background: "var(--tp-paper)",
+                  border: "1px solid var(--tp-line)",
+                  borderRadius: "14px",
+                  padding: "14px 16px",
+                  boxShadow: "0 1px 2px rgba(27,25,22,.05),0 4px 10px -8px rgba(27,25,22,.16)",
                   display: "flex",
                   gap: "12px",
                   alignItems: "center",
+                  borderColor: "var(--tp-accent)",
                 }}
               >
                 <span
                   dir="ltr"
                   style={{
-                    fontWeight: "600",
-                    fontSize: "15px",
+                    fontFamily: "'IBM Plex Mono',monospace",
+                    fontSize: "14px",
                     color: "var(--tp-accent)",
                     width: "52px",
                   }}
@@ -729,25 +839,34 @@ export function Demo() {
                   11:30
                 </span>
                 <span style={{ flex: "1", fontWeight: "600" }}>Email Dana</span>
-                <span style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>Now, 30 min</span>
+                <span style={{ fontSize: "13px", color: "var(--tp-ink-muted)" }}>Next up</span>
               </div>
               <div
-                className="tf-step-in s3"
+                className="tf-step-in s3 tf-glass"
                 style={{
-                  borderBottom: "1px solid var(--tf-hair)",
-                  padding: "0 4px 18px",
-                  marginInlineStart: "64px",
+                  background: "rgba(251,249,244,.58)",
+                  WebkitBackdropFilter: "blur(18px) saturate(150%)",
+                  backdropFilter: "blur(18px) saturate(150%)",
+                  border: "1px solid rgba(255,255,255,.75)",
+                  boxShadow:
+                    "inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08)",
+                  borderRadius: "16px",
+                  padding: "14px 16px",
+                  maxWidth: "360px",
+                  alignSelf: "flex-end",
                 }}
               >
-                <div style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>Tempo · 11:30</div>
+                <div style={{ fontSize: "13px", color: "var(--tp-ink-muted)" }}>Tempo · 11:28</div>
                 <div style={{ fontSize: "16px", color: "var(--tp-ink)", marginTop: "4px" }}>
-                  "Teapot on? Then Dana. Start with hello."
+                  "Teapot on? Then Dana. Ten minutes, tops."
                 </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "10px" }}>
-                  <span
+                <div style={{ fontSize: "13px", color: "var(--tp-ink-subtle)", marginTop: "4px" }}>
+                  Coming next: your words, sent for you.
+                </div>
+                <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
+                  <button
+                    type="button"
                     style={{
-                      display: "inline-flex",
-                      alignItems: "center",
                       minHeight: "44px",
                       padding: "0 16px",
                       border: "none",
@@ -755,24 +874,25 @@ export function Demo() {
                       background: "var(--tp-accent)",
                       color: "var(--tp-on-accent)",
                       fontWeight: "600",
+                      cursor: "pointer",
                     }}
                   >
                     Start
-                  </span>
-                  <span
+                  </button>
+                  <button
+                    type="button"
                     style={{
-                      display: "inline-flex",
-                      alignItems: "center",
                       minHeight: "44px",
                       padding: "0 16px",
                       border: "1.5px solid var(--tp-ink)",
                       borderRadius: "999px",
                       background: "transparent",
                       fontWeight: "600",
+                      cursor: "pointer",
                     }}
                   >
-                    In 10 minutes
-                  </span>
+                    Not now
+                  </button>
                 </div>
               </div>
               <div
@@ -781,7 +901,7 @@ export function Demo() {
                   display: "flex",
                   alignItems: "center",
                   gap: "10px",
-                  fontSize: "15px",
+                  fontSize: "14px",
                   color: "var(--tp-ink-muted)",
                 }}
               >
@@ -930,7 +1050,7 @@ export function Demo() {
                     </g>
                   </svg>
                 </div>
-                "In 10 minutes" asks again later. No streaks, no guilt.
+                "Not now" moves it gently. No red, no streaks, no guilt.
               </div>
             </div>
           </div>
