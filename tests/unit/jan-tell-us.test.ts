@@ -126,6 +126,21 @@ describe("the address", () => {
       for (const words of [danger, "אני רוצה למות"])
         expect(await call(make(words), uid, limited)).toEqual({ status: 422, body: { help: true }, calls: [] });
     });
+
+  // The shared help door reads on where this address stops.
+  test("help comes also when nobody is signed in, and for the start of a body that is far too large", async () => {
+    expect((await call(send(), null)).status).toBe(403);
+    expect((await call(send({ chat: "a quiet word ".repeat(250_000) }))).status).toBe(413);
+    for (const words of [danger, "אני רוצה למות"]) {
+      expect(await call(send({ words }), null)).toEqual({ status: 422, body: { help: true }, calls: [] });
+      expect(await call(send({ words, chat: "a quiet word ".repeat(250_000) }))).toEqual({ status: 422, body: { help: true }, calls: [] });
+    }
+  });
+  test("words that can mean something else keep their refusal, so the message waits and is sent again", async () => {
+    const words = "I will die on this hill";
+    expect((await call(send({ words }))).status).toBe(200);
+    expect((await call(send({ words }), uid, { error: "limit" })).status).toBe(429);
+  });
 });
 
 describe("the real form, the real address", () => {
