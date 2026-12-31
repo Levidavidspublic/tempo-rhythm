@@ -475,3 +475,15 @@ test("the medicine lines stand beside what an agent says, and not beside anythin
   }
   await close();
 });
+
+test("work that Stop all ended is not shown as a result of the agent", async () => {
+  const { page, close } = await openWays({ who: "one" }, [
+    { id: "b", kind: "done", words: null, job: "ended", sent: day },
+    { id: "a", kind: "asks", words: "Which river?", job: "ended", sent: day, answered: true },
+    { id: "c", kind: "done", words: "Booked the train", job: "other", sent: day },
+  ]);
+  await page.getByText("Stopped by you").waitFor();
+  expect(await page.getByText("Completed").count()).toBe(1);
+  expect(await page.getByLabel("Your answer").count()).toBe(0);
+  await close();
+});

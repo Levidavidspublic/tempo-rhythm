@@ -59,6 +59,10 @@ test("the sentence says what was stopped, and only what was stopped", () => {
   expect(stoppedWords({ ...none, outside: 3 })).toBe("Stopped 3 outside jobs." + again);
   expect(stoppedWords({ jobs: 2, outside: 1, repeats: 1, wake: true }))
     .toBe("Stopped 2 jobs, 1 outside job, 1 repeat and the morning wake." + under + again);
+  const asked = " Connected agents and rooms start again when you ask them.";
+  expect(stoppedWords({ ...none, connected: 1 })).toBe("Stopped 1 connected agent task." + asked);
+  expect(stoppedWords({ ...none, jobs: 1, connected: 2, rooms: 1, repeats: 1 }))
+    .toBe("Stopped 1 job, 2 connected agent tasks, 1 room answer and 1 repeat." + under + asked + again);
 });
 
 // Both stop buttons, over a database that answers what the test says.
@@ -91,6 +95,10 @@ for (const [name, press] of Object.entries(buttons)) {
       );
       expect(JSON.stringify(out)).not.toContain("Stopped");
     }
+  });
+  test(`${name}: it says when work of connected agents and rooms was stopped too`, async () => {
+    const out = await press(async (part) => part === "crew" ? { status: 403 } : { stopped: true, jobs: 0, connected: 1, rooms: 2 });
+    expect(out.message).toStartWith("Stopped 1 connected agent task and 2 room answers.");
   });
   test(`${name}: an account without outside agents stops its own jobs`, async () => {
     const out = await press(async (part) => (part === "crew" ? { status: 403 } : { stopped: true, jobs: 2 }));
