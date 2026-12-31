@@ -23,11 +23,25 @@ const rpc: Rpc = async (name, args) => (await import("../connect")).rpc(name, ar
 const read = async (db: Rpc, u: string) =>
   (await db("part_accounts", { u, op: "read", a: {} })) as unknown as Book;
 
-export async function chatAccess(db: Rpc, u: string, key?: { id: string; version?: number }) {
+async function planBook(db: Rpc, u: string) {
   const book = await read(db, u);
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_PLANS !== "1") return book;
+  const { act } = await import("./plans");
+  const response = await act(u, { op: "read" }, db, process.env);
+  if (!response.ok) throw Error("Plan unavailable");
+  const { view } = await response.json();
+  const tier = view.access === "voice" ? 50 : view.access === "essential" ? 20 : 0;
+  return { ...book, plan: tier as Book["plan"], allowances: {
+    included20: view.monthly.essential, included50: view.monthly.voice,
+  } };
+}
+
+export async function chatAccess(db: Rpc, u: string, key?: { id: string; version?: number }):
+  Promise<{ monthly?: number; name?: string } | null> {
+  const book = await planBook(db, u);
   if (!key) {
     const { included, monthly } = entitlement(book.plan, book.allowances);
-    return included && monthly !== null && monthly > 0 ? { monthly } : null;
+    return included && monthly !== null && Number.isSafeInteger(monthly) && monthly > 0 ? { monthly } : null;
   }
   if (!allows(book.plan, "ownKey")) return null;
   const account = book.accounts.find(row => row.id === key.id);
@@ -35,6 +49,10 @@ export async function chatAccess(db: Rpc, u: string, key?: { id: string; version
   if (!allows(book.plan, "severalAccounts") || account.version !== key.version || state(account) !== "Ready")
     return null;
   return { name: account.name };
+}
+
+export async function mayUseKey(db: Rpc, u: string) {
+  return allows((await planBook(db, u)).plan, "ownKey");
 }
 
 // The Plans voucher writer changes the server-side grant. Never take a tier from a request.

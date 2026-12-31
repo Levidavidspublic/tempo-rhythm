@@ -12,9 +12,15 @@ import { providerRows } from "../../apps/web/lib/server/ops/flow/keys";
 
 acknowledgedAccounts();
 const flags = ["NEXT_PUBLIC_TEMPO_PART_ACCOUNTS", "NEXT_PUBLIC_TEMPO_PART_CONTROLS"];
+const plans = process.env.NEXT_PUBLIC_TEMPO_PART_PLANS;
 const prior = flags.map(key => process.env[key]);
-beforeEach(() => { for (const key of flags) process.env[key] = "1"; });
+beforeEach(() => {
+  for (const key of flags) process.env[key] = "1";
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = "0";
+});
 afterEach(() => {
+  if (plans === undefined) delete process.env.NEXT_PUBLIC_TEMPO_PART_PLANS;
+  else process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = plans;
   flags.forEach((key, i) => {
     if (prior[i] === undefined) delete process.env[key];
     else process.env[key] = prior[i];
@@ -53,9 +59,14 @@ function setup() {
     }
     if (name === "answer_settings") {
       if (op === "resolve") return { key: row && row.version === args.version ? row : null };
+      if (op === "choose") {
+        data.choice = args;
+        return { choices: { chat: args } };
+      }
       if (op === "list") return { choices: u === owner ? { chat: data.choice } : {} };
     }
     if (name === "answer_write") data.source = source;
+    if (name === "plans_op") return { access: "free" };
     if (name === "part_accounts") return {
       plan: data.plan, accounts: data.profile ? [data.profile] : [],
       allowances: { included50: data.allowance, included20: data.allowance },
@@ -225,5 +236,42 @@ test("no approximate flag enables account or preference work", async () => {
     expect(out).toMatchObject({ meta: { byok: false } });
     expect("meta" in out && "receipt" in out.meta).toBe(false);
     expect(events.some(e => e.startsWith("part_"))).toBe(false);
+  }
+});
+
+test("plans override stale grants, and controls also guard key checks", async () => {
+  const { ask, add, events, data } = setup();
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = "1";
+  expect(await ask()).toMatchObject({ code: "budget" });
+  expect((await add()).code).toBe("limit");
+  expect(events).toContain("plans_op.read");
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = "0";
+  data.controls = false;
+  expect((await add()).code).toBe("limit");
+  expect(events).not.toContain("send");
+});
+
+test("a legacy model can be pinned only when listed on that exact account", async () => {
+  const { add, ask, keys, data, events } = setup();
+  const { id } = await add("mistral");
+  await add("groq");
+  const choice = { op: "choose", job: "chat", provider: "mistral", id, version: 1 };
+  expect((await keys({ ...choice, model: "absent" })).code).toBe("bad_input");
+  expect(await keys({ ...choice, model: "sample" })).toHaveProperty("choices");
+  expect(await ask()).toMatchObject({ meta: { key: { id }, provider: "mistral" } });
+  data.profile = { id, version: 1, paused: true, tested: true };
+  events.length = 0;
+  expect(await ask()).toMatchObject({ code: "budget" });
+  expect(events).not.toContain("send");
+});
+
+test("a disabled part stays out of the other part's request", async () => {
+  for (const [i, feature] of ["part_accounts", "part_controls_op"].entries()) {
+    const { ask, events } = setup();
+    process.env[flags[i]] = "0";
+    expect(await ask()).toHaveProperty("text");
+    expect(events).not.toContain(feature + ".read");
+    expect(events).toContain(i === 0 ? "part_controls_op.reserve" : "part_accounts.read");
+    process.env[flags[i]] = "1";
   }
 });

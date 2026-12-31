@@ -89,15 +89,14 @@ export function chatAccount(db: Rpc, u: string, provider: ProviderDeps, once: bo
       throw e instanceof KeyFailure ? e : new KeyFailure(e);
     }
   }
-  let pending: ReturnType<typeof select> | undefined;
-  provider.select = () => pending ??= select();
+  provider.select = select;
 
   async function check(maximum?: number) {
     const access = await chatAccess(db, u, endpoint?.key);
     if (!access || (access.monthly !== undefined && (maximum ?? 0) * 100 > access.monthly))
       throw new BudgetError(true, !!endpoint);
     if (endpoint?.key) {
-      name = access.name || endpoint.key.label || endpoint.provider;
+      name = receipt?.account || access.name || endpoint.key.label || endpoint.provider;
       if (name.includes(endpoint.apiKey)) throw missing();
       endpoint.key.label = name;
     }
@@ -114,8 +113,9 @@ export function chatAccount(db: Rpc, u: string, provider: ProviderDeps, once: bo
     };
   }
   function verify(result: ChatOutput) {
-    if (endpoint && (result.text.includes(endpoint.apiKey) ||
-      result.toolArguments?.some(value => value.includes(endpoint!.apiKey)))) throw missing();
+    const secret = endpoint?.apiKey;
+    if (secret && (result.text.includes(secret) ||
+      result.toolArguments?.some(value => value.includes(secret)))) throw missing();
     return result;
   }
   return { check, record, verify, receipt: () => receipt };

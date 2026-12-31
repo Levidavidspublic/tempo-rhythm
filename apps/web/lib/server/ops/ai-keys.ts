@@ -107,6 +107,17 @@ function formOf(a: Record<string, unknown>) {
   return { provider, label, base_url, models: parseModels(a.models) };
 }
 
+async function permitKeyCall(db: Rpc, u: string) {
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" &&
+      !await (await import("./parts/accounts")).mayUseKey(db, u)) return false;
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS === "1") {
+    const { authorize } = await import("./parts/controls");
+    return authorize(db, u, "COACH", { sources: [], remember: false, action: "answer" })
+      .then(() => true, () => false);
+  }
+  return true;
+}
+
 /**
  * Test has three forms, and saves nothing:
  * {id}: the saved key. {id, key}: a new key for that row, before it replaces the old one.
@@ -142,6 +153,7 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
   const receipt = await allowed(u).catch(() => null);
   if (receipt === null) return { ok: false, reason: "notice_unavailable" };
   if (!receipt) return { ok: false, reason: "first_words" };
+  if (!await permitKeyCall(db, u)) return { ok: false, reason: "limit" };
   const endpoint = { provider, baseUrl, apiKey, byok: true };
   // With the practice model nothing goes out. Only the invented keys of the tests get an answer.
   if (!send && isFakeMode(env)) {
@@ -162,15 +174,15 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
   const { db, env } = deps;
   const hosted = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
   try {
+    const words = a.op === "voice" ? text(a.text, 40000) : null;
+    if (words && emergencyAnswer(words)) return { tempo: "quick" };
     if (hosted) {
       const { accepts } = await import("../../parts/accounts/hosted");
       if (!accepts(a)) throw new ByokError("bad_input");
     }
     if (a.op === "settings") return await db("answer_settings", { u, op: "list", a: {} });
     if (a.op === "voice") {
-      const words = text(a.text, 40000);
       if (!words) throw new ByokError("bad_input");
-      if (emergencyAnswer(words)) return { tempo: "quick" };
       const choice = await choiceFor(db, u, "voice");
       if (!choice || choice.provider === "tempo") return { tempo: choice?.model ?? "quick" };
       if (!await allowed(u)) return { reason: "first_words" };
@@ -178,14 +190,21 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       const endpoint = await savedEndpoint(db, env, u, choice, "voice");
       if (hosted && !(await import("../../parts/accounts/hosted")).metered(endpoint.provider, endpoint.apiKey))
         throw new ByokError("bad_input");
+      if (!await permitKeyCall(db, u)) return { reason: "limit" };
       return { model: choice.model, ...await voiceAudio(endpoint, choice.model, words, deps.fetch) };
     }
     if (a.op === "choose") {
       const job = a.job as Job;
       const model = text(a.model, 200);
       const provider = text(a.provider, 40);
-      if (!Object.hasOwn(jobs, job) || !provider || !model || !available(job, provider, [model]).includes(model))
-        throw new ByokError("bad_input");
+      if (!Object.hasOwn(jobs, job) || !provider || !model) throw new ByokError("bad_input");
+      if (!available(job, provider, [model]).includes(model)) {
+        if (!hosted || job !== "chat" || !PRESETS.some(p => p.id === provider))
+          throw new ByokError("bad_input");
+        const { key } = await db("answer_settings", { u, op: "resolve", a: { id: idOf(a.id), ...seen(a) } });
+        const row = key as StoredKey | null;
+        if (!row || row.provider !== provider || !row.models.includes(model)) throw new ByokError("bad_input");
+      }
       const key = provider === "tempo" ? {} : { id: idOf(a.id), ...seen(a) };
       return settled(await db("answer_settings", { u, op: "choose", a: { job, provider, model, ...key } }));
     }
@@ -200,6 +219,7 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       const secret = await open(await serverKey(env), u, id, row.sealed);
       if (hosted && !(await import("../../parts/accounts/hosted")).metered(row.provider, secret))
         throw new ByokError("bad_input");
+      if (!await permitKeyCall(db, u)) return { reason: "limit" };
       const result = await discover(baseUrlFor("custom", row.base_url), secret, deps.resolve, deps.fetch);
       if (result.models) settled(await db("answer_settings", { u, op: "catalog", a: { ...args, models: result.models } }));
       return result;
@@ -216,6 +236,7 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
         const baseUrl = baseUrlFor("custom", text(a.baseUrl, 300) ?? "");
         if (!await allowed(u)) return { reason: "first_words" };
         if (!deps.fetch && isFakeMode(env)) return { reason: "practice" };
+        if (!await permitKeyCall(db, u)) return refused("limit");
         const result = await discover(baseUrl, secret, deps.resolve, deps.fetch);
         if (!result.models) return result;
         a = { ...a, models: result.models };
