@@ -132,3 +132,100 @@ test("the shared sender gets one opaque tag and no medicine text", async () => {
   expect(ok).toBe(true);
   expect(delivered).toEqual([{ id: slot.id, kind: "start" }]);
 });
+
+const browser = (name: string) => ({ id: name, endpoint: "https://" + name + ".invalid", keys: {} });
+async function wake(answers: Record<string, "sent" | "gone" | "failed">, items = 1) {
+  const { medicineTick } = await import("../../apps/web/lib/server/ops/parts/medtimes");
+  const [target, ...others] = Object.keys(answers).map(browser);
+  const calls: unknown[] = [];
+  const pushed: string[] = [];
+  const ok = await medicineTick(
+    async (name, args) => {
+      if (name === "medtimes_tick")
+        return { sent: Array.from({ length: items }, () => ({ id: slot.id, target, others })) };
+      calls.push([name, args]);
+      return { gone: 1 };
+    },
+    async ({ id }, item) => {
+      expect(item).toEqual({ id: slot.id, kind: "start" });
+      pushed.push(id);
+      return answers[id];
+    }
+  );
+  return { ok, calls, pushed };
+}
+const removed = (...ids: string[]) => [
+  ["flow_reach", expect.objectContaining({ op: "gone", a: { ids } })],
+];
+
+test("a browser that is gone leaves the list and the next one that works gets the notice", async () => {
+  expect(await wake({ new: "gone", middle: "gone", old: "sent", older: "sent" })).toEqual({
+    ok: true,
+    calls: removed("new", "middle"),
+    pushed: ["new", "middle", "old"],
+  });
+  expect(await wake({ new: "sent", old: "sent" })).toEqual({ ok: true, calls: [], pushed: ["new"] });
+  expect(await wake({ only: "gone" })).toEqual({
+    ok: false,
+    calls: removed("only"),
+    pushed: ["only"],
+  });
+  expect((await wake({ new: "gone", old: "sent" }, 2)).calls).toEqual(removed("new"));
+});
+
+test("an unclear answer never sends the same notice to a second browser", async () => {
+  expect(await wake({ new: "failed", old: "sent" })).toEqual({
+    ok: false,
+    calls: [],
+    pushed: ["new"],
+  });
+});
+
+const flag = "NEXT_PUBLIC_TEMPO_PART_MEDTIMES";
+test("the address itself stays closed for every value but exactly 1", async () => {
+  const { POST } = await import("../../apps/web/app/api/flow/medtimes/route");
+  const before = process.env[flag];
+  const send = async () => {
+    const request = new Request("https://example.invalid/api/flow/medtimes", { method: "POST" });
+    return (await POST(request as Parameters<typeof POST>[0])).status;
+  };
+  try {
+    delete process.env[flag];
+    expect(await send()).toBe(404);
+    for (const value of ["", "0", "true", "TRUE", "yes", " 1", "1 ", "01", "1.0", "on"]) {
+      process.env[flag] = value;
+      expect([value, await send()]).toEqual([value, 404]);
+    }
+    process.env[flag] = "1";
+    // Open, and then the shared door asks for the Tempo session.
+    expect(await send()).toBe(403);
+  } finally {
+    if (before === undefined) delete process.env[flag];
+    else process.env[flag] = before;
+  }
+});
+
+test("Settings offers medicine times only while the switch is exactly 1", () => {
+  for (const value of ["0", "true", " 1", "1"]) {
+    const result = Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        `
+      import { createElement as h } from "react";
+      import { renderToReadableStream } from "react-dom/server";
+      import { Context } from "./components/flow/ui";
+      import PartSettings from "./components/flow/PartSettings";
+      const stream = await renderToReadableStream(h(Context.Provider,
+        { value: { uid: "one", screen: "settings", account: {} } }, h(PartSettings)));
+      await stream.allReady;
+      const html = await new Response(stream).text();
+      console.log(JSON.stringify([html.includes("data-preferences"), html.includes("Medicine times")]));
+    `,
+      ],
+      { cwd: import.meta.dir + "/../../apps/web", env: { NODE_ENV: "test", [flag]: value } }
+    );
+    if (!result.success) throw Error(result.stderr.toString());
+    expect(JSON.parse(result.stdout.toString())).toEqual([true, value === "1"]);
+  }
+}, 15000);
