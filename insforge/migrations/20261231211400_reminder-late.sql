@@ -1,9 +1,9 @@
 -- Late task reminders come as one notice. A reminder whose task is gone never leaves.
 -- Undo: insforge/undo/reminder_late.sql
 
-alter function public.reach_person(uuid,bigint) rename to reach_person_before_late;
+alter function public.reach_person_base(uuid,bigint) rename to reach_person_before_late;
 
-create function public.reach_person(u uuid, now_ms bigint) returns jsonb
+create function public.reach_person_base(u uuid, now_ms bigint) returns jsonb
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 declare
   s public.outreach_settings;
@@ -23,6 +23,7 @@ declare
   late_n integer := 0;
   bundle uuid;
   live boolean;
+  room boolean;
 begin
   insert into public.outreach_settings(user_id,created_at,updated_at) values(u,now_ms,now_ms) on conflict do nothing;
   select * into s from public.outreach_settings where user_id=u for update skip locked;
@@ -61,7 +62,14 @@ begin
     end if;
   end loop;
 
-  select count(*) into used from public.coach_outreach where user_id=u and sent_at >= opens and sent_at < closes;
+  select
+      (select count(*) from public.coach_outreach
+        where user_id=u and sent_at >= opens and sent_at < closes
+          and not (once_key like 'task:%' and due_at < sent_at - 3600000))
+      + (select count(distinct sent_at) from public.coach_outreach
+        where user_id=u and sent_at >= opens and sent_at < closes
+          and once_key like 'task:%' and due_at < sent_at - 3600000)
+    into used;
   evening_open := wall < day + s.evening_at + interval '3 hours'
     and not exists(select from public.coach_outreach where user_id=u and once_key='evening:'||day);
 
@@ -73,7 +81,6 @@ begin
         and exists(select from public.tasks t where t.user_id=u and t.id=o.target_id
           and t.deleted_at is null and t.status in ('todo','in_progress'))
   ), '{}');
-  late_n := coalesce(cardinality(late),0);
 
   for m in
     select * from (
@@ -83,7 +90,7 @@ begin
       union all
       select 2, 'job', o.once_key, null, o.due_at from public.coach_outreach o
         where o.user_id=u and o.kind='job' and o.state='waiting' and not o.held and o.due_at <= now_ms
-          and not (late_n > 1 and o.id = any(late))
+          and not (o.id = any(late))
       union all
       select 3, 'start', 'start:'||x.id||':'||x.starts_at_ms, x.id, x.starts_at_ms from public.time_blocks x
         left join public.tasks t on t.user_id=u and t.id=x.task_id
@@ -125,28 +132,53 @@ begin
     sent := sent || c.id;
   end loop;
 
-  if late_n > 1 and used < s.max_per_day - (case when evening_open and s.max_per_day > 1 then 1 else 0 end) then
+  select
+      (select count(*) from public.coach_outreach
+        where user_id=u and sent_at >= opens and sent_at < closes
+          and not (once_key like 'task:%' and due_at < sent_at - 3600000))
+      + (select count(distinct sent_at) from public.coach_outreach
+        where user_id=u and sent_at >= opens and sent_at < closes
+          and once_key like 'task:%' and due_at < sent_at - 3600000)
+    into used;
+  room := used < s.max_per_day - (case when evening_open and s.max_per_day > 1 then 1 else 0 end);
+
+  late := coalesce((
+    select array_agg(o.id order by o.due_at,o.id)
+      from public.coach_outreach o
+      where o.user_id=u and o.once_key like 'task:%' and o.state in ('waiting','snoozed') and not o.held
+        and o.due_at <= now_ms and o.due_at < now_ms - 3600000
+        and (o.state='waiting' or o.sent_at >= opens)
+        and exists(select from public.tasks t where t.user_id=u and t.id=o.target_id
+          and t.deleted_at is null and t.status in ('todo','in_progress'))
+  ), '{}');
+  late_n := coalesce(cardinality(late),0);
+
+  if late_n > 0 and room then
     if s.skips >= 2 and s.hold_next then
       update public.coach_outreach set held=true,updated_at=now_ms
         where id = any(late) and state='waiting';
       s.hold_next := false;
       update public.outreach_settings set hold_next=s.hold_next,updated_at=now_ms where user_id=u;
     else
-      update public.coach_outreach set state='sent',sent_at=coalesce(sent_at,now_ms),held=false,updated_at=now_ms
-        where id = any(late);
-      bundle := late[1];
-      sent := sent || bundle;
-      if s.skips >= 2 then
+      update public.coach_outreach set state='sent',sent_at=now_ms,held=false,updated_at=now_ms
+        where id = any(late) and state in ('waiting','snoozed');
+      late := coalesce((
+        select array_agg(o.id order by o.due_at,o.id)
+          from public.coach_outreach o
+          where o.id = any(late) and o.state='sent' and o.sent_at is not null
+      ), '{}');
+      late_n := coalesce(cardinality(late),0);
+      if late_n = 1 then
+        sent := sent || late[1];
+      elsif late_n > 1 then
+        bundle := late[1];
+        sent := sent || bundle;
+      end if;
+      if late_n > 0 and s.skips >= 2 then
         s.hold_next := not s.hold_next;
         update public.outreach_settings set hold_next=s.hold_next,updated_at=now_ms where user_id=u;
       end if;
     end if;
-  elsif late_n > 1 then
-    null;
-  elsif late_n = 1 and not (late[1] = any(sent)) then
-    update public.coach_outreach set state='sent',sent_at=now_ms,updated_at=now_ms
-      where id=late[1] and state='snoozed';
-    if found then sent := sent || late[1]; end if;
   end if;
 
   return (select coalesce(jsonb_agg(
@@ -163,7 +195,7 @@ begin
       end order by array_position(sent,o.id)),'[]')
     from public.coach_outreach o where o.id = any(sent));
 end $$;
-revoke execute on function public.reach_person(uuid,bigint) from public, anon, authenticated;
+revoke execute on function public.reach_person_base(uuid,bigint) from public, anon, authenticated;
 revoke execute on function public.reach_person_before_late(uuid,bigint) from public, anon, authenticated;
 
 alter function public.flow_reach(uuid,text,jsonb) rename to reach_before_late;

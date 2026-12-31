@@ -38,19 +38,22 @@ self.addEventListener("push", (event) => {
 async function openReminder(data) {
   if (data?.list) return self.clients.openWindow("/tasks");
   if (typeof data?.id === "string" && TASK.test(data.id)) {
-    let here = false;
+    let open = "/reminder-wait";
     try {
       const reply = await fetch("/api/flow/reach", {
         method: "POST",
         headers: { "content-type": "application/json", "x-tempo-session": "1" },
         body: JSON.stringify({ op: "here", taskId: data.id }),
       });
-      const answer = await reply.json();
-      here = answer && answer.here === true;
+      if (reply.ok) {
+        const answer = await reply.json();
+        if (answer && answer.here === true) open = "/tasks#task-" + data.id;
+        else if (answer && answer.here === false) open = "/reminder-gone";
+      }
     } catch {
-      here = false;
+      open = "/reminder-wait";
     }
-    return self.clients.openWindow(here ? "/tasks#task-" + data.id : "/reminder-gone");
+    return self.clients.openWindow(open);
   }
   return self.clients.openWindow("/notifications");
 }
@@ -60,7 +63,9 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(openReminder(event.notification.data));
 });
 
-function calmPage() {
+function calmPage(gone) {
+  const title = gone ? "This reminder is no longer here" : "This reminder can't be opened right now";
+  const line = gone ? "You can open Tempo whenever you want." : "You can try again in a little while.";
   return new Response(`<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tempo</title>
@@ -69,8 +74,8 @@ function calmPage() {
   main { max-width: 38rem; margin: 8vh auto; padding: 1rem }
 </style>
 <main>
-<h1>This reminder is no longer here</h1>
-<p>You can open Tempo whenever you want.</p>
+<h1>${title}</h1>
+<p>${line}</p>
 </main></html>`, { headers: {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
@@ -97,7 +102,11 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.mode === "navigate" && request.method === "GET" && new URL(request.url).origin === self.location.origin) {
     if (new URL(request.url).pathname === "/reminder-gone") {
-      event.respondWith(calmPage());
+      event.respondWith(calmPage(true));
+      return;
+    }
+    if (new URL(request.url).pathname === "/reminder-wait") {
+      event.respondWith(calmPage(false));
       return;
     }
     event.respondWith(fetch(request).catch(offlineReader));

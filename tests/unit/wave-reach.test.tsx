@@ -264,6 +264,28 @@ describe("a browser message", () => {
     // An id and a fixed line. None of the person's own words, not even encrypted.
     expect(JSON.parse(plain.toString("utf8"))).toEqual({ id: message().id, body: "Tempo has a message for you" });
   });
+  test("sends the task id with one reminder and the count with several, and no task words", async () => {
+    const { ecdh, auth, target } = browser();
+    const plain = async (item: Parameters<typeof pushTo>[1]) => {
+      let body = Buffer.alloc(0);
+      await pushTo(target, item, details, async (_url, init) => {
+        body = Buffer.from(init.body as Uint8Array);
+        return new Response(null, { status: 201 });
+      });
+      return JSON.parse(ece.decrypt(body, { version: "aes128gcm", privateKey: ecdh, authSecret: auth.toString("base64url") }).toString("utf8"));
+    };
+    const task = "00000000-0000-4000-8000-0000000000aa";
+    expect(await plain({ ...message("job"), kind: "task", targetId: task, body: "Call the clinic" })).toEqual({
+      id: message().id,
+      body: "Tempo has a message for you",
+      taskId: task,
+    });
+    expect(await plain({ ...message("job"), kind: "task", targetId: task, waited: 3, body: "Call the clinic" })).toEqual({
+      id: message().id,
+      body: "Tempo has a message for you",
+      waited: 3,
+    });
+  });
   test("never throws, and knows a browser that is gone", async () => {
     const { target } = browser();
     const answer = (status: number) => pushTo(target, message(), details, async () => new Response(null, { status }));
@@ -344,6 +366,22 @@ describe("public/sw.js", () => {
     await fire("notificationclick", { action: "", notification: { close() {}, data: { url: "https://example.invalid" } } });
     expect([log.opened, log.sent]).toEqual([["/notifications"], []]);
     expect(Object.values(routes).map((r) => r.path)).toContain("/notifications");
+  });
+  test("a tap that cannot ask leaves the reminder closed, and a gone task says so", async () => {
+    const task = "00000000-0000-4000-8000-0000000000aa";
+    const tap = { action: "", notification: { close() {}, data: { id: task } } };
+    const signedOut = worker(undefined, async () => Response.json({ error: "session" }, { status: 403 }));
+    await signedOut.fire("notificationclick", tap);
+    expect(signedOut.log.opened).toEqual(["/reminder-wait"]);
+    const offline = worker(undefined, async () => {
+      throw Error("offline");
+    });
+    await offline.fire("notificationclick", tap);
+    expect(offline.log.opened).toEqual(["/reminder-wait"]);
+    const gone = worker(undefined, async () => Response.json({ here: false }));
+    await gone.fire("notificationclick", tap);
+    expect(gone.log.opened).toEqual(["/reminder-gone"]);
+    expect(source).toContain("This reminder can't be opened right now");
   });
   test("signing out turns the browser off first, on the server too", async () => {
     const { log, fire, push } = worker({ endpoint: "https://fcm.googleapis.com/one" });

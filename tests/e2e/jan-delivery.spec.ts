@@ -36,8 +36,15 @@ function worker(answer: (body: string) => unknown) {
     skipWaiting() {},
     location: { origin: "https://tempo.example.invalid" },
   };
-  const send = async (_to: string, init?: RequestInit) =>
-    new Response(JSON.stringify(answer(String(init?.body ?? ""))), { headers: { "content-type": "application/json" } });
+  const send = async (_to: string, init?: RequestInit) => {
+    const out = answer(String(init?.body ?? ""));
+    if (out === "offline") throw new Error("offline");
+    if (out && typeof out === "object" && "status" in (out as object)) {
+      const reply = out as { status: number; body: unknown };
+      return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify(out), { headers: { "content-type": "application/json" } });
+  };
   new Function("self", "fetch", "setTimeout", source)(self, send, (run: () => void) => setTimeout(run, 20));
   const fire = async (name: string, event: object) => {
     const work: unknown[] = [];
@@ -137,6 +144,17 @@ test("late reminders, a task tap, and a gone task", async () => {
     const html = await page!.text();
     expect(html).toContain("This reminder is no longer here");
     expect(html).not.toContain("Paper");
+
+    const signedOut = worker(() => ({ status: 403, body: { error: "session" } }));
+    await signedOut.fire("notificationclick", { notification: { close() {}, data: { id: ids[1] } } });
+    expect(signedOut.log.opened).toEqual(["/reminder-wait"]);
+    const offline = worker(() => "offline");
+    await offline.fire("notificationclick", { notification: { close() {}, data: { id: ids[1] } } });
+    expect(offline.log.opened).toEqual(["/reminder-wait"]);
+    const wait = await offline.fire("fetch", {
+      request: { mode: "navigate", method: "GET", url: "https://tempo.example.invalid/reminder-wait" },
+    });
+    expect(await wait!.text()).toContain("This reminder can't be opened right now");
   } finally {
     try {
       execFileSync(join(pgBin, "pg_ctl"), ["-D", join(dir, "data"), "-m", "fast", "-w", "stop"], { stdio: "ignore" });
