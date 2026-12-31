@@ -135,6 +135,10 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
     sealed?.sealed && a.key === undefined
       ? await open(await serverKey(env), u, sealed.id, sealed.sealed)
       : secretOf(a.key);
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1") {
+    const { metered } = await import("../../parts/accounts/hosted");
+    if (!metered(provider, apiKey)) throw new ByokError("bad_input");
+  }
   const receipt = await allowed(u).catch(() => null);
   if (receipt === null) return { ok: false, reason: "notice_unavailable" };
   if (!receipt) return { ok: false, reason: "first_words" };
@@ -156,7 +160,12 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
 /** One op for one signed-in user. Returns a JSON-safe object without any key value. */
 export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps): Promise<Record<string, unknown>> {
   const { db, env } = deps;
+  const hosted = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
   try {
+    if (hosted) {
+      const { accepts } = await import("../../parts/accounts/hosted");
+      if (!accepts(a)) throw new ByokError("bad_input");
+    }
     if (a.op === "settings") return await db("answer_settings", { u, op: "list", a: {} });
     if (a.op === "voice") {
       const words = text(a.text, 40000);
@@ -167,6 +176,8 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       if (!await allowed(u)) return { reason: "first_words" };
       if (!deps.fetch && isFakeMode(env)) return { reason: "practice" };
       const endpoint = await savedEndpoint(db, env, u, choice, "voice");
+      if (hosted && !(await import("../../parts/accounts/hosted")).metered(endpoint.provider, endpoint.apiKey))
+        throw new ByokError("bad_input");
       return { model: choice.model, ...await voiceAudio(endpoint, choice.model, words, deps.fetch) };
     }
     if (a.op === "choose") {
@@ -187,6 +198,8 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       const row = (await db("answer_settings", { u, op: "resolve", a: args })).key as StoredKey | null;
       if (!row?.sealed || row.provider !== "custom") throw new ByokError("missing");
       const secret = await open(await serverKey(env), u, id, row.sealed);
+      if (hosted && !(await import("../../parts/accounts/hosted")).metered(row.provider, secret))
+        throw new ByokError("bad_input");
       const result = await discover(baseUrlFor("custom", row.base_url), secret, deps.resolve, deps.fetch);
       if (result.models) settled(await db("answer_settings", { u, op: "catalog", a: { ...args, models: result.models } }));
       return result;
@@ -208,6 +221,10 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
         a = { ...a, models: result.models };
       }
       const form = formOf(a);
+      if (hosted) {
+        const check = await test(u, { ...form, baseUrl: form.base_url, key: secret }, deps);
+        if (!check.ok) return refused(check.reason);
+      }
       // The form's own id. A double tap sends it twice and makes one key. A later turn with other content takes the
       // place of what this same form made. If somebody changed or removed that since, it answers `changed`.
       const once = a.once === undefined ? null : idOf(a.once);
@@ -229,6 +246,13 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       const secret = secretOf(a.key);
       // Only a key: the row, its name and its models stay. With a whole form, all of it is replaced at once.
       const form = a.provider === undefined ? {} : formOf(a);
+      if (hosted) {
+        if (!Number.isInteger(a.version)) throw new ByokError("bad_input");
+        const check = await test(u, a.provider === undefined
+          ? { id, ...seen(a), key: secret }
+          : { ...form, baseUrl: a.baseUrl, key: secret }, deps);
+        if (!check.ok) return refused(check.reason);
+      }
       // Sealed first. If that or the save fails, the old key has not changed.
       const sealed = await seal(await serverKey(env), u, id, secret);
       const hint = hintOf(secret);
@@ -244,8 +268,13 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
     return { error: "Unknown action." };
   } catch (e) {
     if (e instanceof ByokError) return { error: e.message, code: e.code };
+    if (hosted) return { error: "Could not check this connection. Try again.", code: "unavailable" };
     throw e;
   }
+}
+
+function refused(code: string) {
+  return { code, error: "The key did not pass the check. Check the key and model or choose another account." };
 }
 
 const STATUS: Record<string, number> = { missing: 404, stale: 409, changed: 409 };
