@@ -1,10 +1,13 @@
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { ReplyHelp } from "@/components/coach-crisis/Help";
+import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "../ProposalCard";
+import { TooLong } from "../TooLong";
 import { Button, Field, To, useFlow } from "../ui";
+
+const MAX_ASK = 4000;
 
 export function PageCoach({
   noteId,
@@ -41,21 +44,33 @@ export function PageCoach({
     return () => { active = false; };
   }, [mock, noteId]);
   const [saved, setSaved] = useState<string>();
+  const gate = useHelpGate();
+  const field = useRef<HTMLInputElement>(null);
+  const [closed, close] = useState(false);
+  const worried = gate.read(ask);
+  const write = (text: string) => {
+    gate.reset();
+    close(false);
+    setAsk(text);
+  };
   if (mock) return null;
   return (
     <section className="page-coach">
       <div className="line">
         <Field
+          ref={field}
           label="Ask the coach"
           value={ask}
-          maxLength={4000}
+          aria-describedby={ask.length > MAX_ASK ? "page-ask-long" : undefined}
           placeholder="What should I write or change?"
-          onChange={(e) => setAsk(e.target.value)}
+          onChange={(e) => write(e.target.value)}
         />
         <Button
           disabled={dirty || !ask.trim() || cards.some((card) => card.status === "pending")}
-          onClick={() =>
-            run(async () => {
+          onClick={() => {
+            if (worried) return close(false);
+            if (ask.length > MAX_ASK) return;
+            void run(async () => {
               setModelFailed(false);
               const result = await callFlow<{ proposal: Proposal }>("pages", "draft", { ask, noteId })
                 .then(answer => {
@@ -69,13 +84,25 @@ export function PageCoach({
               setSaved(undefined);
               // Refused: the request stays, and the card says why.
               if (result.proposal.status === "rejected") return result;
-              setAsk("");
-            })
-          }
+              write("");
+            });
+          }}
         >
           {noteId ? "Draft change" : "Draft page"}
         </Button>
       </div>
+      {worried && !closed && (
+        <Help
+          hint={worried.hint}
+          typing
+          close={() => {
+            gate.close(worried);
+            close(true);
+            field.current?.focus();
+          }}
+        />
+      )}
+      <TooLong text={ask} limit={MAX_ASK} id="page-ask-long" />
       {modelFailed && <HelpDoor failure />}
       {dirty && <small>Save your changes first.</small>}
       {loadFailed && <small>Could not load waiting drafts. Reload to try again.</small>}

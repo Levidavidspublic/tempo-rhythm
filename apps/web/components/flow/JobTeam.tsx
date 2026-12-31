@@ -4,6 +4,7 @@ import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { ProposalCard } from "./ProposalCard";
+import { TooLong } from "./TooLong";
 import { Area, Button, Form, Select, To } from "./ui";
 
 function Finished({ steps }: { steps: PlanStep[] }) {
@@ -52,31 +53,51 @@ const agentWords = { waiting: "Not started", running: "Working", stopped: "Stopp
 const stateOf = (part: Job) => (part.asking ? "Needs your yes" : agentWords[part.status]);
 const words = (step?: PlanStep) => (typeof step === "string" ? step : step?.text);
 
-/** The start of a job and of a team. Help stands in front of the form, and nothing is sent while it does. */
-export function HelpFirst({ goal: name = "goal", className, children }: { goal?: string; className?: string; children: ReactNode }) {
+/**
+ * The start of a job and of a team. Help stands in front of the form, and nothing is sent while it does.
+ * With `limits`, a field name and its number of characters, the form is also read while somebody types or pastes.
+ * Those fields have no maxLength: the browser would cut the end of a paste before anybody reads it.
+ */
+export function HelpFirst({ goal: name = "goal", limits, className, children }: { goal?: string; limits?: Record<string, number>; className?: string; children: ReactNode }) {
   const gate = useHelpGate();
   const returnTo = useRef<HTMLElement | null>(null);
   const [help, setHelp] = useState<Warning>();
+  const [typing, setTyping] = useState(false);
+  const [long, setLong] = useState<[string, number]>();
+  function read(form: HTMLFormElement) {
+    const data = new FormData(form);
+    const goal = String(data.get(name));
+    const doneWhen = String(data.get("doneWhen") ?? "");
+    const over = Object.entries(limits ?? {})
+      .map(([key, limit]): [string, number] => [String(data.get(key) ?? ""), limit])
+      .find(([text, limit]) => text.length > limit);
+    returnTo.current = form.querySelector("input:focus, textarea:focus") ?? form.querySelector("textarea");
+    return { warning: gate.read(doneWhen, [goal], goal) ?? undefined, over };
+  }
   return (
     <section
       className={className}
-      onInput={() => { gate.reset(); setHelp(undefined); }}
+      onInput={(event) => {
+        gate.reset();
+        const form = limits && (event.target as HTMLElement).closest("form");
+        const { warning, over } = form ? read(form) : {};
+        setTyping(true);
+        setHelp(warning);
+        setLong(over);
+      }}
       onSubmitCapture={(event) => {
         if (!(event.target instanceof HTMLFormElement)) return;
-        const data = new FormData(event.target);
-        const goal = String(data.get(name));
-        const doneWhen = String(data.get("doneWhen") ?? "");
-        const warning = gate.read(doneWhen, [goal], goal);
-        if (warning) {
-          event.preventDefault();
-          event.stopPropagation();
-          const form = event.target;
-          returnTo.current = form.querySelector("input:focus, textarea:focus") ?? form.querySelector("textarea");
-          setHelp(warning);
-        }
+        const { warning, over } = read(event.target);
+        setLong(over);
+        if (!warning && !over) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setTyping(false);
+        setHelp(warning);
       }}
     >
-      {help && <Help hint={help.hint} close={() => { gate.close(help); setHelp(undefined); returnTo.current?.focus(); }} />}
+      {long && <TooLong text={long[0]} limit={long[1]} />}
+      {help && <Help typing={typing} hint={help.hint} close={() => { gate.close(help); setHelp(undefined); returnTo.current?.focus(); }} />}
       {children}
     </section>
   );
@@ -99,7 +120,7 @@ export function TeamForm({ start }: { start: (input: Record<string, unknown>) =>
   if (!rooms) return null;
   const ready = rooms.filter((room) => room.ready);
   return (
-    <HelpFirst goal="teamGoal" className="team-form">
+    <HelpFirst goal="teamGoal" limits={{ teamGoal: 500 }} className="team-form">
       <h2>One goal, two agents</h2>
       {ready.length === 0 ? (
         <>
@@ -130,7 +151,6 @@ export function TeamForm({ start }: { start: (input: Record<string, unknown>) =>
             rows={2}
             name="teamGoal"
             required
-            maxLength={500}
             onChange={() => {
               key.current = "";
             }}

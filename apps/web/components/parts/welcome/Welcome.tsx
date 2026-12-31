@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { TooLong } from "../../flow/TooLong";
 import type { SharedFlow } from "./Door";
 import { decode, exampleHint, key, skip, stages, type Progress } from "@/lib/parts/welcome/progress";
 import styles from "./welcome.module.css";
@@ -185,7 +186,7 @@ export default function Welcome({ requested, busy, flow }: {
 
   function submit() {
     const text = draft.title.value.trim();
-    if (!text || urgent) return;
+    if (!text || text.length > 500 || urgent) return;
     const id = uuid();
     if (stage === "task") {
       const pending = title.fields.id;
@@ -266,8 +267,9 @@ export default function Welcome({ requested, busy, flow }: {
             <form onSubmit={e => { e.preventDefault(); submit(); }}>
               {stage === "step" && <input type="hidden" name="doneWhen" value={task?.title} />}
               <label>{stage === "task" ? "One task for today" : "First step"}
-                <input autoComplete="off" dir="auto" name="goal" required pattern=".*\S.*" readOnly={busy || (stage === "task" && !!title.fields.id)} maxLength={500} {...draft.title} />
+                <input autoComplete="off" dir="auto" name="goal" required pattern=".*\S.*" readOnly={busy || (stage === "task" && !!title.fields.id)} {...draft.title} />
               </label>
+              <TooLong text={draft.title.value} limit={500} />
               {urgent && <Help typing />}
               {draft.notice}
               {!urgent && <Button type="submit" className="primary">{stage === "task" ? title.fields.id ? "Check again" : "Save task" : "Save step"}</Button>}
