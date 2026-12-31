@@ -337,7 +337,8 @@ export function settings(key: Key, value: string | null, paid = false): Record<s
 export function contract(sheet: Sheet, paid = false) {
   const result: Record<string, unknown> = { "MODE-LEVEL": "simple" };
   for (const [, key] of questions)
-    if (key in sheet.answers)
+    // A medicine is never made small, whatever an older sheet still holds.
+    if (key in sheet.answers && (key !== "small" || divisible(sheet.answers.task)))
       Object.assign(result, settings(key, sheet.answers[key] ?? null, paid));
   return result;
 }

@@ -94,10 +94,13 @@ test("a medicine stays one task, in English and Hebrew, whatever the browser ask
     expect(changed.answers.small).toBeUndefined();
     expect(asked(answer(changed, "task", "Water the plants"))).toBe(true);
     for (const size of ["Yes", "Smaller"]) expect(await sent(task, size)).toEqual([]);
+    // An older sheet can still hold both.
+    expect(contract({ ...five, answers: { task, small: "Smaller" } })).not.toHaveProperty("SMALL-SIZE");
   }
   for (const task of ["Water the plants", "להשקות את העציצים"]) {
     expect(asked(answer(five, "task", task))).toBe(true);
     for (const size of ["Yes", "Smaller"]) expect(await sent(task, size)).toHaveLength(3);
+    expect(contract({ ...five, answers: { task, small: "Smaller" } })).toHaveProperty("SMALL-SIZE", 5);
   }
 });
 test("words stay intact, no unrecognized keys", () => {
