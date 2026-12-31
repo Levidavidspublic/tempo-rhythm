@@ -11,7 +11,7 @@ import {
   type Row,
   uuid,
 } from "@/lib/insforge/flow/contract";
-import { dateWords, dayLists } from "@/lib/projects/board";
+import { dateWords, dayLists, taskDay } from "@/lib/projects/board";
 import { words, zoneLabel } from "@/lib/time/words";
 import { calendar, minutes } from "@/lib/insforge/flow/dates";
 import { callFlow, checkTime } from "@/lib/insforge/flow/operations";
@@ -471,7 +471,9 @@ export function Plan({ day }: { day: string }) {
   if (intention.review) return intention.review;
   const { current, earlier, future } = dayLists(openTasks, day, cal);
   // Every open task can be picked. The day's own come first, then what is left over, then what is planned for later.
-  const available = [...current, ...earlier, ...future];
+  const on = (r: Row<"tasks">) => taskDay(r, day, cal).day ?? "";
+  const byDay = (a: Row<"tasks">, b: Row<"tasks">) => on(a).localeCompare(on(b));
+  const available = [...current, ...earlier.sort(byDay), ...future.sort(byDay)];
   return (
     <section>
       <Form

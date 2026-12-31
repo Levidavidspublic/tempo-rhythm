@@ -1367,6 +1367,7 @@ test("Commit plan shows and preserves picks outside today in their saved order",
 test("Plan offers every open task: today, then left over, then later", async () => {
   for (const width of [390, 1280]) {
     const { page, button, close } = await show({ empty: true, path: "/plan", matrix: [
+      { title: "Far", doOn: shift(day, 4), dueAt: null },
       { title: "Later", doOn: shift(day, 1), dueAt: null },
       { title: "Past", doOn: shift(day, -1), dueAt: null },
       { title: "Now", doOn: day, dueAt: null },
@@ -1374,11 +1375,11 @@ test("Plan offers every open task: today, then left over, then later", async () 
       { title: "Done", status: "done", completedAt: at("08:00") },
     ] }, width);
     const boxes = page.locator(".plan-choice");
-    await seen(boxes).toHaveCount(3);
-    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(["Now", "Past", "Later"]);
+    await seen(boxes).toHaveCount(4);
+    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(["Now", "Past", "Later", "Far"]);
     for (const name of ["Past", "Later"]) await page.getByRole("checkbox", { name, exact: true }).check();
     // A tick does not move a row under the hand.
-    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(["Now", "Past", "Later"]);
+    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(["Now", "Past", "Later", "Far"]);
     await button("Commit plan").click();
     await seen(page.locator(".saved")).toContainText("Saved");
     await page.evaluate(() => (window as Win).go("/tasks"));
