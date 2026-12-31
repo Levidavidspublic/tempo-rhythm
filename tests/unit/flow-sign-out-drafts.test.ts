@@ -284,7 +284,9 @@ test("words typed in a second tab that hears of the sign-out late go too", async
 
 test("a failed sign-out keeps the drafts until it works", async () => {
   const { uid, server, context, typed } = await person();
-  const { page } = await typed();
+  const { page, other } = await typed();
+  // No other tab helps: this one clears by itself on its way out.
+  await other.close();
   server.answers = false;
   await exit(page);
   await page.getByText("Sign-out could not be confirmed.").waitFor();
