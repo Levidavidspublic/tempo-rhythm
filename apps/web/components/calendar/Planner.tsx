@@ -748,6 +748,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       return (
         <div
           className="h-full overflow-hidden rounded-lg bg-muted p-2 text-[17px]"
+          role="group"
           aria-label={"Fixed · " + item.title}
         >
           Fixed · <bdi>{item.title}</bdi>
