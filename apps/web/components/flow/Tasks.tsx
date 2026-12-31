@@ -17,6 +17,8 @@ import { Agents } from "./Agents";
 import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { shift, validDay } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
+import { HelpFirst } from "./HelpFirst";
+import { TooLong } from "./TooLong";
 import { DatePicker } from "@/components/ui/date-picker";
 import { quickDay } from "@/lib/projects/quickDay";
 import { settleQuickAdd, unconfirmedMessage } from "@/lib/projects/send";
@@ -599,16 +601,17 @@ export function StepsCard({ proposal, onChange }: { proposal: Proposal; onChange
         {proposal.why && <p className="quiet">{proposal.why}</p>}
       </div>
       {draft ? (
+        <HelpFirst as="div" goal={draft.map((step) => step.text).join("\n")} hold={draft.some((step) => step.text.length > 500)}>
         <Form label="Save and accept" submit={() => decide("accept", { payload: editedSteps(proposal, draft) })}>
           {draft.map((step, i) => (
             <div className="line" key={step.id}>
               <Field
                 label={`Step ${i + 1}`}
                 required
-                maxLength={500}
                 value={step.text}
                 onChange={(e) => edit(draft.map((s) => (s.id === step.id ? { ...s, text: e.target.value } : s)))}
               />
+              <TooLong text={step.text} limit={500} />
               <Button
                 aria-label={`Remove step ${i + 1}`}
                 disabled={draft.length === 1}
@@ -630,6 +633,7 @@ export function StepsCard({ proposal, onChange }: { proposal: Proposal; onChange
           </Button>
           <Button onClick={() => edit(undefined)}>Cancel</Button>
         </Form>
+        </HelpFirst>
       ) : (
         <ol>
           {stepsOf(proposal).map((step) => (

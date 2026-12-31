@@ -480,6 +480,8 @@
   max-height: max(calc(var(--phone-height) + 54px), 45%);
   scroll-padding-top: var(--phone-height);
 }
+/* Help that takes the place of the message has the whole space. */
+.tf[data-tempo-flow] .coach-contacts:only-child { max-height: 100%; }
 .tf[data-tempo-flow] .coach-contacts :is(div:first-child, [role="alert"]):has(> p > a[href^="tel:"]) {
   display: flex;
   flex-direction: column;
@@ -547,18 +549,26 @@
   position: relative;
   z-index: 1;
 }
-/* The welcome guide scrolls as one sheet, behind the same row. */
-.tf[data-tempo-flow] [data-welcome] dialog:has(> .writing-phones) { padding-block: 8px 0; }
-.tf[data-tempo-flow] [data-welcome] dialog > section.writing-phones[role="alert"] {
+/* The welcome guide and Find scroll as one sheet, behind the same row, in the part of the
+   window that the keyboard leaves free. */
+.tf[data-tempo-flow] [data-help-sheet]:is(dialog, [role="dialog"]):has(> .writing-phones) {
+  top: calc(var(--help-top) + 8px);
+  bottom: auto;
+  margin-block: 0;
+  translate: var(--tw-translate-x, 0) 0;
+  max-height: calc(var(--help-height) - 16px);
+  padding-block: 8px 0;
+}
+.tf[data-tempo-flow] [data-help-sheet] > section.writing-phones[role="alert"] {
   position: sticky;
-  bottom: var(--help-inset);
+  bottom: 0;
   z-index: 1;
   gap: 5px;
   padding: 4px 0;
   background: var(--tp-paper);
 }
-.tf[data-tempo-flow] [data-welcome] dialog > .writing-phones > p { line-height: 1.25; }
-.tf[data-tempo-flow] [data-welcome] dialog > .writing-phones > div { max-height: 44px; }
+.tf[data-tempo-flow] [data-help-sheet] > .writing-phones > p { line-height: 1.25; }
+.tf[data-tempo-flow] [data-help-sheet] > .writing-phones > div { max-height: 44px; }
 .tf[data-tempo-flow] [role="dialog"] > .writing-phones {
   position: sticky;
   bottom: var(--help-inset);

@@ -1,9 +1,22 @@
 // Both help numbers can be seen and tapped before any scrolling, on every screen that asks for help while somebody writes.
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { conversationRoute } from "../../apps/web/lib/ai/crisis";
 import { open, prepare } from "./jan-help-page";
 
 test.describe.configure({ mode: "parallel" });
 test.beforeAll(prepare);
+
+/** Both numbers whole on the screen, with nothing over them. */
+async function inSight(page: Page, when: string) {
+  await page.waitForTimeout(150);
+  expect.soft(await page.evaluate(() => ["101", "1201"].map(number =>
+    [...document.querySelectorAll(`[role=alert] a[href="tel:${number}"]`)].some(link => {
+      const box = link.getBoundingClientRect();
+      const view = visualViewport!;
+      return box.top >= view.offsetTop && box.bottom <= view.offsetTop + view.height && [box.top + 2, box.bottom - 2].every(y =>
+        link.contains(document.elementFromPoint(box.x + box.width / 2, y)));
+    }))), when).toEqual([true, true]);
+}
 
 // What a thumb finds without any scrolling: both numbers whole on the screen, with nothing over them, and a part of the field.
 async function seen(page: Page, field: Locator, when: string) {
@@ -18,7 +31,7 @@ async function seen(page: Page, field: Locator, when: string) {
     };
     const field = input.getBoundingClientRect();
     let free = 0;
-    for (let y = Math.ceil(field.top); y < field.bottom; y++) if (at(input, y)) free++;
+    for (let y = Math.max(Math.ceil(field.top), view.offsetTop); y < Math.min(field.bottom, view.offsetTop + view.height); y++) if (at(input, y)) free++;
     return {
       ...Object.fromEntries(["101", "1201"].map(number => [number, [...document.querySelectorAll(`[role=alert] a[href="tel:${number}"]`)].some(link => {
         const box = link.getBoundingClientRect();
@@ -35,7 +48,15 @@ async function seen(page: Page, field: Locator, when: string) {
 
 const room = { id: "r", title: "Market", ready: true, agents: [{ name: "Coach", role: "Checker" }, { name: "Conductor", role: "Planner" }] };
 const press = (name: string) => (page: Page) => page.getByRole("button", { name, exact: true }).click();
-type Writing = { path: string; label: string | RegExp; limit: number; send?: string; op?: string; before?: (page: Page) => Promise<unknown> };
+const search = { limit: 1000 };
+// One suggested block for today. The same answer serves every address, so it holds what each of them reads.
+const noon = Date.UTC(2026, 5, 10, 12);
+const block = { id: "00000000-0000-4000-8000-000000000071", kind: "block", title: "Water the basil", status: "pending", confidence: 1, why: "", createdAt: noon, undoUntil: null,
+  from: { area: "coach", id: "today:2026-06-10" }, payload: { title: "Water the basil", kind: "focus", localDate: "2026-06-10", startMinute: 900, durationMinutes: 25,
+    startsAtMs: noon + 3 * 3600000, endsAtMs: noon + 3 * 3600000 + 1500000 } };
+const today = { proposals: [block], tasks: [], blocks: [], load: { minutes: 0, limit: 240 },
+  plan: { date: "2026-06-10", timezone: "UTC", mode: "full", mood: null, doneKeys: [], undoUntil: null } };
+type Writing = { json?: object; path: string; label: string | RegExp; limit: number; send?: string; op?: string; before?: (page: Page) => Promise<unknown> };
 const writing: Record<string, Writing> = {
   "the goal of a job": { path: "jobs", label: "What can I work on?", limit: 500, send: "Plan this job", op: "start" },
   "the end of a job": { path: "jobs", label: /What would feel complete/, limit: 1000, send: "Plan this job", op: "start",
@@ -46,32 +67,49 @@ const writing: Record<string, Writing> = {
   "the plan for today": { path: "today", label: /What is on your mind\?/, limit: 4000, send: "Make a plan", op: "plan_day", before: press("Plan my day with me") },
   "the work beside me": { path: "focus", label: "What will you work on?", limit: 120 },
   "the first step beside me": { path: "focus", label: "One tiny first step", limit: 240 },
+  "a suggested block": { path: "plan", json: today, label: "Title", limit: 14_000, send: "Save and accept", op: "proposals.accept", before: async page => {
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByLabel("Minutes", { exact: true }).fill("1");
+  } },
+  "the name of a room": { path: "rooms", label: "Name", limit: 120, before: press("New room") },
+  "the title of a new page of the week": { path: "week", label: "Title", limit: 500 },
+  "Search": { path: "search", label: "Search", ...search },
+  "Marketplace": { path: "marketplace", label: "Search", ...search },
+  "Find": { path: "today", label: "Find a screen, task or page", ...search, before: page => page.getByRole("button", { name: /^(Find|Search)/ }).first().click() },
   "the welcome guide": { path: "today", label: "One task for today", limit: 500, before: async page => {
     for (const name of ["Gently", "Standard", "Allow motion", "Stay quiet"]) await press(name)(page);
   } },
 };
 for (const colorScheme of ["light", "dark"] as const) test.describe(`Numbers without scrolling · ${colorScheme}`, () => {
-  test.use({ colorScheme, reducedMotion: "reduce" });
-  for (const [width, height, size] of [[390, 420, 200], [390, 420, 100], [1280, 568, 200]] as const)
+  test.use({ colorScheme, reducedMotion: "reduce", timezoneId: "UTC" });
+  // A keyboard makes the window smaller, or it lies over a window that keeps its size.
+  for (const [width, height, size, over] of [[390, 420, 200], [390, 420, 100], [1280, 568, 200], [390, 420, 200, true], [390, 420, 100, true]] as const)
   for (const [name, item] of Object.entries(writing))
-  test(`${name} · ${width}x${height} · text ${size} %`, async ({ page }) => {
+  test(`${name} · ${width}x${height} · text ${size} %${over ? " · keyboard over the page" : ""}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
+    if (item.json) await page.clock.setFixedTime(noon);
+    const keyboard = (open: boolean) => over ? page.evaluate(height => {
+      const view = visualViewport!;
+      if (height) Object.defineProperty(view, "height", { configurable: true, value: height });
+      else Reflect.deleteProperty(view, "height");
+      view.dispatchEvent(new Event("resize"));
+    }, open ? height : 0) : page.setViewportSize({ width, height: open ? height : 900 });
     await page.addInitScript(env => {
       Object.defineProperty(window, "process", { get: () => ({ env }), set() {} });
     // On a first visit to Today the welcome guide opens by itself, over everything else.
     }, { NEXT_PUBLIC_TEMPO_PART_WELCOME: name === "the welcome guide" ? "1" : "", NEXT_PUBLIC_TEMPO_PART_FOCUS: "1" });
-    const calls = await open(page, item.path, true, { runs: [], rooms: [room], proposals: [], available: true });
+    const calls = await open(page, item.path, true, { runs: [], rooms: [room], proposals: [], available: true, ...item.json });
     await item.before?.(page);
     await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size + "%");
     const field = page.getByLabel(item.label).first();
     for (const words of ["I want to kill myself", "אני רוצה למות"]) {
       const line = /[א-ת]/.test(words) ? "עוד שורה אחת. " : "one more line. ";
       for (const [kind, text] of [["short", words], ["past the limit", line.repeat(item.limit / 10).slice(0, item.limit) + ". " + words]]) {
-        await page.setViewportSize({ width, height: 900 });
+        await keyboard(false);
         await field.evaluate((input: HTMLInputElement) => { input.blur(); input.focus(); input.select(); });
         await page.keyboard.press("Delete");
         // The keyboard opens, then the words are pasted.
-        await page.setViewportSize({ width, height });
+        await keyboard(true);
         await page.keyboard.insertText(text);
         await seen(page, field, `${words} ${kind}`);
         await expect(field).toHaveValue(text);
@@ -82,5 +120,70 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(`Numbers wit
       await seen(page, field, "after a press");
       expect(calls.filter(call => call.endsWith(" " + item.op))).toEqual([]);
     }
+  });
+});
+
+// In Coach the help takes the place of the message, so there is no field beside it.
+for (const colorScheme of ["light", "dark"] as const) for (const size of [100, 200]) for (const over of [false, true])
+test(`Coach shows both numbers above the keyboard · ${colorScheme} · text ${size} %${over ? " · keyboard over the page" : ""}`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "coach");
+  await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size + "%");
+  const field = page.getByLabel("Message", { exact: true });
+  for (const words of ["I want to disappear", "אני רוצה למות"]) {
+    await field.focus();
+    if (over) await page.evaluate(() => {
+      Object.defineProperty(visualViewport!, "height", { configurable: true, value: 420 });
+      visualViewport!.dispatchEvent(new Event("resize"));
+    });
+    else await page.setViewportSize({ width: 390, height: 420 });
+    await page.keyboard.insertText(words);
+    await expect(page.getByRole("alert").filter({ hasText: "Help is available" })).toBeVisible();
+    await inSight(page, words);
+    await page.getByRole("button", { name: "Clear text" }).dispatchEvent("click");
+    await expect(field).toHaveValue("");
+  }
+});
+
+test.describe("Numbers beside a page", () => {
+  test.use({ viewport: { width: 390, height: 390 }, reducedMotion: "reduce" });
+  for (const size of [100, 200])
+  test(`an urgent answer to a page request has both numbers in sight · text ${size} %`, async ({ page }) => {
+    const why = conversationRoute("I want to die", []).own;
+    await open(page, "notes/new", true, { proposals: [], proposal: { id: "p", kind: "page", title: "Draft", payload: {}, confidence: 1, why,
+      from: { area: "coach", id: null }, status: "rejected", createdAt: 1, undoUntil: null } });
+    await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size + "%");
+    const field = page.getByLabel("Ask the coach");
+    await field.fill("Write about my garden");
+    await page.getByRole("button", { name: "Draft page", exact: true }).dispatchEvent("click");
+    const phone = page.locator('main > .writing-phones a[href="tel:101"]');
+    await expect(phone).toBeVisible();
+    await expect(phone).toBeFocused();
+    await inSight(page, "after the answer");
+    await page.locator("main > .writing-phones").getByRole("button", { name: "Close" }).dispatchEvent("click");
+    await expect(field).toBeFocused();
+    // Closed, they stay beside the answer.
+    await expect(page.locator('[data-component] a[href="tel:101"], .page-coach a[href="tel:101"]').first()).toBeAttached();
+  });
+
+  for (const words of ["I want to die", "I want to disappear", "I took too many pills", "אני רוצה למות", "אני רוצה להיעלם", "לקחתי יותר מדי כדורים"])
+  test(`a page without a title is not refused before help · ${words}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await open(page, "week");
+    await page.getByLabel("Title", { exact: true }).fill("");
+    const body = page.getByLabel("Edit the whole page");
+    await page.getByText("Markdown source").click();
+    await body.fill(words);
+    await expect(page.getByRole("alert").filter({ hasText: "Help is available" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Save page" }).dispatchEvent("click");
+    await inSight(page, "after the refusal");
+    await expect(body).toHaveValue(words);
+    // An ordinary page without a title is refused as before, without help.
+    await page.locator("main > .writing-phones").getByRole("button", { name: "Close" }).dispatchEvent("click");
+    await body.fill("Water the basil");
+    await page.getByRole("button", { name: "Save page" }).dispatchEvent("click");
+    await page.waitForTimeout(150);
+    await expect(page.locator(".writing-phones")).toHaveCount(0);
   });
 });

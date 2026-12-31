@@ -274,7 +274,7 @@ export function CoachThread({
   );
   return (
     <>
-    {props.help && <div className="coach-space">{props.help}</div>}
+    {props.help && <div className="coach-space"><Contacts>{props.help}</Contacts></div>}
     <div hidden={!!props.help} className="coach-space" data-component="UniversalChat"
       style={contacts ? { flex: "none", minHeight: 0 } : undefined}>
       <span className="sr-only" aria-live="polite" aria-atomic="true">

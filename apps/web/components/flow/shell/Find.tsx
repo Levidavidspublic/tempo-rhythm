@@ -6,6 +6,7 @@ import {
   CommandList,
   CommandGroup,
 } from "@/components/ui/command";
+import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button, Empty, Field, Loading, Problem, type View } from "../ui";
 import { type Counts, DestinationList, type Entry, label, PlaceIcon, matchingPlaces } from "./Directory";
@@ -88,6 +89,7 @@ export default function Find({
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
+        data-help-sheet=""
         aria-describedby={undefined}
         onOpenAutoFocus={(event) => {
           if (!more || !narrow) return;
@@ -143,6 +145,14 @@ function Finder({
     return () => { active = false; };
   }, [client, uid, items]);
 
+  const gate = useHelpGate();
+  const [closed, dismiss] = useState(false);
+  const warning = query && !closed ? gate.read(query) : null;
+  const write = (words: string) => {
+    gate.reset();
+    dismiss(false);
+    search(words);
+  };
   const term = query.trim();
   const screens = matchingPlaces(list, term);
   const content = Array.isArray(items) ? items : [];
@@ -164,7 +174,12 @@ function Finder({
   return (
     <>
       <Command label="Find a screen, task or page" shouldFilter={false}>
-        <CommandInput autoComplete="off" ref={input} placeholder="Find a screen, task or page" value={query} onValueChange={search} />
+        <CommandInput autoComplete="off" ref={input} placeholder="Find a screen, task or page" value={query} onValueChange={write} />
+        {warning && <Help typing hint={warning.hint} close={() => {
+          gate.close(warning);
+          dismiss(true);
+          input.current?.focus();
+        }} />}
         <CommandList>
           {screens.length > 0 && (
             <CommandGroup heading="Screens">
@@ -188,7 +203,7 @@ function Finder({
         } }}>Tasks and pages could not load.</Problem>
       ) : !screens.length && !matches.length ? (
         <Empty action={{ label: "Clear search", onClick: () => {
-          search("");
+          write("");
           input.current?.focus();
         } }}>Try another name or a word from a page.</Empty>
       ) : null}

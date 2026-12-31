@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { emergencyAnswer } from "@/lib/ai/crisis";
 import { usePlannerText } from "../Pages";
 import { ProposalCard } from "../ProposalCard";
 import { TooLong } from "../TooLong";
@@ -58,6 +59,9 @@ export function PageCoach({
     press(false);
     draft.write(text, "");
   };
+  // Tempo answered with help itself: the numbers get their own row, as while writing.
+  const [read, markRead] = useState("");
+  const urgent = cards.find((card) => card.id !== read && emergencyAnswer(card.why));
   if (mock) return null;
   return (
     <section className="page-coach">
@@ -111,6 +115,7 @@ export function PageCoach({
           }}
         />
       )}
+      {!worried && urgent && <Help close={() => { markRead(urgent.id); field.current?.focus(); }} />}
       {worried && closed && <HelpLines />}
       <TooLong text={ask} limit={MAX_ASK} id="page-ask-long" />
       {draft.notice}
@@ -119,7 +124,7 @@ export function PageCoach({
       {loadFailed && <small>Could not load waiting drafts. Reload to try again.</small>}
       {cards.map((proposal) => (
         <fieldset key={proposal.id} disabled={dirty}>
-          <ReplyHelp text={proposal.why} />
+          {proposal !== urgent && <ReplyHelp text={proposal.why} />}
           <ProposalCard
             key={proposal.id}
             area="pages"

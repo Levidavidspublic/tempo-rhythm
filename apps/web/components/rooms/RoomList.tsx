@@ -3,6 +3,7 @@
 // Agents to pick: built-in Coach and Conductor, any Executor tool from the reviewed list
 // (TEMPO_AGENT_TOOLS, PR #2331), your own webhook agent, and a test agent in e2e mode only.
 import { Button, Loading, Empty, Problem } from "@/components/flow/ui";
+import { HelpFirst } from "@/components/flow/HelpFirst";
 import { Badge } from "@/components/ui/badge";
 import {
   ItemGroup,
@@ -237,6 +238,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
   const { form, tools, busy, error, notice } = props;
   const set = (patch: Partial<NewRoomForm>) => props.onChange({ ...form, ...patch });
   return (
+    <HelpFirst as="div" goal={form.title} doneWhen={form.purpose} limits={[120, 2000]}>
     <form
       data-component="NewRoomForm"
       aria-labelledby={`${id}-title`}
@@ -256,7 +258,6 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         <Input
           id={`${id}-name`}
           dir="auto"
-          maxLength={120}
           value={form.title}
           onChange={(e) => set({ title: e.target.value })}
         />
@@ -270,7 +271,6 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
           id={`${id}-purpose`}
           dir="auto"
           rows={2}
-          maxLength={2000}
           aria-describedby={`${id}-purpose-hint`}
           value={form.purpose}
           onChange={(e) => set({ purpose: e.target.value })}
@@ -417,6 +417,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         </Button>
       </div>
     </form>
+    </HelpFirst>
   );
 }
 

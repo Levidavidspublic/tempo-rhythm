@@ -51,7 +51,10 @@ export function useHelpGate() {
 }
 
 /** Screens whose writing field shares a small window with the phone row. */
-const writing = "form.quick-add, .self-plan, .page-coach, .jobs-layout, .guide, .beside";
+const writing = "form.quick-add, .self-plan, .page-coach, .guide, .beside, [data-help-first], " +
+  ":is([data-screen=search], [data-screen=marketplace], [data-screen=command]) #flow-content";
+/** These scroll as one sheet, with the row over their end. */
+const sheets = "[data-help-sheet]";
 
 // A page editor scrolls inside main. Give the phone sentence a separate
 // grid row. Inside a task sheet or the welcome guide it must stay within the
@@ -64,7 +67,7 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
   useLayoutEffect(() => {
     place.current ??= section.current!.parentElement;
     const node = place.current!;
-    const guide = node.closest<HTMLElement>("[data-welcome] dialog");
+    const guide = node.closest<HTMLElement>(sheets);
     const quick = guide ?? node.closest<HTMLElement>(writing);
     // A pressed button moves the focus to the row, but the row stays where it was.
     if (!typing && !(closable && quick)) return;
@@ -81,8 +84,13 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
       const height = view?.height ?? innerHeight;
       if (quick) parent.setAttribute("data-quick-help", height < 320 ? "short" : "");
       const bottom = (view?.offsetTop ?? 0) + height;
-      const inset = Math.max(0, parent.getBoundingClientRect().bottom - bottom);
+      // A sheet moves above the keyboard by itself.
+      const inset = guide ? 0 : Math.max(0, parent.getBoundingClientRect().bottom - bottom);
       parent.style.setProperty("--help-inset", inset + "px");
+      if (guide) {
+        parent.style.setProperty("--help-top", (view?.offsetTop ?? 0) + "px");
+        parent.style.setProperty("--help-height", height + "px");
+      }
       // Quick add replaces the input when a list starts. Never pull the
       // page back to a detached field or follow a manual scroll.
       if (!quick || touching || event?.type === "scroll") return;
@@ -117,7 +125,7 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
       if (quick) parent.removeAttribute("data-quick-help");
       view?.removeEventListener("resize", fit);
       view?.removeEventListener("scroll", fit);
-      parent.style.removeProperty("--help-inset");
+      for (const name of ["--help-inset", "--help-top", "--help-height"]) parent.style.removeProperty(name);
       setHost(null);
     };
   }, [typing, closable]);

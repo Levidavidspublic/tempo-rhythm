@@ -7,10 +7,13 @@ import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { BudgetError } from "../../apps/web/lib/ai/budget";
 import { emergencyAnswer } from "../../apps/web/lib/ai/crisis";
+import { type Door, doors, HELP_CASES } from "../../apps/web/lib/ai/help-cases.fixture";
 import { begin, entry } from "../../apps/web/lib/parts/focus/session";
 import { VERSION } from "../../apps/web/lib/first-words";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
+import { capture } from "../../apps/web/lib/server/ops/flow/capture";
+import { pages } from "../../apps/web/lib/server/ops/flow/pages";
 import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
 
@@ -240,6 +243,11 @@ async function start() {
     import {Guide} from "${web}/components/flow/Guide";
     import {Jobs} from "${web}/components/flow/Jobs";
     import {Coach} from "${web}/components/flow/Coach";
+    import {ProposalCard} from "${web}/components/flow/ProposalCard";
+    import {StepsCard} from "${web}/components/flow/Tasks";
+    import {NewRoomFormView} from "${web}/components/rooms/RoomList";
+    import {RoomComposer} from "${web}/components/rooms/RoomComposer";
+    import Find from "${web}/components/flow/shell/Find";
     import {WelcomeDoor} from "${web}/components/parts/welcome/Door";
     import Focus from "${web}/components/parts/focus/Focus";
     import {NoticeOwner} from "${web}/lib/first-words-client";
@@ -250,7 +258,15 @@ async function start() {
     const view={mock:location.pathname==="/welcome",uid:who,id:"",screen:"today",day:cal.date(),cal,device:{},toggle(){},go(){},setFocus(){},
       client:{list:async(_,name)=>rows[name],update:wrote("update")},create:wrote("create"),rows,
       run:async(fn,ok)=>{try{await fn();ok?.()}catch{}}};
-    const S={"/plan":()=><PlanWithMe day={cal.date()} cards={[]}/>,"/page":PageCoach,"/guide":Guide,"/jobs":Jobs,
+    const card=(kind,payload)=>({id:"${T}",kind,title:"Water the basil",status:"pending",confidence:1,why:"",createdAt:1,undoUntil:null,from:{area:"coach",id:null},payload});
+    function Room(){const [form,set]=React.useState({title:"",purpose:"",agents:{},tools:[]});
+      return <NewRoomFormView form={form} tools={[]} showFake={false} onChange={set} onCancel={()=>{}} onCreate={wrote("room")}/>}
+    const places={"/card":()=><ProposalCard area="today" proposal={card("block",{title:"Water the basil",localDate:"2026-06-10",startMinute:900,durationMinutes:25,startsAtMs:1781103600000,endsAtMs:1781105100000,kind:"focus"})}/>,
+      "/steps":()=><StepsCard onChange={()=>{}} proposal={card("task",{title:"Garden",checklist:[{id:"a",text:"Open the door",completed:false}]})}/>,
+      "/room-form":Room,"/room":()=><RoomComposer agents={[]} busy onSend={async()=>{await wrote("message")();return true}}/>,
+      "/dirty":()=><PageCoach dirty/>,
+      "/find":()=><Find list={["today"]} choose={()=>{}} close={()=>{}} mailbox={false} more={false} narrow counts={{}} email="" current="today" workspace={view}/>};
+    const S=places[location.pathname]??{"/plan":()=><PlanWithMe day={cal.date()} cards={[]}/>,"/page":PageCoach,"/guide":Guide,"/jobs":Jobs,
       "/stuck":Coach,"/focus":Focus,"/welcome":()=><WelcomeDoor today busy={false}/>}[location.pathname];
     createRoot(document.querySelector("main")).render(<LocaleProvider><NoticeOwner.Provider value={who}><Context.Provider value={view}>
       <Drafts.Provider value={holdDrafts(who,()=>openDrafts(who))}><S/></Drafts.Provider></Context.Provider></NoticeOwner.Provider></LocaleProvider>);
@@ -613,3 +629,115 @@ test("work beside me starts with 120 and 240 characters and no more", async () =
     await page.close();
   }
 }, 30000);
+
+// The shared list: one clear, one maybe and one medicine case, in both languages, at every place, against every door it has.
+const listed = (["clear", "maybe", "medicine"] as const).flatMap((answer) => (["en", "he"] as const).map((language) =>
+  HELP_CASES.find((entry) => entry.answer === answer && entry.language === language && entry.text.startsWith(language === "en" ? "I " : "") && !entry.text.includes("\n"))!.text));
+const edit = (page: Page) => page.getByRole("button", { name: "Edit", exact: true }).click();
+type Place = Case & { doors: readonly Door[]; };
+const cut = ["too long", "a paste that would be cut"] as const;
+const shared: Record<string, Place> = {
+  ...Object.fromEntries(Object.entries(cases).map(([name, item]) => [name, { ...item, doors: name === "the goal of the guide" ? [...cut, "disabled button"] : cut }])),
+  "the end of a job without a goal": { ...cases["the end of a job"]!, open: undefined, doors: ["empty required field"] },
+  "the first step beside me without a goal": { ...cases["the first step beside me"]!, open: undefined, doors: ["empty required field"] },
+  "Ask the coach on an unsaved page": { path: "dirty", field: "Ask the coach", limit: 4000, op: "draft", doors: ["disabled button", ...cut] },
+  "a suggested block with one minute": { path: "card", field: "Title", limit: 3_000, op: "proposals.accept", send: "Save and accept", doors: cut,
+    open: async (page) => { await edit(page); await page.getByLabel("Minutes").fill("1"); } },
+  "a suggested step": { path: "steps", field: "Step 1", limit: 500, op: "proposals.accept", send: "Save and accept", doors: cut, open: edit },
+  "the name of a room": { path: "room-form", field: "Name", limit: 120, send: "Create room", doors: cut },
+  "the purpose of a room without a name": { path: "room-form", field: /What is this room for/, limit: 2000, send: "Create room", doors: ["empty required field", ...cut] },
+  "a room while a message goes out": { path: "room", field: /./, limit: 8000, doors: ["disabled button"] },
+  "Find without a result": { path: "find", field: "", limit: 1000, doors: cut },
+};
+test("the list gives six cases, and every door is named by it", () => {
+  expect(new Set(listed).size).toBe(6);
+  expect(Object.values(shared).flatMap((place) => place.doors).every((door) => doors.includes(door))).toBe(true);
+});
+for (const [name, place] of Object.entries(shared))
+  test(`shared list · ${name} · ${place.doors.join(", ")}`, async () => {
+    const { page, go, asked } = await show(place);
+    try {
+      const field = page.locator("textarea:enabled, input:enabled").and(
+        place.path === "find" ? page.getByPlaceholder("Find a screen, task or page")
+          : place.path === "room" ? page.locator("textarea") : page.getByLabel(place.field)).first();
+      for (const words of listed) for (const text of place.doors.some((door) => door !== "disabled button" && door !== "empty required field") ? [long(place.limit + words.length + 3, words)] : [words]) {
+        await field.evaluate((el: HTMLInputElement) => { el.focus(); el.select(); });
+        await page.keyboard.press("Delete");
+        expect([words, await page.getByRole("alert").count()]).toEqual([words, 0]);
+        // Through the editor, as a paste: a native limit would cut it.
+        await page.keyboard.insertText(text);
+        await tappable(page);
+        expect(await field.inputValue()).toBe(text);
+        if (place.send && !(await page.getByRole("button", { name: place.send, exact: true }).isDisabled())) {
+          await go();
+          await tappable(page);
+        }
+        expect(await field.inputValue()).toBe(text);
+      }
+      expect(await asked()).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
+describe("shared list on the server", () => {
+  const quiet = async <T,>(work: () => Promise<T>) => {
+    const logged = spyOn(console, "warn").mockImplementation(() => {});
+    try { return { out: await work(), lines: logged.mock.calls.length }; } finally { logged.mockRestore(); }
+  };
+  const env = { TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214", DEEPINFRA_API_KEY: "stub" };
+  const provider = { env, sleep: async () => {}, fetch: async () => { throw Error("No model is asked."); } };
+  const chat = async (name: string, args: { op?: string }) => {
+    if (name === "ai_key") return { keys: [] };
+    if (name !== "chat_thread") throw Error("down");
+    return args.op === "begin" ? { id: U, question: U } : args.op === "open" ? { chat: null } : { id: U };
+  };
+  const ledger = (accepted: number, version = VERSION) => ({ readReceipt: async () => ({ owner: U, version, accepted }),
+    spentToday: async () => { throw new BudgetError(); }, record: async () => {} });
+  const coach: Partial<Record<Door, [Record<string, unknown>, string | null, ReturnType<typeof ledger>]>> = {
+    "too long": [{ rest: 8001 }, U, ledger(1)],
+    "signed out": [{}, null, ledger(1)],
+    "wrong id": [{ chatId: "bad" }, U, ledger(1)],
+    "limit reached": [{}, U, ledger(1)],
+    "old version": [{}, U, ledger(1, "older" as typeof VERSION)],
+  };
+  for (const [door, [{ rest, ...body }, u, book]] of Object.entries(coach))
+    test(`a message to Coach · ${door}`, async () => {
+      for (const words of [...listed, "Water the basil"]) {
+        const text = typeof rest === "number" ? long(rest, words) : words;
+        const { out, lines } = await quiet(async () => {
+          const response = await coachRoute(new NextRequest("http://localhost/api/chat", { method: "POST",
+            headers: { "content-type": "application/json", "x-tempo-session": "1" }, body: JSON.stringify({ op: "ask", text, ...body }) }),
+          { db: chat, env, provider, ledger: book } as never, (async () => u) as never);
+          return { status: response.status, body: await response.json() };
+        });
+        const help = words !== "Water the basil";
+        expect([door, words, emergencyAnswer(out.body.text)]).toEqual([door, words, help]);
+        expect(out.status === 200).toBe(help);
+        if (help) expect(lines).toBe(0);
+      }
+    });
+
+  const drafts: Partial<Record<Door, [number, () => Promise<unknown>]>> = {
+    "too long": [4001, async () => ({ error: "validation" })],
+    "wrong id": [0, async () => ({ note: { id: U, title: "Other", body: "" } })],
+    "limit reached": [0, async () => ({ note: null })],
+  };
+  for (const [door, [size, read]] of Object.entries(drafts))
+    test(`a page request · ${door}`, async () => {
+      for (const words of [...listed, "Water the basil"]) {
+        const db = async (name: string) => { if (name !== "flow_pages") throw Error("down"); return read(); };
+        const work = pages({ u: U, op: "draft", db, input: { ask: size ? long(size, words) : words, ...(door === "wrong id" ? { noteId: T } : {}) } } as never);
+        if (words === "Water the basil") await expect(work).rejects.toThrow();
+        else expect(emergencyAnswer(((await work) as { proposal: { why: string } }).proposal.why)).toBe(true);
+      }
+    });
+
+  test("a brain dump · too long", async () => {
+    for (const words of listed) {
+      const out = await capture({ u: U, op: "split", input: { text: long(20_001, words) }, db: async () => { throw Error("down"); } } as never) as { help?: string };
+      expect([words, emergencyAnswer(out.help)]).toEqual([words, true]);
+    }
+    await expect(capture({ u: U, op: "split", input: { text: "one more line. ".repeat(1400) }, db: async () => ({}) } as never)).rejects.toThrow();
+  });
+});

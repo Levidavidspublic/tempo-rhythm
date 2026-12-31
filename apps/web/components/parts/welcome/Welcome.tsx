@@ -232,7 +232,7 @@ export default function Welcome({ requested, busy, flow }: {
       {target && <Button onClick={() => point(index + 1)}>Next button</Button>}
       <Button onClick={later}>End tour</Button>
     </aside>}
-    <dialog ref={dialog} className={styles.page} aria-labelledby="welcome-title"
+    <dialog ref={dialog} data-help-sheet="" className={styles.page} aria-labelledby="welcome-title"
       aria-busy={busy}
       onKeyDown={e => { if (e.ctrlKey || e.metaKey) e.stopPropagation(); }}
       onCancel={e => { e.preventDefault(); if (!busy) later(); }}>

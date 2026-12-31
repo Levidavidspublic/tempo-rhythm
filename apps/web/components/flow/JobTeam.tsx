@@ -1,11 +1,11 @@
 import { type MouseEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
+import { HelpFirst } from "./HelpFirst";
 import { ProposalCard } from "./ProposalCard";
 import { usePlannerText } from "./Pages";
-import { TooLong } from "./TooLong";
 import { Area, Button, Form, Select, To, useFlow } from "./ui";
 
 function Finished({ steps }: { steps: PlanStep[] }) {
@@ -53,52 +53,6 @@ const teamWords = {
 const agentWords = { waiting: "Not started", running: "Working", stopped: "Stopped", paused: "Paused", done: "Finished" };
 const stateOf = (part: Job) => (part.asking ? "Needs your yes" : agentWords[part.status]);
 const words = (step?: PlanStep) => (typeof step === "string" ? step : step?.text);
-
-/**
- * The start of a job and of a team. Help stands in front of the form, and nothing is sent while it does.
- * It reads the words on every change and when they come back from a draft. The fields have no maxLength:
- * the browser would cut the end of a paste before anybody reads it.
- */
-export function HelpFirst({ goal, doneWhen = "", limits, className, children }: {
-  goal: string; doneWhen?: string; limits: [goal: number, doneWhen?: number]; className?: string; children: ReactNode;
-}) {
-  const gate = useHelpGate();
-  const section = useRef<HTMLElement>(null);
-  const returnTo = useRef<HTMLElement | null>(null);
-  const [closed, close] = useState(false);
-  const [typing, setTyping] = useState(true);
-  const warning = gate.read(doneWhen, [goal], goal);
-  const long = [goal, doneWhen].some((text, i) => text.length > (limits[i] ?? Number.POSITIVE_INFINITY));
-  return (
-    <section
-      ref={section}
-      className={className}
-      onInput={(event) => {
-        returnTo.current = event.target as HTMLElement;
-        gate.reset();
-        close(false);
-        setTyping(true);
-      }}
-      onSubmitCapture={(event) => {
-        if (!warning && !long) return;
-        event.preventDefault();
-        event.stopPropagation();
-        close(false);
-        setTyping(false);
-      }}
-    >
-      {warning && !closed && <Help typing={typing} hint={warning.hint} close={() => {
-        gate.close(warning);
-        close(true);
-        (returnTo.current ?? section.current?.querySelector("textarea"))?.focus();
-      }} />}
-      {warning && closed && <HelpLines />}
-      <TooLong text={goal} limit={limits[0]} />
-      {limits[1] && <TooLong text={doneWhen} limit={limits[1]} />}
-      {children}
-    </section>
-  );
-}
 
 /** One goal for the two agents of a room. Every goal gets a key, so sending it again never makes a second team. */
 export function TeamForm({ start }: { start: (input: Record<string, unknown>) => Promise<unknown> }) {

@@ -21,6 +21,7 @@ import {
 } from "../../../insforge/flow/contract";
 import { calendar, shift, validDay } from "../../../insforge/flow/dates";
 import type { Input, Rpc } from "../connect";
+import { findDanger } from "../../help-scan";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const MAX_TEXT = 20000;
@@ -697,6 +698,10 @@ function zoned(saved: unknown, sent: unknown): Cal {
 
 async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
   const text = typeof input.text === "string" ? clean(input.text) : "";
+  if (!loadOnly && text.length > MAX_TEXT) {
+    const danger = findDanger(text);
+    if (danger) return { proposals: [], already: [], later: [], help: doseSentence("emergency", danger.words) };
+  }
   if (!loadOnly && (!text.trim() || text.length > MAX_TEXT)) return fail("validation");
   const known = await flowSql(db, "flow_capture", u, "split", {});
   const cal = zoned(known.timeZone, input.timeZone);
@@ -719,7 +724,7 @@ async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
     if (reply instanceof MarkError && reply.code === "help") throw reply;
     return reply instanceof MarkError ? "" : reply;
   }).catch(error => {
-    if (error instanceof MarkError) return null;
+    if (error instanceof MarkError || (error instanceof BudgetError && findDanger(text))) return null;
     throw error;
   });
   if (!sorted) return { proposals: [], already: [], later: [], help: doseSentence("emergency", text) };

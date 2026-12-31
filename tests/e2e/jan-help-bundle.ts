@@ -12,6 +12,16 @@ const result = await build({
     name: "local-tester",
     setup(builder) {
       builder.onResolve({ filter: /^react(-dom)?\// }, ({ path }) => ({ path: resolveSync(path, web) }));
+      // Rooms asks Next for its router, which only the real app provides.
+      builder.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "router", namespace: "stand-in" }));
+      builder.onLoad({ filter: /./, namespace: "stand-in" }, () => ({ loader: "js", contents: `
+        export const useRouter = () => ({ push() {}, replace() {}, refresh() {}, back() {}, prefetch() {} });
+        export const usePathname = () => location.pathname;
+        export const useSearchParams = () => new URLSearchParams(location.search);
+        export const useParams = () => ({});
+        export const redirect = () => { throw Error("redirect"); };
+        export const notFound = redirect;
+      ` }));
       builder.onLoad({ filter: /jan-help-bundle\.ts$/ }, () => ({
         loader: "tsx",
         contents: `
