@@ -192,13 +192,13 @@ function freePlace(taken: Box[], view: Box, field: Box, width: number, height: n
   return best;
 }
 
-/** The place that hides the least of the help, and its numbers last of all. */
-function leastHelp(spots: { left: number; top: number }[], help: Box[], phones: Box[], width: number, height: number) {
+/** The place that hides the least of the help, then of its buttons, and its numbers last of all. */
+function leastHelp(spots: { left: number; top: number }[], help: Box[], buttons: Box[], phones: Box[], width: number, height: number) {
   const hidden = (spot: { left: number; top: number }, boxes: Box[]) => boxes.reduce((sum, box) => {
     const part = cut(box, { ...spot, right: spot.left + width, bottom: spot.top + height });
     return sum + Math.max(0, part.right - part.left) * Math.max(0, part.bottom - part.top);
   }, 0);
-  const cost = (spot: { left: number; top: number }) => hidden(spot, phones) * 1e6 + hidden(spot, help);
+  const cost = (spot: { left: number; top: number }) => hidden(spot, phones) * 1e10 + hidden(spot, buttons) * 1e5 + hidden(spot, help);
   return spots.reduce((best, spot) => cost(spot) < cost(best) ? spot : best);
 }
 
@@ -215,6 +215,9 @@ export function WritingContacts() {
   const [needed, show] = useState(false);
   const [closable, setClosable] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
+  // The card and view in which its numbers already stood in sight. It outlives
+  // the field: a press on Close moves the focus and must not move the card.
+  const met = useRef<{ sentence: Element; view: string }>(undefined);
   useLayoutEffect(() => {
     const follow = () => {
       const active = document.activeElement;
@@ -272,8 +275,6 @@ export function WritingContacts() {
       warnedHere = false;
       fit();
     };
-    // The card and view for which its sentence was already brought into view.
-    let brought: { sentence: Element; view: string } | undefined;
     const release = () => {
       padded?.style.removeProperty("padding-bottom");
       padded = undefined;
@@ -309,8 +310,11 @@ export function WritingContacts() {
       node.style.visibility = "hidden";
       const full = Array.from(host.querySelectorAll<HTMLElement>(sentences)).filter(p =>
         !node.contains(p) && p.querySelector('a[href="tel:101"]') && p.querySelector('a[href="tel:1201"]'));
-      const usable = () => full.some(p => [101, 1201].every(number => visible(p.querySelector<HTMLElement>(`a[href="tel:${number}"]`)!)));
-      const available = usable();
+      const usable = (p: HTMLElement) => [101, 1201].every(number => visible(p.querySelector<HTMLElement>(`a[href="tel:${number}"]`)!));
+      const available = full.some(usable);
+      const sentence = full.find(p => p.closest("[data-writing-help]"));
+      const now = [view.top, view.bottom, view.right].join();
+      if (sentence && usable(sentence)) met.current = { sentence, view: now };
       node.style.visibility = "";
       // After a warning, stay only while its words stand and nobody closed it.
       let over = false;
@@ -362,22 +366,21 @@ export function WritingContacts() {
         if (!place) {
           // The card fills the view. Show its own numbers instead, once for this
           // view, so that nobody who scrolls on in the card is pulled back.
-          const sentence = full.find(p => p.closest("[data-writing-help]"));
-          const now = [view.top, view.bottom, view.right].join();
-          if (sentence && (brought?.sentence !== sentence || brought.view !== now) && !node.contains(document.activeElement)) {
-            brought = { sentence, view: now };
+          if (sentence && (met.current?.sentence !== sentence || met.current.view !== now) && !node.contains(document.activeElement)) {
+            met.current = { sentence, view: now };
             const pane = scroller(sentence);
             (pane === document.body ? document.scrollingElement ?? pane : pane).scrollTop += sentence.getBoundingClientRect().top - view.top - 4;
             node.style.visibility = "hidden";
-            const shown = usable();
+            const shown = usable(sentence);
             node.style.visibility = "";
             if (shown) return hide();
           }
           const phones = seen(root, '[role=alert] a[href^="tel:"], .coach-contacts a[href^="tel:"]', view, node);
-          const edges = [view.top, view.bottom - height, ...phones.flatMap(b => [b.bottom + 1, b.top - height - 1])]
+          const buttons = seen(root, "button, [role=button]", view, node);
+          const edges = [view.top, view.bottom - height, ...[...phones, ...buttons].flatMap(b => [b.bottom + 1, b.top - height - 1])]
             .filter(y => y >= view.top && y + height <= view.bottom);
           place = leastHelp([...spots, ...edges.flatMap(y => [{ left: at, top: y }, { left: view.left, top: y }, { left: view.right - width, top: y }])],
-            seen(root, helpText, view, node), phones, width, height);
+            seen(root, helpText, view, node), buttons, phones, width, height);
         }
       }
       node.style.left = place.left + "px";

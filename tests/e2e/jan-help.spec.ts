@@ -482,6 +482,42 @@ for (const colorScheme of ["light", "dark"] as const)
         expect(await loops(page)).toEqual([]);
       });
 
+    for (const [height, offset] of [[500, 80], [294, 108], [220, 0]])
+      test(`coach · one press on Close is enough at ${height}/${offset}`, async ({ page }) => {
+        await open(page, "coach");
+        await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+        const field = page.locator(screens.coach);
+        await field.focus();
+        await keyboard(page, height, offset);
+        await field.fill(danger[0]);
+        const close = page.getByRole("alert").getByRole("button", { name: "Close", exact: true });
+        await expect(close).toHaveCount(1);
+        await expect.poll(() => helpLayers(page)).toEqual(clear);
+        await close.evaluate(el => {
+          const view = visualViewport!;
+          for (let up = el.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) {
+            const r = el.getBoundingClientRect();
+            up.scrollTop += r.top + r.height / 2 - view.offsetTop - view.height / 2;
+          }
+        });
+        await page.waitForTimeout(600);
+        expect((await helpLayers(page)).missing).toEqual([]);
+        const at = await close.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          return { x, y, free: el.contains(document.elementFromPoint(x, y)) };
+        });
+        expect(at.free).toBe(true);
+        // A slow finger: the page has time to move under it.
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await page.waitForTimeout(400);
+        await page.mouse.up();
+        await expect(close).toHaveCount(0);
+        await expect(field).toHaveValue(danger[0]);
+        await expect.poll(() => numbersInSight(page)).toEqual([0, 0]);
+      });
+
     for (const path of ["coach", "brain-dump"] as const)
       test(`${path} · the numbers are back after leaving and returning at once`, async ({ page }) => {
         await open(page, path);
