@@ -1,6 +1,6 @@
 import { spawnSync } from "bun";
 import { describe, expect, test } from "bun:test";
-import { statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import type { Metadata } from "next";
 import { NextRequest } from "next/server";
 import { createElement } from "react";
@@ -214,10 +214,10 @@ describe("public pages cr", () => {
 
     const { pathname } = new URL(address);
     const file = `${import.meta.dir}/../public${pathname}`;
-    const bytes = Buffer.from(await Bun.file(file).arrayBuffer());
+    const bytes = readFileSync(file);
     expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
     expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([512, 512]);
-    expect(statSync(file).size).toBeLessThan(5 * 1024 * 1024);
+    expect(bytes.length).toBeLessThan(5 * 1024 * 1024);
 
     for (const method of ["GET", "HEAD"]) {
       const response = await betaProxy(new NextRequest(address, { method }), async () => null);
