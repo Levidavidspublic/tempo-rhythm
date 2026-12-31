@@ -41,6 +41,7 @@ export const steps: AreaStep[] = [
       await ui.locator("svg").focus();
       await page.keyboard.press("Space");
       await ui.getByText("Undo brush").click();
+      await ui.getByText("Yes, send this picture").click();
       if (process.env.TEMPO_WALK_PICTURES)
         await page.screenshot({
           path: process.env.TEMPO_WALK_PICTURES + "/feedback-" + width + ".png",

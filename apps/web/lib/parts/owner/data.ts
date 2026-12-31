@@ -110,7 +110,8 @@ export function sheets(s: Snapshot): Sheet[] {
     },
     {
       name: "Feedback",
-      note: "Tester reports by page and state. Private text stays out.",
+      note: (s.feedback ? s.feedback.reduce((n, f) => n + (f.state === "new" ? f.total : 0), 0) + " waiting in Tell us. " : "") +
+        "Tester reports by page and state. Private text stays out.",
       head: ["Report", "State", "Count"],
       rows: (s.feedback ?? []).map((f) =>
         row(
