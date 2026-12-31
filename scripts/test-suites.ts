@@ -58,6 +58,7 @@ const BUNDLE_SUITES = [
   "tests/unit/help-first.test.tsx",
   "tests/unit/help-once-screen.test.tsx",
   "tests/unit/help-once-server.test.ts",
+  "tests/unit/remind-zone.test.tsx",
   "tests/unit/tempo-link.test.ts",
   "tests/unit/tempo-needs-you.test.tsx",
   "tests/unit/tempo-pages-checkbox.test.tsx",
