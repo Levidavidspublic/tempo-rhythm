@@ -11,6 +11,7 @@ import { discardWork } from "@/lib/self/discard";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
 import { Button } from "@/components/ui/button";
 import { FirstWords } from "./FirstWords";
+import { AgeQuestion } from "./AgeQuestion";
 import { EntryFrame } from "@/components/auth/EntryFrame";
 import { AccountDeleted } from "./DeleteAccount";
 import { Field, Form, useFlow } from "./ui";
@@ -331,7 +332,9 @@ export function LiveFlow({ path }: { path: string }) {
       {session && Workspace && (
         <PrivatePage key={session.account.user.id} locked={ended || shielded}>
           <FirstWords owner={session.account.user.id}>
-            <Workspace session={session} path={path} mock={false} exit={leave} invalidate={retry} />
+            <AgeQuestion owner={session.account.user.id} path={path}>
+              <Workspace session={session} path={path} mock={false} exit={leave} invalidate={retry} />
+            </AgeQuestion>
           </FirstWords>
         </PrivatePage>
       )}

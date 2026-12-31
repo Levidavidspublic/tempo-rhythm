@@ -8,6 +8,7 @@ import { CodeField } from "@/components/auth/CodeField";
 import { Button } from "@/components/ui/button";
 import { redirect, useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, Suspense, useState } from "react";
+import { HelpNow } from "@/components/auth/AgeStatement";
 import {
   clearPendingInsforgeOtp,
   finishInsforgeSignIn,
@@ -77,7 +78,7 @@ function VerifyCode() {
     setPending("resend");
     setError(null);
     setRequestedAgain(false);
-    const failure = await requestInsforgeCode(challenge.email);
+    const failure = await requestInsforgeCode(challenge.email, challenge.stated);
     setError(failure);
     setRequestedAgain(!failure);
     if (!failure) setCode("");
@@ -132,6 +133,16 @@ function VerifyCode() {
       >
         Use a different email
       </Button>
+      {!challenge.stated && (
+        <p>
+          No code? We send one only to emails that have an account. If you’re new,{" "}
+          <Link href={`/sign-up?${new URLSearchParams({ next: destination })}`} className="underline">
+            create your account
+          </Link>{" "}
+          first.
+        </p>
+      )}
+      <HelpNow />
     </AccessSheet>
   );
 }

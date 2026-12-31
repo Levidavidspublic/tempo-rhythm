@@ -330,7 +330,7 @@ function AccessScreen() {
           People
         </h2>
         <p>{people.waiting === 1 ? "1 person is waiting." : `${people.waiting || "No"} people are waiting.`}</p>
-        <p>Only people you invited, in Israel.</p>
+        <p>Only people you invited, in Israel. Testers are 18 or older.</p>
         {list.note}
         <form className="access-form" onSubmit={add}>
           <Field label="Let an email in early" name="email" type="email" maxLength={254} autoComplete="off" required />

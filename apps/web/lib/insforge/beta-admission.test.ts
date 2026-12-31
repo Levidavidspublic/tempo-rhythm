@@ -137,6 +137,11 @@ test("only a successful beta OTP can change the newly verified owner's pending g
     if (path.endsWith("/rpc/flow_access") && authorization === `Bearer ${env.INSFORGE_API_KEY}`)
       return Response.json({ ok: true, admin });
     if (path.endsWith("/rpc/coach_receipt")) throw Error(user.email);
+    if (path.endsWith("/rpc/age_statement") && authorization === `Bearer ${env.INSFORGE_API_KEY}`) {
+      const { op, a } = JSON.parse(String(init?.body));
+      expect([op, a.id]).toEqual(["arrive", verified.id]);
+      return Response.json({ settled: a.stated === true });
+    }
     if (authorization !== `Bearer ${token}`) return new Response(null, { status: 401 });
     if (path === "/api/auth/sessions/current") return Response.json({ user: verified });
     if (path.endsWith("/account_gate")) return Response.json({ ...gate, approval_status: status });
@@ -150,7 +155,12 @@ test("only a successful beta OTP can change the newly verified owner's pending g
   expect(writes).toBe(0);
   expect((await betaProxy(session)).status).toBe(307);
   verified = user;
-  expect(await verifyInsforgeOtp(user.email, "123456")).toEqual({ status: "verified" });
+  // A new account without the statement waits, also when its email is on the list. A text is no yes.
+  for (const stated of [undefined, false, "true"]) {
+    expect(await verifyInsforgeOtp(user.email, "123456", stated)).toEqual({ status: "verified" });
+    expect([status, writes]).toEqual(["pending", 0]);
+  }
+  expect(await verifyInsforgeOtp(user.email, "123456", true)).toEqual({ status: "verified" });
   expect(status).toBe("approved");
   expect((await betaProxy(session)).headers.get("x-middleware-next")).toBe("1");
   await verifyInsforgeOtp(user.email, "123456");
