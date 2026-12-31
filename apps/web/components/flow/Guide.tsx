@@ -8,6 +8,7 @@ import { Input } from "../ui/input";
 import { picture, prefix } from "../../lib/guide/picture";
 import { guideCopy } from "../../lib/i18n";
 import { useVoice } from "../../lib/guide/voice";
+import { TooLong } from "./TooLong";
 import { Button, Field, useFlow } from "./ui";
 
 const PictureHelp = process.env.NEXT_PUBLIC_TEMPO_PART_SCREEN === "1"
@@ -16,6 +17,7 @@ const PictureHelp = process.env.NEXT_PUBLIC_TEMPO_PART_SCREEN === "1"
 
 const gap = 10_000;
 const shareLimit = 60;
+const goalLimit = 2000;
 
 type Answer =
   | { sees: string; step: string | null; finished: boolean }
@@ -87,7 +89,7 @@ function SessionGuide() {
   const worried = gate.read(goal);
   const [panel, setPanel] = useState<"typing" | "closed" | "blocked">("typing");
   function blocked() {
-    if (!worried) return false;
+    if (!worried) return goal.length > goalLimit;
     setPanel("blocked");
     return true;
   }
@@ -354,7 +356,9 @@ function SessionGuide() {
     ? "Stop listening first."
     : !goal.trim()
       ? "Write what you want to do first."
-      : undefined;
+      : goal.length > goalLimit && !worried
+        ? "Shorten your goal first."
+        : undefined;
   const disabled = !!reason;
   function pick(button: HTMLButtonElement, input: HTMLInputElement | null) {
     if (blocked()) return;
@@ -429,9 +433,8 @@ function SessionGuide() {
           <Field
             ref={field}
             label="What do you want to do?"
-            aria-describedby={locked || voice.listening ? "guide-hint guide-locked" : "guide-hint"}
+            aria-describedby={locked || voice.listening ? "guide-hint guide-locked" : goal.length > goalLimit ? "guide-hint guide-long" : "guide-hint"}
             value={goal}
-            maxLength={2000}
             autoComplete="off"
             disabled={locked || voice.listening}
             onChange={(event) => {
@@ -439,6 +442,7 @@ function SessionGuide() {
               changeGoal(event.target.value);
             }}
           />
+          <TooLong text={goal} limit={goalLimit} id="guide-long" />
           {(locked || voice.listening) && (
             <small id="guide-locked">
               {sharing ? "Stop sharing to change your goal." : busy ? waiting : reason}

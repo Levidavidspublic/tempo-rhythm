@@ -302,7 +302,7 @@ function JobList() {
             })}
         </div>
         <div ref={forms} className="stack">
-          <HelpFirst>
+          <HelpFirst limits={{ goal: 500, doneWhen: 1000 }}>
             <Form
               clear
               label="Plan this job"
@@ -319,10 +319,9 @@ function JobList() {
                 rows={2}
                 name="goal"
                 required
-                maxLength={500}
                 placeholder="Draft a checklist for the garden"
               />
-              <Field label="What would feel complete? (optional)" name="doneWhen" maxLength={1000} />
+              <Field label="What would feel complete? (optional)" name="doneWhen" />
               <p className="quiet">
                 After you approve, I can draft a page from your chats and sources, even with this tab
                 closed.

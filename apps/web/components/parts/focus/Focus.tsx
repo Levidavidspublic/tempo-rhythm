@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
 import { usePlannerText } from "../../flow/Pages";
 import { elapsed } from "../../flow/Life";
+import { TooLong } from "../../flow/TooLong";
 import { Button, To, useFlow } from "../../flow/ui";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { fail, uuid, type Row } from "@/lib/insforge/flow/contract";
@@ -43,8 +44,8 @@ function PendingFields({ draft }: { draft: ReturnType<typeof usePlannerText> }) 
   // Keep the input mounted even when someone clears it to type a replacement.
   const [initial] = useState(draft.fields);
   return <>
-    {initial.smaller && <label>My next step<input autoComplete="off" dir="auto" maxLength={240} {...draft.field("smaller")} /></label>}
-    {initial.note && <label>Remember this<input autoComplete="off" dir="auto" maxLength={240} {...draft.field("note")} /></label>}
+    {initial.smaller && <><label>My next step<input autoComplete="off" dir="auto" {...draft.field("smaller")} /></label><TooLong text={draft.fields.smaller} limit={240} /></>}
+    {initial.note && <><label>Remember this<input autoComplete="off" dir="auto" {...draft.field("note")} /></label><TooLong text={draft.fields.note} limit={240} /></>}
   </>;
 }
 
@@ -114,7 +115,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
   }, [current, focus, finished, warning, setFocus]);
 
   function start() {
-    if (warning || !goal.trim() || !step.trim()) return;
+    if (warning || !goal.trim() || !step.trim() || goal.length > 120 || step.length > 240) return;
     const s = begin(goal, step, Number(minutes), every, quiet, Date.now());
     const date = cal.date();
     const note = { title: "Work beside me · " + date, date, pageType: "journal" as const, body: entry(s) };
@@ -172,11 +173,13 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
       <Face still looking={false} />
       {setup.notice}
       <label dir="auto">What will you work on?
-        <input autoComplete="off" dir="auto" required maxLength={120} {...setup.title} />
+        <input autoComplete="off" dir="auto" required {...setup.title} />
       </label>
+      <TooLong text={goal} limit={120} />
       <label>One tiny first step
-        <input autoComplete="off" dir="auto" required maxLength={240} placeholder="Open the book" {...setup.field("step")} />
+        <input autoComplete="off" dir="auto" required placeholder="Open the book" {...setup.field("step")} />
       </label>
+      <TooLong text={step} limit={240} />
       <div className="beside-row">
         <label>Minutes<input autoComplete="off" type="number" min="1" max="480" required value={minutes} onChange={e => duration(e.target.value)} /></label>
         {!quiet && <label>Check in<select value={every} onChange={e => pace(Number(e.target.value))}>
@@ -203,17 +206,18 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
       </h2>
       {!warning && (mode === "return" || ending || checking || paused) && <p dir="auto">{last}</p>}
       {!warning && lastNote && (mode === "return" || ending) && <p dir="auto">{lastNote}</p>}
-      {ending ? <form onSubmit={e => { e.preventDefault(); if (result.trim()) write(live, "done"); }}>
+      {ending ? <form onSubmit={e => { e.preventDefault(); if (result.trim() && result.length <= 500 && smaller.length <= 240 && memo.length <= 240) write(live, "done"); }}>
         <PendingFields draft={draft} />
-        <label>What I did<input autoComplete="off" required dir="auto" maxLength={500} {...draft.field("result")} /></label>
+        <label>What I did<input autoComplete="off" required dir="auto" {...draft.field("result")} /></label><TooLong text={result} limit={500} />
         <Button type="submit" className="primary">Save to my day</Button>
         {timing.state !== "end" && <Button onClick={() => show("normal")}>Go back</Button>}
       </form> : editing ? <form onSubmit={e => {
         e.preventDefault();
+        if (text.length > 240) return;
         if (mode === "note" && memo.trim()) write({ ...live, notes: [...live.notes, memo] });
         else if (mode === "smaller" && smaller.trim()) write({ ...resume(live, Date.now(), timing.slot), steps: [...live.steps, smaller] });
       }}>
-        <label>{mode === "note" ? "Remember this" : "My next step"}<input autoComplete="off" required dir="auto" maxLength={240} {...draft.field(mode)} /></label>
+        <label>{mode === "note" ? "Remember this" : "My next step"}<input autoComplete="off" required dir="auto" {...draft.field(mode)} /></label><TooLong text={text} limit={240} />
         <Button className="primary" type="submit">{mode === "note" ? "Save note" : "Use this step"}</Button>
         <Button onClick={() => show("normal")}>Go back</Button>
       </form> : <>

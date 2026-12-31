@@ -5,9 +5,13 @@ import { conversationRoute } from "../ai/crisis";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
-import { chatOp, chatRoute, liveProvider, MAX_CHARS, parseHistory, type ChatDeps } from "./ops/chat";
+import { chatOp, chatRoute, helpFirst, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
 import { readBodyLimited } from "./read-body";
+
+const MAX_BODY = 256 * 1024;
+/** A larger message is refused, but still read for words of danger up to here. */
+const MAX_READ = 2 * 1024 * 1024;
 
 const reasons = ["timeout", "rate_limited", "auth", "bad_request", "bad_response", "no_provider", "unavailable"] as const;
 
@@ -116,17 +120,28 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
     !request.headers.get("content-type")?.startsWith("application/json"))
     return fail(403, "access", "request", "Reload this page before sending.");
   const u = await identity(request).catch(() => null);
-  if (!u) return fail(403, "access", "session", "Sign in again to send your message.");
-  const raw = await readBodyLimited(request, 256 * 1024).catch(() => null);
-  if (!raw) return fail(413, "input", "bad_input", "Send a shorter message.");
-  let a: Input;
+  // Without a session only a body of the usual size is read, and only for words of danger.
+  const raw = await readBodyLimited(request, u ? MAX_READ : MAX_BODY).catch(() => null);
+  let a: Input = {};
+  let readable = false;
   try {
-    a = JSON.parse(raw);
-    if (!a || typeof a !== "object" || Array.isArray(a)) throw Error();
+    const body = JSON.parse(raw ?? "");
+    if (body && typeof body === "object" && !Array.isArray(body)) {
+      a = body;
+      readable = true;
+    }
   } catch {
-    return fail(400, "input", "bad_input", "Reload this page and send again.");
+    // Refused below.
   }
   const answersOn = process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1";
+  // Help comes before every refusal, and then nothing is saved.
+  const help = a.op === "ask" ? helpFirst(a) : null;
+  const refuse = (status: number, place: string, code: string, error: string) =>
+    help ? reply(help) : fail(status, place, code, error);
+  if (!u) return refuse(403, "access", "session", "Sign in again to send your message.");
+  if (!raw || Buffer.byteLength(raw) > MAX_BODY || Number(request.headers.get("content-length")) > MAX_BODY)
+    return refuse(413, "input", "bad_input", "Send a shorter message.");
+  if (!readable) return fail(400, "input", "bad_input", "Reload this page and send again.");
   if (a.op !== "ask") {
     try {
       if (answersOn && (a.op === "answerVote" || a.op === "answerSources")) {
@@ -141,10 +156,11 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   }
   const text = typeof a.text === "string" ? a.text.trim() : "";
   if (!text || text.length > MAX_CHARS || (a.chatId != null && !isChatId(a.chatId)))
-    return fail(400, "input", "bad_input", "Write a message of up to 8,000 characters in an open chat.");
+    return refuse(400, "input", "bad_input", "Write a message of up to 8,000 characters in an open chat.");
+  if (help && await refusesChoice(u, a, deps)) return reply(help);
   const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
-  const help = conversationRoute(text, talk.words).own;
-  if (help !== undefined) {
+  const own = conversationRoute(text, talk.words).own;
+  if (own !== undefined) {
     const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
     try {
       const out = await chatOp(u, a, deps);
@@ -153,7 +169,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
       // Fixed help still answers when storage is down.
     }
     return reply({
-      text: help, chatId: null, saved: false, sources: [], artifact: null, ...emptyCards,
+      text: own, chatId: null, saved: false, sources: [], artifact: null, ...emptyCards,
       meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
     });
   }

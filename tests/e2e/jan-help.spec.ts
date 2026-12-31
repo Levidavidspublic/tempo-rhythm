@@ -565,3 +565,51 @@ for (const auto of [false, true]) test.describe(`Offline reading · ${auto ? "au
     expect(await capturedSpeech()).toEqual([]);
   });
 });
+
+// The top bar stays over the page, so a phone number that slides under it can no longer be tapped.
+async function phonesFree(page: Page, when: string) {
+  for (const number of ["101", "1201"]) {
+    const free = await page.locator(`.coach-contacts a[href="tel:${number}"]`).evaluate(link => {
+      const box = link.getBoundingClientRect();
+      const view = visualViewport!;
+      const inside = box.top >= view.offsetTop && box.bottom <= view.offsetTop + view.height;
+      return inside && [box.top + 2, box.top + box.height / 2, box.bottom - 2]
+        .every(y => link.contains(document.elementFromPoint(box.x + box.width / 2, y)));
+    });
+    expect.soft(free, `${number} can be tapped ${when}`).toBe(true);
+  }
+}
+
+for (const [width, height] of [[1280, 568], [1280, 480], [390, 420]] as const)
+for (const size of [100, 200]) for (const small of [true, false])
+test(`I’m stuck keeps both numbers free · ${width}x${height} · text ${size} % · ${small ? "small from the start" : "made small later"}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: small ? height : 900 });
+  // The welcome link stands above the coach and takes room from the numbers.
+  await page.addInitScript(() => Object.defineProperty(window, "process", {
+    get: () => ({ env: { NEXT_PUBLIC_TEMPO_PART_WELCOME: "1" } }), set() {},
+  }));
+  await open(page, "coach");
+  await expect(page.getByRole("button", { name: "What can I do here?" })).toBeVisible();
+  await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size + "%");
+  const pane = page.locator("#flow-content");
+  await pane.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.getByRole("button", { name: "I’m stuck", exact: true }).first().dispatchEvent("click");
+  const field = page.getByLabel("What is in the way? (optional)");
+  await expect(field).toBeVisible();
+  if (!small) await page.setViewportSize({ width, height });
+  await page.waitForTimeout(200);
+  await phonesFree(page, "in I’m stuck");
+  await field.click();
+  await page.waitForTimeout(200);
+  await phonesFree(page, "after a click into the field");
+  await page.keyboard.insertText(danger[1]);
+  await expect(page.getByRole("alert").filter({ hasText: "Help is available" })).toBeVisible();
+  await page.waitForTimeout(200);
+  await phonesFree(page, "beside words of danger");
+  for (const top of [10_000, 0]) {
+    await pane.evaluate((el, y) => { el.scrollTop = y; }, top);
+    await page.waitForTimeout(200);
+    await phonesFree(page, `after scrolling to ${top}`);
+  }
+  await expect(field).toHaveValue(danger[1]);
+});

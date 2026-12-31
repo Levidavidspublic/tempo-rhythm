@@ -509,6 +509,8 @@
     overflow: clip;
   }
   .tf[data-tempo-flow] .coach-space:has(.coach-contacts) { gap: 2px; }
+  /* With large text this link would push the second number out of a small window. */
+  .tf[data-tempo-flow] .content:has(.coach-contacts) .welcome-link { display: none; }
 }
 .tf[data-tempo-flow] .coach-controls {
   display: flex;

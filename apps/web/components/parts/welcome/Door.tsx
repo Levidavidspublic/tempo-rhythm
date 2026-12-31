@@ -26,7 +26,7 @@ export function WelcomeDoor({ today, busy }: { today: boolean; busy: boolean }) 
   return (
     <div className={styles.entry}>
       {!today && !asked ? (
-        <Button className="link" style={{ fontSize: "1.125rem" }} onClick={() => ask(true)}>
+        <Button className="link welcome-link" style={{ fontSize: "1.125rem" }} onClick={() => ask(true)}>
           What can I do here?
         </Button>
       ) : (
