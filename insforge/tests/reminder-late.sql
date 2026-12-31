@@ -9,6 +9,7 @@ declare
   f uuid := gen_random_uuid();
   g uuid := gen_random_uuid();
   k uuid := gen_random_uuid();
+  p uuid := gen_random_uuid();
   t1 uuid;
   t2 uuid;
   t3 uuid;
@@ -22,18 +23,20 @@ declare
   kept uuid;
   i int;
   notices int;
+  bundle_at bigint;
 begin
   insert into auth.users(id,email,email_verified) values
     (a,a||'@example.invalid',true),(b,b||'@example.invalid',true),
     (q,q||'@example.invalid',true),(d,d||'@example.invalid',true),
     (e,e||'@example.invalid',true),(f,f||'@example.invalid',true),
-    (g,g||'@example.invalid',true),(k,k||'@example.invalid',true);
-  update public.account_gate set approval_status='approved' where user_id in (a,b,q,d,e,f,g,k);
+    (g,g||'@example.invalid',true),(k,k||'@example.invalid',true),
+    (p,p||'@example.invalid',true);
+  update public.account_gate set approval_status='approved' where user_id in (a,b,q,d,e,f,g,k,p);
   insert into public.profiles(user_id,onboarded_at,created_at,updated_at)
-    values(a,1,1,1),(b,1,1,1),(q,1,1,1),(d,1,1,1),(e,1,1,1),(f,1,1,1),(g,1,1,1),(k,1,1,1)
+    values(a,1,1,1),(b,1,1,1),(q,1,1,1),(d,1,1,1),(e,1,1,1),(f,1,1,1),(g,1,1,1),(k,1,1,1),(p,1,1,1)
     on conflict(user_id) do update set onboarded_at=1;
   insert into public.user_preferences(user_id,time_zone,in_app_notifications)
-    values(a,'UTC',true),(b,'UTC',true),(q,'UTC',true),(d,'UTC',true),(e,'UTC',true),(f,'UTC',true),(g,'UTC',true),(k,'UTC',true);
+    values(a,'UTC',true),(b,'UTC',true),(q,'UTC',true),(d,'UTC',true),(e,'UTC',true),(f,'UTC',true),(g,'UTC',true),(k,'UTC',true),(p,'UTC',true);
 
   insert into public.push_subscriptions(user_id,endpoint,keys,created_at)
     values(a,'https://example.invalid/preview','{}',1);
@@ -145,6 +148,39 @@ begin
   sent := public.flow_reach(server,'tick',jsonb_build_object('now',due+5000+3600001+180000))->'sent';
   assert not exists(select from jsonb_array_elements(sent) item where item->>'taskId'=t3::text), 'the day limit still holds';
   assert (select state from public.coach_outreach where target_id=t3) = 'waiting';
+
+  -- Five late ones come as one bundle, snooze 30 minutes, then stand as after a quiet block
+  -- sent them later: sent, not held, sent_at an hour after the first bundle, so the new
+  -- sent_at is neither in late_sent nor more than an hour after due_at.
+  for i in 1..5 loop
+    insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+      values(p,'Quiet'||i,'todo','high',1,1) returning id into t1;
+    perform public.flow_reach(p,'remind',jsonb_build_object('taskId',t1,'dueAt',due+i*1000));
+  end loop;
+  bundle_at := due+5000+3600001;
+  sent := public.flow_reach(server,'tick',jsonb_build_object('now',bundle_at))->'sent';
+  assert (select count(*)=1 from jsonb_array_elements(sent) item where item->>'userId'=p::text and item->>'waited'='5'),
+    'five late ones come as one bundle';
+  for job in select id from public.coach_outreach where user_id=p and state='sent' and late_sent <> '{}' loop
+    perform public.flow_reach(p,'answer',jsonb_build_object('id',job,'action','snooze','minutes',30));
+  end loop;
+  update public.coach_outreach
+    set state='sent', held=false, sent_at=bundle_at+3600000
+    where user_id=p and once_key like 'task:%' and late_sent <> '{}';
+  assert (select count(*)=5 from public.coach_outreach
+    where user_id=p and once_key like 'task:%' and state='sent' and not held
+      and sent_at=bundle_at+3600000 and not (sent_at = any(late_sent))
+      and not (due_at < sent_at - 3600000)),
+    'after a quiet block they stand sent, not held, an hour after the first bundle';
+  insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+    values(p,'Afternoon','todo','high',1,1) returning id into t2;
+  perform public.flow_reach(p,'remind',jsonb_build_object('taskId',t2,'dueAt',bundle_at+3600000+60000));
+  sent := public.flow_reach(server,'tick',jsonb_build_object('now',bundle_at+3600000+60000))->'sent';
+  assert exists(select from jsonb_array_elements(sent) item where item->>'taskId'=t2::text),
+    'a late bundle after a quiet block leaves room for the afternoon reminder';
+  sent := public.reach_person(p,public.reach_ms((current_date+1+time '20:30') at time zone 'UTC'));
+  assert exists(select from jsonb_array_elements(sent) item where item->>'kind'='evening'),
+    'a late bundle after a quiet block leaves the evening notice';
 
   for i in 1..8 loop
     insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
