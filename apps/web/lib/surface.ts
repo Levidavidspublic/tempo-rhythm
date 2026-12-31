@@ -135,8 +135,14 @@ export type ComingSoonDecision =
   | { action: "next" }
   | { action: "not-found" };
 
-/** What the coming-soon surface does with a request path. Anything not listed is not found. */
-export function decideComingSoon(pathname: string): ComingSoonDecision {
+/**
+ * What the coming-soon surface does with a request path. Anything not listed is not found.
+ * The share picture answers reads only, as on the other surfaces.
+ */
+export function decideComingSoon(pathname: string, method = "GET"): ComingSoonDecision {
+  if (pathname === SHARE_PICTURE_PATH && method !== "GET" && method !== "HEAD") {
+    return { action: "not-found" };
+  }
   if (pathname === "/") {
     return { action: "rewrite", to: COMING_SOON_PATH };
   }
