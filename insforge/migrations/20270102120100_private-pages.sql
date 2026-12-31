@@ -18,8 +18,9 @@ create table if not exists private_pages.entries (
 alter table private_pages.entries enable row level security;
 revoke all on private_pages.entries from public, anon, authenticated;
 
--- Retain only the owner and page identifier for devices returning after erasure.
+-- Returning devices identify a page by id or, for older drafts, its original period.
 create table if not exists private_pages.moved (
+  period text,
   owner_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null,
   primary key (owner_id,id)
@@ -68,6 +69,7 @@ language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
   entry private_pages.entries;
   source public.notes;
+  matches uuid[];
   stamp bigint := public.reach_ms(clock_timestamp());
   due bigint := (a->>'due')::bigint;
   k uuid := (a->>'id')::uuid;
@@ -93,8 +95,13 @@ begin
     return jsonb_build_object('revision',(select count(*) from private_pages.moved where owner_id=u));
   end if;
   if op = 'draft' then
-    return jsonb_build_object('ordinary', k is not null and not exists(
-      select from private_pages.moved where owner_id=u and id=k));
+    select array_agg(id) into matches from private_pages.moved
+      where owner_id=u and (id=k or (k is null and period=a->>'period'));
+    return jsonb_build_object(
+      'ordinary', matches is null and (k is not null or a->>'period' is not null),
+      'moved', case when cardinality(matches)=1 then matches[1] end,
+      'removed', matches is null and exists(
+        select from public.notes where user_id=u and id=k and deleted_at is not null));
   end if;
   if op = 'move' then
     perform pg_advisory_xact_lock(hashtextextended(u::text, 127));
@@ -111,7 +118,8 @@ begin
     insert into private_pages.entries(owner_id,id,kind,day,title,body,tags)
       values(u,k,case when source.page_type in ('daily','journal') then 'log' else 'page' end,
       coalesce(source.date,(a->>'day')::date),source.title,source.body,'') returning * into entry;
-    insert into private_pages.moved(owner_id,id) values(u,k);
+    insert into private_pages.moved(owner_id,id,period) values(u,k,
+      case when source.page_type in ('daily','weekly') then source.page_type||':'||to_char(source.date,'YYYY-MM-DD') end);
     with prior as (
       delete from public.edit_versions where user_id=u and kind='notes' and item=k returning *
     ), imported as (
