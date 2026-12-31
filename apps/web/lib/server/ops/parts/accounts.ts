@@ -217,8 +217,11 @@ async function answerAccounts(
     if (!u) return reply({}, 403);
     const raw = await readWords(request, 8192);
     if (!raw) return reply({}, 413);
-    const input = JSON.parse(raw);
-    if (!input || typeof input.op !== "string") return reply({}, 400);
+    const body = JSON.parse(raw);
+    if (!body || typeof body.op !== "string") return reply({}, 400);
+    // A tab that was left open through a sign-in change changes nothing for the next person.
+    const { expectedUser, ...input } = body;
+    if (expectedUser !== undefined && expectedUser !== u) return reply({ error: "person" }, 403);
     const { PRESETS } = await import("../../../ai/byok");
     const out = await accounts(u, input, db, undefined, {
       acceptsOwnKey: provider => PRESETS.some(p => p.id === provider),

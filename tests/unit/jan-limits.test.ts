@@ -10,6 +10,7 @@ import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import { KeyFailure } from "../../apps/web/lib/ai/job-provider";
 import { liveChat } from "../../apps/web/lib/server/ops/rooms";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
+import { accountsRoute } from "../../apps/web/lib/server/ops/parts/accounts";
 import { change } from "../../apps/web/lib/server/ops/parts/ways";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
 import { callFlow } from "../../apps/web/lib/insforge/flow/operations";
@@ -227,6 +228,32 @@ test("hosted forms reject subscription sign-in before storage or provider use", 
     }
   }
   expect(reads).toBe(0);
+});
+
+test("a tab that was left open through a sign-in change tries and stores nothing for the next person", async () => {
+  const calls: string[] = [];
+  const db: Rpc = async (name, args) => { calls.push(name + "." + args.op); return { keys: [], accounts: [] }; };
+  const post = (path: string, body: Input) => new Request("https://example.invalid" + path, {
+    method: "POST", headers: { "x-tempo-session": "1", "content-type": "application/json" }, body: JSON.stringify(body),
+  }) as NextRequest;
+  const add = { op: "add", key: practice(), models: ["sample"], label: "Work", provider: "google", expectedUser: other };
+  const key = await aiKeysRoute(post("/api/ai-keys", add), db, async () => owner);
+  expect(key.status).toBe(403);
+  expect(await key.json()).toMatchObject({ code: "session" });
+  const named = await accountsRoute(post("/api/parts/accounts", { op: "stop", expectedUser: other }), db, async () => owner);
+  expect(named.status).toBe(403);
+  expect(await named.json()).toEqual({ error: "person" });
+  expect(calls).toEqual([]);
+  expect((await aiKeysRoute(post("/api/ai-keys", { op: "list", expectedUser: owner }), db, async () => owner)).status).toBe(200);
+  expect((await accountsRoute(post("/api/parts/accounts", { op: "read", expectedUser: owner }), db, async () => owner)).status).toBe(200);
+  expect(calls).toEqual(["ai_key.list", "part_accounts.read"]);
+});
+
+test("a sign-in of Google is no key either", async () => {
+  const { add, rows, events } = setup();
+  expect((await add("google", "ya29.invented-" + crypto.randomUUID())).code).toBe("bad_input");
+  expect(rows.size).toBe(0);
+  expect(events).not.toContain("send");
 });
 
 test("help is local even without a plan or key", async () => {

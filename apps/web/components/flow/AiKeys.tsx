@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AiKeyView } from "@/lib/server/ops/ai-keys";
 import type { ProviderKey, ProviderRow } from "@/lib/server/ops/flow/keys";
 import { type FailureCode, type FlowArea, fail, reason } from "@/lib/insforge/flow/contract";
@@ -15,7 +15,14 @@ export type Note = { row: string; text: string; wrong?: boolean; field?: FieldNa
 type Said = Omit<Note, "row">;
 
 /** Every request that carries a key goes to this address. An answer in our own words comes back with a code. */
-export async function callKeys(op: string, input: Record<string, unknown> = {}): Promise<Answer> {
+export const callKeys = (op: string, input: Record<string, unknown> = {}) => send(op, input);
+/**
+ * The same, for the person whose screen this is. After somebody else signed in, in another tab, the server refuses it
+ * before a key is tried or saved.
+ */
+export const keysOf = (expectedUser: string) => (op: string, input: Record<string, unknown> = {}) =>
+  send(op, { ...input, expectedUser });
+async function send(op: string, input: Record<string, unknown>): Promise<Answer> {
   const response = await fetch("/api/ai-keys", {
     method: "POST",
     headers: { "content-type": "application/json", "x-tempo-session": "1" },
@@ -43,6 +50,7 @@ const WORDS: Record<string, string> = {
   bad_input: "Something is missing or too long. A key has no spaces inside.",
   sealed_broken: "This saved key can’t be opened any more. Replace it with a new one.",
   no_server_key: "Your own keys can’t be saved on this copy of Tempo yet.",
+  session: "Somebody else is signed in now. Reload this page before you change a key. Nothing was saved.",
   full: "You have 20 keys, and that is the most. Remove one first.",
 };
 /** Why something did not work, in plain words. Never the provider's own text. */
@@ -535,7 +543,8 @@ export function Provider({
 }
 
 function Providers() {
-  const { run } = useFlow();
+  const { run, uid } = useFlow();
+  const callKeys = useMemo(() => keysOf(uid), [uid]);
   const [rows, setRows] = useState<ProviderRow[]>();
   const [saved, setSaved] = useState<Map<string, Saved>>(new Map());
   const [lost, setLost] = useState(false);
@@ -560,7 +569,7 @@ function Providers() {
     setLost(false);
     setUnread(undefined);
     return { providers, saved: kept };
-  }, []);
+  }, [callKeys]);
   /** A session that ended goes to the shell, as everywhere. */
   const problem = useCallback(
     (error: unknown) => {
@@ -630,7 +639,7 @@ function Providers() {
         row.id,
         async () => {
           const input = { ...typed, label: typed.label || row.name, provider: row.id };
-          const { next, code, said, stays } = await connect(from.begin(), input);
+          const { next, code, said, stays } = await connect(from.begin(), input, callKeys);
           out.next = next;
           if (code || !said) {
             const has: FieldName[] = row.id === "custom" ? ["key", "models", "address"] : ["key", "models"];

@@ -353,8 +353,11 @@ async function answerKeys(request: NextRequest, db: Rpc = rpc, identity = owner)
     if (!u) return reply({}, 403);
     const raw = await readWords(request, 16 * 1024);
     if (!raw) return reply({}, 413);
-    const a = JSON.parse(raw);
-    if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
+    const body = JSON.parse(raw);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return reply({}, 400);
+    // A tab that was left open through a sign-in change must not try or store the first person's key for the second.
+    const { expectedUser, ...a } = body;
+    if (expectedUser !== undefined && expectedUser !== u) return reply({ code: "session", error: "Sign in again." }, 403);
     const out = await aiKeys(u, a, { db, env: process.env });
     return reply(out, out.error ? (STATUS[String(out.code)] ?? 400) : 200);
   } catch {

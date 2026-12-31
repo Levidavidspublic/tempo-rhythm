@@ -339,7 +339,8 @@ import {AppRouterContext} from "next/dist/shared/lib/app-router-context.shared-r
 import {empty} from "${web}/lib/parts/rooms/state";
 import {example} from "${web}/lib/parts/rooms/policy";
 window.fetch = async (path, init) => {
-  const {op} = JSON.parse(init?.body || "{}");
+  const {op, expectedUser} = JSON.parse(init?.body || "{}");
+  (window.sent ??= []).push([path, expectedUser]);
   const own = window.given?.[path + " " + op];
   if (own) return Response.json(own.body, {status: own.status ?? 200});
   if (path === "/api/rooms/life") return Response.json({owner:"one",revision:1,book:example,existing:[],state:empty()});
@@ -499,6 +500,14 @@ test("a setting that stopped an answer opens from the answer, and Who answers? s
     await row.click();
     expect(await page.getByRole("combobox", { name: "Provider" }).innerText()).toBe("Tempo");
     expect(await page.getByRole("combobox", { name: "Model" }).innerText()).toBe("Deep");
+    // Keys and accounts are asked for in the name of the person whose screen this is.
+    await start("/settings");
+    await button("Accounts").click();
+    await page.waitForFunction(() => (window as unknown as { sent: string[][] }).sent.some(([path, person]) => path === "/api/parts/accounts" && person === "one"));
+    await start("/settings/ai-keys");
+    await row.waitFor();
+    const sent = await page.evaluate(() => (window as unknown as { sent: string[][] }).sent.filter(([path]) => path === "/api/ai-keys"));
+    expect(sent).toEqual([["/api/ai-keys", "one"], ["/api/ai-keys", "one"]]);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

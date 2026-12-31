@@ -1,8 +1,8 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AudioLines, ChevronDown, ListChecks, MessagesSquare, Workflow } from "lucide-react";
 import { answerName, available, jobs, services, type Choices, type Job } from "@/lib/ai/answers";
 import type { AiKeyView } from "@/lib/server/ops/ai-keys";
-import { callKeys, why } from "./AiKeys";
+import { keysOf, why } from "./AiKeys";
 import { Drafts } from "./Pages";
 import { Button, Field, Select, To, useFlow, value } from "./ui";
 
@@ -48,7 +48,8 @@ const said = (out: Record<string, unknown>, model = "") =>
   typeof out.message === "string" ? out.message : why(out.reason ?? out.code, model);
 
 export function WhoAnswers() {
-  const { mock, account } = useFlow();
+  const { mock, account, uid } = useFlow();
+  const callKeys = useMemo(() => keysOf(uid), [uid]);
   const session = useContext(Drafts);
   const tab = ownFirst ? session : null;
   // Only public labels, provider and model selections go in the account's tab draft.
@@ -100,7 +101,7 @@ export function WhoAnswers() {
     const next = { keys: list.keys as AiKeyView[], choices: settings.choices as Choices, fresh: settings.fresh as string[] };
     setData(next);
     return next;
-  }, [mock]);
+  }, [mock, callKeys]);
   useEffect(() => { void load().catch(() => setFailed(true)); }, [load]);
 
   async function run(action: () => Promise<string>) {
