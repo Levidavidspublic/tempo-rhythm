@@ -163,6 +163,13 @@ const PAID_PATH =
 const CLOSED_TO_AGENT =
   /^\/(?:rooms|needs-you|settings\/ai-keys|billing|api\/(?:rooms|ai-keys|flow\/(?:rooms|keys)))(?:\/|$)/;
 
+/** The refusal with the fixed help line, when a request that is refused here holds words of danger. */
+async function refusedWithHelp(request: NextRequest): Promise<NextResponse | null> {
+  const { doorHelp } = await import("./lib/server/help-door");
+  const help = await doorHelp(request);
+  return help === null ? null : NextResponse.json({ help }, { status: 403 });
+}
+
 export async function betaProxy(
   request: NextRequest,
   read: (request: NextRequest) => Promise<BetaIdentity> = readBetaIdentity
@@ -298,7 +305,9 @@ export async function betaProxy(
     return finish(response);
   }
   if (access !== "approved") {
-    if (pathname === "/api/chat" && method === "POST")
+    // Help comes before this refusal too: no address behind the entry sees these words.
+    const help = apiRequest && !reading ? await refusedWithHelp(request) : null;
+    if (!help && pathname === "/api/chat" && method === "POST")
       console.warn(JSON.stringify({ place: "access", code: access, model: "unselected", time: Date.now() }));
     // Someone who is signed in but not approved is not told that these screens exist.
     if (access !== "signed-out" && (HIDDEN_FROM_PENDING.has(pathname) || ROOM_PATH.test(pathname)))
@@ -308,7 +317,7 @@ export async function betaProxy(
         ? NextResponse.redirect(
             new URL(`/sign-in?${new URLSearchParams({ next: pathname + search })}`, request.url)
           )
-        : new NextResponse("Forbidden", { status: 403 });
+        : help ?? new NextResponse("Forbidden", { status: 403 });
     response.headers.set("cache-control", "no-store");
     return finish(response);
   }
