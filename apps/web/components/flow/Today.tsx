@@ -1,7 +1,7 @@
 import { Play } from "lucide-react";
 import { workDay } from "@/lib/quiet";
 import { useQuiet } from "@/lib/quiet-store";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
 import { coachWord } from "@/components/today/coach-word";
@@ -12,7 +12,7 @@ import { Safe } from "@/components/today/Safe";
 import { Fold, type Task, TaskLine } from "@/components/today/TaskLine";
 import { useMessage } from "@/components/today/use-message";
 import { Card } from "@/components/ui/card";
-import { reason, type Row } from "@/lib/insforge/flow/contract";
+import { reason, type Row, validId } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { createFlow, fail, type StuckStep } from "../../../../packages/core";
 import { PlanWithMe } from "@/lib/self/PlanWithMe";
@@ -25,6 +25,89 @@ import { Reminders } from "./Reach";
 import { QuickAdd } from "./Tasks";
 import { Button, Context, Links, levels, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
+
+const StartDoor = process.env.NEXT_PUBLIC_TEMPO_PART_START === "1"
+  ? lazy(async () => {
+      const [{ StartDoor: Door }, { connectSettings }] = await Promise.all([
+        import("../parts/start/Door"), import("@/lib/parts/start/ports"),
+      ]);
+      const Resume = lazy(() => import("../parts/start/Start"));
+      const Skills = process.env.NEXT_PUBLIC_TEMPO_PART_SKILLS === "1"
+        ? lazy(() => import("../parts/skills/Skills")) : null;
+
+      function Questions() {
+        const { uid, prefs, reload, focus } = useFlow();
+        const [saved, remember] = useState(false);
+        const [open, resume] = useState(false);
+        const [skills, showSkills] = useState(false);
+        const [invited, invite] = useState(false);
+        const [busy, wait] = useState(true);
+        const entry = useRef<HTMLDivElement>(null);
+        const door = useRef<HTMLDivElement>(null);
+        const back = useRef<HTMLButtonElement>(null);
+        useLayoutEffect(() => connectSettings(uid, prefs, remember), [uid, prefs]);
+        useLayoutEffect(() => {
+          function check() {
+            const welcome = document.querySelector("[data-welcome] dialog[open], [data-welcome] aside");
+            const help = document.querySelector('a[href="tel:101"], a[href="tel:1201"]');
+            wait(!!welcome || (!!help && !entry.current?.contains(help)));
+            invite(!!door.current?.firstElementChild);
+          }
+          check();
+          const observer = new MutationObserver(check);
+          observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "href"] });
+          return () => observer.disconnect();
+        }, []);
+        useEffect(() => {
+          if (!Skills) return;
+          function launch(event: Event) {
+            event.preventDefault();
+            showSkills(true);
+          }
+          window.addEventListener("tempo:open-skills", launch);
+          return () => window.removeEventListener("tempo:open-skills", launch);
+        }, []);
+        useEffect(() => {
+          if (skills) back.current?.focus();
+        }, [skills]);
+
+        return (
+          <div ref={entry} hidden={busy}>
+            <div ref={door}>{!busy && !skills && <Door />}</div>
+            {/* Pending sheets aren't automatic invitations. Leave a way back even on the same day. */}
+            {saved && !invited && !skills && !focus && (
+              <Button className="link" style={{ minHeight: 44 }} onClick={() => resume(true)}>
+                Continue getting to know Tempo
+              </Button>
+            )}
+            <Suspense fallback={<output>Opening…</output>}>
+              {open && <Resume close={() => { resume(false); reload?.(); }} />}
+              {skills && Skills && (
+                <>
+                  <Button ref={back} onClick={() => showSkills(false)}>Back to Today</Button>
+                  <Skills />
+                </>
+              )}
+            </Suspense>
+          </div>
+        );
+      }
+      return { default: Questions };
+    }) : null;
+const PlayEvents = process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1"
+  ? lazy(() => import("../parts/play/Events")) : null;
+
+function Greeting() {
+  const { account, uid, prefs } = useFlow();
+  const name = account.profile?.name?.trim();
+  const personal = name && name !== uid && !name.includes("@") && !validId(name.toLowerCase());
+  const he = prefs.locale === "he";
+  return (
+    <p className="quiet" dir={he ? "rtl" : "ltr"} style={{ overflowWrap: "anywhere" }}>
+      {he ? "שלום" : "Hello"}{personal && <>{he ? " " : ", "}<bdi>{name}</bdi></>}.
+    </p>
+  );
+}
 
 type Step = Pick<StuckStep, "firstStep" | "minutes">;
 
@@ -297,6 +380,7 @@ function TodayContent() {
     return (
       <div className="today-main today-small">
         {mood}
+        {StartDoor && <Greeting />}
         <CoachSays resting={!first}>{word}</CoachSays>
         {steps(first && step(target ?? { _id: first.id, title: first.title }))}
         {(opens || arrived.length > 0) && (
@@ -328,6 +412,7 @@ function TodayContent() {
     <>
       <div className="today-main">
         {mood}
+        {StartDoor && <Greeting />}
         {!next && <CoachSays resting>{word}</CoachSays>}
         {asked && (
           <p className="quiet">
@@ -438,11 +523,21 @@ function TodayContent() {
         <Safe what="the messages"><Reminders /></Safe>
         {!mock && <Safe what="planning with you"><PlanWithMe day={day} cards={undecided} /></Safe>}
         {proposals}
+        {StartDoor && !mock && (
+          <Safe what="your questions" key={uid}>
+            <Suspense fallback={null}><StartDoor /></Suspense>
+          </Safe>
+        )}
         <section>
           <h2>Habits</h2>
           <Safe what="your habits"><HabitStrip /></Safe>
           <To screen="habits" className="link" />
         </section>
+        {PlayEvents && !mock && state?.plan.date === day && !isSmall && (state.plan.mood ?? 3) > 2 && (
+          <Safe what="your journey" key={uid + day}>
+            <Suspense fallback={null}><PlayEvents /></Suspense>
+          </Safe>
+        )}
       </div>
       {block && <BlockEditor day={day} block={block} close={() => edit(null)} />}
     </>
