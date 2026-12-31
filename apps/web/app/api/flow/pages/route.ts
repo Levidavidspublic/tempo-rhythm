@@ -20,6 +20,7 @@ export async function POST(request: NextRequest) {
     if (op === "open") return run({});
     if (op === "remind" && Number.isSafeInteger(input.due)) return run({ due: input.due });
     if (typeof id !== "string" || !validId(id)) return fail("validation");
+    if (op === "draft") return run({ id });
     if (op === "save" || op === "move") {
       if (
         typeof title !== "string" ||

@@ -11,7 +11,7 @@ import { shift } from "@/lib/insforge/flow/dates";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, elapsed, useFlow, value } from "./ui";
 
-import { Drafts, RemovedDrafts, usePlannerText } from "./Pages";
+import { Drafts, hasPageDraft, RemovedDrafts, usePlannerText } from "./Pages";
 import { Item, ItemGroup } from "@/components/ui/item";
 import { Card } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -961,10 +961,7 @@ function PrivatePlace() {
                           key={n._id}
                           onClick={() =>
                             void work(async () => {
-                              if (
-                                drafts?.pages.has("page:" + n._id) ||
-                                (n.date && drafts?.pages.has(n.pageType + ":" + n.date))
-                              ) {
+                              if (hasPageDraft(drafts, uid, n)) {
                                 say("Save the draft on that page first.");
                                 return;
                               }
@@ -978,6 +975,11 @@ function PrivatePlace() {
                               offer([]);
                               view(entry.day.slice(0, 7));
                               say("Moved to Private.");
+                              if (typeof BroadcastChannel !== "undefined") {
+                                const channel = new BroadcastChannel("tempo-page-tasks");
+                                channel.postMessage("refresh");
+                                channel.close();
+                              }
                             })
                           }
                         >
