@@ -144,8 +144,12 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
         say("Sent. Thank you.");
         await load(false);
       }
-    } catch {
-      say("Not sent. Your words are still here.");
+    } catch (reason) {
+      say(
+        reason instanceof Error && reason.message === "limit"
+          ? "You sent many messages. This one waits here. Try again later."
+          : "Not sent. Your words are still here."
+      );
     } finally {
       sending.current = false;
       wait(false);
@@ -272,8 +276,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
       say("Look at the picture, then say yes to send it.");
       return;
     }
-    const kept = words;
-    const report = {
+    const report: Report = {
       ...meta,
       kind,
       words: words.trim(),
@@ -282,7 +285,11 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
       id: crypto.randomUUID(),
     };
     try {
-      outbox(localStorage, uid).add(report);
+      const box = outbox(localStorage, uid);
+      // The same message typed again keeps its first id, so it can arrive only once.
+      const mark = (item: Report) =>
+        JSON.stringify([item.words, item.kind, item.consent, item.picture]);
+      if (!box.list().some((item) => !item.refused && mark(item) === mark(report))) box.add(report);
     } catch {
       say("No space to save. Your words are still here.");
       return;
@@ -294,12 +301,6 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
     dismiss();
     gate.reset();
     await flush();
-    try {
-      if (outbox(localStorage, uid).list().some((item) => item.id === report.id && !item.refused))
-        write(kept);
-    } catch {
-      say("Not sent. Your words are still here.");
-    }
   }
   async function undo(id: string, local = false) {
     try {
@@ -372,7 +373,6 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
               dir="auto"
               rows={3}
               value={words}
-              maxLength={1000}
               readOnly={listening}
               onChange={(e) => {
                 write(e.target.value);
@@ -501,6 +501,10 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
                             const state = String(data.get("state")) as State;
                             const original = String(data.get("answer"));
                             const answer = original.trim();
+                            if (answer.length > 1000) {
+                              say("Shorten to 1,000 characters to save.");
+                              return;
+                            }
                             try {
                               if (!(await call({ op: "answer", id: item.id, state, answer })).ok)
                                 throw Error();
@@ -525,7 +529,6 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
                             <WritingArea
                               dir="auto"
                               name="answer"
-                              maxLength={1000}
                               defaultValue={draft(item.id) ?? item.answer}
                               onChange={(e) => remember(e.target.value, item.id)}
                             />
