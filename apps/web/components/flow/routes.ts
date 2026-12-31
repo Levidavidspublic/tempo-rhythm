@@ -156,7 +156,7 @@ export const screenName = (key: Screen) => names[key] ?? routes[key].en;
 export const screens = (Object.keys(routes) as Screen[]).filter(key => key !== "beside" || focusEnabled);
 export const isAuth = (s: Screen) => s === "signIn" || s === "signUp" || s === "verify";
 export function resolve(path: string) {
-  if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1" && path === "/study/games")
+  if (typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1" && path === "/study/games")
     return { screen: "study" as Screen, id: "games", valid: true };
   if (lectureEnabled && path === "/study/lecture")
     return { screen: "study" as Screen, id: "lecture", valid: true };
