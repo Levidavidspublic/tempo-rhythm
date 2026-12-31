@@ -35,6 +35,7 @@ import {
 
 type Note = Row<"notes">;
 type PageDraft = {
+  fresh?: boolean;
   pageId?: string;
   title: string;
   body: string;
@@ -377,11 +378,15 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
     const channel = !mock && typeof BroadcastChannel !== "undefined"
       ? new BroadcastChannel("tempo-page-tasks") : undefined;
     if (channel) channel.onmessage = () => { void read(true); };
+    window.addEventListener("online", refresh);
+    const timer = noteId && !mock ? window.setInterval(refresh, 30000) : undefined;
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       generation++;
       channel?.close();
+      window.clearInterval(timer);
+      window.removeEventListener("online", refresh);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
@@ -450,31 +455,99 @@ export function hasPageDraft(drafts: SessionDrafts | null, uid: string, note: No
   }
 }
 
-function MissingPage({ pageId }: { pageId?: string }) {
+export function draftTarget(scope: string, draft: { pageId?: string; fresh?: boolean }) {
+  const [kind, value, suffix] = scope.split(":");
+  if (kind === "page" && validId(value)) return { id: value };
+  if ((kind !== "daily" && kind !== "weekly") || !validDay(value) || draft.fresh) return;
+  const id = draft.pageId ?? suffix;
+  return id ? { id } : { period: scope };
+}
+
+type DraftStatus = { ordinary: boolean; removed: boolean; moved: string | null };
+function checkDraft(uid: string, target: NonNullable<ReturnType<typeof draftTarget>>) {
+  return callFlow<DraftStatus>("pages", "private.draft", { ...target, account: uid });
+}
+
+export function pageDrafts(drafts: SessionDrafts | null, uid: string) {
+  const prefix = "tempo:page:" + uid + ":";
+  const scopes = new Set(drafts?.pages.keys());
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(prefix)) scopes.add(key.slice(prefix.length));
+    }
+  } catch { /* Tab copies are still available. */ }
+  return [...scopes].flatMap(scope => {
+    const tab = drafts?.pages.get(scope);
+    const key = prefix + scope;
+    const device = readPageDraft(null, scope, key);
+    // Another tab may have saved a different ending under the same key.
+    const copies = JSON.stringify(tab) === JSON.stringify(device) ? [tab] : [tab, device];
+    return copies.flatMap(draft => {
+      if (!draft) return [];
+      const target = draftTarget(scope, draft);
+      if (!target) return [];
+      const words = [draft.title, draft.body, draft.inline].filter(Boolean).join("\n\n");
+      return [{
+        scope, target, words,
+        check: () => checkDraft(uid, target),
+        forget() {
+          const saved = JSON.stringify(draft);
+          if (localStorage.getItem(key) === saved) localStorage.removeItem(key);
+          if (JSON.stringify(drafts?.pages.get(scope)) === saved) {
+            drafts?.pages.delete(scope);
+            drafts?.flush();
+          }
+        },
+      }];
+    });
+  });
+}
+
+function PrivateNotice() {
+  return <section>
+    <p>This page is now in Private. This device has unsaved words for it.</p>
+    <To screen="tracking">Go to Focus &amp; time</To>
+    <p>Choose “Private pages and log” there to see your words.</p>
+  </section>;
+}
+
+function useDraftStatus(uid: string, target?: ReturnType<typeof draftTarget>) {
+  const id = target?.id;
+  const period = target?.period;
+  const [status, set] = useState<DraftStatus | "failed">();
+  useEffect(() => {
+    if (!id && !period) return;
+    let active = true;
+    function read() {
+      void checkDraft(uid, id ? { id } : { period: period! }).then(
+        result => { if (active) set(result); },
+        () => { if (active) set("failed"); }
+      );
+    }
+    read();
+    window.addEventListener("online", read);
+    return () => { active = false; window.removeEventListener("online", read); };
+  }, [id, period, uid]);
+  return status;
+}
+
+function MissingPage({ pageId, scope }: { pageId?: string; scope?: string }) {
   const { id: routeId, uid, mock } = useFlow();
   const id = pageId ?? routeId;
-  const scope = "page:" + id;
-  const draft = readPageDraft(useContext(Drafts), scope, mock ? "" : "tempo:page:" + uid + ":" + scope);
-  const [checked, setChecked] = useState<{ scope: string; ordinary: boolean }>();
-  const check = !!draft && !mock;
-  useEffect(() => {
-    if (!check) return;
-    let active = true;
-    void callFlow<{ ordinary: boolean }>("pages", "private.draft", { id, account: uid }).then(
-      result => { if (active) setChecked({ scope, ordinary: result.ordinary === true }); },
-      () => { if (active) setChecked({ scope, ordinary: false }); }
-    );
-    return () => { active = false; };
-  }, [check, id, scope, uid]);
-  if (check && checked?.scope !== scope) return <output>Checking page…</output>;
+  const drafts = useContext(Drafts);
+  const draft = mock ? drafts?.pages.get(scope ?? "page:" + id)
+    : pageDrafts(drafts, uid).find(copy => copy.target.id === id);
+  const checked = useDraftStatus(uid, draft && !mock ? { id } : undefined);
+  if (draft && !mock && !checked) return <output>Checking page…</output>;
+  if (draft && checked && checked !== "failed" && checked.ordinary === false) return <PrivateNotice />;
   return (
     <>
-      {draft && (mock || checked?.ordinary) && <section>
+      {draft && (mock || (checked && checked !== "failed" && checked.removed)) ? <section>
         <p>This page is unavailable. You can copy your draft from this device.</p>
         <Area label="Your draft" aria-label="Your draft" readOnly
-          value={[draft.title, draft.body, draft.inline].filter(Boolean).join("\n\n")}
+          value={"words" in draft ? draft.words : [draft.title, draft.body, draft.inline].filter(Boolean).join("\n\n")}
           onFocus={event => event.currentTarget.select()} />
-      </section>}
+      </section> : draft && <p>This page is no longer available. Your draft is still on this device.</p>}
       <Missing back="notes" />
     </>
   );
@@ -548,7 +621,7 @@ export function MarkdownEditor({
   const lastWrite = useRef<string | null>(initial.draft ? JSON.stringify(initial.draft) : null);
   useLayoutEffect(() => {
     const draft = title !== saved.title || body !== saved.body || inline
-      ? { title, body, inline, base: conflict ?? saved, pageId: note?._id } : undefined;
+      ? { title, body, inline, base: conflict ?? saved, pageId: note?._id, fresh: !note || undefined } : undefined;
     if (draft) drafts?.pages.set(scope, draft);
     else drafts?.pages.delete(scope);
     drafts?.flush();
@@ -572,7 +645,7 @@ export function MarkdownEditor({
   });
   const plain = parseTempoBlocks(body).every(part => part.kind === "markdown");
   const [winner, found] = useState<Note>();
-  if (missing) return <MissingPage pageId={note?._id} />;
+  if (missing) return <MissingPage pageId={note?._id} scope={scope} />;
   const dayTasks = period === "daily" && date && tasks && <DayTasks date={date} tasks={tasks} />;
   if (conflict) {
     return (
@@ -823,6 +896,26 @@ function UnopenedDayTasks({ date }: { date: string }) {
   return tasks ? <DayTasks date={date} tasks={tasks} /> : null;
 }
 
+function PeriodEditor({ period, date, note }: { period: "daily" | "weekly"; date: string; note?: Note }) {
+  const { uid, mock, run } = useFlow();
+  const drafts = useContext(Drafts);
+  // A replacement daily page can have the same date as an older device draft.
+  // Wait for the owner's move record before mounting any editor for that draft.
+  const [target] = useState(() => !mock ? pageDrafts(drafts, uid).find(copy =>
+    (copy.scope === period + ":" + date || copy.scope.startsWith(period + ":" + date + ":")) &&
+    (!copy.target.id || copy.target.id !== note?._id)
+  )?.target : undefined);
+  const status = useDraftStatus(uid, target);
+  if (target && !status) return <output>Checking page…</output>;
+  if (status === "failed") return <p>Reconnect to check this page. Your draft is still on this device.</p>;
+  if (status?.ordinary === false) return <PrivateNotice />;
+  if (target?.id && target.id !== note?._id) return <MissingPage pageId={target.id} />;
+  if (!mock && period === "daily" && !note) return (
+    <Button onClick={() => run(() => callFlow("pages","open_daily",{ date }))}>Open daily page</Button>
+  );
+  return <MarkdownEditor key={note?._id} note={note} date={date} period={period} />;
+}
+
 function PeriodPage({ period }: { period: "daily" | "weekly" }) {
   const { id, day, rows, mock, run } = useFlow();
   const [date, set] = useState(period === "weekly" ? (isoMonday(id) ?? week(day)) : day);
@@ -843,9 +936,7 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
         <Button onClick={() => set(shift(date, diff))}>Next</Button>
       </div>
       {needsDaily && <UnopenedDayTasks date={date} />}
-      {needsDaily ? <Button onClick={() => run(() => callFlow("pages","open_daily",{ date }))}>
-        Open daily page
-      </Button> : <MarkdownEditor key={date} note={note} date={date} period={period} />}
+      <PeriodEditor key={date} note={note} date={date} period={period} />
     </>
   );
 }

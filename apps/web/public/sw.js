@@ -95,7 +95,8 @@ try {
   const signOut = "tempo:flow:sign-out:" + tab.owner;
   if (pointer.path === location.pathname && pointer.owner === tab.owner && !localStorage.getItem(signOut)) {
     const page = new Map(JSON.parse(tab.data).pages).get(pointer.scope);
-    if (page) {
+    // Only the signed-in workspace can check whether a saved page moved to Private.
+    if (page && pointer.scope.startsWith("form:")) {
       draft.value = [page.title, page.body, pointer.scope.startsWith("form:") ? "" : page.inline].filter(Boolean).join("\\n\\n");
       statusLine.textContent = "Your words are safe on this device. You can read and copy them here.";
       section.hidden = false;
