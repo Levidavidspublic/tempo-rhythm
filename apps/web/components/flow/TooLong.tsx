@@ -4,5 +4,5 @@
  */
 export function TooLong({ text, limit, id }: { text: string; limit: number; id?: string }) {
   if (text.length <= limit) return null;
-  return <small id={id} role="status">Too long to send. {limit} characters fit. Your words are still here.</small>;
+  return <output id={id}><small>Too long to send. {limit} characters fit. Your words are still here.</small></output>;
 }
