@@ -1465,6 +1465,17 @@ steps.push({
 		await page.getByText("Edit history", { exact: true }).click();
 		await expect(page.getByText("Winterleaf", { exact: true })).toBeVisible();
 
+		const copy = await page.context().newPage();
+		await copy.goto(new URL("/settings/privacy", page.url()).href);
+		await copy.getByLabel("Include my journal, past edits and memories").check();
+		const download = async () => {
+			const [file] = await Promise.all([
+				copy.waitForEvent("download"),
+				copy.getByRole("button", { name: "Download my things" }).click(),
+			]);
+			return Bun.file(await file.path()).text();
+		};
+		expect(await download()).toContain("Summerleaf");
 		const open = async () => {
 			await flow("tracking");
 			await button("Private pages and log").click();
@@ -1512,6 +1523,10 @@ steps.push({
 		} finally {
 			await rows`delete from mcp_tokens where user_id=${user.id} and token_hash=${token}`;
 		}
+		await copy.getByRole("button", { name: "Download again" }).click();
+		await expect(copy.getByText("This copy expired. Make a new one.")).toBeVisible();
+		expect(await download()).not.toMatch(/Winterleaf|Summerleaf/);
+		await copy.close();
 		await open();
 		await page.getByRole("button", { name: /· Spring maple$/ }).click();
 		await expect(page.getByLabel("My words")).toHaveValue("Summerleaf");
