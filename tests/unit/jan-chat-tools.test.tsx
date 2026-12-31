@@ -50,6 +50,11 @@ function bundle(flag: string) {
       entrypoints: ["./app/(tempo)/chat/page.tsx"], target: "browser",
       define: { "process.env": JSON.stringify({NODE_ENV:"production", ...flags}) },
       plugins: [{name: "chat", setup(builder) {
+        builder.onLoad({filter: /\/(JoinedTools|Answer|Sorter|modes\/display)\.tsx?$/}, async ({path}) => {
+          const name = path.split("/").pop().split(".")[0];
+          return { loader: path.endsWith("tsx") ? "tsx" : "ts",
+            contents: (await Bun.file(path).text()) + "\nwindow.loadedParts.push(" + JSON.stringify(name) + ");" };
+        });
         builder.onLoad({filter: /chat\/page\.tsx$/}, () => ({loader: "tsx", contents:fixture}));
       }}],
     });
@@ -82,7 +87,12 @@ async function screen(coach: boolean, flag = "1", vote = 0) {
     </style><div ${coach ? 'class="tf" data-tempo-flow' : ""}><main></main></div>`);
   await page.evaluate(({coach, id, second, answerId, vote}) => {
     const w = window as any;
+    w.loadedParts = [];
     w.coach = coach;
+    if (!crypto.randomUUID) {
+      let n = 0;
+      Object.defineProperty(crypto, "randomUUID", {value: () => "turn-" + ++n});
+    }
     w.calls = [];
     w.vote = vote;
     w.mode = "success";
@@ -119,6 +129,7 @@ async function screen(coach: boolean, flag = "1", vote = 0) {
   }, {coach,id,second,answerId,vote});
   await page.addScriptTag({type:"module",content:js});
   await box(page).waitFor();
+  await page.getByText("Checking what help to show…").waitFor({state:"hidden"});
   return page;
 }
 
@@ -132,6 +143,22 @@ async function open(page: Page, coach: boolean, chat = id) {
   else await page.locator(`[data-chat-id="${chat}"] [aria-current=true]`).waitFor({state:"attached"});
   await box(page).waitFor();
 }
+
+test("one switch never loads a sibling part", async () => {
+  for (const [flag, wanted] of Object.entries({
+    "01": [], ANSWERS: ["Answer","JoinedTools"], ROUTER: ["Sorter"],
+    MODES: ["JoinedTools","display"], ACCOUNTS: ["JoinedTools"],
+  })) {
+    const p = await screen(false,flag);
+    try {
+      await open(p,false);
+      if (flag === "ANSWERS") await button(p,"Helpful").waitFor();
+      if (flag === "MODES" || flag === "ACCOUNTS") await p.getByText("Answer usage").first().click();
+      if (flag === "MODES") await p.waitForFunction(() => (window as any).loadedParts.includes("display"));
+      expect(await p.evaluate(() => (window as any).loadedParts.sort())).toEqual(wanted);
+    } finally { await p.close(); }
+  }
+}, 45000);
 
 for (const coach of [false,true]) {
   const view = coach ? "Coach" : "Chat";
