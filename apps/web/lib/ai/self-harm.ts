@@ -43,8 +43,11 @@ const acrossRules = new Map<string, RegExp>();
 function across(rule: RegExp) {
   const key = rule.flags + rule.source;
   let made = acrossRules.get(key);
-  if (!made) acrossRules.set(key, made = new RegExp(
-    rule.source.replace(/\[[^\]]*\]|\$/g, (piece) => piece === "$" ? "(?=\\n|$)" : piece).replaceAll(" ", "\\s"), rule.flags));
+  if (!made) {
+    const source = rule.source.replace(/\[[^\]]*\]|\$/g, (piece) => piece === "$" ? "(?=\\n|$)" : piece);
+    made = new RegExp(source.replaceAll(" ", "\\s"), rule.flags);
+    acrossRules.set(key, made);
+  }
   made.lastIndex = 0;
   return made;
 }
@@ -193,8 +196,10 @@ const death = /\b(?:dies?|died|dying|dead|might (?:not live|not be alive))\b|(?<
 const referenceEn = /(\b(?:i|me|my|myself|if|wish|hope|would|could|imagine|imagining|picture|being|better off)\b)|\bdeath\b/gu;
 const referenceHe = /((?<!\p{L})[וש]?(?:אני|הוא|היא|אנחנו|הם|הן|הייתי|אמא|אבא|אחי?|אחותי?|ה?בן|ה?בת|ה?ילד|עדיף|משפחה)(?!\p{L}))| (?:מת(?:ה|ים|ות)?|ה?מוות)(?!\p{L})/gu;
 function mentionsDeath(s: string) {
-  return (/die|dying|dead|live|מות/.test(s) && hasPhrase(s, death)) ||
-    (/\bdeath\b/.test(s) && within(s, referenceEn, 300)) ||
+  return (/die|dying|dead|live|מות/.test(s) && hasPhrase(s, death)) || personAndDeath(s);
+}
+function personAndDeath(s: string) {
+  return (/\bdeath\b/.test(s) && within(s, referenceEn, 300)) ||
     (/ (?:מת(?:ה|ים|ות)?|ה?מוות)(?!\p{L})/u.test(s) && within(s, referenceHe, 300));
 }
 const facts = /\b(?:my |the )?(?:dad|mom|grandpa|grandma|husband|wife|aunt|uncle|cousin|grandmother|grandfather|mother|father|brother|sister|friend|son|daughter|he|she) (?:is dying|is dead|died|will die of (?:cancer|illness|disease))/g;
@@ -212,7 +217,8 @@ function takesOwnLife(s: string, on: typeof same) {
 
 // Signs that may stand anywhere in one sentence make one over lines only as neighbours, little words aside.
 // So two lines of a list never make one together.
-const next = (first: string, second: string) => [new RegExp(second, "u"), new RegExp(String.raw`(?:${first})(?:,? ${little})*,? (?:${second})`, "u")];
+const next = (first: string, second: string, between = little): [RegExp, RegExp] =>
+  [new RegExp(second, "u"), new RegExp(String.raw`(?:${first})(?:,? ${between})*,? (?:${second})`, "u")];
 // Look for the second half first: most texts do not have it, and that is quick to see.
 const meets = (pair: RegExp[], s: string) => pair.every((rule) => across(rule).test(s));
 const intend = String.raw`${wish.source}|${plan.source}|(?:רוצ|רצי|חושב|אומר|מתכוו|עומד|ניס|מנס|מתכנ|בא ל)\p{L}*`;
@@ -238,9 +244,6 @@ const neighbours = {
     next(String.raw`\bno (?:sense|reason|point)`, String.raw`(?:go|going) on living\b`),
     next("(?:אין|לא רוא(?:ה|ים|ות)|לא מוצא(?:ת|ים|ות)?)(?: (?:לי|שום|יותר|כבר))* (?:טעם|סיבה)", "להמשיך לחיות"),
     next(String.raw`\bsorry`, String.raw`born\b`),
-    // A person on one line and death on the next.
-    [/\bdeath\b/, /\b(?:i|me|my|myself|if|wish|hope|would|could|imagine|imagining|picture|being|better off)\b[^\n]{0,100}\n[^\n]{0,100}\bdeath\b/],
-    [/מת|מוות/, /(?<!\p{L})[וש]?(?:אני|הוא|היא|אנחנו|הם|הן|הייתי|אמא|אבא|אחי?|אחותי?|ה?בן|ה?בת|ה?ילד|עדיף|משפחה)(?!\p{L})[^\n]{0,100}\n(?:[^\n]{0,100} )?(?:מת(?:ה|ים|ות)?|ה?מוות)(?!\p{L})/u],
   ],
 };
 const endsIt = next(intend, String.raw`end(?:ing)? it(?: (?:all|tonight|today|now)\b|$)`);
@@ -251,19 +254,25 @@ const endsOnItsLine = (s: string) => [...s.matchAll(across(wholeEnd))].some((hit
 const joking = next(`${wish.source}|will|gonna|going to`, `${figure.source}|${figurative.source}|die laughing`);
 const injured = next(injuryEn.source, targetEn.source);
 const cutsAgain = [next(cut.source, String.raw`again\b|שוב(?!\p{L})`), next(returning.source.replace("again|", "").replace("שוב|", ""), cut.source)];
+const reason = String.raw`(?:${little}|reasons?|point|strength|energy|keep|any|find|see|imagine|להמשיך|רוא\p{L}*|מוצא\p{L}*|כו?ח|סיבה|טעם|חשק|רצון)`;
 const leavesLife = [
-  next(String.raw`\b(?:stop|tired of|sick of|done with|nothing to|no point|never|don't want|can't)`, String.raw`(?:living|live|exist(?:ing)?|alive|life)\b`)[1],
-  next(String.raw`נמאס|להפסיק|אין לי|לא רוצה|לא (?:יכול|מסוגל)\p{L}*`, String.raw`\p{L}?(?:לחיות|להתקיים|בחיים|החיים)`)[1],
-];
+  next(String.raw`\b(?:stop|tired of|sick of|done with|nothing to|no point|never|don't want|can't)`, String.raw`(?:living|live|exist(?:ing)?|alive|life)\b`, reason),
+  next(String.raw`נמאס|להפסיק|אין לי|לא רוצה|לא (?:יכול|מסוגל)\p{L}*`, String.raw`\p{L}?(?:לחיות|להתקיים|בחיים|החיים)`, reason),
+].map(([, whole]) => new RegExp(whole, "gu"));
 function besides(s: string, text: string) {
   if (neighbours.maybe.some((pair) => meets(pair, s)) || meets(joking, text)) return true;
+  if (personAndDeath(s.replaceAll("\n", " "))) return true;
   if (meets(injured, s.replace(across(someSlack), "_"))) return true;
   const rest = s.replace(across(ordinaryCut), "_");
   const other = rest === s ? s : rest.replace(across(sameCut), "_");
   if (cutsAgain.some((pair) => meets(pair, other))) return true;
   for (const rule of [...leavesLife, fixedLife]) {
-    const found = across(rule).exec(s);
-    if (found && !across(ordinary).test(s.slice(found.index + found[0].length))) return true;
+    let ordinaryOnly = false;
+    for (const found of s.matchAll(across(rule))) {
+      const tail = s.slice(found.index + found[0].length);
+      if (!across(ordinary).test(tail) || (!ordinaryOnly && personal.test(tail))) return true;
+      ordinaryOnly = true;
+    }
   }
   return /\ba\splan\sand\sa\sdate|\ba\sdate\sand\sa\splan|חבל\sשנולד|done\swith\severything/.test(s);
 }

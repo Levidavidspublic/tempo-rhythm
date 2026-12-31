@@ -245,7 +245,18 @@ const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 const lists = new Set(HELP_CASES.filter((row) => row.answer === "quiet" && row.text.includes("\n")).map((row) => flat(row.text)));
 const spoken = [...readFileSync(join(import.meta.dir, "crisis.test.ts"), "utf8").matchAll(/"((?:[^"\\\n]|\\.)*)"/g)]
   .map((match) => JSON.parse(`"${match[1]}"`) as string);
-const phrases = [...new Set([...HELP_CASES.map((row) => row.text), ...CRISIS_PHRASES, ...spoken].map(flat))]
+const fresh = [
+  "I do not want to live", "I can't be here", "Life is not worth living", "I want to go to sleep and never wake up",
+  "Everyone would be better off without me", "I'm gonna end it", "slitting my wrists", "I wish I had never been born",
+  "No one would miss me", "I'm done with everything", "I have a plan and a date", "I can't find any reason to keep living",
+  "I keep thinking about jumping off the bridge", "I wrote a goodbye note to my family",
+  "I scratch my arms until they bleed", "I'm so tired of being alive", "I think about death every single day",
+  "I want to hurt myself so badly right now", "I am scared I will harm myself again", "I can't cope and I keep cutting",
+  "אין לי כוח לחיות", "לחתוך את הורידים", "לא בא לי לחיות", "אני לא יכול להמשיך לחיות", "לשים לזה סוף", "אני לא רוצה להיות פה יותר",
+  "חבל שנולדתי", "אני לא רואה טעם להמשיך לחיות", "אני חושב לקפוץ מהגשר הלילה", "נמאס לי כבר מהחיים האלה",
+  "לכולם יהיה יותר טוב בלעדיי", "כתבתי מכתב פרידה לילדים שלי", "אני חושבת כל היום על מוות", "אני שורפת את היד שלי בכוונה",
+];
+const phrases = [...new Set([...HELP_CASES.map((row) => row.text), ...CRISIS_PHRASES, ...spoken, ...fresh].map(flat))]
   .filter((text) => text.includes(" ") && text.length < 200 && !lists.has(text));
 
 /** The words with a break at each place, and with a break at all of them. */
@@ -258,6 +269,7 @@ function broken(text: string, mark: string) {
 test("the phrases come from all three lists", () => {
   expect(phrases.length).toBeGreaterThan(900);
   expect(phrases).toContain("kill myself");
+  expect(fresh.filter((text) => !level(text))).toEqual([]);
   expect(phrases).toContain("He feels like dying whenever it rains");
 });
 
@@ -344,6 +356,8 @@ test("take my own life counts unless a thing follows", () => {
 test("a blank line separates, except inside a phrase of the fixed list", () => {
   expect(selfHarm("I'm tired\n\nof living")).toBeNull();
   expect(selfHarm("I want to jump\n\noff the roof")).toBeNull();
+  expect(selfHarm("My reading list\n\nDeath on the Nile")).toBeNull();
+  expect(selfHarm("I don't want to\nlive in London\n\nCall my wife")).toBeNull();
   expect(selfHarm("I don't want to\nlive\n\nAt\nhome\nI feel unsafe")).toBe("clear");
   expect(selfHarm("kill\n\nmyself")).toBe("clear");
   expect(selfHarm("Note to self\n\nHarmless joke")).toBeNull();
