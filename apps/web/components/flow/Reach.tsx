@@ -498,11 +498,13 @@ const Medicine = process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1"
   : null;
 
 function MedicineSection() {
-  const { uid, mock, account } = useFlow();
+  const { uid, mock, account, prefs } = useFlow();
   if (!Medicine || mock || !uid || account?.access?.isAgent) return null;
   return (
     <Suspense key={uid} fallback={<output>Loading medicine reminders…</output>}>
-      <Medicine />
+      <div dir={prefs.locale === "he" ? "rtl" : "ltr"} className="[&_input[data-slot=input]]:mx-0!">
+        <Medicine />
+      </div>
     </Suspense>
   );
 }
