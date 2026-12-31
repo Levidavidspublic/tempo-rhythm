@@ -420,6 +420,7 @@ export function CoachThread({
           ))}
           {props.cards}
         </div>
+        {props.review}
         {props.uploading && <output>Adding a file…</output>}
         {props.notice && <p>{props.notice}</p>}
         <UploadChips uploads={props.uploads ?? []} />

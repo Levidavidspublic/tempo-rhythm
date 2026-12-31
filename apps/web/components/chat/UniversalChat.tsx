@@ -9,7 +9,7 @@
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
-import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, lazy, type ReactNode, Suspense, useCallback, useImperativeHandle, type Ref, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { PartAnswer } from "../parts/answers/Door";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -59,6 +59,30 @@ export function AnswerUsage({ turn }: { turn: Turn }) {
     ? <Suspense fallback={null}><Usage meta={turn.meta} /></Suspense>
     : null;
 }
+
+type Review = (earlier: string[]) => Promise<boolean>;
+type ReviewProps = {
+  input: string;
+  turns: Turn[];
+  chatId: string | null;
+  review: Ref<Review>;
+};
+
+const Sorter = process.env.NEXT_PUBLIC_TEMPO_PART_ROUTER === "1"
+  ? lazy(async () => {
+      const { useSorter } = await import("../parts/router/Sorter");
+      function ReviewMessage({ input, turns, chatId, review }: ReviewProps) {
+        const { check, panel } = useSorter(input, turns, chatId, false);
+        useImperativeHandle(review, () => async earlier => {
+          let approved = false;
+          await check(earlier, () => { approved = true; });
+          return approved;
+        }, [check]);
+        return panel;
+      }
+      return { default: ReviewMessage };
+    })
+  : null;
 
 const DeviceDictation = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
   ? lazy(() => import("../coach/voice/DeviceDictation").then(
@@ -265,6 +289,7 @@ export type UniversalChatViewProps = {
   cards?: ReactNode;
   /** Shown instead of the composer's Send, for a message that must not go to an AI. */
   help?: ReactNode;
+  review?: ReactNode;
 };
 
 /** What one answer asks the person to decide. `proposals` is null when the cards could not be made. */
@@ -387,6 +412,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
       </div>
       {props.cards}
       {props.help}
+      {props.review}
       <form
         className="tp-composer"
         data-component="Composer"
@@ -413,7 +439,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                props.onSend();
+                if (!Sorter || !event.repeat) props.onSend();
               }
             }}
           />
@@ -815,9 +841,17 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     gate.reset(); dismiss(undefined);
     return true;
   }
+  const review = useRef<Review | null>(null);
+  const sorter = Sorter && !worried && !helping && !practice && !busy && !uploading ? (
+    <Suspense fallback={<output>Checking what help to show…</output>}>
+      <Sorter input={input} turns={turns} chatId={chatId} review={review} />
+    </Suspense>
+  ) : null;
   const send = async (voice?: AbortSignal, tempoOnce = false) => {
     const text = input.trim();
     if (stopForHelp() || !text || busy || helping || practice || uploading || request.current) return;
+    if (Sorter && !await review.current?.(earlier)) return;
+    if (Sorter && (voice?.aborted || request.current)) return;
     const controller = new AbortController();
     request.current = controller;
     session?.pending(stop);
@@ -982,6 +1016,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
             )}
           </>,
         }}
+        review={sorter}
         askVoice={send}
         stopForHelp={stopForHelp}
         phase={phase}
@@ -1081,6 +1116,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           onUpload={(file) => void upload(file)}
           embedded={embedded}
           cards={cards?.({ opened, made })}
+          review={sorter}
           help={helping}
         />
       </div>
