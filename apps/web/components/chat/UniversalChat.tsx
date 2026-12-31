@@ -1135,6 +1135,9 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
           onClick={() => void send()}>Try again</button>}
     </div>
   ) : null;
+  // Tempo answers instead of a key, but not past a setting or a plan without any answers.
+  const ownFailed = failureCode === "own_key" ||
+    (!!stopped && stopped.place !== "controls" && stopped.setting !== "PLAN");
   const cardState: ChatCards = {
     opened, made, savedMessageAt, lastTurn: turns.at(-1),
     lastMessage: turns.findLast(t => t.role === "user")?.id,
@@ -1210,7 +1213,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
         onIntensity={setIntensity}
         onInput={editDraft}
         onSend={once => void send(undefined, once)}
-        ownFailed={failureCode === "own_key" || (!!stopped && stopped.place !== "controls")}
+        ownFailed={ownFailed}
         stopped={stopped}
         uploads={uploads}
         uploading={uploading}
@@ -1267,7 +1270,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
             if (error) setError(null);
           }}
           onSend={once => void send(undefined, once)}
-        ownFailed={failureCode === "own_key" || (!!stopped && stopped.place !== "controls")}
+        ownFailed={ownFailed}
         stopped={stopped}
           uploads={uploads}
           uploading={uploading}

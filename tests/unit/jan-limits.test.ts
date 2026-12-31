@@ -381,11 +381,11 @@ function job() {
   }, async () => null);
   ledger.readReceipt = async u => current(u);
   const deps = { env, fetch, sleep: async () => {} };
-  const run = (feature: string, text = "{}", personal = false) =>
+  const run = (feature: string, text = "{}", personal: boolean | string = false) =>
     chatWithBudget({ userId: owner, intensity: "fast", messages: [{ role: "user", content: text }] }, {
       feature, ledger, deps: personal ? { ...deps, resolveUserEndpoint: async () => ({
-        byok: true, provider: "custom", baseUrl: "https://example.invalid", apiKey: practice(),
-        key: { id: other, label: "Work" },
+        byok: true, provider: "custom", baseUrl: "https://example.invalid",
+        apiKey: typeof personal === "string" ? personal : practice(), key: { id: other, label: "Work" },
       }) } : deps,
     });
   return { data, events, holds, controls, run, values, deps };
@@ -419,7 +419,20 @@ test("a refused plan, control or target never reaches the job transport", async 
   values["AI-ALL-READ"] = "only what I write now";
   await expect(run("pages", JSON.stringify({ page: "Existing page" }))).rejects.toMatchObject({ code: "budget" });
   expect(holds).toEqual([]);
+  data.plan = 0;
+  for (const feature of ["today", "jobs", "rooms"])
+    await expect(run(feature, "{}", true)).rejects.toMatchObject({ code: "own_key", stop: { place: "accounts" } });
+  data.plan = 20;
+  for (const feature of ["jobs", "rooms"])
+    await expect(run(feature, "{}", "ya29." + crypto.randomUUID())).rejects.toMatchObject({ code: "own_key", stop: { place: "aiKeys" } });
+  expect(holds).toEqual([]);
   expect(events).not.toContain("send");
+  // The built-in answers of agent work, and a right key in a right plan, go on as before.
+  data.plan = 0;
+  for (const feature of ["jobs", "rooms"]) await run(feature);
+  data.plan = 20;
+  for (const feature of ["jobs", "rooms"]) await run(feature, "{}", true);
+  expect(holds.map(row => row.op)).toEqual(["reserve", "reserve", "reserve_own", "reserve_own"]);
 });
 
 test("a retry rechecks the plan before another send", async () => {
@@ -610,6 +623,52 @@ test("reading aloud sets money aside by its length before a word goes out", asyn
   expect(await read("Pack lunch.", play)).toMatchObject({ reason: "limit", stop: { place: "accounts" } });
   expect(budget).toEqual([]);
   expect(events).not.toContain("send");
+});
+
+test("reading aloud uses up nothing in Controls for a refused key, and gives the key back what Controls refused", async () => {
+  const { add, db, env, data, budget, events, state } = paying();
+  const { id } = await add("google", practice(), "gemini-3.8-flash-tts");
+  const cents: unknown[] = [];
+  const voice: Rpc = async (name, args) => {
+    if (name === "part_controls_op" && args.op === "reserve") cents.push((args.a as Input).cents);
+    return name === "answer_settings" && args.op === "list"
+      ? { choices: { voice: { id, version: 1, provider: "google", model: "gemini-3.8-flash-tts" } } } : db(name, args);
+  };
+  const read = () => aiKeys(owner, { op: "voice", text: "Pack lunch. ".repeat(1000) }, { db: voice, env,
+    fetch: async () => { events.push("send"); return new Response("", { status: 429 }); } });
+  budget.length = events.length = 0;
+  state.why = "paused";
+  expect(await read()).toMatchObject({ reason: "limit", stop: { place: "accounts" } });
+  expect(cents).toEqual([]);
+  state.why = undefined;
+  data.stop = true;
+  budget.length = 0;
+  expect(await read()).toMatchObject({ reason: "limit" });
+  expect(budget.map(row => [row.op, row.hold])).toEqual([["reserve_own", undefined], ["release_own", "personal"]]);
+  expect(events).not.toContain("send");
+  // With Controls alone the text counts by its length too.
+  process.env[flags[0]] = "0";
+  data.stop = false;
+  cents.length = 0;
+  await read();
+  expect(cents).toEqual([10]);
+  expect(events).toContain("send");
+});
+
+test("a refusal of the plan says whether Tempo can answer instead", async () => {
+  const { add, choose, ask, data } = setup();
+  const { id } = await add();
+  choose({ id });
+  data.profile = { id, name: "Work", version: 1, tested: true, daily: 100, monthly: 100, today: 0, month: 0, paused: false };
+  data.plan = 0;
+  const free = await ask();
+  expect("stop" in free && free.stop).toEqual({ place: "accounts", setting: "PLAN" });
+  expect(await ask({ tempoOnce: true })).toMatchObject({ code: "budget" });
+  // This plan has no named keys, but it has answers of Tempo.
+  data.plan = 20;
+  const named = await ask();
+  expect("stop" in named && named.stop).toEqual({ place: "accounts" });
+  expect(await ask({ tempoOnce: true })).toMatchObject({ meta: { byok: false } });
 });
 
 test("a control that stops an answer is named, with the way to it", async () => {

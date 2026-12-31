@@ -7,7 +7,10 @@ const keyStops = {
   paused: { place: "accounts", text: "This key is paused. You can start it again in Settings, Accounts." },
   untested: { place: "accounts", text: "This key changed since its last check. Check it in Settings, Accounts." },
   removed: { place: "aiKeys", text: "This key was removed or changed. Choose who answers in Settings, Who answers?" },
-  plan: { place: "accounts", text: "Your plan doesn’t include answers with this key. See Settings, Accounts." },
+  /** Free: no key and no answer of Tempo, so no page offers one instead. */
+  plan: { place: "accounts", setting: "PLAN", text: "Your plan doesn’t include answers with this key. See Settings, Accounts." },
+  /** A plan that has Tempo's own answers, but no named keys. */
+  named: { place: "accounts", text: "Your plan doesn’t include answers with this key. See Settings, Accounts." },
 } as const satisfies Record<string, Stop>;
 
 export type KeyStop = keyof typeof keyStops;

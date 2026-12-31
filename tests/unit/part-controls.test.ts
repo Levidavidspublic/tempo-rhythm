@@ -433,6 +433,18 @@ test("denied agent work cannot use the shared practice allowance", async () => {
 	expect(reserved).toBe(false);
 });
 
+test("a refused suggestion names the setting that refused it, also when it asks to remember", async () => {
+	const ask = async (values: Record<string, string>) => {
+		const own: Rpc = async () => ({ version: 1, values: { "AI-ALL-ON": "on", ...values } });
+		return authorize(own, "owner", "COACH", { sources: [], remember: true, action: "propose" })
+			.then(() => null, (e) => e.stop?.setting);
+	};
+	expect(await ask({ "AI-ALL-ALONE": "only answers" })).toBe("AI-ALL-ALONE");
+	expect(await ask({ "AI-COACH-ALONE": "only answers" })).toBe("AI-COACH-ALONE");
+	expect(await ask({ "AI-ALL-KEEP": "nothing", "AI-ALL-ALONE": "only answers" })).toBe("AI-ALL-KEEP");
+	expect(await ask({ "AI-ALL-KEEP": "only this talk" })).toBe("AI-ALL-KEEP");
+});
+
 const draft = (ask: string, page?: string) => ({
 	...input,
 	messages: [

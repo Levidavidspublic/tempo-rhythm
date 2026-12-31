@@ -214,14 +214,17 @@ function neverSent(error: unknown): boolean {
 function jobChecks(input: ChatInput, options: BudgetOptions) {
   const db = direct.get(options.ledger);
   const feature = options.feature;
-  if (!db || feature === "jobs" || feature === "rooms") return;
+  // Agent work checks only the key that pays for it.
+  const agents = feature === "jobs" || feature === "rooms";
+  if (!db || (agents && !accountsOn())) return;
   return async (own: Endpoint | null, maximum?: number) => {
+    if (agents && !own) return;
     try {
       if (accountsOn()) {
         const access = await jobAccess(db, input.userId, own, maximum);
-        if (access !== true) throw new BudgetError(true, !!own, keyStop(access));
+        if (access !== true) throw new BudgetError(true, !!own, keyStop(access ?? (agents && "removed")));
       }
-      if (process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS !== "1") return;
+      if (agents || process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS !== "1") return;
       const { authorize, unpriced } = await import("../server/ops/parts/controls");
       const { callers } = await import("../parts/controls/table");
       const code = feature === undefined ? (input.once ? "COACH" : "WRITE")

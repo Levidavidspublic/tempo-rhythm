@@ -49,7 +49,7 @@ export async function chatAccess(db: Rpc, u: string, key?: { id: string; version
   if (!allows(book.plan, "ownKey")) return { stop: "plan" };
   const account = book.accounts.find(row => row.id === key.id);
   if (!account) return {};
-  if (!allows(book.plan, "severalAccounts")) return { stop: "plan" };
+  if (!allows(book.plan, "severalAccounts")) return { stop: "named" };
   if (account.version !== key.version) return { stop: "removed" };
   const now = state(account);
   if (now !== "Ready") return { stop: stops[now] };

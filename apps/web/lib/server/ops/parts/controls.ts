@@ -87,7 +87,7 @@ function refuse(values: Values, feature: AI, request: Request): never {
   if (p.ON !== "on") stopped(own(feature, "ON"), "off");
   const source = request.sources.find((item) => !p.READ.split("|").includes(item));
   if (source) stopped(readRow(values, feature, source), "allow");
-  if (request.remember) stopped(changedIn(values, feature, "KEEP"), "allow");
+  if (request.remember && ["nothing", "only this talk"].includes(p.KEEP)) stopped(changedIn(values, feature, "KEEP"), "allow");
   return stopped(values["AI-ALL-ALONE"] === actions[0] ? "AI-ALL-ALONE" : own(feature, "ALONE"), "allow");
 }
 // Only guard AI suggestions. The shared crisis and medicine responses never depend on this read.

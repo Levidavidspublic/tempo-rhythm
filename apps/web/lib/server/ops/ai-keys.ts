@@ -109,11 +109,15 @@ function formOf(a: Record<string, unknown>) {
   return { provider, label, base_url, models: parseModels(a.models) };
 }
 
-/** Null when the call may go out, otherwise the refusal with the setting that asked for it. `cents`: the most it can cost. */
-async function heldBack(db: Rpc, u: string, cents = 1) {
-  const stopped = (stop?: Stop) => ({ reason: "limit", ...(stop && { message: stop.text, stop: placeOf(stop) }) });
-  if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" &&
-      !await (await import("./parts/accounts")).mayUseKey(db, u)) return stopped(keyStop("plan"));
+const stopped = (stop?: Stop) => ({ reason: "limit", ...(stop && { message: stop.text, stop: placeOf(stop) }) });
+async function planStop(db: Rpc, u: string) {
+  return process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" &&
+    !await (await import("./parts/accounts")).mayUseKey(db, u) ? stopped(keyStop("plan")) : null;
+}
+/** Null when the call may go out, otherwise the refusal with the setting that asked for it. */
+const heldBack = async (db: Rpc, u: string) => await planStop(db, u) ?? controlsStop(db, u, 1);
+/** `cents`: the most it can cost. They count from here on, so nothing may refuse the call after this. */
+async function controlsStop(db: Rpc, u: string, cents: number) {
   if (process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS !== "1") return null;
   const { authorize } = await import("./parts/controls");
   const charge: Rpc = (name, args) =>
@@ -124,19 +128,23 @@ async function heldBack(db: Rpc, u: string, cents = 1) {
 
 /** Audio is counted at three tokens for a letter, about the longest it can last. The provider returns no count. */
 const spokenUsd = (words: string) => roughUsd(Buffer.byteLength(words), words.length * 3);
+const spokenCents = (words: string) => Math.max(1, Math.ceil(spokenUsd(words) * 100));
 
 /** Sets the money of this text aside for the key before a word of it goes out. */
 async function readAloud(db: Rpc, u: string, endpoint: Endpoint, model: string, words: string, send?: Deps["fetch"]) {
   const usd = spokenUsd(words);
-  const held = await heldBack(db, u, Math.max(1, Math.ceil(usd * 100)));
-  if (held) return held;
+  const noPlan = await planStop(db, u);
+  if (noPlan) return noPlan;
   const ledger = rpcLedger(db);
   const { key, provider } = endpoint;
   if (!key) return { reason: "missing" };
   const room = await ledger.reserveOwn?.(u, "tempo", provider, model, undefined, { id: key.id, version: key.version, usd });
-  if (!room?.ok || !room.hold) {
-    const stop = keyStop(room?.why);
-    return { reason: "limit", ...(stop && { message: stop.text, stop: placeOf(stop) }) };
+  if (!room?.ok || !room.hold) return stopped(keyStop(room?.why));
+  // The key said yes first: one that is paused or at its limit uses up nothing in Controls.
+  const held = await controlsStop(db, u, spokenCents(words));
+  if (held) {
+    await ledger.release?.(room.hold, true).catch(() => {});
+    return held;
   }
   let refused = false;
   const out = await voiceAudio(endpoint, model, words, async (url, init) => {
@@ -226,7 +234,7 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       if (hosted && !(await import("../../parts/accounts/hosted")).metered(endpoint.provider, endpoint.apiKey))
         throw new ByokError("bad_input");
       if (hosted) return { model: choice.model, ...await readAloud(db, u, endpoint, choice.model, words, deps.fetch) };
-      const held = await heldBack(db, u);
+      const held = await controlsStop(db, u, spokenCents(words));
       return { model: choice.model, ...(held ?? await voiceAudio(endpoint, choice.model, words, deps.fetch)) };
     }
     if (a.op === "choose") {
