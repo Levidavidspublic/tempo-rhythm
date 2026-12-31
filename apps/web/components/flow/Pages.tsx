@@ -351,6 +351,7 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
   const { rows, client, uid, mock, readPlannedTasks } = useFlow();
   const noteId = note?._id;
   const [unavailable, hide] = useState<string>();
+  const drafts = useContext(Drafts);
   const [snapshot, update] = useState<{
     base: typeof rows;
     note?: Note;
@@ -390,7 +391,9 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
       }).catch(() => { /* Keep the local edit until the next check. */ });
     }
     window.addEventListener("online", checkMove);
-    const timer = noteId && !mock ? window.setInterval(checkMove, 30000) : undefined;
+    const timer = noteId && !mock ? window.setInterval(() => {
+      if ([...drafts?.pages.values() ?? []].some(draft => draft.pageId === noteId)) checkMove();
+    }, 4000) : undefined;
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
@@ -401,7 +404,7 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [rows, client, uid, mock, noteId, daily, readPlannedTasks]);
+  }, [rows, client, uid, mock, noteId, daily, readPlannedTasks, drafts]);
   const active = snapshot?.base === rows ? snapshot : undefined;
   return { note: active?.note ?? note, missing: !!noteId && unavailable === noteId, tasks: active?.tasks ?? rows.tasks, failed: active?.failed };
 }
@@ -471,6 +474,7 @@ export function draftTarget(scope: string, draft: { pageId?: string; fresh?: boo
   if (kind === "page" && validId(value)) return { id: value };
   if ((kind !== "daily" && kind !== "weekly") || !validDay(value) || draft.fresh) return;
   const id = draft.pageId ?? suffix;
+  if (id && !validId(id)) return;
   return id ? { id } : { period: scope };
 }
 
@@ -503,7 +507,7 @@ export function pageDrafts(drafts: SessionDrafts | null, uid: string) {
         check: () => checkDraft(uid, target),
         forget() {
           const saved = JSON.stringify(draft);
-          if (localStorage.getItem(key) === saved) localStorage.removeItem(key);
+          if (device && JSON.stringify(readPageDraft(null, scope, key)) === saved) localStorage.removeItem(key);
           if (JSON.stringify(drafts?.pages.get(scope)) === saved) {
             drafts?.pages.delete(scope);
             drafts?.flush();
@@ -918,13 +922,13 @@ function PeriodEditor({ period, date, note }: { period: "daily" | "weekly"; date
   )?.target : undefined);
   const status = useDraftStatus(uid, target);
   if (target && !status) return <output>Checking page…</output>;
-  if (status === "failed") return <p>Reconnect to check this page. Your draft is still on this device.</p>;
+  if (status === "failed" || (status && typeof status.ordinary !== "boolean")) return <p>Reconnect to check this page. Your draft is still on this device.</p>;
   if (status?.ordinary === false) return <PrivateNotice />;
   if (target?.id && target.id !== note?._id) return <MissingPage pageId={target.id} />;
   if (!mock && period === "daily" && !note) return (
     <Button onClick={() => run(() => callFlow("pages","open_daily",{ date }))}>Open daily page</Button>
   );
-  return <MarkdownEditor key={note?._id} note={note} date={date} period={period} />;
+  return <MarkdownEditor note={note} date={date} period={period} />;
 }
 
 function PeriodPage({ period }: { period: "daily" | "weekly" }) {
@@ -947,7 +951,7 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
         <Button onClick={() => set(shift(date, diff))}>Next</Button>
       </div>
       {needsDaily && <UnopenedDayTasks date={date} />}
-      <PeriodEditor key={date} note={note} date={date} period={period} />
+      <PeriodEditor key={date + ":" + note?._id} note={note} date={date} period={period} />
     </>
   );
 }
