@@ -169,7 +169,7 @@ export default function Tutor({ Help, useHelpGate }: HelpParts) {
     {!warning && <h2 tabIndex={-1} key={phase + title} ref={focusHeading}>{title}</h2>}
     <fieldset disabled={busy}>
       {phase === "choose" ? <>
-        {answer && <label>Unsent answer<input dir="auto" value={answer} maxLength={300}
+        {answer && <label>Unsent answer<input autoComplete="off" dir="auto" value={answer} maxLength={300}
           onChange={event => write(event.target.value)} /></label>}
         {!warning && recover}
         <label>Subject or source
@@ -242,7 +242,7 @@ export default function Tutor({ Help, useHelpGate }: HelpParts) {
         {help}
         <form onSubmit={event => { event.preventDefault(); if (!warning && !busy) submit(); }}>
           <label><bdi>{step.question}</bdi>
-            <input ref={field} dir="auto" name="goal" value={answer} maxLength={300} required
+            <input ref={field} autoComplete="off" dir="auto" name="goal" value={answer} maxLength={300} required
               onChange={event => write(event.target.value)} />
           </label>
           {!warning && <div className={styles.actions}>
