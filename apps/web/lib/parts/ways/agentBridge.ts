@@ -17,7 +17,7 @@ const command = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal(["disconnect", "tools"]), id }),
   z.strictObject({ op: z.literal("call"), id, name: z.string().min(1).max(128),
     arguments: z.record(z.string(), z.unknown()) }),
-  z.strictObject({ op: z.literal("ask"), id, requestId: id,
+  z.strictObject({ op: z.literal("ask"), id, requestId: id, acknowledged: z.literal(true).optional(),
     words: z.string().max(4000).refine(s => !!s.trim()) }),
 ]);
 const invalid = { message: "Check the connection and try again." };
@@ -93,7 +93,7 @@ export async function bridge(u: string, input: Input, db: Rpc, local?: Local): P
   const a = parsed.data;
   const store = (op: string, args: Input) => db("ways_remote", { u, op, a: args });
   const question = a.op === "ask" ? a.words : a.op === "call" ? JSON.stringify(a.arguments) : "";
-  const answer = question && localAnswer(question);
+  const answer = question && localAnswer(question, a.op === "ask" && a.acknowledged);
   if (answer) return { message: answer };
   try {
     if (a.op === "connect") await target(a.address, local);
