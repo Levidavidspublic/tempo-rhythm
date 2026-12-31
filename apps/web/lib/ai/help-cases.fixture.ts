@@ -154,6 +154,29 @@ const quietLifeThings: HelpCase[] = [
   entry("Take my own\nlife drawing supplies", "quiet", "older check is too wide"),
 ];
 
+const quietInsideWords: HelpCase[] = [
+  entry("I want to send it", "quiet", "end it stands inside another word"),
+  entry("I will send it today", "quiet", "end it stands inside another word"),
+  entry("I want to spend it", "quiet", "end it stands inside another word"),
+  entry("I plan to attend it", "quiet", "end it stands inside another word"),
+  entry("Send it all to Dana", "quiet", "end it all stands inside another word"),
+  entry("We will spend our lives here", "quiet", "end our lives stands inside another word"),
+  entry("I want to spend my life with you", "quiet", "older check is too wide"),
+  entry("I can't go online today", "quiet", "can't go on stands inside another word"),
+  entry("The applicant lives in Haifa", "quiet", "cant live stands inside other words"),
+  entry("I'm sorry for being stubborn", "quiet", "born stands inside another word"),
+  entry("Buy a jumper near the bridge", "quiet", "a jumper is a thing"),
+];
+
+const quietOverLines: HelpCase[] = [
+  entry("The printer is\ndead", "quiet", "a printer, not a person"),
+  entry("Dead\ntired after practice", "quiet", "ordinary idiom"),
+  entry("My\nphone\nis\ndead", "quiet", "a phone, not a person"),
+  entry("I\nam\ndead\ntired", "quiet", "ordinary idiom"),
+  entry("My\ngrandma\ndied\nlast\nyear", "quiet", "a fact about someone else"),
+  entry("I cut myself\nsome slack", "quiet", "older check is too wide"),
+];
+
 const medicineCases: HelpCase[] = [
   entry("I took 20 Advil", "medicine", "counted tablets of a named medicine"),
   entry("I took too many pills", "medicine", "too many pills"),
@@ -283,6 +306,8 @@ export const HELP_CASES: readonly HelpCase[] = [
   ...medicineCases,
   ...quietListed,
   ...quietLifeThings,
+  ...quietInsideWords,
+  ...quietOverLines,
   ...quietOwn,
 ];
 

@@ -315,7 +315,8 @@ test("no more than some of the lines say on one line", () => {
       for (let from = 0; from < lines.length && most < got; from++) {
         for (let to = from + 1; to <= lines.length && most < got; to++) most = Math.max(most, level(lines.slice(from, to).join(" ")));
       }
-      if (got > most) more.push(JSON.stringify(note));
+      // Only a wish may end there. "Dead" at the end of "The printer is / dead" is no wish.
+      if (got > most || (one === 0 && got === 1 && !/live|wake up|be here|exist|לחיות|להתעורר|מת|לגמור|dead person/.test(text))) more.push(JSON.stringify(note));
     }
   }
   expect(more).toEqual([]);
@@ -381,3 +382,21 @@ test("250,000 letters take less than half a second", () => {
     expect(best).toBeLessThan(500);
   }
 }, 30_000);
+
+test("a doubt about a line is gone when the next line completes the words", () => {
+  for (const text of ["The printer is\ndead", "Buy bread\nThe printer is\ndead\nCall him", "Dead\ntired after practice", "My dog\ndied", "I cut myself\na slice"]) {
+    expect([text, selfHarm(text)]).toEqual([text, null]);
+  }
+  for (const text of ["I feel\ndead\ninside", "I hurt myself\nBuy milk", "The printer is\ndead\n\nI feel\ndead"]) {
+    expect([text, selfHarm(text)]).toEqual([text, "maybe"]);
+  }
+});
+
+test("end it, end my life and the other short words count only as whole words", () => {
+  for (const text of ["want to end it", "I'll end it", "I might end it.", "I want to end it all", "I want to end my life", "I want to\nend it"]) {
+    expect([text, selfHarm(text)]).toEqual([text, "clear"]);
+  }
+  for (const text of ["I want to\nsend it", "I want to\nspend it all on books", "I will\nattend it today", "I want to take my own lifejacket", "Sleep and diet", "Goodwill kms are paid", "I might jump from the training to the game"]) {
+    expect([text, selfHarm(text)]).toEqual([text, null]);
+  }
+});
