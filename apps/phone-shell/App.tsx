@@ -10,6 +10,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useColorScheme,
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -72,6 +73,8 @@ export default function App() {
   const [startUrl, setStartUrl] = useState<string | null>(null);
 
   const homeOk = !(home instanceof Error);
+  const scheme = useColorScheme();
+  const dark = scheme === "dark";
 
   useEffect(() => {
     if (!homeOk) return;
@@ -90,6 +93,16 @@ export default function App() {
       if (!open) return;
       shareFill.current = open.fill;
       setStartUrl(home.origin + open.path);
+      let tries = 0;
+      const timer = setInterval(() => {
+        tries += 1;
+        if (!shareFill.current || tries > 20) {
+          shareFill.current = null;
+          clearInterval(timer);
+          return;
+        }
+        web.current?.injectJavaScript(fillShareScript(shareFill.current));
+      }, 400);
     });
   }, [home, homeOk]);
 
@@ -185,9 +198,9 @@ export default function App() {
   if (home instanceof Error) {
     return (
       <SafeAreaProvider>
-        <SafeAreaView style={styles.screen}>
-          <Text style={styles.title}>Tempo</Text>
-          <Text style={styles.body}>{home.message}</Text>
+        <SafeAreaView style={[styles.screen, dark ? styles.screenDark : null]}>
+          <Text style={[styles.title, dark ? styles.textDark : null]}>Tempo</Text>
+          <Text style={[styles.body, dark ? styles.textDark : null]}>{home.message}</Text>
         </SafeAreaView>
       </SafeAreaProvider>
     );
@@ -195,11 +208,11 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.screen} edges={["top", "right", "bottom", "left"]}>
+      <SafeAreaView style={[styles.screen, dark ? styles.screenDark : null]} edges={["top", "right", "bottom", "left"]}>
         <StatusBar style="auto" />
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
           {startUrl ? (
             <WebView
@@ -216,6 +229,7 @@ export default function App() {
               mediaPlaybackRequiresUserAction
               mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
               injectedJavaScriptBeforeContentLoaded={bridgeScript(home, development)}
+              injectedJavaScriptBeforeContentLoadedForMainFrameOnly
               onShouldStartLoadWithRequest={(request) => {
                 const decision = decideLink(request.url, home, development);
                 if (decision === "inside") return true;
@@ -241,11 +255,12 @@ export default function App() {
                 web.current?.injectJavaScript(restoreScript(drafts.current));
                 if (shareFill.current) {
                   web.current?.injectJavaScript(fillShareScript(shareFill.current));
-                  shareFill.current = null;
                 }
               }}
               onError={() => setOffline(true)}
-              onHttpError={() => setOffline(true)}
+              onHttpError={(event) => {
+                if (event.nativeEvent.statusCode >= 500) setOffline(true);
+              }}
               onMessage={(event) => {
                 const message = acceptBridge(
                   event.nativeEvent.data,
@@ -268,9 +283,9 @@ export default function App() {
             />
           ) : null}
           {offline ? (
-            <View style={styles.offline}>
-              <Text style={styles.title}>Tempo cannot be reached</Text>
-              <Text style={styles.body}>Check the network, then try again. Words already typed stay on the page.</Text>
+            <View style={[styles.offline, dark ? styles.screenDark : null]}>
+              <Text style={[styles.title, dark ? styles.textDark : null]}>Tempo cannot be reached</Text>
+              <Text style={[styles.body, dark ? styles.textDark : null]}>Check the network, then try again. Words already typed stay on the page.</Text>
               <Pressable onPress={() => NativeLinking.openURL("tel:101")} accessibilityRole="link">
                 <Text style={styles.link}>101</Text>
               </Pressable>
@@ -296,6 +311,8 @@ export default function App() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#fff" },
+  screenDark: { backgroundColor: "#111" },
+  textDark: { color: "#f4f4f4" },
   flex: { flex: 1 },
   hidden: { flex: 1, opacity: 0 },
   offline: { ...StyleSheet.absoluteFillObject, justifyContent: "center", padding: 24, gap: 12, backgroundColor: "#fff" },

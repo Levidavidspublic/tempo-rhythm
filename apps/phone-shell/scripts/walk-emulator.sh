@@ -6,6 +6,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 APP="$ROOT/apps/phone-shell"
 URL="${EXPO_PUBLIC_TEMPO_URL:-}"
+PKG="dev.tempoflow.phone"
+OUT="${TMPDIR:-/tmp}/tempo-phone-shell-walk"
+mkdir -p "$OUT"
 
 if [[ -z "$URL" ]]; then
   echo "Set EXPO_PUBLIC_TEMPO_URL to a local http address such as http://10.0.2.2:3000"
@@ -28,16 +31,57 @@ if ! adb devices | grep -q emulator; then
   exit 1
 fi
 
-echo "1 full screen: launch the debug build and confirm Tempo fills the screen, including safe areas."
-echo "2 sign-in: sign in with an invented local account, close the app, reopen, and confirm the session remains."
-echo "3 back: open a second Tempo screen, press Back, and confirm the app stays open. From the first screen, Back leaves."
-echo "4 offline: turn the network off, confirm the plain screen, tap 101 and 1201, then Try again. Typed words remain."
-echo "5 media: on a page that asks, choose a photo or file and allow the microphone only at that moment."
-echo "6 share: share text from another app and confirm /brain-dump is filled and still editable, with nothing saved."
-echo "7 notifications: with a waiting reminder, lock the phone and confirm a generic Tempo notice. Tap it to open the task."
-echo "8 links: an outside https link opens the browser. tel and mailto open their apps."
-echo "9 secrets: confirm the app never shows a password, token, or cookie value."
-echo "Hard gate: with the keyboard open on a small screen, help and medicine lines stay readable, and 101 and 1201 open the dialer."
+shot() {
+  adb exec-out screencap -p > "$OUT/$1.png"
+  echo "saved $OUT/$1.png"
+}
 
+echo "Building a debug install against $URL"
 cd "$APP"
-EXPO_PUBLIC_TEMPO_URL="$URL" bunx expo start --android
+EXPO_PUBLIC_TEMPO_URL="$URL" bun x expo run:android --no-bundler >/tmp/tempo-phone-shell-build.log 2>&1 || {
+  echo "Debug build failed. See /tmp/tempo-phone-shell-build.log"
+  exit 1
+}
+
+adb shell am force-stop "$PKG"
+adb shell am start -n "$PKG/.MainActivity"
+sleep 4
+shot 1-fullscreen
+echo "1 full screen: Tempo should fill the screen inside the safe areas. Screenshot 1-fullscreen.png"
+
+echo "2 sign-in: sign in with an invented local account, then:"
+echo "   adb shell am force-stop $PKG && adb shell am start -n $PKG/.MainActivity"
+echo "   The same person should still be signed in. The shell must not show a cookie or token."
+
+adb shell input keyevent 4
+sleep 1
+shot 3-back
+echo "3 back: from a later Tempo screen, Back stays in the app. From the first screen, Back leaves. Screenshot 3-back.png"
+
+adb shell svc wifi disable || true
+adb shell svc data disable || true
+sleep 2
+shot 4-offline
+echo "4 offline: the plain screen should show 101 and 1201. Tap them, then Try again."
+echo "   Words typed before the drop must still be on the page."
+adb shell svc wifi enable || true
+adb shell svc data enable || true
+
+echo "5 media: on a page that asks, choose a photo or file. Allow camera, photos, or microphone only then."
+
+adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "Walk share text" -n "$PKG/.MainActivity"
+sleep 3
+shot 6-share
+echo "6 share: /brain-dump should show the shared text, still editable, and nothing saved. Screenshot 6-share.png"
+
+echo "7 notifications: with a waiting reminder, lock the emulator and confirm the notice says Tempo / Time to check in."
+echo "   Tap it and confirm the matching task opens. After sign-out, scheduled Tempo notices are gone."
+
+adb shell am start -a android.intent.action.VIEW -d "https://example.com" -n "$PKG/.MainActivity" || true
+sleep 1
+shot 8-links
+echo "8 links: an outside https address opens the browser. tel:101 and mailto open their apps."
+
+echo "9 secrets: the app and these screenshots must not show a password, token, or cookie value."
+echo "Hard gate: open the keyboard on a small screen. Help and medicine lines stay whole and tappable, and 101 and 1201 open the dialer."
+echo "Screenshots are in $OUT"

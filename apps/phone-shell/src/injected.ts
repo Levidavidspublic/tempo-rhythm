@@ -45,8 +45,6 @@ export function bridgeScript(home: Home, development: boolean): string {
     document.addEventListener("focusin", keepVisible, true);
     window.visualViewport && window.visualViewport.addEventListener("resize", keepVisible);
     window.addEventListener("popstate", historyState);
-    const path = location.pathname;
-    if (path === "/sign-in") send({ type: "signed-out" });
     const pull = async () => {
       try {
         const headers = { "content-type": "application/json", "x-tempo-session": "1" };
@@ -89,6 +87,7 @@ export function bridgeScript(home: Home, development: boolean): string {
         if (!area || location.pathname !== "/brain-dump") return false;
         const proto = HTMLTextAreaElement.prototype;
         const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        if (area.value.includes(text)) return true;
         const next = area.value ? area.value + "\\n" + text : text;
         setter ? setter.call(area, next) : (area.value = next);
         area.dispatchEvent(new Event("input", { bubbles: true }));

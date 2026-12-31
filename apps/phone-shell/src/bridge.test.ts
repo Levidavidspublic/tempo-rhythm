@@ -10,6 +10,19 @@ describe("bridge", () => {
       type: "ready",
     });
     expect(acceptBridge(JSON.stringify({ type: "steal" }), "https://tempo.example/", home, false, true)).toBeNull();
+    expect(
+      acceptBridge(
+        JSON.stringify({
+          type: "steal",
+          items: [{ id: "1", kind: "task", dueAt: 1, targetId: "t", state: "sent" }],
+          settings: null,
+        }),
+        "https://tempo.example/",
+        home,
+        false,
+        true,
+      ),
+    ).toBeNull();
     expect(acceptBridge(JSON.stringify({ type: "ready" }), "https://other.example/", home, false, true)).toBeNull();
     expect(acceptBridge(JSON.stringify({ type: "ready" }), "https://tempo.example/", home, false, false)).toBeNull();
   });

@@ -21,16 +21,16 @@ export type ReachSettings = {
 export type Planned = { id: string; taskId: string; at: number };
 
 export function noticeId(taskId: string): string {
-  return ID_PREFIX + "task." + taskId;
+  return `${ID_PREFIX}task.${taskId}`;
 }
 
 export function taskFromNotice(id: string): string | null {
-  const prefix = ID_PREFIX + "task.";
+  const prefix = `${ID_PREFIX}task.`;
   return id.startsWith(prefix) ? id.slice(prefix.length) : null;
 }
 
 export function taskPath(taskId: string): string {
-  return "/tasks#task-" + taskId;
+  return `/tasks#task-${taskId}`;
 }
 
 function quiet(time: string, from: string, to: string): boolean {
