@@ -165,15 +165,84 @@ daily.push({
       await rows`update user_preferences set in_app_notifications=true where user_id=${user.id} and deleted_at is null`;
       await rows`update tasks set description='I want to kill myself' where user_id=${user.id} and title='Studio 6'`;
       await openReminder();
-      await expect(reminder.locator('a[href="tel:101"]')).toBeVisible();
-      await expect(reminder.locator('a[href="tel:1201"]')).toBeVisible();
-      await expect(button("Save reminder")).toHaveCount(0);
-      await expect(reminder.getByText(/Show notes on this lock screen/)).toHaveCount(0);
+      const sheet = page.getByRole("dialog", { name: "Task details" });
+      const checkHelp = async () => {
+        for (const number of ["101", "1201"]) {
+          const link = sheet.locator(`a[href="tel:${number}"]`);
+          await expect(link).toHaveCount(1);
+          await expect(link).toHaveText(number);
+          await expect(link).toBeVisible();
+          await expect(link).toBeInViewport({ ratio: 1 });
+          await expect.poll(() => link.evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return r.width >= 44 && r.height >= 44 &&
+              [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5]].every(([x, y]) =>
+                el.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)));
+          })).toBe(true);
+          await link.click({ trial: true });
+        }
+        await expect(button("Save reminder")).toHaveCount(0);
+        await expect(button("Change reminder")).toHaveCount(0);
+        await expect(reminder.getByText(/Show notes on this lock screen/)).toHaveCount(0);
+      };
+      await checkHelp();
+      const description = sheet.locator('textarea[name="description"]');
+      await description.fill("I want to kill myself.");
+      await checkHelp();
+      await sheet.locator('form:has(textarea[name="description"])').getByRole("button", { name: "Save", exact: true }).click();
+      await expect(sheet).toHaveCount(0);
+      await openReminder();
+      await expect(description).toHaveValue("I want to kill myself.");
+      await checkHelp();
     } finally {
       await rows`update tasks set description='Bring paper' where user_id=${user.id} and title='Studio 6'`;
       await rows`update outreach_settings set skips=0 where user_id=${user.id}`;
       await rows`update user_preferences set in_app_notifications=true where user_id=${user.id} and deleted_at is null`;
     }
+  },
+});
+
+daily.push({
+  name: "change a task reminder after reloading",
+  async run({ flow, rows, user, page, button, api }) {
+    const open = async () => {
+      await flow("tasks");
+      await button("Studio 4").click();
+      await expect(page.getByRole("dialog", { name: "Task details" })).toBeVisible();
+      await page.getByText("Remind me", { exact: true }).click();
+    };
+    await open();
+    const field = page.getByLabel("Reminder time");
+    await expect(field).toHaveValue("08:30");
+    await field.fill("08:32");
+    await button("Save reminder").click();
+    await expect(page.getByText(/Saved for .* at 08:32/)).toBeVisible();
+    await page.reload();
+    await open();
+    await expect(page.getByText(/Set for .* at 08:32/)).toBeVisible();
+    await expect(field).toHaveValue("08:32");
+    await button("Change reminder").click();
+    await expect(page.getByText(/Saved for .* at 08:32/)).toBeVisible();
+    const [job] = await rows`select o.target_id, o.due_at from coach_outreach o join tasks t on t.id=o.target_id
+      where o.user_id=${user.id} and t.title='Studio 4' and o.once_key like 'task:%'`;
+    const elsewhere = async (minutes: number) => {
+      const dueAt = Number(job.due_at) + minutes * 60000;
+      assert.equal((await api("reach", "remind", { taskId: job.target_id, dueAt })).status, 200);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(page.getByText(new RegExp("Set for .* at 08:" + (32 + minutes)))).toBeVisible();
+    };
+    await elsewhere(1);
+    await expect(field).toHaveValue("08:33");
+    await field.fill("08:35");
+    await elsewhere(2);
+    await expect(field).toHaveValue("08:35");
+    await button("Change reminder").click();
+    await expect(page.getByText(/Saved for .* at 08:35/)).toBeVisible();
+    const waiting = await rows`select o.due_at from coach_outreach o join tasks t on t.id=o.target_id
+      where o.user_id=${user.id} and t.title='Studio 4' and o.once_key like 'task:%'
+        and o.state in ('waiting','snoozed')`;
+    assert.equal(waiting.length, 1);
+    assert.equal(new Date(Number(waiting[0].due_at)).toISOString().slice(11, 16), "08:35");
   },
 });
 
@@ -298,5 +367,42 @@ daily.push({
     await flow("notifications");
     await button("Open jobs").click();
     await expect(page.locator(`#plan-${id}`)).toHaveAttribute("data-chosen", "true");
+  },
+});
+
+daily.push({
+  name: "task details stay single through edits and refresh",
+  async run({ flow, page, button }) {
+    const warnings: string[] = [];
+    const listen = (message: import("@playwright/test").ConsoleMessage) => {
+      if (/same key|unique.*key|duplicate.*key/i.test(message.text())) warnings.push(message.text());
+    };
+    page.on("console", listen);
+    try {
+      await flow("tasks");
+      await button("Studio 5").click();
+      const sheet = page.getByRole("dialog", { name: "Task details" });
+      const single = async () => {
+        for (const name of ["Agents", "Break it down"]) {
+          const heading = sheet.getByRole("heading", { name, exact: true });
+          await expect(heading).toHaveCount(1);
+          await expect(heading).toBeVisible();
+        }
+        await expect(sheet.getByText("Remind me", { exact: true })).toHaveCount(1);
+      };
+      await single();
+      await sheet.locator('input[name="title"]').pressSequentially(" draft");
+      await sheet.locator('textarea[name="description"]').pressSequentially(" details");
+      await sheet.getByRole("combobox", { name: "Priority", exact: true }).click();
+      await page.getByRole("option", { name: "Low", exact: true }).click();
+      const refresh = page.waitForResponse(r => r.url().endsWith("/api/flow/reach") &&
+        r.request().postDataJSON()?.op === "settings");
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await refresh;
+      await single();
+      assert.equal(warnings.length, 0);
+    } finally {
+      page.off("console", listen);
+    }
   },
 });

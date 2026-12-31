@@ -112,7 +112,7 @@ export function Tasks() {
               </section>
             );
           })}
-          {task && <TaskSheet task={task} close={() => setSelected("")} />}
+          {task && <TaskSheet key={task._id} task={task} close={() => setSelected("")} />}
         </>
       ) : screen === "checklists" ? (
         active.length ? (
@@ -475,7 +475,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
       <CallPage task={task} />
       <MailDraft task={task} />
       <Button className="link" onClick={() => run(() => remove("tasks", task._id), close)}>Drop task</Button>
-      {!mock && <Agents key={task._id} task={task._id} />}
+      {!mock && <Agents task={task._id} />}
       <Form
         after={() => { text.clear(); close(); }}
         submit={(d) => {
@@ -559,7 +559,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           />
         </div>
       </Form>
-      {!mock && <BreakDown key={task._id} task={task} />}
+      {!mock && <BreakDown task={task} />}
     </Sheet>
   );
 }
