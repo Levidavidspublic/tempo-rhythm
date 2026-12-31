@@ -440,7 +440,7 @@ for (const width of [390, 1280]) test("Private offers the device draft at " + wi
         title: "Lakes", body: "Weekly ending", inline: "One more line", base: { title: "Lakes", body: "Blue water" },
       }));
     });
-    await a.goto(server.url + "week/2026-01-05");
+    await a.goto(server.url + "week/2026-W02");
     await a.getByText(/This page is now in Private/).waitFor();
     expect(await a.locator("textarea").count()).toBe(0);
     await open(a);
