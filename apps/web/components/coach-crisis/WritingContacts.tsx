@@ -98,7 +98,7 @@ function seen(root: ParentNode, selector: string, view: Box, skip: Element) {
     return box;
   };
   const boxes: Box[] = [];
-  for (const el of root.querySelectorAll(selector)) {
+  for (const el of Array.from(root.querySelectorAll(selector))) {
     if (skip.contains(el)) continue;
     const box = cut(el.getBoundingClientRect(), view);
     if (box.right - box.left < 2 || box.bottom - box.top < 2) continue;

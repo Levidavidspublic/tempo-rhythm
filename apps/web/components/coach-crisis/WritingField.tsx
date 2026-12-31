@@ -67,11 +67,11 @@ export function useWriting<T extends HTMLElement>(ref?: Ref<T>) {
   }, [ref]);
 }
 
-export function WritingInput({ ref, ...props }: ComponentProps<"input">) {
+export function WritingInput({ ref, ...props }: Omit<ComponentProps<"input">, "key">) {
   return <input {...props} ref={useWriting(ref)} />;
 }
 
-export function WritingArea({ ref, ...props }: ComponentProps<"textarea">) {
+export function WritingArea({ ref, ...props }: Omit<ComponentProps<"textarea">, "key">) {
   return <textarea {...props} ref={useWriting(ref)} />;
 }
 
