@@ -231,7 +231,7 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
   // Keep the previous framework-path passthrough for the app and legacy coming-soon surface.
   if (pathname.startsWith("/_next")) return NextResponse.next();
   if (surface === "coming-soon") {
-    return publicSurfaceResponse(request, decideComingSoon(pathname));
+    return publicSurfaceResponse(request, decideComingSoon(pathname, request.method));
   }
   const previewEnv = {
     vercelEnv: process.env.VERCEL_ENV,
