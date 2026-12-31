@@ -3,6 +3,7 @@ import { createPortal, flushSync } from "react-dom";
 import { type CSSProperties, Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button as LinkButton } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ChooseTime } from "@/lib/calendar/overlap";
 import { reason } from "@/lib/insforge/flow/contract";
 import { type calendar, minutes } from "@/lib/insforge/flow/dates";
 import { words } from "@/lib/time/words";
@@ -406,7 +407,7 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
   const send = (start: number) =>
     move(item, start).catch((error) => {
       lift(undefined);
-      report(why(error));
+      if (!(error instanceof ChooseTime)) report(why(error));
       throw error;
     });
   async function sendTyped(time: string) {
@@ -414,7 +415,7 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
     try {
       await move(item, typed(time));
     } catch (error) {
-      explain(why(error));
+      if (!(error instanceof ChooseTime)) explain(why(error));
       throw error;
     }
   }

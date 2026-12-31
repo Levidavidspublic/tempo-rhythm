@@ -18,10 +18,14 @@ export function LandingPage() {
         </div>
         <PrintScene />
       </section>
-      <section className="print-wrap print-row">
-        <h2>Where do I start?</h2>
-        <div><p>Say you need to send an invoice. Add it in Tasks. When you open Today, the first step might be as small as opening your last invoice.</p>
+      <section id="features" className="print-wrap print-row">
+        <div><h2>Where do I start?</h2>
+        <p>Say you need to send an invoice. Add it in Tasks. When you open Today, the first step might be as small as opening your last invoice.</p>
         <Link href="/features">See Today and Tasks in action →</Link></div>
+        <figure>
+          <img loading="lazy" decoding="async" src="/tempo-today.webp" width={1160} height={820} alt="Today shows an invoice task, a first step and a Start button." />
+          <figcaption>Today with example tasks</figcaption>
+        </figure>
       </section>
       <section id="pricing" className="print-wrap print-row">
         <h2>Free during the beta.</h2>

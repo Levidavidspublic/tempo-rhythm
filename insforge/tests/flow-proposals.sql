@@ -130,6 +130,10 @@ begin
   perform pg_temp.ok(exists(select from public.calendar_events where id=(r->>'savedId')::uuid and start_date='2027-01-02'), 'event');
   k := pg_temp.one('block', '{"title":"Write","localDate":"2027-01-02","startMinute":540,"durationMinutes":25,"startsAtMs":1798880400000,"endsAtMs":1798881900000}');
   r := pg_temp.p('a','accept',jsonb_build_object('id',k));
+  perform pg_temp.ok(r#>>'{overlap,hits,0,title}'='Trip' and r#>>'{overlap,hits,0,minutes}'='25', 'all-day overlap');
+  perform public.flow_today(current_setting('test.a')::uuid,'check_time',
+    (r->'overlap') || jsonb_build_object('keep',r#>'{overlap,hits}'));
+  r := pg_temp.p('a','accept',jsonb_build_object('id',k));
   perform pg_temp.ok(exists(select from public.time_blocks where id=(r->>'savedId')::uuid and source='coach' and status='planned' and kind='focus'), 'block');
   k := pg_temp.one('page', '{"title":"Plan","body":"One","pageType":"daily","date":"2027-01-02"}');
   r := pg_temp.p('a','accept',jsonb_build_object('id',k));

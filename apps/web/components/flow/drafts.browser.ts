@@ -48,7 +48,8 @@ test("returning to capture or a note preserves edits until a confirmed save", as
     await open("/brain-dump", "dump");
     expect(await text.inputValue()).toBe("One thought");
     await page.getByRole("button", { name: "Review tasks", exact: true }).click();
-    const proposal = page.locator(".proposal input").first();
+    const proposal = page.locator(".coach-task-review li").first().locator("textarea");
+    expect(await proposal.inputValue()).toBe("One thought");
     await proposal.fill("Edit after review");
     await open("/command", "command");
     await open("/brain-dump", "dump");
@@ -66,6 +67,15 @@ test("returning to capture or a note preserves edits until a confirmed save", as
     await page.keyboard.press("Control+Home");
     await page.keyboard.press("Shift+End");
     await page.keyboard.type("Keep these words");
+    await page.keyboard.press("F8");
+    expect(await page.getByRole("dialog", { name: "Page covered" }).count()).toBe(1);
+    await page.getByRole("button", { name: "Show page" }).click();
+    expect(await source.evaluate(node => node === document.activeElement)).toBe(true);
+    await page.keyboard.type("!");
+    expect((await source.inputValue()).split("```json tempo")[0]).toBe("Keep these words!\n");
+    await page.keyboard.press("Backspace");
+    await page.getByRole("button", { name: "Cover page" }).click();
+    await page.getByRole("button", { name: "Show page" }).click();
     const beforeTask = async () => (await source.inputValue()).split("```json tempo")[0];
     expect(await beforeTask()).toBe("Keep these words\n");
     await open("/command", "command");
