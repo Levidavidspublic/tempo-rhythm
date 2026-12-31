@@ -334,6 +334,9 @@ function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, K
     try {
       const reads = new Set(valid ? routes[screen].read : []);
       if (personal) reads.add("coach_settings");
+      // An open help pause must keep stamps and setup questions off Today.
+      if (screen === "today" && (process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1" ||
+          process.env.NEXT_PUBLIC_TEMPO_PART_START === "1")) reads.add("coach_settings");
       const check = pending.current;
       if (check) reads.add(check.resource);
       await Promise.all(
@@ -741,7 +744,9 @@ function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, K
               {data || full ? (
                 <Context.Provider value={view}>
                   <Drafts.Provider value={drafts}>
-                    {process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && valid && !needsIntro && <WelcomeDoor busy={busy} today={screen === "today"} />}
+                    {process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && valid && !needsIntro &&
+                      (screen !== "today" || process.env.NEXT_PUBLIC_TEMPO_PART_START !== "1" ||
+                        new URLSearchParams(location.search).get("tour") === "1") && <WelcomeDoor busy={busy} today={screen === "today"} />}
                     {/* More and Find also portal here. A pending page read only locks Coach. */}
                     <fieldset key={path} disabled={(busy && !personal) || !!reloadNeeded} aria-busy={!data || busy}>
                       {hasSettingsParts && valid && screen === "settings" && <WorkspaceSettings local={local} />}

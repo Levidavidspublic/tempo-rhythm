@@ -2,6 +2,7 @@
 
 import { useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Drafts } from "../../flow/Pages";
+import { useDay } from "../../flow/Plan";
 import { Button, useFlow } from "../../flow/ui";
 import {
   type Book,
@@ -18,7 +19,6 @@ import {
   award,
   elapsed,
   quests,
-  reconcile,
   trail,
   type Life,
 } from "../../../lib/parts/play/trail";
@@ -32,6 +32,7 @@ import {
   type AudioChoice,
 } from "../../../lib/parts/play/device";
 import { Album, Word, wordKey } from "./Album";
+import { earned } from "./Events";
 import { Choices } from "./Settings";
 import { Mark, Print, stopName } from "./Print";
 import "./play.css";
@@ -49,6 +50,9 @@ export default function Play({ audio = silent }: { audio?: AudioChoice }) {
 function BookPage({ audio, retry }: { audio: AudioChoice; retry: () => void }) {
   const { rows, day, cal, run, tick, go, mock, failure, reload, uid, device } = useFlow();
   const drafts = useContext(Drafts);
+  const { state, isSmall } = useDay(day);
+  // The same rule as on Today. Until the day has answered, nothing is collected or celebrated.
+  const hard = state?.plan.date !== day || isSmall || (state.plan.mood ?? 3) <= 2;
   const [snap, set] = useState<Snapshot>();
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
@@ -109,7 +113,7 @@ function BookPage({ audio, retry }: { audio: AudioChoice; retry: () => void }) {
       const result = await request(cmd, uid);
       const b = result.data;
       const last = active(b).at(-1);
-      const added = snap && active(b).length > active(snap.data).length;
+      const added = !hard && !hidden() && b.rest !== day && snap && active(b).length > active(snap.data).length;
       hint(uid, b.settings.on && b.settings.today);
       set(result);
       fail("");
@@ -136,10 +140,10 @@ function BookPage({ audio, retry }: { audio: AudioChoice; retry: () => void }) {
 
   const sync = useEffectEvent(save);
   useEffect(() => {
-    if (!snap || busy || error || failure || quiet || hidden() || editing) return;
+    if (!snap || busy || error || failure || quiet || hard || hidden() || editing) return;
     const b = snap.data;
     if (trail(b, day).away) return;
-    let next = reconcile(b, life);
+    let next = earned(b, life);
     if (b.lastVisit !== day) {
       const weekly = b.settings.remind && elapsed(day, b.lastMessage ?? b.started) >= 7;
       note(
@@ -152,7 +156,7 @@ function BookPage({ audio, retry }: { audio: AudioChoice; retry: () => void }) {
       next = { ...next, lastVisit: day, lastMessage: weekly ? day : b.lastMessage };
     }
     if (next !== b) sync(next);
-  }, [snap, life, day, quiet, busy, error, failure, editing]);
+  }, [snap, life, day, quiet, hard, busy, error, failure, editing]);
 
   if (mock || error === "access") return <p role="alert">This page needs an approved account.</p>;
   if (editing && snap)
@@ -193,7 +197,7 @@ function BookPage({ audio, retry }: { audio: AudioChoice; retry: () => void }) {
   const { all, today, stop, away, position, review } = trail(b, day);
   const leave = () => go("today");
 
-  if (quiet || b.quiet === day) return <Button onClick={leave}>Back to Today</Button>;
+  if (quiet || hard || b.quiet === day) return <Button onClick={leave}>Back to Today</Button>;
   const toggle = () =>
     save(
       {
@@ -257,9 +261,7 @@ function BookPage({ audio, retry }: { audio: AudioChoice; retry: () => void }) {
         {!stop && s.count.includes("rest") && (
           <Button
             onClick={() =>
-              save(award({ ...b, rest: day }, { id: "rest:" + day, kind: "rest", day }), () =>
-                remember(b)
-              )
+              save({ ...b, rest: day }, () => remember(b))
             }
           >
             Rest today
