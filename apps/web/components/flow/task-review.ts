@@ -8,6 +8,7 @@ export type ReviewRow = {
   day: string;
   minutes: string;
   time?: string;
+  dayChosen?: boolean;
   decision: "keep" | "drop";
   earlier?: true;
 };
@@ -106,7 +107,8 @@ export function readRows(raw?: string): ReviewRow[] {
     const rows = JSON.parse(raw);
     if (Array.isArray(rows) && rows.every(r => typeof r?.id === "string" && validId(r.id) &&
       typeof r.title === "string" && typeof r.sourceLine === "string" &&
-      typeof r.day === "string" && typeof r.minutes === "string" &&
+      typeof r.day === "string" && (r.time === undefined || r.time === "" || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(r.time)) &&
+      (r.dayChosen === undefined || typeof r.dayChosen === "boolean") && typeof r.minutes === "string" &&
       (r.decision === "drop" || r.decision === "keep"))) return rows;
   } catch {
     // The original text is stored separately in the tab.

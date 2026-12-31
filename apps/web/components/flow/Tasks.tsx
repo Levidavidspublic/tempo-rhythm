@@ -476,7 +476,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
           {multiline ? "Review tasks" : id && draft ? "Queue task" : "Add task"}
         </Button>
       )}
-      {saved && !id && !draft && <output>Task · <span>Saved</span></output>}
+      {!taskSaved && saved && !id && !draft && <output>Task · <span>Saved</span></output>}
       {waiting && <output>Waiting to save: {waiting.split("\n").join(", ")}</output>}
       {id && !busy && (
         <div className="line">

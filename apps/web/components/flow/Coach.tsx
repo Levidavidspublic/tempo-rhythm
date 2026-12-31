@@ -8,6 +8,7 @@ import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
+import { shift } from "@/lib/insforge/flow/dates";
 import { taskDeadline } from "@/lib/ai/keep-task";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
 import type { Fact } from "@/lib/ai/coach-memory";
@@ -419,7 +420,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const [keepWords, setKeepWords] = useState(false);
   const savedUndated = useRef(new Set<string>());
   const uncertain = proposal === "tasks" ? tasks.filter(row =>
-    row.decision === "keep" && taskDeadline(row.title, day, cal).question) : [];
+    row.decision === "keep" && !row.dayChosen && taskDeadline(row.title, day, cal).question) : [];
   const question = !keepWords && uncertain.length ? taskDeadline(uncertain[0].title, day, cal).question : "";
   const undated = new Set(uncertain.map(row => row.id));
   const issue = rowHelp.blocked ? "Check the task text before saving." :
@@ -440,13 +441,17 @@ function Conversation({ storageKey }: { storageKey: string }) {
     } else drafts.pages.delete(storageKey);
     persist(storageKey, value);
   }
+  function withDeadline(row: ReviewRow) {
+    const parsed = taskDeadline(row.title, day, cal);
+    return parsed.question ? row : { ...row, title: parsed.title, day: parsed.day, time: parsed.time };
+  }
   function planTasks(single: boolean) {
     if (picked) {
       // A checklist item can itself contain a line break or a numbered title.
       if (plans.lines.every(row => row.earlier)) remember(text, {
         cleared: false, single: false, one: [], lines: [...picked.map((title): ReviewRow => ({
           id: uuid(), sourceLine: title, title, day, minutes: "", decision: "keep",
-        })), ...plans.lines],
+        })).map(withDeadline), ...plans.lines],
       }, picked);
       return;
     }
@@ -454,17 +459,9 @@ function Conversation({ storageKey }: { storageKey: string }) {
       ? replan(text, day, plans.one, true, plans.lines)
       : replan(text, day, plans.lines, false, plans.one);
     const previous = new Set(tasks.map(row => row.id));
-    for (const row of rows) {
-      if (row.earlier || previous.has(row.id)) continue;
-      const parsed = taskDeadline(row.title, day, cal);
-      if (!parsed.question) {
-        row.title = parsed.title;
-        row.day = parsed.day;
-        row.time = parsed.time;
-      }
-    }
+    const scheduled = rows.map(row => row.earlier || previous.has(row.id) ? row : withDeadline(row));
     // Keep only one editable copy, including when reopening older two-list drafts.
-    remember(text, { cleared: false, single, lines: single ? [] : rows, one: single ? rows : [] });
+    remember(text, { cleared: false, single, lines: single ? [] : scheduled, one: single ? scheduled : [] });
   }
   function changeTasks(next: ReviewRow[]) {
     remember(text, { ...plans, [oneTask ? "one" : "lines"]: next }, picked);
@@ -551,7 +548,11 @@ function Conversation({ storageKey }: { storageKey: string }) {
                     </fieldset>
                   )}
                   {tasks.some(row => row.earlier) && <small>Earlier edits are below the current tasks.</small>}
-                  <TaskReview help={rowHelp} rows={tasks} change={changeTasks} />
+                  <TaskReview help={rowHelp} rows={tasks} change={changeTasks} schedule={row =>
+                    undated.has(row.id) ? keepWords ? "No date" : "Check date" :
+                      (row.day === day ? "Today" : row.day === shift(day, 1) ? "Tomorrow" : "Due") +
+                      " · " + row.day + (row.time ? " at " + row.time : "")
+                  } />
                   {question && (
                     <>
                       <output>{question} Edit the words below or keep unclear lines without a date.</output>
