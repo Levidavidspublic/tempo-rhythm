@@ -35,7 +35,10 @@ window.start=async (scenario)=>{
  },"UTC");
  const taskId=crypto.randomUUID(); if(scenario==="tasks")await client.create(account.user.id,"tasks",{id:taskId,title:"Water fern",description:"By the window",priority:"medium",status:"todo"});
  const today=async()=>scenario==="cached"&&window.cachedTasks?window.cachedTasks:scenario==="tasks"||scenario==="cached"?[{id:taskId,title:"Water fern",done:false}]:[];
- const session=createSession({resume:async()=>true,today,flow});
+ const session=createSession({resume:async()=>true,today,flow,
+  tick:async id=>{window.cachedTasks=window.cachedTasks.filter(row=>row.id!==id)}
+ });
+ window.syncTasks=()=>session.refresh();
  await session.resume();
  function Screen(){
   const state=useSyncExternalStore(session.subscribe,session.state);
@@ -61,6 +64,44 @@ async function bundle(browser: boolean) {
 						loader: "tsx",
 						contents: process.argv[3] === "opening" ? openingFixture : fixture,
 					}));
+					// Keep Chromium layout, but route Day through its native scroll logic.
+					if (
+						process.argv[3]?.startsWith("offline-") &&
+						["android", "ios"].includes(process.argv[2])
+					) {
+						build.onResolve({ filter: /^react-native$/ }, ({ importer }) =>
+							importer.endsWith("/phoneapp/Day.tsx")
+								? { path: "day", namespace: "native-day" }
+								: undefined,
+						);
+						build.onLoad({ filter: /.*/, namespace: "native-day" }, () => ({
+							loader: "js",
+							contents: `
+ import {Platform as host,ScrollView as WebScrollView} from "react-native";
+ import {createElement,useLayoutEffect} from "react";
+ export {Text,View} from "react-native";
+ export const AppState={currentState:"active",addEventListener(_,fn){
+  window.lifecycle=state=>{AppState.currentState=state;fn(state)};
+  return {remove(){delete window.lifecycle}};
+ }};
+ // Deliver scroll positions only while Day is subscribed. RN Web otherwise
+ // replays a delayed scroll-end callback even after leaving Today.
+ export function ScrollView({ref,onScroll,...props}){
+ useLayoutEffect(()=>{
+ const node=ref.current;
+ if(!onScroll)return;
+ const move=()=>onScroll({nativeEvent:{contentOffset:{y:node.scrollTop}}});
+ node.addEventListener("scroll",move);
+ return ()=>node.removeEventListener("scroll",move);
+ },[ref,onScroll]);
+ return createElement(WebScrollView,{...props,ref});
+ }
+ export const Platform={...host,OS:${JSON.stringify(process.argv[2])}};
+ export const AccessibilityInfo={announceForAccessibility:words=>{window.announced=words}};
+ window.dayPlatform=Platform.OS;
+ `,
+						}));
+					}
 					if (process.argv[3] === "opening") {
 						build.onResolve({ filter: /^react-native$/ }, ({ importer }) =>
 							importer.endsWith("/HelpScroll.tsx")

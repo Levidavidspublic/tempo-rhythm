@@ -13,7 +13,6 @@ import { air, HelpScroll } from "../../HelpScroll";
 import { safetyFor } from "../../Safety";
 import {
 	AccessibilityInfo,
-	type LayoutChangeEvent,
 	Platform,
 	AppState,
 	ScrollView,
@@ -149,7 +148,8 @@ export function Day({
 	const [step, setStep] = useState(0);
 	const [undo, setUndo] = useState<{ page: Page; run: Undo }>();
 	const [unavailable, setUnavailable] = useState<{ id: string; tap: number }>();
-	const list = useRef({ top: 0, height: 0 });
+	const reason = useRef<Text>(null);
+	const measurement = useRef(0);
 	const [message, setMessage] = useState("");
 	const [error, setError] = useState("");
 	const lock = useRef(false);
@@ -167,31 +167,45 @@ export function Day({
 	const [editing, setEditing] = useState(false);
 	const room = useRoom(safeTop);
 	const [moreHelp, indicate] = useState("");
-	function revealReason({ nativeEvent }: LayoutChangeEvent) {
-		// Web can anchor a list between the tap and layout, before the next scroll event.
-		if (
-			Platform.OS === "web" &&
-			"target" in nativeEvent &&
-			nativeEvent.target instanceof HTMLElement
-		) {
-			nativeEvent.target.scrollIntoView({ block: "nearest" });
+	// A scroll event can be lost while Today is away or the list is resized.
+	// Compare the live screen rectangles, then scroll in content coordinates.
+	const revealReason = useCallback(() => {
+		const label = reason.current;
+		const list = scroll.current;
+		if (!label || !list) return;
+		if (Platform.OS === "web") {
+			(label as unknown as HTMLElement).scrollIntoView({ block: "nearest" });
 			return;
 		}
-		const { layout } = nativeEvent;
-		const { top, height } = list.current;
-		const bottom = layout.y + layout.height + 8;
-		// Removing the previous row's reason can pull this one above the viewport.
-		if (layout.y < top)
-			scroll.current?.scrollTo({
-				y: Math.max(0, layout.y - height / 2),
-				animated: false,
+		const request = ++measurement.current;
+		const current = () =>
+			request === measurement.current &&
+			label === reason.current &&
+			list === scroll.current;
+		list.getNativeScrollRef()?.measureInWindow((_, top, _width, height) => {
+			if (!current() || !height) return;
+			label.measureInWindow((_x, y, _w, size) => {
+				if (!current() || !size) return;
+				const above = y < top;
+				if (!above && y + size + 8 <= top + height) return;
+				// SDK 54 exposes the content view on ScrollView in addition to the viewport.
+				const content = (
+					list as ScrollView & { getInnerViewRef(): View | null }
+				).getInnerViewRef();
+				if (!content) return;
+				label.measureLayout(content, (_left, offset) => {
+					if (!current()) return;
+					list.scrollTo({
+						y: Math.max(
+							0,
+							above ? offset - height / 2 : offset + size + 8 - height,
+						),
+						animated: false,
+					});
+				});
 			});
-		else if (bottom > top + height)
-			scroll.current?.scrollTo({
-				y: bottom - height,
-				animated: false,
-			});
-	}
+		});
+	}, []);
 	function go(next: Page) {
 		setEditing(false);
 		dismiss(false);
@@ -360,7 +374,10 @@ export function Day({
 			void run(load);
 		}
 		const subscription = AppState.addEventListener("change", (state) => {
-			if (state === "active" && !session.state().busy) void run(reload);
+			if (state === "active") {
+				revealReason();
+				if (!session.state().busy) void run(reload);
+			}
 		});
 		const retry =
 			!busy && writing.pending && error
@@ -631,17 +648,8 @@ export function Day({
 			)}
 			<ScrollView
 				ref={scroll}
-				onLayout={(e) => {
-					list.current.height = e.nativeEvent.layout.height;
-				}}
-				onScroll={
-					page === "Today" && !data
-						? (e) => {
-								list.current.top = e.nativeEvent.contentOffset.y;
-							}
-						: undefined
-				}
-				scrollEventThrottle={16}
+				onLayout={revealReason}
+				onContentSizeChange={revealReason}
 				keyboardShouldPersistTaps="handled"
 				style={{ flexBasis: 0, flexGrow: 1, minHeight: 48 }}
 				contentContainerStyle={[
@@ -781,6 +789,7 @@ export function Day({
 											/>
 											{unavailable?.id === item.id && (
 												<Text
+													ref={reason}
 													key={unavailable.tap}
 													accessibilityRole={
 														Platform.OS === "web" ? "alert" : undefined

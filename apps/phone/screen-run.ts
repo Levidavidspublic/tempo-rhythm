@@ -26,7 +26,7 @@ const browser = await chromium.launch({
 });
 try {
 	const page = await browser.newPage({
-		hasTouch: process.argv[4] === "offline-list",
+		hasTouch: process.argv[4]?.startsWith("offline-"),
 		viewport: { width: 390, height: 844 },
 		serviceWorkers: "block",
 	});
