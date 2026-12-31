@@ -345,7 +345,7 @@ export function PersonalSettings() {
           ),
         ],
       ])}
-      {group("What it looks like", [
+      {(process.env.NEXT_PUBLIC_TEMPO_PART_LOOKS !== "1" || account.access?.isAgent) && group("What it looks like", [
         [
           "Theme colour color light dark warm system",
           "Follow your device or choose a background.",
@@ -435,7 +435,7 @@ export function PersonalSettings() {
         [
           "Integrations Executor skills tokens",
           "Connect an assistant, manage tokens or import skills.",
-          !mock && <To screen="integrations" />,
+          !mock && <To screen="integrations">{process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1" ? "Connected tools and agents" : "Integrations"}</To>,
         ],
         [
           "AI providers keys models",

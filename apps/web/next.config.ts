@@ -43,6 +43,7 @@ if (process.env.NODE_ENV === "production" && !CONTACT_EMAIL) {
 const nextConfig: NextConfig = {
   env: {
     TEMPO_BUILD_REVISION: buildRevision(),
+    NEXT_PUBLIC_TEMPO_SELF_HOST: process.env.TEMPO_SURFACE?.trim() === "self-host" ? "1" : "0",
     // Inline explicit zeros so disabled client imports can be removed at build time.
     ...buildSwitches(process.env),
   },
