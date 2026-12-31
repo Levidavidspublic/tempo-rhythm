@@ -667,3 +667,219 @@ test("a refused draft keeps the request, shows why and never says Saved", async 
 		await browser.close();
 	}
 }, 60000);
+
+test("switching page id keeps each page's words on that page", async () => {
+	const web = join(import.meta.dir, "../../apps/web");
+	const dir = mkdtempSync(join(web, ".wave-pages-switch-"));
+	const file = join(dir, "fixture.tsx");
+	writeFileSync(
+		file,
+		`
+		import { createRoot } from "react-dom/client";
+		import { useEffect, useState } from "react";
+		import { LocaleProvider } from "@/components/providers/LocaleProvider";
+		import { ThemeProvider } from "@/components/providers/ThemeProvider";
+		import { uuid } from "@/lib/insforge/flow/contract";
+		import { calendar } from "@/lib/insforge/flow/dates";
+		import { operations } from "@/lib/insforge/flow/operations";
+		import { plannedTasks } from "@/lib/projects/store";
+		import { practice } from "@/lib/insforge/flow/practice";
+		import { Drafts, openDrafts, Pages } from "@/components/flow/Pages";
+		import { Context, type View } from "@/components/flow/ui";
+		const { client, account } = practice();
+		const uid = account.user.id;
+		account.profile = await client.updateProfile(uid, { onboardedAt: 1 });
+		const pageA = await client.create(uid, "notes", { id: uuid(), title: "Page A", body: "Saved A" });
+		const pageB = await client.create(uid, "notes", { id: uuid(), title: "Page B", body: "Saved B" });
+		const drafts = openDrafts(uid);
+		const notes = async () => client.list(uid, "notes");
+		function Harness() {
+			const [id, setId] = useState(pageA);
+			const [rows, setRows] = useState({ notes: [] as Awaited<ReturnType<typeof notes>> });
+			const refresh = async () => setRows({ notes: await notes() });
+			useEffect(() => { void refresh(); window.pageSwitch = { pageA, pageB, notes, drafts, goA: () => setId(pageA), goB: () => setId(pageB) }; }, []);
+			const view = {
+				screen: "page", id, rows, uid, client, account, mock: false,
+				day: "2026-12-31", cal: calendar("UTC"),
+				readPlannedTasks: () => plannedTasks(client, uid, true),
+				prefs: {}, device: { plainMode: false, reducedMotion: true, largeText: false, readingMode: false },
+				toggle() {}, go(_screen, next) { if (next) setId(next); },
+				run: async (write, after) => { await write(); after?.(); await refresh(); },
+				exit() {}, preferences: async () => {}, refreshAccount: async () => {},
+				setFocus() {}, memoryReview: [], setMemoryReview() {}, draft: "", setDraft() {},
+				answers: {}, answer() {}, queue: [], connection: null,
+				...operations(client, uid, () => {}),
+			} as unknown as View;
+			return <Context.Provider value={view}><Drafts.Provider value={drafts}><Pages /></Drafts.Provider></Context.Provider>;
+		}
+		createRoot(document.body).render(<LocaleProvider><ThemeProvider><Harness /></ThemeProvider></LocaleProvider>);
+		`,
+	);
+	const built = Bun.spawnSync([process.execPath, "build", file, "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
+	rmSync(dir, { recursive: true });
+	if (!built.success) throw Error(built.stderr.toString());
+	const browser = await launchChrome({ executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync), args: ["--no-sandbox"] });
+	try {
+		const page = await browser.newPage();
+		page.setDefaultTimeout(8000);
+		await page.route("**/*", (route) =>
+			route.request().url() === "http://127.0.0.1/"
+				? route.fulfill({ contentType: "text/html", body: "<body></body>" })
+				: route.abort()
+		);
+		await page.goto("http://127.0.0.1/");
+		await page.addScriptTag({ type: "module", content: built.stdout.toString() });
+		await page.getByLabel("Title", { exact: true }).waitFor();
+		await page.getByText("Markdown source", { exact: true }).click();
+		await page.getByLabel("Edit the whole page").fill("Typed on A");
+		await page.evaluate(() => window.pageSwitch.goB());
+		await page.getByLabel("Title", { exact: true }).waitFor();
+		expect(await page.getByText("Two versions of this page").count()).toBe(0);
+		expect(await page.getByLabel("Title", { exact: true }).inputValue()).toBe("Page B");
+		await page.getByText("Markdown source", { exact: true }).click();
+		expect(await page.getByLabel("Edit the whole page").inputValue()).toBe("Saved B");
+		const ids = await page.evaluate(() => ({ a: window.pageSwitch.pageA, b: window.pageSwitch.pageB }));
+		const draftB = await page.evaluate((id) => localStorage.getItem("tempo:page:" + Object.keys(localStorage).find((k) => k.endsWith(":page:" + id))?.split(":")[2] + ":page:" + id), ids.b);
+		expect(draftB ?? "").not.toContain("Typed on A");
+		await page.evaluate(() => window.pageSwitch.goA());
+		await page.getByLabel("Title", { exact: true }).waitFor();
+		expect(await page.getByLabel("Title", { exact: true }).inputValue()).toBe("Page A");
+		await page.getByText("Markdown source", { exact: true }).click();
+		expect(await page.getByLabel("Edit the whole page").inputValue()).toBe("Typed on A");
+		const saved = await page.evaluate(() => window.pageSwitch.notes());
+		expect(saved.find((n: { title: string }) => n.title === "Page A").body).toBe("Saved A");
+		expect(saved.find((n: { title: string }) => n.title === "Page B").body).toBe("Saved B");
+	} finally {
+		await browser.close();
+	}
+}, 60000);
+
+test("search and back keep each page's words, including reload and a save in flight", async () => {
+	const bundle = Bun.spawnSync([process.execPath, "-e", `
+		const result = await Bun.build({
+			entrypoints: ["workspace.tsx"], target: "browser", minify: true,
+			define: { "process.env": '{"NODE_ENV":"production"}' }, loader: { ".css": "text" },
+			plugins: [{ name: "workspace", setup(build) {
+				build.onResolve({ filter: /^workspace\\.tsx$/ }, () => ({ path: "workspace", namespace: "fixture" }));
+				build.onLoad({ filter: /.*/, namespace: "fixture" }, async () => ({
+					loader: "tsx", resolveDir: process.cwd(), contents: await Bun.stdin.text()
+				}));
+			} }]
+		});
+		process.stdout.write(await result.outputs[0].text());
+	`], {
+		cwd: join(import.meta.dir, "../../apps/web"),
+		stdin: Buffer.from(`
+			import { createRoot } from "react-dom/client";
+			import { LocaleProvider } from "./components/providers/LocaleProvider";
+			import { ThemeProvider } from "./components/providers/ThemeProvider";
+			import { Workspace } from "./components/flow/App";
+			const client = new Proxy({}, { get: (_, name) => (...args) => window.invoke(name, args) });
+			const account = await client.account();
+			const root = createRoot(document.body);
+			const render = () => root.render(<LocaleProvider><ThemeProvider>
+				<Workspace session={{ client, account, status: "approved" }} path={location.pathname}
+					mock={false} exit={() => {}} invalidate={() => {}} />
+			</ThemeProvider></LocaleProvider>);
+			navigation.addEventListener("currententrychange", render);
+			window.addEventListener("popstate", render);
+			render();
+		`),
+	});
+	if (!bundle.success) throw Error(bundle.stderr.toString());
+	const { practice } = await import("../../apps/web/lib/insforge/flow/practice");
+	const { uuid } = await import("../../apps/web/lib/insforge/flow/contract");
+	const { client, account } = practice();
+	const uid = account.user.id;
+	await client.updateProfile(uid, { onboardedAt: 1 });
+	const a = await client.create(uid, "notes", { id: uuid(), title: "Page A", body: "Saved A" });
+	const b = await client.create(uid, "notes", { id: uuid(), title: "Page B", body: "Saved B" });
+	const update = client.update.bind(client);
+	client.update = async (owner, key, id, fields) => {
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		return update(owner, key, id, fields);
+	};
+	const browser = await launchChrome({ executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync), args: ["--no-sandbox"] });
+	try {
+		const page = await browser.newPage();
+		page.setDefaultTimeout(8000);
+		await page.exposeFunction("invoke", (name: string, args: unknown[]) => {
+			const fn = client[name as keyof typeof client];
+			if (typeof fn !== "function") throw Error("Unknown practice operation");
+			return Reflect.apply(fn, client, args);
+		});
+		await page.route("**/*", async (route) => {
+			const request = route.request();
+			if (request.resourceType() === "document")
+				return route.fulfill({ contentType: "text/html", body: `<!doctype html><body><script type="module" src="/workspace.js"></script>` });
+			if (request.url().endsWith("/workspace.js"))
+				return route.fulfill({ contentType: "text/javascript", body: bundle.stdout.toString() });
+			if (request.url().includes("/api/flow/pages")) {
+				const input = request.postDataJSON() as { op: string; noteId?: string; title?: string; body?: string; before?: string; beforeTitle?: string };
+				if (input.op === "proposals.list") return route.fulfill({ json: { proposals: [] } });
+				if (input.op === "save_tasks" && input.noteId) {
+					const rows = await client.list(uid, "notes");
+					const row = rows.find((n) => n._id === input.noteId);
+					if (!row || row.body !== input.before || row.title !== input.beforeTitle)
+						return route.fulfill({ status: 409, json: { error: "stale" } });
+					await client.update(uid, "notes", row._id, { title: input.title, body: input.body });
+					return route.fulfill({ json: { saved: true, noteId: row._id } });
+				}
+			}
+			if (request.url().includes("/api/flow/today")) return route.fulfill({ json: {} });
+			return route.abort();
+		});
+		const source = async () => {
+			const box = page.getByLabel("Edit the whole page");
+			if (!(await box.isVisible().catch(() => false)))
+				await page.getByText("Markdown source", { exact: true }).click();
+			return page.getByLabel("Edit the whole page");
+		};
+		await page.goto("http://127.0.0.1/notes/" + a);
+		await page.getByLabel("Title", { exact: true }).waitFor();
+		expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Page");
+		await (await source()).fill("Typed on A");
+		await page.getByRole("button", { name: "Save page" }).click();
+		await page.keyboard.press("Control+k");
+		await page.getByPlaceholder("Find a screen, task or page").fill("Page B");
+		await page.getByRole("option", { name: /Page B/ }).click();
+		await page.waitForURL("**/notes/" + b);
+		expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Page");
+		await page.getByLabel("Title", { exact: true }).waitFor();
+		expect(await page.getByLabel("Title", { exact: true }).inputValue()).toBe("Page B");
+		expect(await (await source()).inputValue()).toBe("Saved B");
+		let saved = await client.list(uid, "notes");
+		for (let i = 0; i < 20 && saved.find((n) => n._id === a)?.body !== "Typed on A"; i++) {
+			await page.waitForTimeout(100);
+			saved = await client.list(uid, "notes");
+		}
+		expect(saved.find((n) => n._id === a)?.body).toBe("Typed on A");
+		expect(saved.find((n) => n._id === b)?.body).toBe("Saved B");
+		await page.goBack();
+		await page.waitForURL("**/notes/" + a);
+		expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Page");
+		await page.getByLabel("Title", { exact: true }).waitFor();
+		expect(await page.getByLabel("Title", { exact: true }).inputValue()).toBe("Page A");
+		expect(await (await source()).inputValue()).toBe("Typed on A");
+		await page.reload();
+		await page.getByLabel("Title", { exact: true }).waitFor();
+		expect(await page.getByLabel("Title", { exact: true }).inputValue()).toBe("Page A");
+		expect(await (await source()).inputValue()).toBe("Typed on A");
+		expect((await client.list(uid, "notes")).find((n) => n._id === b)?.body).toBe("Saved B");
+	} finally {
+		await browser.close();
+	}
+}, 60000);
+
+declare global {
+	interface Window {
+		pageSwitch: {
+			pageA: string;
+			pageB: string;
+			notes: () => Promise<{ title: string; body: string }[]>;
+			goA: () => void;
+			goB: () => void;
+			drafts: unknown;
+		};
+	}
+}
