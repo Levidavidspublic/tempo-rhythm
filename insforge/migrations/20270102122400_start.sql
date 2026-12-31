@@ -1,10 +1,10 @@
 -- No answer history. Mutations of linked tasks and the sheet commit together.
+-- Keep only the current effects written here, across draft saves and Undo.
 create table public.start_answers (
   user_id uuid primary key references auth.users(id) on delete cascade,
   revision integer not null default 1,
   sheet jsonb not null check (jsonb_typeof(sheet)='object' and octet_length(sheet::text)<=262144),
   settings jsonb not null default '{}',
-  -- Keep only the current effects written here, across draft saves and Undo.
   applied jsonb not null default '{}',
   task_id uuid,
   task_stamp bigint
