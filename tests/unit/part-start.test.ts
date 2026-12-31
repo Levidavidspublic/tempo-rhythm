@@ -55,6 +55,51 @@ test("all presented choices validate and sensitive defaults stay off", () => {
   expect(contract(answer(initial, "tone", "Gentle"))["AI-ALL-TONE"]).toBe(2);
   expect(contract(answer(initial, "tone", "Direct"))["AI-ALL-TONE"]).toBe(8);
 });
+test("an invitation waits for an answer today, never on another day or in quiet hours", () => {
+  const day = "2027-01-03";
+  const { visits } = offer({}, day, 700, null);
+  const waiting = { ...visits, open: day };
+  expect(offer(waiting, day, 701, null).show).toBe(true);
+  expect(offer(waiting, day, 1330, null).show).toBe(false);
+  expect(offer(waiting, day, 701, null, true).show).toBe(false);
+  expect(offer({ ...waiting, no: 2 }, day, 701, null).show).toBe(false);
+  expect(offer(waiting, "2027-01-04", 701, null).show).toBe(false);
+});
+test("a medicine stays one task, in English and Hebrew, whatever the browser asks for", async () => {
+  const sent = async (task: string, small: string) => {
+    let steps: unknown;
+    await start({
+      u: "a",
+      op: "save",
+      input: {
+        account: "a",
+        day: "2027-01-02",
+        revision: 0,
+        sheet: { length: "5 minutes", answers: { task, small } },
+      },
+      db: async (_, { a }) => {
+        steps = (a as { steps: unknown }).steps;
+        return { revision: 1 };
+      },
+    });
+    return steps;
+  };
+  const asked = (sheet: Sheet) => pending(sheet).some(([, key]) => key === "small");
+  const five: Sheet = { length: "5 minutes", answers: {} };
+  const small = answer(answer(five, "task", "Water the plants"), "small", "Yes");
+  for (const task of ["Take my Ritalin", "לקחת ריטלין"]) {
+    expect(asked(answer(five, "task", task))).toBe(false);
+    // Changing the task into a medicine forgets the earlier yes. Changing it back asks again.
+    const changed = answer(small, "task", task);
+    expect(changed.answers.small).toBeUndefined();
+    expect(asked(answer(changed, "task", "Water the plants"))).toBe(true);
+    for (const size of ["Yes", "Smaller"]) expect(await sent(task, size)).toEqual([]);
+  }
+  for (const task of ["Water the plants", "להשקות את העציצים"]) {
+    expect(asked(answer(five, "task", task))).toBe(true);
+    for (const size of ["Yes", "Smaller"]) expect(await sent(task, size)).toHaveLength(3);
+  }
+});
 test("words stay intact, no unrecognized keys", () => {
   const text = "  שלום\nlines 🌱 ";
   const draft = { ...initial, draft: { key: "task" as const, text } };
