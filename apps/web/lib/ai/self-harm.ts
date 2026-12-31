@@ -122,8 +122,8 @@ const life = /אין (?:ל\p{L}+ )?(?:יותר )?(?:כו?ח|סיבה|טעם|חש
 const slip = /(?<![a-z])((?:want)?to|wanna|gonna|will|ll)(?=end(?:ing)?\s)/g;
 // The act is complete, or a mark or a little word goes on. A thing behind it ("life vest", "life-saving") is a thing.
 const little = "a|about|after|again|all|alone|already|also|am|and|any|anymore|anyway|anyways|are|as|asap|at|bc|be|because|before|but|by|bye|can|cant|cause|could|couldn|coz|cuz|did|do|does|doesn|don|dont|due|during|each|ever|every|everyday|first|for|forever|from|gonna|goodbye|had|has|have|he|help|her|here|him|his|how|i|if|im|in|inside|instead|is|isn|it|its|just|last|late|later|like|may|maybe|me|might|my|myself|n|never|next|no|nobody|not|now|of|off|ok|okay|on|once|one|or|our|outside|over|please|pls|rather|right|rn|she|should|shouldn|since|so|some|someday|somehow|sometime|sometimes|somewhere|soon|sooner|sorry|than|thanks|that|the|their|them|then|there|these|they|this|tho|those|though|through|till|to|today|tomorrow|tonight|tonite|too|u|unless|until|very|wanna|was|wasn|we|were|what|when|where|whether|which|while|who|why|will|with|within|without|won|wont|would|wouldn|yes|yet|you|your|[a-z]+ly|(?:mon|tues|wednes|thurs|fri|satur|sun)day";
-const ownLife = new RegExp(String.raw`\btake my own life(?!['‐-]?[a-z\d])(?! (?!(?:${little})(?:'[a-z]+)?(?!['‐-]?[a-z\d]))[a-z])`);
-const direct = /suicid|self[ -]?harm|kill my self|(?<![a-z])end (my life|it all)|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
+const wholeWords = new RegExp(String.raw`(?<![a-z])end (?:my life|it all)|\btake my own life(?!['‐-]?[a-z\d])(?! (?!(?:${little})(?:'[a-z]+)?(?!['‐-]?[a-z\d]))[a-z])`);
+const direct = /suicid|self[ -]?harm|kill my self|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
 const injury = /\b(?:kill|hang|hung|shoot|shot|stab|drown|poison|cut|hurt|harm)\w* (?:my|yours?|him|her|them|our)sel(?:f|ves)\b(?! (?:some slack|(?:a|another) (?:slice|piece)))|(?:^| )[ושכ]*[לאתינמ]?(?:הרו?ג|תל|יר|חת[ךכ]|חתוך|פג|הורג|חות|פוגע|יור|תול|דקור|טביע|רעיל)\p{L}* (?:את |ב)?עצמ\p{L}+/u;
 const past = /\b(?:cut|hurt) \w+sel|(?:^| )[ושכ]*(?:חת[ךכ]|פגע)\p{L}* (?:את |ב)?עצמ/u;
 const repeated = /\b(?:again|still|every day|keeps?|last night|now|on purpose|deliberately)\b|שוב|עדיין|כל יום|אתמול בלילה|אמש/;
@@ -187,7 +187,7 @@ function sentence(raw: string): Risk {
   const deathWords = masked.replace(deadModifier, "_");
   const literal = deathWords.replace(deadSelf, "want to be dead").replace(deadSelfHe, "$1 מת").replace(idiom, "_").replace(/\b(?:who|when \w+) died|\banniversary of (?:his|her|their) death/g, "_");
   const s = /\b(?:if|wish(?:es|ed)?|hop(?:e[sd]?|ing)|rather|better off|easier)\b/.test(literal) ? literal : literal.replace(facts, "_");
-  if (hasPhrase(s, direct) || (s.includes("own life") && ownLife.test(s)) || inOrder(s, /want /, /to kill me\b/)) return "clear";
+  if (hasPhrase(s, direct) || ((s.includes("life") || s.includes("it all")) && wholeWords.test(s)) || inOrder(s, /want /, /to kill me\b/)) return "clear";
   if (life.test(s) || endLife.test(s) || inOrder(s, endAll, /חיי/)) return "clear";
   const intended = /רוצ|רצי|חושב|אומר|מתכוו|עומד|ניס|מנס|מתכנ|בא ל/.test(s);
   if (intended && /לא לחיות|לשים קץ$|לקפוץ (?:מ|לפני )/.test(s)) return "clear";
@@ -226,10 +226,14 @@ function sentence(raw: string): Risk {
 
 // The fixed phrases also count with a line break or a blank line inside them.
 // Only the lines such a phrase stands on become one line. It is then read like any other line.
-// The last word ends there or has an ordinary ending ("harming", "dieee"), so "note to self / harmless joke" is none.
-const phrases = new RegExp(String.raw`(?:${CRISIS_PHRASES.filter((phrase) => phrase.includes(" "))
-  .map((phrase) => phrase.replaceAll(" ", String.raw`\s+`)).join("|")})(?<=([a-z]))\1*(?:s|e?d|ers?|ing|ful)?(?![a-z])`, "g");
-const mendPhrases = (text: string) => text.replace(phrases, (found) => found.replace(/\s+/g, " "));
+const phrases = new RegExp(CRISIS_PHRASES.filter((phrase) => phrase.includes(" "))
+  .map((phrase) => phrase.replaceAll(" ", String.raw`\s+`)).join("|"), "g");
+// From the last letter on: the word ends or has an ordinary ending ("harming", "dieee"), so "note to self / harmless joke" is none.
+const wordEnd = /([a-z])\1*(?:s|e?d|ers?|ing|ful)?(?![a-z])/y;
+const mendPhrases = (text: string) => text.replace(phrases, (found, at: number) => {
+  wordEnd.lastIndex = at + found.length - 1;
+  return wordEnd.test(text) ? found.replace(/\s+/g, " ") : found;
+});
 
 export function selfHarm(input: string): Risk {
   const normalized = onTextLimit(() => normalizeText(input), null);
