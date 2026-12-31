@@ -90,3 +90,69 @@ begin
   return result;
 end $$;
 revoke execute on function public.ways_link(uuid,text,text,jsonb) from public,anon,authenticated;
+
+-- Immutable destinations. Reconnecting always gets a new id, even for the same address.
+create table public.ways_destinations (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users on delete cascade,
+  protocol text not null check(protocol in ('mcp','a2a')),
+  address text not null,
+  expires timestamptz not null,
+  stopped boolean not null default false
+);
+create index on public.ways_destinations(user_id, expires);
+create table public.ways_answers (
+  destination uuid references public.ways_destinations on delete cascade,
+  request_id uuid,
+  words text not null,
+  started timestamptz not null default clock_timestamp(),
+  answer text,
+  primary key(destination,request_id)
+);
+alter table public.ways_destinations enable row level security;
+alter table public.ways_answers enable row level security;
+revoke all on public.ways_destinations, public.ways_answers from public,anon,authenticated;
+
+create function public.ways_remote(u uuid,op text,a jsonb) returns jsonb
+language plpgsql set search_path = pg_catalog, pg_temp as $$
+declare
+  d public.ways_destinations;
+  previous public.ways_answers;
+  wanted uuid := (a->>'requestId')::uuid;
+begin
+  if public.part_ways(u,'read','{}') ? 'error' then return '{"status":403}'; end if;
+  if op='connect' then
+    if (a->>'expires')::timestamptz <= clock_timestamp() then return '{"status":400}'; end if;
+    insert into public.ways_destinations(user_id,protocol,address,expires)
+      values(u,a->>'protocol',a->>'address',(a->>'expires')::timestamptz) returning * into d;
+    return to_jsonb(d)-'user_id';
+  elsif op='connections' then
+    return jsonb_build_object('connections',coalesce((select jsonb_agg(to_jsonb(t)-'user_id' order by t.expires)
+      from public.ways_destinations t where user_id=u and not stopped and expires>clock_timestamp()),'[]'));
+  end if;
+  select * into d from public.ways_destinations where user_id=u and id=(a->>'id')::uuid for update;
+  if not found or d.stopped or d.expires<=clock_timestamp() then return '{"status":404}'; end if;
+  if op='disconnect' then
+    update public.ways_destinations set stopped=true where id=d.id;
+    return '{"disconnected":true}';
+  elsif op='lookup' then
+    return to_jsonb(d)-'user_id';
+  elsif d.protocol='a2a' and op='ask' then
+    select * into previous from public.ways_answers where destination=d.id and request_id=wanted;
+    if found then
+      if previous.words is distinct from a->>'words' then return '{"status":409}'; end if;
+      if previous.answer is not null then return jsonb_build_object('answer',previous.answer); end if;
+      if previous.started > clock_timestamp()-interval '20 seconds' then return '{"status":409}'; end if;
+      update public.ways_answers set started=clock_timestamp() where destination=d.id and request_id=wanted;
+    else
+      insert into public.ways_answers(destination,request_id,words) values(d.id,wanted,a->>'words');
+    end if;
+    return to_jsonb(d)-'user_id';
+  elsif d.protocol='a2a' and op='finish' then
+    update public.ways_answers set answer=coalesce(answer,a->>'answer')
+      where destination=d.id and request_id=wanted returning * into previous;
+    if found then return jsonb_build_object('answer',previous.answer); end if;
+  end if;
+  return '{"status":400}';
+end $$;
+revoke execute on function public.ways_remote(uuid,text,jsonb) from public,anon,authenticated;

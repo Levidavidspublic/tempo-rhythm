@@ -46,20 +46,33 @@ export async function change(u: string, input: Input, db: Rpc, env = process.env
   return { version: current, company: saved, way: choice, wake: mode, status, links, available, agentAccess: result.agentAccess === true, link: agent, claude, preview };
 }
 
-export async function handle(request: NextRequest) {
+export async function handle(request: NextRequest, services?: {
+  db: Rpc;
+  read: typeof import("../../../access/session").readBetaIdentity;
+  local?: { origin: string; timeout?: number };
+}) {
   const { reply, rpc } = await import("../connect");
-  if (request.headers.get("x-tempo-session") !== "1" || request.headers.get("sec-fetch-site") === "cross-site"
+  const { sameOriginSignOut } = await import("../../../surface");
+  const origin = request.headers.get("origin");
+  if (!sameOriginSignOut(request) || (origin !== null && origin !== new URL(request.url).origin)
     || !request.headers.get("content-type")?.startsWith("application/json") || request.headers.has("authorization"))
     return reply(denied, 403);
   try {
     const { readBetaIdentity, isAgent } = await import("../../../access/session");
     const { betaAccess } = await import("../../../insforge/beta-admission");
-    const identity = await readBetaIdentity(request);
+    const identity = await (services?.read ?? readBetaIdentity)(request);
     if (!identity || isAgent(identity) || betaAccess(identity) !== "approved") return reply(denied, 403);
     const u = identity.user.id;
     const raw = await readBodyLimited(request, 8192);
     if (!raw) return reply(invalid, 400);
-    return reply(await change(u, JSON.parse(raw), rpc));
+    const input = JSON.parse(raw);
+    if (!input || typeof input !== "object" || Array.isArray(input)) return reply(invalid, 400);
+    const db = services?.db ?? rpc;
+    if (process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1" && input.op === "bridge") {
+      const { bridge } = await import("../../../parts/ways/agentBridge");
+      return reply(await bridge(u, input.command, db, services?.local));
+    }
+    return reply(await change(u, input, db));
   } catch {
     return reply({ message: "Tempo couldn’t check your settings. Try again." }, 503);
   }

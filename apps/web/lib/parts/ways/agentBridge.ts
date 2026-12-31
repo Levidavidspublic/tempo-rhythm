@@ -1,0 +1,143 @@
+import { request as http } from "node:http";
+import { request as https } from "node:https";
+import { Readable } from "node:stream";
+import { z } from "zod";
+import { MCP_CLIENT_LIMITS, openMcpSession } from "@/convex/lib/connections/mcpClient";
+import { type FetchLike, readCappedText } from "@/convex/lib/connections/oauth";
+import { checkAddress, checkBaseUrl } from "../../ai/byok";
+import type { Input, Rpc } from "../../server/ops/connect";
+import type { Resolver } from "../../sources/fetch-link";
+import { localAnswer } from "./permissions";
+
+const id = z.uuid();
+const command = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("connections") }),
+  z.strictObject({ op: z.literal("connect"), protocol: z.enum(["mcp", "a2a"]),
+    address: z.string().max(300), expires: z.iso.datetime() }),
+  z.strictObject({ op: z.literal(["disconnect", "tools"]), id }),
+  z.strictObject({ op: z.literal("call"), id, name: z.string().min(1).max(128),
+    arguments: z.record(z.string(), z.unknown()) }),
+  z.strictObject({ op: z.literal("ask"), id, requestId: id,
+    words: z.string().max(4000).refine(s => !!s.trim()) }),
+]);
+const invalid = { message: "Check the connection and try again." };
+const ended = { message: "This connection has ended. Connect again to continue." };
+const failed = { message: "No answer came back. Check the agent before trying again." };
+const textPart = z.object({ text: z.string() });
+const message = z.object({ message: z.object({
+  role: z.literal("ROLE_AGENT"), messageId: z.string().min(1), parts: z.array(textPart).min(1),
+}) });
+
+type Local = { origin: string; timeout?: number };
+export async function target(address: string, local?: Local, resolve?: Resolver) {
+  const url = new URL(address);
+  if (process.env.NODE_ENV === "test" && local && url.origin === local.origin &&
+      url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port &&
+      !url.username && !url.password && !url.search && !url.hash) return { url, ip: url.hostname };
+  checkBaseUrl(address);
+  if (url.port || /[\s\\]/.test(address)) throw Error("address");
+  const ip = await checkAddress(address, resolve);
+  if (!ip) throw Error("address");
+  return { url, ip };
+}
+
+// Connect to the checked address while keeping the original TLS name. Unlike
+// model requests, MCP also needs the session id from the initialize response.
+function transport({ ip, url }: Awaited<ReturnType<typeof target>>, signal: AbortSignal,
+  active: () => Promise<boolean>): FetchLike {
+  return async (_, init) => {
+    const body = String(init?.body);
+    const provided = new Headers(init?.headers);
+    const headers = new Headers({ "content-type": "application/json", host: url.host,
+      "content-length": String(Buffer.byteLength(body)) });
+    for (const key of ["accept", "mcp-session-id", "mcp-protocol-version", "a2a-version", "idempotency-key"]) {
+      const value = provided.get(key);
+      if (value) headers.set(key, value);
+    }
+    if (!await active() || signal.aborted) throw Error("stopped");
+    return new Promise<Response>((resolve, reject) => {
+      const send = url.protocol === "https:" ? https : http;
+      const req = send({
+        host: ip, port: url.port || 443, servername: url.hostname.replace(/\.+$/, ""),
+        method: "POST", path: url.pathname, headers: Object.fromEntries(headers),
+        signal, agent: false,
+      }, res => {
+        const status = res.statusCode ?? 0;
+        if (status < 200 || status >= 300 || Number(res.headers["content-length"]) > MCP_CLIENT_LIMITS.maxResponseBytes) {
+          res.destroy();
+          reject(Error("response"));
+          return;
+        }
+        const out = new Headers({ "content-type": res.headers["content-type"] ?? "" });
+        const session = res.headers["mcp-session-id"];
+        if (typeof session === "string") out.set("mcp-session-id", session);
+        const empty = status === 204 || status === 205;
+        if (empty) res.destroy();
+        resolve(new Response(empty ? null : Readable.toWeb(res) as ReadableStream<Uint8Array>, { status, headers: out }));
+      });
+      req.on("error", reject);
+      req.end(body);
+    });
+  };
+}
+
+function content(parts: { text: string }[]) {
+  const text = parts.map(part => part.text).join("\n");
+  if (!text.trim()) throw Error("empty");
+  return localAnswer(text) ?? text;
+}
+
+export async function bridge(u: string, input: Input, db: Rpc, local?: Local): Promise<Input> {
+  const parsed = command.safeParse(input);
+  if (!parsed.success) return invalid;
+  const a = parsed.data;
+  const store = (op: string, args: Input) => db("ways_remote", { u, op, a: args });
+  const question = a.op === "ask" ? a.words : a.op === "call" ? JSON.stringify(a.arguments) : "";
+  const answer = question && localAnswer(question);
+  if (answer) return { message: answer };
+  try {
+    if (a.op === "connect") await target(a.address, local);
+    if (a.op === "connect" || a.op === "connections" || a.op === "disconnect") {
+      const row = await store(a.op, a);
+      return row.status ? invalid : row;
+    }
+    const lookup = () => store("lookup", { id: a.id });
+    const row = await lookup();
+    if (row.status || typeof row.address !== "string") return ended;
+    if (row.protocol !== (a.op === "ask" ? "a2a" : "mcp")) return invalid;
+    const address = row.address;
+    const pinned = await target(address, local);
+    const limit = process.env.NODE_ENV === "test" && local?.timeout || 6000;
+    const signal = AbortSignal.timeout(limit);
+    const send = transport(pinned, signal, async () => (await lookup()).address === address);
+    if (a.op === "ask") {
+      const claim = await store("ask", a);
+      if (claim.status) return { message: "Check the previous request before sending again." };
+      if (typeof claim.answer === "string") return { requestId: a.requestId, answer: claim.answer };
+      if (claim.address !== address) return ended;
+      const response = await send(address, {
+        headers: { "A2A-Version": "1.0", "idempotency-key": a.requestId, accept: "application/json" },
+        body: JSON.stringify({ message: { role: "ROLE_USER", messageId: a.requestId, parts: [{ text: a.words }] } }),
+      });
+      const raw = await readCappedText(response, MCP_CLIENT_LIMITS.maxResponseBytes);
+      const reply = message.parse(JSON.parse(raw ?? ""));
+      const result = await store("finish", { id: a.id, requestId: a.requestId, answer: content(reply.message.parts) });
+      return typeof result.answer === "string" ? { requestId: a.requestId, answer: result.answer } : ended;
+    }
+    // This connection is unauthenticated. No incoming headers or access tokens are forwarded.
+    const client = openMcpSession(send, { url: address, accessToken: "", timeoutMs: limit });
+    try {
+      const tools = await client.listTools();
+      if (a.op === "tools") return { tools };
+      if (a.op !== "call" || !tools.some(t => t.name === a.name)) return invalid;
+      const reply = await client.callTool(a.name, a.arguments);
+      if (reply.isError) return failed;
+      const parts = z.array(textPart.extend({ type: z.literal("text") })).parse(reply.result.content);
+      return { answer: content(parts) };
+    } finally {
+      client.close();
+    }
+  } catch {
+    return a.op === "connect" ? { message: "Use a public HTTPS address and a future end date." } : failed;
+  }
+}
