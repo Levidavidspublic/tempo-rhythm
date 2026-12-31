@@ -242,7 +242,7 @@ async function pinnedRequest(
       headers,
       // A browser runs equal cacheable GETs one after the other, so each identity check would wait for all before it.
       // React Native has no such queue, and there this setting would change the address.
-      ...(typeof document === "undefined" ? {} : { cache: "no-store" as const }),
+      ...("document" in globalThis ? { cache: "no-store" as const } : {}),
       credentials: "omit",
       redirect: "error",
       signal: controller.signal,
