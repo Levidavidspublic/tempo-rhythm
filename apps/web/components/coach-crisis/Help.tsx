@@ -1,6 +1,7 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { answerWords, type SourceChip } from "@/lib/sources/search";
 import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
 import { concern, emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
@@ -49,6 +50,92 @@ export function useHelpGate() {
   };
 }
 
+// A page editor scrolls inside main. Give the phone sentence a separate
+// grid row. Inside a task sheet it must stay within the dialog's focus trap.
+function useAlertHost(typing?: boolean) {
+  const section = useRef<HTMLElement>(null);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const node = section.current!;
+    if (!typing) return;
+    const sheet = node.closest<HTMLElement>('[role="dialog"]');
+    const quick = node.closest("form.quick-add");
+    const page = (quick ?? node.closest(".capture, .self-plan"))?.closest("main");
+    const parent = sheet?.querySelector('textarea[name="description"]') ? sheet : page;
+    if (!parent) return;
+    setHost(parent);
+    const view = window.visualViewport;
+    const pane = quick?.closest<HTMLElement>(".content");
+    let touching = false;
+    const touch = (event: TouchEvent) => { touching = event.touches.length > 0; };
+    const fit = (event?: Event) => {
+      const height = view?.height ?? innerHeight;
+      if (quick) parent.setAttribute("data-quick-help", height < 320 ? "short" : "");
+      const bottom = (view?.offsetTop ?? 0) + height;
+      const inset = Math.max(0, parent.getBoundingClientRect().bottom - bottom);
+      parent.style.setProperty("--help-inset", inset + "px");
+      // Quick add replaces the input when a list starts. Never pull the
+      // page back to a detached field or follow a manual scroll.
+      if (!quick || touching || event?.type === "scroll") return;
+      const field = quick.querySelector<HTMLElement>("input:focus, textarea:focus");
+      if (pane && field) {
+        const bounds = pane.getBoundingClientRect();
+        // A horizontal scrollbar takes space inside the project list pane.
+        const edge = bounds.top + pane.clientTop + pane.clientHeight;
+        const top = Math.max(bounds.top, view?.offsetTop ?? 0);
+        const box = field.getBoundingClientRect();
+        pane.scrollTop += Math.min(box.top - top - 2, Math.max(0, box.bottom - edge + 2));
+      }
+    };
+    // Moving the alert into the grid changes the available editor height.
+    const observer = pane && new ResizeObserver(() => fit());
+    pane?.addEventListener("touchstart", touch, { passive: true });
+    pane?.addEventListener("touchend", touch);
+    pane?.addEventListener("touchcancel", touch);
+    quick?.addEventListener("focusin", fit);
+    if (pane && observer) observer.observe(pane);
+    fit();
+    view?.addEventListener("resize", fit);
+    view?.addEventListener("scroll", fit);
+    return () => {
+      observer?.disconnect();
+      pane?.removeEventListener("touchstart", touch);
+      pane?.removeEventListener("touchend", touch);
+      pane?.removeEventListener("touchcancel", touch);
+      quick?.removeEventListener("focusin", fit);
+      if (quick) parent.removeAttribute("data-quick-help");
+      view?.removeEventListener("resize", fit);
+      view?.removeEventListener("scroll", fit);
+      parent.style.removeProperty("--help-inset");
+      setHost(null);
+    };
+  }, [typing]);
+  return { section, host };
+}
+
+function PhoneSentence({ phone }: { phone?: React.Ref<HTMLAnchorElement> }) {
+  return (
+    <p>
+      In Israel, call{" "}
+      <a ref={phone} href="tel:101" style={phoneStyle}>101</a> for an emergency or{" "}
+      <a href="tel:1201" style={phoneStyle}>1201</a> for emotional support.
+    </p>
+  );
+}
+
+function Advice() {
+  return (
+    <p>
+      If you are in danger or thinking of hurting yourself, contact your local emergency number
+      now. Reach out to someone you trust.
+    </p>
+  );
+}
+
+export function HelpLines({ phone }: { phone?: React.Ref<HTMLAnchorElement> }) {
+  return <><PhoneSentence phone={phone} /><Advice /></>;
+}
+
 type Actions = { hint?: string; close?: () => void; clear?: () => void; typing?: boolean; children?: ReactNode };
 
 export function Help({ hint, close, clear, typing, children }: Actions) {
@@ -58,23 +145,12 @@ export function Help({ hint, close, clear, typing, children }: Actions) {
   useEffect(() => {
     if (focus) phone.current?.focus();
   }, [focus]);
-  return (
-    <section role="alert" onKeyDown={(e) => {
-      if (close && e.key === "Escape") {
-        e.stopPropagation();
-        close();
-      }
-    }}>
-      {close ? <h2>Help is available</h2> : <h3>Help is available</h3>}
-      <p>
-        In Israel, call{" "}
-        <a ref={phone} href="tel:101" style={phoneStyle}>101</a> for an emergency or{" "}
-        <a href="tel:1201" style={phoneStyle}>1201</a> for emotional support.
-      </p>
-      <p>
-        If you are in danger or thinking of hurting yourself, contact your local emergency number
-        now. Reach out to someone you trust.
-      </p>
+  const { section, host } = useAlertHost(typing);
+  const title = close ? <h2>Help is available</h2> : <h3>Help is available</h3>;
+  const details = (
+    <>
+      {host && title}
+      <Advice />
       {hint && <p dir="auto">{hint}</p>}
       {children}
       {close && (
@@ -83,8 +159,21 @@ export function Help({ hint, close, clear, typing, children }: Actions) {
           {clear && <button className="tp-btn" type="button" style={target} onClick={clear}>Clear text</button>}
         </div>
       )}
+    </>
+  );
+  const alert = (
+    <section ref={section} className={host ? "writing-phones" : undefined} role="alert" onKeyDown={(e) => {
+      if (close && e.key === "Escape") {
+        e.stopPropagation();
+        close();
+      }
+    }}>
+      {!host && title}
+      <PhoneSentence phone={phone} />
+      {host ? <div>{details}</div> : details}
     </section>
   );
+  return host ? createPortal(alert, host) : alert;
 }
 
 export function ReplyHelp({ text, quoted }: { text?: string | null; quoted?: boolean }) {

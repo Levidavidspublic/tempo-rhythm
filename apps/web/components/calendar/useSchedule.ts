@@ -1,3 +1,4 @@
+import { ChooseTime } from "@/lib/calendar/overlap";
 import { useEffect, useRef, useState } from "react";
 import { type Item, type Range, unplanned } from "@/lib/calendar/schedule";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
@@ -109,7 +110,7 @@ export function useSchedule(from: string, to: string) {
       } catch (error) {
         if (reason(error) === "stale" || reason(error) === "missing") {
           problem("This changed in another tab");
-        } else if (error instanceof ScheduleNotice) {
+        } else if (error instanceof ScheduleNotice || error instanceof ChooseTime) {
           problem(error.message);
         } else if (reason(error) === "validation") {
           problem(invalidTime);

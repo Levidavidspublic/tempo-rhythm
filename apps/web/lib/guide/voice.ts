@@ -89,14 +89,21 @@ export function useVoice(onWords: (words: string) => void) {
   }
 
   const say = useCallback(
-    async (words: string, question: string) => {
+    async (words: string, question: string, review?: {
+      // A Listen button authorizes just this passage. The notice still applies.
+      done: (spoken: boolean) => void;
+      follow: boolean;
+    }) => {
       quiet();
-      if (!enabled) return;
+      if (!enabled && !review) return;
       try {
         const turn = attempt.current;
         const yes = await check();
         if (turn !== attempt.current) return;
-        if (!yes) return setError(true);
+        if (!yes) {
+          review?.done(false);
+          return setError(true);
+        }
         // The extra lines are English even when the answer is Hebrew. Keep them
         // in a separate utterance so Stop or a new answer cancels both.
         const speak = (text: string, follow: boolean) => {
@@ -106,26 +113,29 @@ export function useVoice(onWords: (words: string) => void) {
           utterance.onstart = () => {
             if (current.current === utterance) setSpeaking(true);
           };
-          const finish = () => {
+          const finish = (spoken: boolean) => {
             if (current.current !== utterance) return;
             current.current = null;
             setSpeaking(false);
+            review?.done(spoken);
           };
-          utterance.onerror = finish;
+          utterance.onerror = () => finish(false);
           utterance.onend = () => {
             if (current.current !== utterance) return;
-            if (!follow) return finish();
+            if (!follow) return finish(true);
             try {
               speak(MEDICINE_LINES, false);
             } catch {
               quiet();
+              review?.done(false);
             }
           };
           window.speechSynthesis.speak(utterance);
         };
-        speak(words, medicineWords(words, question) !== words);
+        speak(words, review?.follow ?? (medicineWords(words, question) !== words));
       } catch {
         quiet();
+        review?.done(false);
       }
     },
     [enabled, quiet, check]

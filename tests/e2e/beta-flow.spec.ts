@@ -25,6 +25,9 @@ test("switching accounts discards the previous workspace and ignores late restor
     Object.assign(window, { workspaceReads });
     window.fetch = (url, init) => {
       if (init?.method === "POST") {
+        if (url === "/api/flow/today" && init.body === JSON.stringify({ op: "work_hours" })) {
+          return Promise.resolve(Response.json({}));
+        }
         if (url === "/api/flow/reach" && init.body === JSON.stringify({ timeZone, op: "seen" })) {
           workspaceReads.seen++;
           return Promise.resolve(Response.json({ seenTimeZone: timeZone }));

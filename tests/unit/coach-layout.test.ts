@@ -43,10 +43,11 @@ test("Coach gives the conversation room and keeps its controls reachable", async
     const space = page.locator(".coach-space");
     const box = page.getByRole("textbox", { name: "Message" });
     const text = page.locator('[data-role="assistant"] .tp-msg__text');
-    for (const width of [1366, 390, 320]) {
+    for (const width of [1280, 1366, 390, 320]) {
       await page.setViewportSize({ width, height: 768 });
       await page.locator(".tf").evaluate(el => { el.dataset.large = "false"; });
       expect((await space.boundingBox())!.width).toBeGreaterThan(width / 2);
+      expect(await page.getByText("Enter sends.", { exact: false }).isVisible()).toBe(true);
       expect((await page.locator(".coach-scroll").boundingBox())!.height).toBeGreaterThan(384);
       expect(await text.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBe(19);
       expect(await text.evaluate(el => Math.round(parseFloat(getComputedStyle(el).lineHeight)))).toBe(30);

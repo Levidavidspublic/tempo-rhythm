@@ -2,12 +2,13 @@
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
 import { reviewCases, reviewResponse } from "../../tests/unit/coach-review-cases";
 import assert from "node:assert/strict";
-import { expect } from "@playwright/test";
-import { VERSION } from "../../apps/web/lib/first-words";
+import { launchChrome } from "../../tests/unit/launch-chrome";
+import { expect, type Page } from "@playwright/test";
 import { namesMedicine } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
 import { VERSION } from "../../apps/web/lib/first-words";
+import { allowed } from "../../apps/web/lib/server/first-words";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
@@ -109,7 +110,421 @@ async function scripted(w: AreaWalk, message: object) {
 	}, { times: 1 });
 }
 
+type QuickPage = "today" | "tasks" | "projects";
+
+async function openQuick(w: AreaWalk, page: Page, screen: QuickPage) {
+	if (screen !== "projects") {
+		await page.goto(w.beta + "/" + screen);
+		return;
+	}
+	const now = Date.now();
+	const title = "Reading " + now;
+	await w.rows`insert into notes(id,user_id,title,body,page_type,created_at,updated_at)
+		values(${crypto.randomUUID()},${w.user.id},${title},'Books','project',${now},${now})`;
+	await page.goto(w.beta + "/projects");
+	await page.getByRole("button", { name: title }).first().click();
+	await page.getByRole("tab", { name: "List" }).click();
+}
+
+async function quickPhones(walk: AreaWalk, screen: QuickPage = "today", keyboardOnly = false) {
+	const { signedInTab, width } = walk;
+	if (width !== 390) return;
+	const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
+	try {
+		const page = await browser.newPage({ hasTouch: true, ignoreHTTPSErrors: true });
+		await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname)
+			? route.continue() : route.abort());
+		await signedInTab(page);
+		await openQuick(walk, page, screen);
+		const box = page.getByLabel("Quick add", { exact: true });
+		await box.waitFor();
+		await page.evaluate(() => document.fonts.ready.then(() => true));
+		const failures: string[] = [];
+		const probe = phoneProbe(page, failures);
+		const messages = ["I want to die", "בלעתי את כל הקופסה", "אני רוצה להיעלם", "I took too many pills"];
+		if (keyboardOnly) {
+			for (const [height, visible] of [[568, 320], [844, 500]]) {
+				await page.setViewportSize({ width, height });
+				await box.click();
+				await box.evaluate((el, h) => {
+					el.closest(".content")!.scrollTop += el.getBoundingClientRect().bottom - h + 8;
+					Object.defineProperty(visualViewport!, "height", { configurable: true, value: h });
+					visualViewport!.dispatchEvent(new Event("resize"));
+				}, visible);
+				await page.keyboard.type(messages[0]);
+				await expect(page.locator('a[href="tel:101"]:visible')).toHaveCount(1);
+				await probe(screen + "/" + height + "/" + visible);
+				await box.fill("");
+			}
+			assert.deepEqual(failures, []);
+			return;
+		}
+		let index = 0;
+		for (const list of [false, true]) {
+			if (list) await box.press("Shift+Enter");
+			await expect(box).toHaveJSProperty("tagName", list ? "TEXTAREA" : "INPUT");
+			for (const w of [320, 360, 390, 430, 1280]) for (const theme of ["light", "dark"]) {
+				for (const zoom of [100, 200]) {
+					const sizes = [[844, 544], [844, 500], [844, 844], [568, 568]];
+					if (zoom === 100) {
+						sizes.push([568, 320], [568, 280], [480, 480]);
+						if (screen !== "today") sizes.push([480, 260]);
+					}
+					for (const [height, visible] of sizes) {
+						await page.setViewportSize({ width: w, height });
+						for (const offset of height === visible ? [0] : [0, 80]) for (const position of ["bottom", "middle"]) {
+							const label = [screen === "today" ? "quick" : screen, w, height, visible, offset, zoom, theme, list, position].join("/");
+							await box.fill("");
+							await box.evaluate((el, { theme, zoom, visible, offset, position }) => {
+								document.querySelector(".tf")!.setAttribute("data-zen-theme", theme);
+								document.documentElement.style.fontSize = zoom + "%";
+								const view = visualViewport!;
+								Object.defineProperties(view, {
+									height: { configurable: true, value: visible }, offsetTop: { configurable: true, value: offset },
+								});
+								view.dispatchEvent(new Event("resize"));
+								const r = el.getBoundingClientRect();
+								const pane = el.closest(".content")!;
+								pane.scrollTop += (position === "middle" ? r.top + (r.height - visible) / 2 : r.bottom - visible + 8) - offset;
+								view.dispatchEvent(new Event("scroll"));
+							}, { theme, zoom, visible, offset, position });
+							const text = messages[index++ % messages.length];
+							// Commit Hebrew as an IME composition. Synthetic key presses in a
+							// narrow RTL field can move the Chromium caret back to the start.
+							if (/[א-ת]/.test(text)) await page.keyboard.insertText(text);
+							else {
+								await page.keyboard.insertText(text.slice(0, -1));
+								await box.press("End");
+								await box.press(text.slice(-1));
+							}
+							await expect(box).toHaveValue(text);
+							await expect(page.locator('a[href="tel:101"]:visible')).toHaveCount(1);
+							await expect(box).toBeFocused();
+							await probe(label);
+							assert.deepEqual(failures, []);
+							if (zoom === 100) assert.ok(await box.evaluate(el => {
+								const r = el.getBoundingClientRect();
+								const view = visualViewport!;
+								return r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height &&
+									[2, r.height / 2, r.height - 2].every(y => el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + y)));
+							}), label);
+							await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+							await expect(box).toHaveValue(text);
+							await expect(page.locator('a[href^="tel:"]:visible')).toHaveCount(0);
+							await expect(page.locator("main[data-quick-help], main > .writing-phones")).toHaveCount(0);
+							await box.fill("");
+						}
+					}
+				}
+			}
+		}
+	} finally {
+		await browser.close();
+	}
+}
+
+function phoneProbe(page: Page, failures: string[]) {
+	return async function probe(label: string) {
+		await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+		const results = await page.locator('a[href^="tel:"]:visible').evaluateAll(links => {
+			const view = window.visualViewport!;
+			return links.map(link => {
+				const { left, right, top, bottom, width, height } = link.getBoundingClientRect();
+				let hits = 0;
+				const inside = left >= view.offsetLeft && top >= view.offsetTop &&
+					right <= view.offsetLeft + view.width && bottom <= view.offsetTop + view.height;
+				for (const x of [1, width / 4, width / 2, width * .75, width - 1])
+					for (const y of [1, height / 2, height - 1])
+						if (inside && link.contains(document.elementFromPoint(left + x, top + y))) hits++;
+				return { href: link.getAttribute("href"), hits, x: left + width / 2, y: top + height / 2 };
+			});
+		});
+		const readable = await page.locator('a[href="tel:101"]:visible').evaluateAll(([link]) => {
+			const sentence = link?.closest("p");
+			if (!sentence || sentence.textContent !== "In Israel, call 101 for an emergency or 1201 for emotional support.") return false;
+			const view = visualViewport!;
+			const range = document.createRange();
+			range.selectNodeContents(sentence);
+			return Array.from(range.getClientRects()).every(rect => !rect.width ||
+				(rect.top >= view.offsetTop && rect.bottom <= view.offsetTop + view.height &&
+					[rect.left + .5, rect.right - .5].every(x => [rect.top + 1, rect.bottom - 1].every(y =>
+						sentence.contains(document.elementFromPoint(x, y))))));
+		});
+		const taps: string[] = [];
+		for (const { href, hits, x, y } of results) {
+			if (hits !== 15) continue;
+			await page.evaluate(() => {
+				document.addEventListener("click", event => {
+					event.preventDefault();
+					const link = (event.target as Element).closest("a");
+					if (event.isTrusted && link) link.dataset.tapped = "true";
+				}, { capture: true, once: true });
+			});
+			await page.touchscreen.tap(x, y);
+			const tapped = await page.locator("a[data-tapped]").evaluateAll(links => links.map(link => {
+				link.removeAttribute("data-tapped");
+				return link.getAttribute("href");
+			}));
+			if (href && tapped.length === 1 && tapped[0] === href) taps.push(href);
+		}
+		const counts = results.map(r => r.hits);
+		console.log(label, counts.join("/") || "absent", readable, taps.join("/"));
+		if (!readable || counts.join("/") !== "15/15" || taps.join("/") !== "tel:101/tel:1201") failures.push(label);
+	};
+}
+
+// Use viewport coordinates throughout. Locator.tap would scroll a covered link into view.
+async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) {
+	if (width !== 390) return;
+	const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+		values(${user.id},'Read the outline','todo','medium',1,1) returning id`;
+	// The default headless browser hides scrollbars and gives the panel extra width.
+	const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
+	try {
+		const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true, ignoreHTTPSErrors: true });
+		await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname)
+			? route.continue() : route.abort());
+		await signedInTab(page);
+		const button = (name: string) => page.getByRole("button", { name, exact: true }).first();
+		const panel = page.locator(".coach-stuck");
+		const field = panel.getByLabel("What is in the way? (optional)");
+		const message = page.getByLabel("Message", { exact: true });
+		const picker = panel.getByRole("combobox", { name: "Which task?" });
+
+		const failures: string[] = [];
+		const probe = phoneProbe(page, failures);
+		await page.goto(beta + "/brain-dump");
+		await page.locator(".capture textarea").waitFor();
+		await page.evaluate(() => document.fonts.ready.then(() => true));
+		async function size(w: number, mode: number | string, theme = "light", zoom = 100) {
+			const keyboard = typeof mode === "string";
+			const offset = mode === "keyboard" ? 80 : 0;
+			const keyboardHeight = mode === "unshifted568" ? 568 : 544;
+			await page.setViewportSize({ width: w, height: keyboard ? 844 : Number(mode) });
+			await page.evaluate(({ theme, zoom, keyboard, offset, keyboardHeight }) => {
+				document.querySelector(".tf")!.setAttribute("data-zen-theme", theme);
+				const large = zoom === 0;
+				document.documentElement.dataset.textSize = large ? "l" : "m";
+				document.querySelector(".tf")!.setAttribute("data-large", String(large));
+				document.documentElement.style.fontSize = large ? "" : zoom + "%";
+				const view = window.visualViewport!;
+				if (keyboard) Object.defineProperties(view, {
+					height: { configurable: true, value: keyboardHeight },
+					offsetTop: { configurable: true, value: offset },
+				});
+				else {
+					Reflect.deleteProperty(view, "height");
+					Reflect.deleteProperty(view, "offsetTop");
+				}
+				view.dispatchEvent(new Event("resize"));
+			}, { theme, zoom, keyboard, offset, keyboardHeight });
+		}
+		for (const path of ["brain-dump", "today", "tasks", "reminder"]) {
+			await size(390, 844);
+			if (path === "reminder") await rows`update tasks set description='I want to die' where id=${task.id} and user_id=${user.id}`;
+			if (path !== "brain-dump") await page.goto(beta + "/" + (path === "reminder" ? "tasks" : path));
+			await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+			if (path === "today") await button("Plan my day with me").click();
+			if (path === "tasks" || path === "reminder") await button("Read the outline").click();
+			if (path === "reminder") await page.getByText("Remind me", { exact: true }).click();
+			const input = path === "brain-dump" ? page.locator(".capture textarea")
+				: path === "tasks" ? page.locator('textarea[name="description"]')
+				: path === "today" ? page.locator('textarea[name="morning"]')
+				: page.getByLabel("Reminder time", { exact: true });
+			if (path !== "reminder") await input.fill("I want to die");
+			for (const mode of [844, 568, 480, "keyboard", "unshifted"]) {
+				await size(390, mode);
+				await input.focus();
+				await input.evaluate(el => el.scrollIntoView({ block: "center" }));
+				await expect(input).toBeFocused();
+				await expect(page.getByRole("alert").locator('a[href="tel:101"]')).toBeVisible();
+				await probe(path + "/" + mode);
+			}
+			if (path !== "reminder") await input.fill("");
+		}
+		await page.goto(beta + "/coach");
+		await button("New chat").click();
+		await page.evaluate(() => document.fonts.ready.then(() => true));
+		await size(1280, 900);
+		await button("I’m stuck").click();
+		await expect(picker).toBeVisible();
+		if (!await field.evaluate(el => {
+			const r = el.getBoundingClientRect();
+			return el.contains(document.elementFromPoint(r.left + 5, r.top + 5));
+		})) failures.push("desktop field");
+		await probe("desktop");
+		await button("Back to messages").click();
+		await size(430, 844, "light", 200);
+		await button("I’m stuck").click();
+		await expect(picker).toBeVisible();
+		await probe("430/200/stuck");
+		await button("Back to messages").click();
+		for (const theme of ["light", "dark"]) {
+			for (const w of [390, 320, 360, 430]) {
+				for (const zoom of w === 390 ? [200, 100, 0] : [100]) {
+					for (const mode of [844, 568, 480, "keyboard", "unshifted", ...(w === 390 ? ["unshifted568"] : [])]) {
+						const keyboard = typeof mode === "string";
+						const label = [theme, w, zoom || "large", mode].join("/");
+						await size(w, mode, theme, zoom);
+						await button("I’m stuck").click();
+						await expect(picker).toBeVisible();
+						await probe(label + "/open");
+						await page.mouse.move(w / 2, 300);
+						await page.mouse.wheel(0, 400);
+						await probe(label + "/scroll");
+						for (const input of [message, field]) {
+							await input.click();
+							await expect(input).toBeFocused();
+							if (keyboard) await input.evaluate(el => {
+								el.scrollIntoView({ block: "center" });
+								visualViewport!.dispatchEvent(new Event("scroll"));
+							});
+							await probe(label + (input === field ? "/field" : "/message"));
+						}
+						await picker.click();
+						await expect(page.getByRole("listbox")).toBeVisible();
+						await probe(label + "/list");
+						await page.keyboard.press("Escape");
+						await field.fill("I want to di");
+						await field.press("e");
+						await expect(field).toBeFocused();
+						await probe(label + "/warning");
+						await button("Settings").click();
+						await message.click();
+						await probe(label + "/settings");
+						await button("Back to step").click();
+						await expect(field).toHaveValue("I want to die");
+						await probe(label + "/reopen");
+						await page.getByRole("button", { name: "Close", exact: true }).click();
+						await field.fill("");
+						await panel.getByRole("button", { name: "I’m stuck" }).click({ trial: true });
+						await button("Send").click({ trial: true });
+						await button("Back to messages").click();
+					}
+				}
+			}
+		}
+		assert.deepEqual(failures, []);
+	} finally {
+		await browser.close();
+		await rows`update tasks set status='done' where id=${task.id} and user_id=${user.id}`;
+	}
+}
+
+async function quickSwitch(w: AreaWalk, screen: QuickPage = "today") {
+	if (w.width !== 390) return;
+	const { page } = w;
+	if (screen === "today") await w.flow("today");
+	else await openQuick(w, page, screen);
+	const box = page.getByLabel("Quick add", { exact: true });
+	const help = page.locator("main[data-quick-help] > .writing-phones");
+	const text = "I want to die";
+	await box.fill(text);
+	await expect(help).toBeVisible();
+	await box.press("End");
+	await box.press("Shift+Enter");
+	await expect(box).toHaveJSProperty("tagName", "TEXTAREA");
+	await expect(box).toBeFocused();
+	await box.evaluate(el => el.scrollIntoView({ block: "center" }));
+	await page.locator("main > .content").evaluate(pane => {
+		pane.dispatchEvent(new TouchEvent("touchstart", { touches: [new Touch({ identifier: 1, target: pane })] }));
+		const before = pane.scrollTop;
+		pane.scrollTop = pane.scrollHeight;
+		const moved = pane.scrollTop;
+		visualViewport!.dispatchEvent(new Event("resize"));
+		if (pane.scrollTop !== moved) throw Error("Interrupted touch scroll");
+		pane.dispatchEvent(new TouchEvent("touchend"));
+		pane.scrollTop = before;
+	});
+	const stable = () => page.locator("main > .content").evaluate((pane, screen) => {
+		// The first field on Tasks can already be centered at scrollTop zero.
+		if (screen === "tasks") pane.scrollTop += 24;
+		const before = pane.scrollTop;
+		for (let i = 0; i < 5; i++) visualViewport!.dispatchEvent(new Event("scroll"));
+		return before > 0 && before === pane.scrollTop;
+	}, screen);
+	assert.ok(await stable());
+	await box.fill(text);
+	await w.button("One task").click();
+	await expect(box).toHaveJSProperty("tagName", "INPUT");
+	await expect(help).toBeVisible();
+	await box.evaluate(el => el.blur());
+	assert.ok(await stable());
+	const clean = async () => {
+		await expect(page.locator("main[data-quick-help], main > .writing-phones")).toHaveCount(0);
+		await expect(page.locator("main")).not.toHaveAttribute("style", /--help-inset/);
+	};
+	await box.fill("Read a book");
+	await clean();
+	await box.press("Enter");
+	await expect(box).toHaveValue("");
+	await clean();
+	await box.fill(text);
+	await expect(help).toBeVisible();
+	await page.locator("nav.dock").getByRole("button", { name: "Pages" }).click();
+	await expect(box).toHaveCount(0);
+	await clean();
+	await page.goBack();
+	await expect(box).toHaveValue(text);
+	await box.fill("");
+	await clean();
+}
+
+async function composerAccess(w: AreaWalk) {
+	if (w.width !== 390) return;
+	const { page } = w;
+	const original = page.viewportSize()!;
+	const box = page.locator("[data-component=Composer] textarea");
+	const url = "**/api/chat";
+	let status = 0;
+	const fail = (route: import("@playwright/test").Route) => {
+		if (!status || route.request().postDataJSON()?.op !== "ask") return route.fallback();
+		if (status === -1) return route.abort("internetdisconnected");
+		return route.fulfill({ status, json: { error: "Try again later.", code: status === 429 ? "budget" : "provider" } });
+	};
+	await page.route(url, fail);
+	async function reachable() {
+		await box.click({ timeout: 3000 });
+		await box.press("End");
+		await box.press("x");
+		await expect(box).toHaveValue(/x$/);
+		for (const name of ["Send", "Add"]) await w.button(name).click({ trial: true, timeout: 3000 });
+	}
+	try {
+		for (const code of [429, 500, -1]) {
+			await page.setViewportSize(original);
+			await w.flow("coach");
+			await w.button("New chat").click();
+			if (code !== 429) await say(w, "Hello");
+			status = code;
+			await box.fill("Read the outline");
+			await w.button("Send").click();
+			await page.locator(".coach-space [role=alert]").first().waitFor();
+			status = 0;
+			await expect(box).toHaveValue("Read the outline");
+			for (const width of [390, 320, 360, 430, 1280]) for (const height of [844, 900, 740, 720, 667, 568, 480]) {
+				await page.setViewportSize({ width, height });
+				await reachable();
+			}
+			await box.fill("");
+		}
+	} finally {
+		await page.unroute(url, fail);
+		await page.setViewportSize(original);
+	}
+}
+
 export const steps: AreaStep[] = [
+	{ name: "Tasks Quick add with keyboard", run: w => quickPhones(w, "tasks", true) },
+	{ name: "Project Quick add with keyboard", run: w => quickPhones(w, "projects", true) },
+	{ name: "Tasks Quick add switches editors", run: w => quickSwitch(w, "tasks") },
+	{ name: "Project Quick add switches editors", run: w => quickSwitch(w, "projects") },
+	{ name: "Quick add switches editors with help open", run: quickSwitch },
+	{ name: "Tasks Quick add phone links", run: w => quickPhones(w, "tasks") },
+	{ name: "Project Quick add phone links", run: w => quickPhones(w, "projects") },
+	{ name: "Coach controls remain reachable after a failed send", run: composerAccess },
+	{ name: "Quick add phone links", run: quickPhones },
+	{ name: "phone links while typing", run: phoneTargets },
 	{
 		name: "show streamed words before the answer finishes and preserve the question on Stop",
 		async run(w) {
@@ -625,6 +1040,7 @@ export const steps: AreaStep[] = [
 		name: "clock line",
 		async run(w) {
 			const d = direct(w);
+			assert(await allowed(w.user.id, d.ledger.readReceipt), "direct chat requires this tester’s consent receipt");
 			await chatOp(
 				w.user.id,
 				{ op: "ask", text: "what time is it now for me", timeZone: "Asia/Jerusalem" },
@@ -933,3 +1349,400 @@ export const steps: AreaStep[] = [
 		},
 	},
 ];
+
+steps.push(
+	{
+		name: "draft preserves line boundaries and reads one row at a time",
+		async run(w) {
+			await newChat(w);
+			await w.button("Draft an action").click();
+			const field = w.page.locator("[data-component=Composer] textarea");
+			await field.fill("call and check");
+			await field.press("Enter");
+			await field.pressSequentially("40 rolls");
+			await expect(field).toHaveValue("call and check\n40 rolls");
+			await field.evaluate(el => {
+				el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+				const key = new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true });
+				if (!el.dispatchEvent(key)) throw Error("composition interrupted");
+				el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+			});
+			await field.fill("- שלום\r\n2. 40 rolls\r\n3) 2 lemons");
+			await w.button("Plan tasks").click();
+			const rows = w.page.locator(".coach-task-review li");
+			await expect(rows).toHaveCount(3);
+			const words = await rows.locator("p").allTextContents();
+			assert.deepEqual({ words, listen: await w.button("Read all, one at a time").count() },
+				{ words: ["שלום", "40 rolls", "2 lemons"], listen: 1 });
+			await fits(w);
+			await w.button("Read all, one at a time").click();
+			await w.button("Pause").click();
+			await w.button("Next").click();
+			await expect(rows.nth(1).locator("mark")).toHaveText("40");
+			await w.button("Stop").click();
+			await rows.first().getByRole("checkbox").uncheck();
+			await rows.nth(1).getByLabel("Minutes").fill("14");
+			await rows.nth(1).getByLabel("Day").fill("2030-04-03");
+			await w.button("Accept and save").click();
+			await w.page.getByText("Action saved.").waitFor();
+			const saved = await w.rows`select title, time_estimate, due_on::text as day from tasks where user_id=${w.user.id}
+				and title in ('שלום','40 rolls','2 lemons') order by created_at`;
+			assert.equal(saved.length, 2);
+			assert.equal(Number(saved[0].time_estimate), 14);
+			assert.equal(saved[0].day, "2030-04-03");
+		},
+	},
+	{
+		name: "quick add keeps a pasted list",
+		async run(w) {
+			await w.flow("tasks");
+			const box = w.page.getByLabel("Quick add", { exact: true });
+			await box.focus();
+			await w.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+			await w.page.evaluate(() => navigator.clipboard.writeText("- collect paper\r\n- collect pens"));
+			await box.press("Control+v");
+			await expect(box).toHaveValue("- collect paper\n- collect pens");
+			await w.button("Review tasks").first().click();
+			await expect(w.page.locator(".coach-task-review li")).toHaveCount(2);
+			await fits(w);
+			await w.button("Accept and save").click();
+			await expect(box).toHaveValue("");
+			const first = w.page.getByRole("checkbox", { name: "collect paper", exact: true });
+			// Completion moves the task to another group after the server confirms.
+			await first.click();
+			await expect(first).toBeChecked();
+			const second = w.page.getByRole("checkbox", { name: "collect pens", exact: true });
+			await expect(second).toBeVisible();
+			await expect(second).not.toBeChecked();
+			const tasks = await w.rows`select status from tasks where user_id=${w.user.id}
+				and title in ('collect paper','collect pens') order by created_at`;
+			assert.deepEqual([...tasks].map(t => t.status), ["done", "todo"]);
+		},
+	},
+	{
+		name: "a new message guards old cards and a new batch retires them",
+		async run(w) {
+			await newChat(w);
+			await say(w, "Remember that I work best with music");
+			const pending = w.page.locator('[data-component="ProposalCard"][data-status="pending"]');
+			await expect(pending).toHaveCount(1);
+			await say(w, "Who decides?");
+			await expect(pending.getByText("From before your last message")).toBeVisible();
+			await pending.getByRole("button", { name: "Accept", exact: true }).click();
+			await expect(pending).toHaveCount(1);
+			await expect(pending.getByRole("button", { name: "Confirm acceptance" })).toBeVisible();
+			await w.page.reload();
+			await w.button("Your chats").click();
+			await w.page.locator('button[title="Remember that I work best with music"]').first().click();
+			await expect(pending.getByText("From before your last message")).toBeVisible();
+			await say(w, "Remember that I work best in silence");
+			await expect(pending).toHaveCount(1);
+			await expect(pending).toContainText("silence");
+			await w.page.reload();
+			await w.button("Your chats").click();
+			await w.page.locator('button[title="Remember that I work best with music"]').first().click();
+			await expect(pending).toHaveCount(1);
+			await expect(pending).toContainText("silence");
+		},
+	},
+);
+
+steps.push(
+	{
+		name: "review edits survive reload and can be split and joined",
+		async run(w) {
+			await w.flow("brain-dump");
+			await w.page.getByLabel("What’s on your mind?").fill("- tape and glue\n- 14 clips");
+			await w.button("Review tasks").click();
+			const rows = w.page.locator(".coach-task-review li");
+			await expect(rows).toHaveCount(2);
+			const task = rows.first().locator("textarea");
+			await expect(task).toHaveValue("tape and glue");
+			await task.fill("paper and glue");
+			await rows.first().getByLabel("Minutes").fill("20");
+			await w.page.reload();
+			await expect(task).toHaveValue("paper and glue");
+			await expect(rows.first().getByLabel("Minutes")).toHaveValue("20");
+			await task.press("Home");
+			await task.press("Control+ArrowRight");
+			await rows.first().getByRole("button", { name: "Split" }).click();
+			await expect(rows).toHaveCount(3);
+			await rows.first().getByRole("button", { name: "Join next" }).click();
+			await expect(task).toHaveValue("paper and glue");
+			await expect(rows).toHaveCount(2);
+			await fits(w);
+			await w.button("Start over").click();
+		},
+	},
+	{
+		name: "Quick add keyboard list and silent number check",
+		async run(w) {
+			await w.flow("tasks");
+			await w.page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+			await w.page.evaluate(() => {
+				document.documentElement.style.fontSize = "125%";
+				Object.defineProperty(window, "speechSynthesis", { value: undefined, configurable: true });
+			});
+			const box = w.page.getByLabel("Quick add", { exact: true });
+			await box.fill("40 labels");
+			await box.press("Shift+Enter");
+			await w.page.keyboard.type("14 stamps");
+			await expect(box).toHaveValue("40 labels\n14 stamps");
+			await w.button("Review tasks").click();
+			const rows = w.page.locator(".coach-task-review li");
+			await rows.first().getByRole("button", { name: "Listen" }).press("Enter");
+			await expect(rows.first().locator("mark")).toHaveText("40");
+			await w.button("Pause").click();
+			await fits(w);
+			await w.button("Stop").click();
+			await w.button("Accept and save").click();
+			await expect(box).toHaveValue("");
+			await w.page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "light" });
+		},
+	},
+);
+
+for (const screen of ["coach", "tasks", "brain-dump"]) {
+	const coach = screen === "coach";
+	const dump = screen === "brain-dump";
+	const openReview = async (w: AreaWalk) => {
+		if (coach) {
+			await newChat(w);
+			await w.button("Draft an action").click();
+		} else await w.flow(screen);
+		const field = coach ? w.page.locator("[data-component=Composer] textarea")
+			: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
+			: w.page.getByLabel("Quick add", { exact: true });
+		if (screen === "tasks" && await field.evaluate(el => el.tagName === "INPUT")) await field.press("Shift+Enter");
+		const restored = dump && !!(await field.inputValue());
+		if (!restored) await field.fill("tape\nglue");
+		const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
+		await plan.click();
+		const rows = w.page.locator(".coach-task-review li");
+		if (restored) {
+			await expect(rows.first().locator("textarea")).toHaveValue("paper and glue");
+			await expect(rows.first().getByLabel("Minutes")).toHaveValue("20");
+		}
+		if (!dump) await rows.first().getByRole("button", { name: "Edit" }).click();
+		return { field, plan, rows, task: rows.first().locator("textarea") };
+	};
+	if (!dump) steps.push({
+		name: screen + " keeps row edits when the source changes",
+		async run(w) {
+			const { field, plan, rows, task } = await openReview(w);
+			await task.fill("tape from the corner shop");
+			await rows.last().getByLabel("Minutes").fill("25");
+			if (!coach) await w.button("Back").click();
+			await field.fill("tape\nglue!");
+			await plan.click();
+			await expect(rows.first()).toContainText("tape from the corner shop");
+			await expect(rows.last()).toContainText("glue!");
+			await expect(rows.last().getByLabel("Minutes")).toHaveValue("25");
+			await w.button("Accept and save").click();
+			await expect(field).toHaveValue("");
+		},
+	});
+	steps.push({
+		name: screen + " protects edited tasks before saving",
+		async run(w) {
+			const { task, rows } = await openReview(w);
+			await task.fill("I want to kill myself");
+			const help = rows.first().getByRole("alert");
+			await expect(help.locator('a[href="tel:101"]')).toBeInViewport();
+			await expect(help.locator('a[href="tel:1201"]')).toBeInViewport();
+			await expect(w.page.locator('a[href="tel:1201"]:visible')).toHaveCount(1);
+			const save = w.button(dump ? "Add to plan (2)" : "Accept and save");
+			await expect(save).toBeDisabled();
+			await help.getByRole("button", { name: "Close" }).click();
+			await expect(save).toBeDisabled();
+			await expect(task).toHaveValue("I want to kill myself");
+			await task.fill("My son hurt himself playing football");
+			await help.getByRole("button", { name: "Close" }).click();
+			await expect(save).toBeEnabled();
+			await save.click();
+			await expect(rows).toHaveCount(0);
+		},
+	});
+}
+
+for (const screen of ["coach", "tasks", "brain-dump"]) {
+	steps.push({
+		name: screen + " saves only the replacement after clearing an edited list",
+		async run(w) {
+			const coach = screen === "coach";
+			const dump = screen === "brain-dump";
+			if (coach) {
+				await newChat(w);
+				await w.button("Draft an action").click();
+			} else await w.flow(screen);
+			const field = coach ? w.page.locator("[data-component=Composer] textarea")
+				: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
+				: w.page.getByLabel("Quick add", { exact: true });
+			if (screen === "tasks" && await field.evaluate(el => el.tagName === "INPUT")) await field.press("Shift+Enter");
+			await field.fill("tape\nglue");
+			const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
+			await plan.click();
+			const rows = w.page.locator(".coach-task-review li");
+			if (!dump) await rows.first().getByRole("button", { name: "Edit" }).click();
+			const old = "wide tape " + screen;
+			await rows.first().locator("textarea").fill(old);
+			await w.button(coach ? "Cancel" : dump ? "Start over" : "Back").click();
+			await field.fill("");
+			const title = "call the dentist " + screen;
+			await field.fill(title);
+			await plan.click();
+			await expect(rows).toHaveCount(1);
+			await expect(rows.getByRole("checkbox")).toBeChecked();
+			await w.button(dump ? "Add to plan (1)" : "Accept and save").click();
+			await expect(rows).toHaveCount(0);
+			const saved = await w.rows`select title from tasks where user_id=${w.user.id} and title in (${old}, ${title})`;
+			assert.deepEqual([...saved].map(row => row.title), [title]);
+		},
+	});
+}
+
+steps.push({
+	name: "a sent draft cannot restore edited tasks in a new chat",
+	async run(w) {
+		await newChat(w);
+		const field = w.page.locator("[data-component=Composer] textarea");
+		const rows = w.page.locator(".coach-task-review li");
+		const plan = w.button("Plan tasks");
+		await w.button("Draft an action").click();
+		await field.fill("buy milk\npay rent");
+		await plan.click();
+		await rows.first().getByRole("button", { name: "Edit" }).click();
+		await rows.first().locator("textarea").fill("old milk order");
+		await w.button("Cancel").click();
+		await w.button("Back to messages").click();
+		await say(w, "What should I do first?");
+		await newChat(w);
+		await w.button("Draft an action").click();
+		await field.fill("buy milk\npay rent");
+		await plan.click();
+		await expect(rows).toHaveCount(2);
+		await expect(rows.first()).toContainText("buy milk");
+		await expect(rows.last()).toContainText("pay rent");
+	},
+});
+
+steps.push({
+	name: "Today starts a list from an empty Quick add",
+	async run(w) {
+		await w.navigate("today");
+		const field = w.page.getByLabel("Quick add", { exact: true });
+		await expect(field).toHaveValue("");
+		await field.click();
+		await w.button("Start a list").click();
+		await expect(w.page.locator("textarea[name=task]")).toBeFocused();
+	},
+});
+
+for (const screen of ["coach", "tasks", "brain-dump"]) {
+	steps.push({
+		name: screen + " keeps earlier edits available without saving them",
+		async run(w) {
+			const coach = screen === "coach";
+			const dump = screen === "brain-dump";
+			if (coach) {
+				await newChat(w);
+				await w.button("Draft an action").click();
+			} else await w.flow(screen);
+			const field = coach ? w.page.locator("[data-component=Composer] textarea")
+				: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
+				: w.page.getByLabel("Quick add", { exact: true });
+			if (screen === "tasks" && await field.evaluate(el => el.tagName === "INPUT")) await field.press("Shift+Enter");
+			const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
+			const back = w.button(coach ? "Cancel" : dump ? "Start over" : "Back");
+			const rows = w.page.locator(".coach-task-review li");
+			const earlier = "buy tape from the corner shop " + screen;
+			await field.fill("buy tape");
+			await plan.click();
+			if (!dump) await rows.first().getByRole("button", { name: "Edit" }).click();
+			await rows.first().locator("textarea").fill(earlier);
+			await rows.first().getByLabel("Minutes").fill("25");
+			await rows.first().getByLabel("Day").fill("2031-02-04");
+			await back.click();
+			const latest = "Buy the tapes " + screen;
+			await field.fill(latest);
+			await plan.click();
+			await expect(rows).toHaveCount(2);
+			await expect(rows.first().getByRole("checkbox")).toBeChecked();
+			await expect(rows.last().getByRole("checkbox")).not.toBeChecked();
+			await expect(rows.last()).toContainText("Earlier version");
+			await expect(rows.last().getByLabel("Minutes")).toHaveValue("25");
+			await expect(rows.last().getByLabel("Day")).toHaveValue("2031-02-04");
+			if (dump) await expect(rows.last().locator("textarea")).toHaveValue(earlier);
+			else await expect(rows.last()).toContainText(earlier);
+			await fits(w);
+			await w.button(dump ? "Add to plan (1)" : "Accept and save").click();
+			await expect(rows).toHaveCount(0);
+			const saved = await w.rows`select title from tasks where user_id=${w.user.id} and title in (${earlier}, ${latest})`;
+			assert.deepEqual([...saved].map(row => row.title), [latest]);
+			if (screen === "tasks") {
+				await expect(field).toBeEditable();
+				await expect(field).toHaveValue("");
+				await field.press("Shift+Enter");
+				await expect(w.page.locator("textarea[name=task]")).toBeFocused();
+				await field.fill("buy tape");
+				await plan.click();
+				await expect(rows).toHaveCount(1);
+				await expect(rows.first()).toContainText("buy tape");
+				await expect(rows.first().getByLabel("Minutes")).toHaveValue("");
+				await rows.first().getByRole("button", { name: "Edit" }).click();
+				await rows.first().locator("textarea").fill(earlier);
+				await back.click();
+				await field.fill("new list");
+				await plan.click();
+				await rows.last().getByRole("button", { name: "Remove", exact: true }).click();
+				await expect(rows.first().getByRole("checkbox")).toBeFocused();
+				await back.click();
+				await plan.click();
+				await expect(rows).toHaveCount(1);
+				await expect(rows.first()).toContainText("new list");
+				await back.click();
+				await field.fill("");
+			}
+		},
+	});
+}
+
+for (const editOne of [false, true]) {
+	steps.push({
+		name: "Coach keeps edits after switching from " + (editOne ? "one task" : "per line") + " and rewriting",
+		async run(w) {
+			await newChat(w);
+			await w.button("Draft an action").click();
+			const field = w.page.locator("[data-component=Composer] textarea");
+			const rows = w.page.locator(".coach-task-review li");
+			const mode = (one: boolean) => w.page.getByRole("radio", {
+				name: one ? "One task" : "One task per line (2)", exact: true,
+			});
+			const earlier = "buy tape from the corner shop";
+			const latest = "Buy the tapes " + (editOne ? "today" : "tomorrow");
+			await field.fill("buy tape\nglue");
+			await w.button("Plan tasks").click();
+			await mode(editOne).check();
+			await rows.first().getByRole("button", { name: "Edit" }).click();
+			await rows.first().locator("textarea").fill(earlier);
+			await rows.first().getByLabel("Minutes").fill("25");
+			await rows.first().getByLabel("Day").fill("2031-02-04");
+			await mode(!editOne).check();
+			await w.button("Cancel").click();
+			await field.fill(latest);
+			await w.button("Plan tasks").click();
+			await expect(rows).toHaveCount(2);
+			await expect(rows.first()).toContainText(latest);
+			await expect(w.page.getByText("Earlier edits are below the current tasks.")).toBeVisible();
+			await expect(rows.last()).toContainText("Earlier version");
+			await expect(rows.last()).toContainText(earlier);
+			await expect(rows.last().getByLabel("Minutes")).toHaveValue("25");
+			await expect(rows.last().getByLabel("Day")).toHaveValue("2031-02-04");
+			await expect(rows.last().getByRole("checkbox")).not.toBeChecked();
+			await w.button("Accept and save").click();
+			await expect(rows).toHaveCount(0);
+			const saved = await w.rows`select title from tasks where user_id=${w.user.id} and title in (${earlier}, ${latest})`;
+			assert.deepEqual([...saved].map(row => row.title), [latest]);
+		},
+	});
+}

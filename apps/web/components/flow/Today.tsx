@@ -20,7 +20,7 @@ import { saveTodayTask } from "@/lib/projects/store";
 import { words } from "@/lib/time/words";
 import { ADDED, open, todayLists } from "@/lib/today/order";
 import { HabitStrip } from "../habits/Habits";
-import { BlockEditor, DayShape, savedStep, useDay } from "./Plan";
+import { callToday, BlockEditor, DayShape, savedStep, useDay } from "./Plan";
 import { Reminders } from "./Reach";
 import { QuickAdd } from "./Tasks";
 import { Button, Context, Links, levels, To, useFlow } from "./ui";
@@ -430,7 +430,7 @@ function TodayContent() {
           open={(item) =>
             item.kind === "event" ? go("calendar") : edit(rows.time_blocks.find((b) => b._id === item.id) ?? null)}
           move={mock ? undefined : (item, startsAtMs) =>
-            moveTodayItem(todayApi(), [...rows.time_blocks, ...rows.calendar_events], item, startsAtMs)}
+            moveTodayItem({ move: input => callToday("move", { ...input }) }, [...rows.time_blocks, ...rows.calendar_events], item, startsAtMs)}
         />
         <Links to={column ? ["dump", "tracking", "calendar", "daily", "weekly"] : ["calendar", "daily", "weekly"]} />
       </section>

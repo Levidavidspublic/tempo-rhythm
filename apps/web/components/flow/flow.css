@@ -2601,3 +2601,38 @@
     height: 22px;
   }
 }
+.tf dialog.calendar-check {
+  margin: auto;
+  width: min(26rem, 92vw);
+  padding: 1.25rem;
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  border: 1px solid var(--tp-line);
+  border-radius: 1rem;
+  font: inherit;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.tf dialog.calendar-check::backdrop {
+  background: color-mix(in srgb, var(--tp-ink) 35%, transparent);
+}
+.tf dialog.calendar-check :is(button, [role="button"]) {
+  display: block;
+  width: 100%;
+  margin-top: .75rem;
+  text-align: center;
+  cursor: pointer;
+  padding: .65rem;
+  white-space: normal;
+  height: auto;
+  border: 1px solid var(--tp-line-control);
+  border-radius: .75rem;
+}
+.tf dialog.calendar-check :is(button, [role="button"]):first-of-type {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .tf .cover-shortcut { display: none; }
+}

@@ -1,3 +1,5 @@
+import { TaskReview, useReviewHelp } from "./TaskReview";
+import { invalidPlan, planItems, readRows, replan } from "./task-review";
 import { MailDraft } from "./MailDraft";
 import { CallPage } from "./CallPage";
 import { DayBrief } from "./DayBrief";
@@ -6,15 +8,17 @@ import { DayPicks } from "./DayPicks";
 import { DumpReview } from "./DumpReview";
 import { flushSync } from "react-dom";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
-import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
+import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
 import { isPractice } from "@/lib/insforge/flow/practice";
-import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { type ComponentType, Suspense, createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Agents } from "./Agents";
 import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { shift, validDay } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { DatePicker } from "@/components/ui/date-picker";
+import { quickDay } from "@/lib/projects/quickDay";
 import { settleQuickAdd, unconfirmedMessage } from "@/lib/projects/send";
 import { addTask, liveStore, readTask } from "@/lib/projects/store";
 import { dateWords } from "@/lib/projects/board";
@@ -45,6 +49,22 @@ import {
 
 type Task = Row<"tasks">;
 type Note = Row<"notes">;
+// Optional hosts register import callbacks at startup. No editor code or user
+// data is loaded by a slot until the corresponding task sheet opens.
+type Loader<P> = () => Promise<{ default: ComponentType<P> }>;
+type StyleProps = {
+  field: React.RefObject<HTMLInputElement | null>;
+  value: string;
+  onChange: React.ChangeEventHandler<HTMLInputElement>;
+};
+let Repeat: ComponentType<{ task: Task }> | undefined;
+let Style: ComponentType<StyleProps> | undefined;
+export function registerTaskRepeat(load: Loader<{ task: Task }>) {
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_REPEAT === "1") Repeat ??= dynamic(load);
+}
+export function registerTaskStyle(load: Loader<StyleProps>) {
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1") Style ??= dynamic(load);
+}
 export { open };
 export function Tasks() {
   const { screen, rows, id, remove } = useFlow();
@@ -179,14 +199,17 @@ export function QuickAdd({ project, primary = !project, reload }: {
   primary?: boolean;
   reload?: () => Promise<void>;
 }) {
-  const { create, day, uid, mock: preview, client, screen, run, reload: refresh, refreshAccount } = useFlow();
+  const { create, day, cal, uid, mock: preview, client, screen, run, reload: refresh, taskSaved, refreshAccount } = useFlow();
   const mock = preview || isPractice(client);
   const domains = useContext(TaskDomains);
   const projectId = project?._id ?? null;
   // The planner owns the entire send, including its tab lifetime and discard guard.
-  const empty = { id: "", doOn: day, projectName: "", waiting: "", next: "" };
+  const empty = { id: "", doOn: "", picked: "", projectName: "", waiting: "", next: "", plan: "" };
   const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", empty);
-  const { id, doOn: planned, projectName } = text.fields;
+  const { id, doOn: storedDay, projectName, picked } = text.fields;
+  const planned = picked || id ? storedDay : storedDay || day;
+  const input = useRef<HTMLInputElement>(null);
+  const listBox = useRef<HTMLTextAreaElement>(null);
   const expired = text.fields.expired === "yes";
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -198,6 +221,17 @@ export function QuickAdd({ project, primary = !project, reload }: {
   const nextLine = text.fields.next ?? "";
   const draft = id ? nextLine : text.title.value;
   const waiting = text.fields.waiting || "";
+  const [reviewing, review] = useState(false);
+  const plan = useMemo(() => readRows(text.fields.plan), [text.fields.plan]);
+  const gate = useHelpGate();
+  const warning = gate.read(draft);
+  const [help, setHelp] = useState<"typing" | "submit" | "closed">("typing");
+  const showHelp = warning && help !== "closed";
+  useLayoutEffect(() => {
+    if (showHelp) (listBox.current ?? input.current)?.form?.querySelector('[role="alert"] p')
+      ?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [showHelp]);
+  const rowHelp = useReviewHelp(reviewing ? plan : [], draft);
   const fresh = useRef("");
   const [saved, setSaved] = useState(false);
   useEffect(() => {
@@ -208,29 +242,51 @@ export function QuickAdd({ project, primary = !project, reload }: {
 
   const currentDomain = screen === "today" ? domains?.current?.id ?? "" : "";
   const queuedDomains = waiting ? waiting.split("\n").map((_, i) => text.fields.queuedDomains?.split("\n")[i] ?? "") : [];
-  function start(title: string, doOn: string, queue: string, retry = false, domainId = currentDomain, queued = queuedDomains) {
+  function start(raw: string, title: string, doOn: string, queue: string, days: string, retry = false, domainId = currentDomain, queued = queuedDomains) {
     fresh.current = uuid();
-    text.write(title, "", {
-      id: fresh.current, doOn, projectName: project?.title ?? "", next: nextLine, waiting: queue,
-      domainId, queuedDomains: queued.join("\n"), expired: retry ? "yes" : "",
+    text.write(raw, "", {
+      id: fresh.current, doOn, sentTitle: title, projectName: project?.title ?? "",
+      next: nextLine, waiting: queue, waitingDays: days, expired: retry ? "yes" : "",
+      domainId, queuedDomains: queued.join("\n"),
     });
   }
 
   function submit() {
-    const title = draft.trim();
+    if (warning) return setHelp("submit");
+    // Freeze the parsed day at submit, including for tasks queued across midnight.
+    const today = cal.date();
+    const { title, doOn } = expired && !id && text.fields.sentTitle
+      ? { title: text.fields.sentTitle, doOn: planned }
+      : quickDay(draft, today, !id && (picked || storedDay) ? planned : undefined);
     if (!title) return setMessage("Enter a task title.");
-    if (draft.length > 500 || title.includes("\0") || !validDay(planned) || planned.startsWith("0000-"))
+    if (multiline) {
+      if (id || waiting || nextLine) return setMessage("Finish the pending tasks before reviewing a list.");
+      text.change({ plan: JSON.stringify(replan(draft, planned, plan)) });
+      review(true);
+      return;
+    }
+    if (draft.length > 500 || title.includes("\0") || !validDay(doOn) || doOn.startsWith("0000-"))
       return setMessage("Check the task title and day.");
     setMessage("");
     setSaved(false);
-    if (id) text.change({ next: "", queuedDomains: [...queuedDomains, currentDomain].join("\n"), waiting: waiting ? waiting + "\n" + title : title });
-    else start(title, planned, waiting, expired);
+    gate.reset();
+    const days = text.fields.waitingDays || "";
+    if (id) text.change({
+      next: "", queuedDomains: [...queuedDomains, currentDomain].join("\n"), waiting: waiting ? waiting + "\n" + draft : draft,
+      waitingDays: waiting ? (days || waiting.split("\n").map(() => "").join("\n")) + "\n" + today : today,
+    });
+    else start(draft, title, doOn, waiting, days, expired);
+    input.current?.focus();
   }
 
   function advance() {
     const [head, ...rest] = waiting.split("\n");
-    if (head) start(head, day, rest.join("\n"), false, queuedDomains[0], queuedDomains.slice(1));
-    else text.write(nextLine, "", empty);
+    const [date, ...days] = (text.fields.waitingDays || "").split("\n");
+    if (head) {
+      // Legacy queues already hold literal titles for today.
+      const task = date && validDay(date) ? quickDay(head, date) : { title: head, doOn: day };
+      start(head, task.title, task.doOn, rest.join("\n"), days.join("\n"), false, queuedDomains[0], queuedDomains.slice(1));
+    } else text.write(nextLine, "", empty);
     setMessage("");
   }
   // An answer may arrive after many more keystrokes or Enter presses.
@@ -242,7 +298,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
     pending.current = true;
     setBusy(true);
     setMessage("");
-    const send = { id, title: text.title.value.trim(), doOn: planned, projectId, projectName };
+    const send = { id, title: text.fields.sentTitle ?? text.title.value.trim(), doOn: planned, projectId, projectName };
     const check = fresh.current !== id;
     fresh.current = "";
     const domainId = text.fields.domainId;
@@ -286,6 +342,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
       setSaved(true);
     });
     // A workspace write disables its entire fieldset, including the next draft.
+    taskSaved?.();
     refresh?.();
     void reload?.().catch(error => { if (active.current) run(async () => { throw error; }); });
   }
@@ -309,9 +366,52 @@ export function QuickAdd({ project, primary = !project, reload }: {
 
   useEffect(() => { if (id) check(); }, [id]);
 
+  const [listMode, setListMode] = useState(false);
+  const inserted = useRef<number | null>(null);
+  const multiline = listMode || plan.length > 0 || /[\r\n]/.test(draft);
+  useLayoutEffect(() => {
+    const caret = inserted.current;
+    if (caret === null || !multiline) return;
+    inserted.current = null;
+    listBox.current?.focus();
+    listBox.current?.setSelectionRange(caret, caret);
+  }, [multiline]);
+  function updateText(value: string) {
+    setSaved(false);
+    gate.reset();
+    setHelp("typing");
+    setMessage("");
+    if (id) return text.change({ next: value });
+    text.writeTitle(value, { expired: "", ...(!value ? { plan: "" } : {}) });
+  }
+  function insert(input: HTMLInputElement, words: string) {
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    inserted.current = start + words.length;
+    updateText(input.value.slice(0, start) + words + input.value.slice(end));
+  }
+  if (reviewing) return <section>
+    <h2>Review tasks</h2>
+    <TaskReview help={rowHelp} rows={plan} change={rows => {
+      text.change({ plan: JSON.stringify(rows) });
+    }} />
+    <Button className="primary" disabled={rowHelp.blocked || !!invalidPlan(plan)}
+      disabledReason={rowHelp.blocked ? "Check the task text before saving." : invalidPlan(plan)}
+      onClick={() => run(async () => {
+        await client.addPlan(uid, planItems(plan, cal).map(({ dueOn, ...row }) => ({
+          ...row, doOn: dueOn, ...(projectId ? { projectId } : {}),
+        })));
+        text.clear();
+        setListMode(false);
+        review(false);
+        await reload?.();
+      })}>Accept and save</Button>
+    <Button onClick={() => review(false)}>Back</Button>
+  </section>;
   const changeDay = (next: string) => {
     setMessage("");
-    text.change({ doOn: next });
+    const updated = plan.map(row => !row.earlier && row.day === planned ? { ...row, day: next } : row);
+    text.change({ doOn: next, picked: "yes", plan: JSON.stringify(updated) });
   };
   return (
     <>
@@ -325,14 +425,35 @@ export function QuickAdd({ project, primary = !project, reload }: {
       event.preventDefault();
       submit();
     }}>
-      <Field label="Quick add" required maxLength={500} name={id ? "nextTask" : "task"} placeholder="A small thing to do"
-        value={draft} onChange={(event) => {
-          setSaved(false);
-          if (id) return text.change({ next: event.target.value });
-          setMessage("");
-          text.write(event.target.value, "", { ...text.fields, expired: "" });
-        }} />
+      {multiline ? (
+        <Area label="Quick add" aria-label="Quick add" name={id ? "nextTask" : "task"} rows={3} required
+          ref={listBox} value={draft} onChange={event => {
+            setListMode(true);
+            updateText(event.target.value);
+          }} />
+      ) : (
+        <Field ref={input} label="Quick add" name={id ? "nextTask" : "task"} required placeholder="A small thing to do"
+          value={draft} onChange={event => updateText(event.target.value)}
+          onPaste={event => {
+            const pasted = event.clipboardData.getData("text/plain");
+            if (!/[\r\n]/.test(pasted)) return;
+            event.preventDefault();
+            insert(event.currentTarget, pasted.replace(/\r\n?/g, "\n"));
+          }}
+          onKeyDown={event => {
+            if (event.key !== "Enter") return;
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            if (!event.shiftKey) return;
+            event.preventDefault();
+            insert(event.currentTarget, "\n");
+          }} />
+      )}
       {id && <Field label={busy ? "Saving" : "Unconfirmed task"} name="task" disabled value={text.title.value} />}
+      {warning && showHelp && <Help typing={help === "typing"} hint={warning.hint} close={() => {
+        gate.close(warning);
+        setHelp("closed");
+        (multiline ? listBox : input).current?.focus();
+      }} />}
       {project || screen === "today" ? (
         <DatePicker name="do" label="Day to work on it" value={planned} disabled={locked} onValueChange={changeDay}
           compactLabel={screen !== "today" ? undefined : planned === day ? "Today"
@@ -351,12 +472,12 @@ export function QuickAdd({ project, primary = !project, reload }: {
       {!id && nextLine && <output>Unfinished line: {nextLine}</output>}
       {!busy && (id || message) && <output style={domains ? { flexBasis: "100%", order: 1, overflowWrap: "anywhere" } : undefined}>{message || unconfirmedMessage}</output>}
       {(!id || busy || draft) && (
-        <Button className={primary ? "primary" : undefined} type="submit" disabled={busy && !draft}>
-          {id && draft ? "Queue for today" : "Add task"}
+        <Button className={primary ? "primary" : undefined} type="submit" disabled={busy && !draft || !!id && multiline}>
+          {multiline ? "Review tasks" : id && draft ? "Queue task" : "Add task"}
         </Button>
       )}
-      {waiting && <output>Waiting to save: {waiting.split("\n").join(", ")}</output>}
       {saved && !id && !draft && <output>Task · <span>Saved</span></output>}
+      {waiting && <output>Waiting to save: {waiting.split("\n").join(", ")}</output>}
       {id && !busy && (
         <div className="line">
           <Button onClick={() => void deliver()}>Check</Button>
@@ -366,6 +487,15 @@ export function QuickAdd({ project, primary = !project, reload }: {
         </div>
       )}
     </form>
+    <div className="line quick-add-keys">
+      <small>{multiline ? "Enter starts a new line." : "Enter adds a task. Shift + Enter starts a list."}</small>
+      {!locked && !multiline && <Button className="link" onClick={() => {
+        inserted.current = text.title.value.length;
+        setListMode(true);
+      }}>Start a list</Button>}
+      {listMode && !draft.includes("\n") &&
+        <Button className="link" onClick={() => setListMode(false)}>One task</Button>}
+    </div>
     </>
   );
 }
@@ -398,10 +528,14 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
     status: task.status,
     project: current?._id ?? task.projectId ?? "",
   });
+  const titleField = useRef<HTMLInputElement>(null);
+  const gate = useHelpGate();
+  const warning = gate.read(text.description.value, [], text.title.value);
   if (text.review) return <Sheet close={close} label="Task details">{text.review}</Sheet>;
   return (
     <Sheet close={close} label="Task details">
-      {!mock && open(task) && <TaskReminder taskId={task._id} />}
+      {Repeat && <Suspense fallback={null}><Repeat task={task} /></Suspense>}
+      {!mock && open(task) && <TaskReminder taskId={task._id} draftGate={gate} showingHelp={!!warning} />}
       <Form
         after={() => { text.clear(); close(); }}
         submit={(d) => {
@@ -427,12 +561,10 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
         }}
       >
         {text.notice}
-        <Field required name="title" label="Title" {...text.title} />
-        <Area
-          name="description"
-          label="Description"
-          {...text.description}
-        />
+        <Field ref={titleField} required name="title" label="Title" {...text.title} />
+        {Style && <Suspense fallback={null}>
+          <Style field={titleField} {...text.title} />
+        </Suspense>}
         <Select
           name="project"
           label="Project"
@@ -445,6 +577,8 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
           }}
           {...text.field("project")}
         />
+        <Area name="description" label="Description" {...text.description} />
+        {warning && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
         <div className="tiles">
           <Select
             name="priority"

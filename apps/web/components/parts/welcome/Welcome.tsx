@@ -37,14 +37,23 @@ function Example() {
   </>;
 }
 
-function Helpers() {
+export function Helpers({ standalone = false }: { standalone?: boolean }) {
+  const Heading = standalone ? "h2" : "h3";
+  const headingStyle = standalone ? { fontSize: "1.5em" } : undefined;
   return <>
-    <h2 id="welcome-title">For helpers and researchers</h2>
-    <p>Tempo helps you plan a day, write down a task and try one step. You choose what to do. You can use it without AI.</p>
-    <p>It cannot diagnose you, provide emergency care or tell a helper you need help. AI can make mistakes.</p>
-    <p>In your account, Tempo keeps your name, tasks, steps and ticks. Practice uses temporary data. This guide gives helpers no access to your account.</p>
-    <p>This browser keeps display choices, guide settings, your place and links to the task and step. Clear site data to forget these. Examples disappear when closed.</p>
-    <p>With AI on, Coach sends your words and relevant tasks and pages to the AI provider. This guide uses no AI. See the <a href="/privacy" target="_blank" rel="noreferrer">privacy policy (new tab)</a>.</p>
+    {standalone ? <h1 style={{ fontSize: "clamp(42px, 4vw, 58px)" }}>For helpers and researchers</h1> :
+      <h2 id="welcome-title">For helpers and researchers</h2>}
+    <Heading style={headingStyle}>What Tempo does</Heading>
+    <p>Tempo helps you plan a day. Write down a task, pick a first step and tick it off. You choose what to do. You can use Tempo without AI.</p>
+    <Heading style={headingStyle}>What it cannot do</Heading>
+    <p>Tempo is not a treatment. It cannot diagnose you, give emergency care or tell a helper you need help.</p>
+    <Heading style={headingStyle}>What Tempo keeps</Heading>
+    <p>Your account stores your name, tasks, steps and ticks. It also stores your pages, calendar and habits. This guide gives helpers no access to your account.</p>
+    <p>Your browser keeps display choices, guide settings, your place and links to the task and step. Clear site data to forget these.</p>
+    <p>Practice data is temporary. The example day disappears when you close it.</p>
+    <Heading style={headingStyle}>When you use AI</Heading>
+    <p>With AI on, Coach sends your words and related tasks and pages to the AI provider. AI can make mistakes. This guide uses no AI.</p>
+    <a className={standalone ? "print-cta" : undefined} href="/privacy" target="_blank" rel="noreferrer">Read the privacy policy (new tab)</a>
   </>;
 }
 

@@ -43,6 +43,8 @@ export function PublicSite({ children, home = false }: { children: ReactNode; ho
       <main>{children}</main>
       <footer className="print-wrap">
         <nav aria-label="Footer"><Navigation home={home} />
+          <Link href="/helpers">For helpers and researchers</Link>
+          <Link href="/changelog">What’s new</Link>
           <Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link>
         </nav>
       </footer>

@@ -17,7 +17,7 @@ import {
 import { dateWords, dayLists } from "@/lib/projects/board";
 import { words, zoneLabel } from "@/lib/time/words";
 import { calendar, minutes } from "@/lib/insforge/flow/dates";
-import { callFlow } from "@/lib/insforge/flow/operations";
+import { callFlow, checkTime } from "@/lib/insforge/flow/operations";
 import { ProposalCard } from "./ProposalCard";
 import { usePlannerText } from "./Pages";
 import { Button, Context, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
@@ -25,13 +25,13 @@ import { Button, Context, Field, Form, levels, Select, Sheet, To, useFlow, value
 type Proposal = CardData & { answeredBy?: string };
 
 // Match the Workspace clock before a preference has been saved, keeping the JSON contract intact.
-export function callToday<T = Record<string, unknown>>(op: string, input: Record<string, unknown>) {
+export function callToday<T = Record<string, unknown>>(op: string, input: Record<string, unknown>, onTimeChoice?: (at: number) => void) {
   const send = (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     headers.set("x-tempo-zone", Intl.DateTimeFormat().resolvedOptions().timeZone);
     return fetch(url, { ...init, headers });
   };
-  return callFlow<T>("today", op, input, Object.assign(send, { preconnect: fetch.preconnect }));
+  return callFlow<T>("today", op, input, Object.assign(send, { preconnect: fetch.preconnect }), onTimeChoice);
 }
 
 type DayBlock = { taskId: string | null; firstStep: string | null; status: string };
@@ -546,7 +546,7 @@ export function BlockEditor({
   block: Block | null;
   close: () => void;
 }) {
-  const { client, uid, rows, cal, run } = useFlow();
+  const { client, uid, rows, cal, run, mock } = useFlow();
   const date = b?.localDate ?? day;
   const zone = rows.day_plans.find((plan) => plan.localDate === date)?.timezone ?? cal.timeZone;
   const [id] = useState(uuid);
@@ -574,26 +574,35 @@ export function BlockEditor({
     <Sheet close={close} label="Time block">
       <Form
         after={finish}
-        submit={(d) => {
+        submit={async (d) => {
           const time = value(d, "time"),
             durationMinutes = Number(value(d, "minutes")),
-            startsAtMs = calendar(zone).at(date, time),
+            start = calendar(zone).at(date, time),
             link = value(d, "link");
+          const startsAtMs = mock ? start : await checkTime("block:" + (b?._id ?? id), start, start + durationMinutes * 60000);
+          const target = calendar(zone).date(startsAtMs);
           const fields = {
             title: value(d, "title"),
-            startMinute: minutes(time),
+            startMinute: minutes(calendar(zone).time(startsAtMs)),
             durationMinutes,
             startsAtMs,
             endsAtMs: startsAtMs + durationMinutes * 60000,
             kind,
           };
+          let version = b?.updatedAt;
+          if (b && target !== date) {
+            const moved = await callToday<{ item: { version: number } }>("move", {
+              kind: "block", id: b._id, version, startsAtMs, endsAtMs: fields.endsAtMs,
+            });
+            version = moved.item.version;
+          }
           return client.writeTimeBlock(
             uid,
             b
-              ? { action: "edit", id: b._id, version: b.updatedAt, ...fields }
+              ? { action: "edit", id: b._id, version: version!, ...fields }
               : {
                   action: "create",
-                  localDate: day,
+                  localDate: target,
                   id,
                   ...fields,
                   ...(link && (kind === "task" ? { taskId: link } : { habitId: link })),
@@ -621,7 +630,7 @@ export function BlockEditor({
             task: "Task",
             habit: "Habit",
             break: "Break",
-            other: "Other",
+            other: "Other (set aside)",
           }}
           value={kind}
           onChange={(e) => text.change({ kind: e.target.value, link: "" })}
@@ -649,13 +658,20 @@ export function BlockEditor({
               key={status}
               onClick={() =>
                 run(
-                  () =>
-                    client.writeTimeBlock(uid, {
-                      id: b._id,
-                      version: b.updatedAt,
-                      action: "status",
-                      status,
-                    }),
+                  async () => {
+                    let version = b.updatedAt;
+                    if (status === "planned" && !mock) {
+                      const at = await checkTime("block:" + b._id, b.startsAtMs, b.endsAtMs);
+                      if (at !== b.startsAtMs) {
+                        const moved = await callToday<{ item: { version: number } }>("move", {
+                          kind: "block", id: b._id, version, startsAtMs: at,
+                          endsAtMs: at + b.endsAtMs - b.startsAtMs,
+                        });
+                        version = moved.item.version;
+                      }
+                    }
+                    return client.writeTimeBlock(uid, { id: b._id, version, action: "status", status });
+                  },
                   close
                 )
               }

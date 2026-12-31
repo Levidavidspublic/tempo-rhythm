@@ -1,3 +1,4 @@
+import { resolveTime, retryTime, type Check } from "../../calendar/overlap";
 import {
   type Archivable,
   type Backend,
@@ -21,6 +22,7 @@ export async function callFlow<T = Record<string, unknown>>(
   op: string,
   input: Record<string, unknown> = {},
   send: typeof fetch = fetch,
+  onTimeChoice?: (at: number) => void,
   tempoOnce = false
 ): Promise<T> {
   const response = await send(`/api/flow/${area}`, {
@@ -32,7 +34,20 @@ export async function callFlow<T = Record<string, unknown>>(
   const label = response.headers?.get("x-tempo-answer");
   if (response.ok && label && typeof window !== "undefined")
     window.dispatchEvent(new CustomEvent("tempo-answer", { detail: decodeURIComponent(label) }));
-  if (response.ok && data && typeof data === "object") return data as T;
+  if (response.ok && data && typeof data === "object") {
+    // Only the scheduling transactions can ask for a decision. Their SQL
+    // exception handler rolls back the entire attempt before this response.
+    if ("overlap" in data && data.overlap &&
+        (op === "proposals.accept" || (area === "today" &&
+          ["move", "block_from_task", "accept_repaired_block", "repeat_events"].includes(op)))) {
+      const result = data as Check;
+      const next = await resolveTime(result, reviewTime);
+      if (next !== null) onTimeChoice?.(next);
+      const action = next !== null && op === "accept_repaired_block" ? "proposals.accept" : op;
+      return callFlow<T>(area, action, retryTime(op, input, result, next), send, onTimeChoice, tempoOnce);
+    }
+    return data as T;
+  }
   const code = data && typeof data === "object" && "error" in data ? data.error : null;
   if (!tempoOnce && code === "own_key" && typeof window !== "undefined") {
     const message = (data as { message: string }).message;
@@ -40,9 +55,20 @@ export async function callFlow<T = Record<string, unknown>>(
       const event = new CustomEvent("tempo-key-failure", { cancelable: true, detail: { message, done } });
       if (window.dispatchEvent(event)) done(false);
     });
-    if (retry) return callFlow<T>(area, op, input, send, true);
+    if (retry) return callFlow<T>(area, op, input, send, onTimeChoice, true);
   }
   return fail(failureCodes.find((known) => known === (code as FailureCode)) ?? "unavailable");
+}
+
+const reviewTime = (input: Record<string, unknown>) => callFlow<Check>("today", "check_time", input);
+
+// Direct SDK writes need a preview. The database checks again in the write transaction.
+export async function checkTime(key: string, start: number, end: number) {
+  return (await resolveTime(await reviewTime({ key, start, end }), reviewTime)) ?? start;
+}
+
+export async function checkDays(key: string, firstDay: string, lastDay: string) {
+  return resolveTime(await reviewTime({ key, firstDay, lastDay }), reviewTime);
 }
 
 export type Undo = { id: string; removed?: Archivable; message: string; expiresAt: number; restore: () => Promise<unknown> };

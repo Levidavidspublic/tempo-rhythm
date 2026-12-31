@@ -1,9 +1,51 @@
 import { domainSteps } from "./domains";
 import assert from "node:assert/strict";
-import { expect, type CDPSession, type Page } from "@playwright/test";
+import { expect, type CDPSession, type Page, type Response } from "@playwright/test";
 import { calendar, clock, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
 import { words } from "../../apps/web/lib/time/words";
-import type { AreaStep } from "../tempo-walk";
+import type { AreaStep, AreaWalk } from "../tempo-walk";
+
+// These synthetic rows deliberately share a time or sit in quiet hours.
+// Confirm exactly the conflicts returned for this row, using the same operation as the editor.
+async function fixtureBlock(rows: AreaWalk["rows"], owner: string, start: number, end: number,
+  id: string = crypto.randomUUID(), kind = "block") {
+  const input = { key: kind + ":" + id, start, end };
+  const check = async (choice: object) =>
+    (await rows`select flow_today(${owner},'check_time',${JSON.stringify(choice)}::text::jsonb) as result`)[0].result;
+  const result = await check(input);
+  if (result.overlap) {
+    assert(result.overlap.hits.every((hit: { minutes: number }) => hit.minutes > 0));
+    assert.deepEqual(await check({ ...input, keep: result.overlap.hits }), {});
+  } else assert.deepEqual(result, {});
+  return id;
+}
+
+// The walk changes zones between examples. Restoring a fixture can now
+// put it in quiet hours, even if it was daytime in the original zone.
+async function restoreDay(rows: AreaWalk["rows"], owner: string) {
+  for (const item of await rows`select id,starts_at_ms,ends_at_ms,'block' as kind from time_blocks
+      where user_id=${owner} and deleted_at=7 union all
+      select id,starts_at_ms,ends_at_ms,'event' as kind from calendar_events where user_id=${owner} and deleted_at=7`) {
+    await fixtureBlock(rows, owner, Number(item.starts_at_ms), Number(item.ends_at_ms), item.id, item.kind);
+    if (item.kind === "block") await rows`update time_blocks set deleted_at=null where user_id=${owner} and id=${item.id}`;
+    else await rows`update calendar_events set deleted_at=null where user_id=${owner} and id=${item.id}`;
+  }
+}
+
+// A live draft may meet a previously accepted suggestion as the test clock advances.
+async function acceptedStatus(page: Page, first: Response) {
+  if ((await first.json()).overlap) {
+    const decision = page.getByRole("dialog", { name: "Check the time" });
+    await expect(decision).toContainText(/by \d+ minutes?\./);
+    const accepted = page.waitForResponse(r => r.url().endsWith("/api/flow/today") &&
+      r.request().postDataJSON().op === "proposals.accept");
+    await decision.getByRole("button", { name: "Keep both" }).click();
+    const saved = await accepted;
+    assert.equal(saved.status(), 200);
+    assert(!(await saved.json()).overlap);
+  }
+  return first.status();
+}
 
 // Both cities share the UTC date, with the plan one hour ahead. Keep this
 // choice through reloads and the draft clock jumps, even across UTC midnight.
@@ -112,6 +154,10 @@ export const steps: AreaStep[] = [
       const session = await page.context().newCDPSession(page);
       overrides.set(page, session);
       await session.send("Emulation.setTimezoneOverride", { timezoneId });
+      // An isolated Today walk starts with no preference row. Give the
+      // server the same local clock as the browser before seeding meetings.
+      await rows`insert into user_preferences(user_id,time_zone) values(${user.id},${timezoneId})
+        on conflict do nothing`;
       await rows`update user_preferences set time_zone=${timezoneId} where user_id=${user.id}`;
       const [pref] =
         await rows`select time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
@@ -134,13 +180,20 @@ export const steps: AreaStep[] = [
       }
       await rows`update tasks set do_on=${shift(date, -3)} where user_id=${user.id} and title=${"Earlier" + width}`;
       const [hidden] =
-        await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
-        values(${other.id},${"Private" + width},${date},540,25,${meeting},${meeting + 1500000},'focus','planned','user',1,1) returning id`;
-      await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
-        values(${user.id},${"Meeting" + width},${meeting},${end},1,1)`;
-      if (Date.now() < meeting)
-        await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
-          values(${user.id},'Rest',${midnight},${meeting},1,1)`;
+        await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+        values(${await fixtureBlock(rows, other.id, meeting, meeting + 1500000)},${other.id},${"Private" + width},${date},540,25,${meeting},${meeting + 1500000},'focus','planned','user',1,1) returning id`;
+      // The previous width left its private block in this account at 09:00.
+      const seedEvent = async (title: string, from: number, to: number) => {
+        const id = await fixtureBlock(rows, user.id, from, to, crypto.randomUUID(), "event");
+        await rows`insert into calendar_events(id,user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
+          values(${id},${user.id},${title},${from},${to},1,1)`;
+      };
+      await seedEvent("Meeting" + width, meeting, end);
+      const [savedMeeting] = await rows`select starts_at_ms,ends_at_ms from calendar_events
+        where user_id=${user.id} and title=${"Meeting" + width} and deleted_at is null`;
+      assert.equal(Number(savedMeeting.starts_at_ms), meeting);
+      assert.equal(Number(savedMeeting.ends_at_ms), end);
+      if (Date.now() < meeting) await seedEvent("Rest", midnight, meeting);
       const title = "Past idea" + width;
       await propose([{
         kind: "block", title, confidence: 0.75, why: "Earlier",
@@ -733,7 +786,8 @@ export const steps: AreaStep[] = [
         r.request().postDataJSON().op === "proposals.accept");
       await card.locator("..").getByRole("button", { name: "Accept", exact: true }).click();
       const result = await response;
-      assert.equal(result.status(), 200);
+      if ((await result.json()).overlap) assert.equal(await count(), before);
+      assert.equal(await acceptedStatus(page, result), 200);
       assert.deepEqual(result.request().postDataJSON(), { op: "proposals.accept", id: idea.id });
       assert.equal(await count(), before + 1);
       const [saved] = await rows`select b.id,b.starts_at_ms,b.ends_at_ms,b.start_minute
@@ -788,7 +842,8 @@ export const steps: AreaStep[] = [
         r.request().postDataJSON().op === "proposals.accept");
       await card.getByRole("button", { name: "Save and accept" }).click();
       const result = await response;
-      assert.equal(result.status(), 200);
+      if ((await result.json()).overlap) assert.equal(await count(), before);
+      assert.equal(await acceptedStatus(page, result), 200);
       assert.deepEqual(result.request().postDataJSON().payload, { ...idea.payload, title });
       assert.equal(await count(), before + 1);
       const [saved] = await rows`select b.id,b.title,b.starts_at_ms,b.ends_at_ms
@@ -834,7 +889,7 @@ export const steps: AreaStep[] = [
         const response = page.waitForResponse(r => r.url().endsWith("/api/flow/today") &&
           r.request().postDataJSON().op === "proposals.accept");
         await card.getByRole("button", { name: "Save and accept" }).click();
-        return (await response).status();
+        return acceptedStatus(page, await response);
       };
       const count = async () => (await rows`select count(*)::int as n from time_blocks
         where user_id=${user.id} and deleted_at is null`)[0].n;
@@ -955,7 +1010,7 @@ export const steps: AreaStep[] = [
         const response = page.waitForResponse(r => r.url().endsWith("/api/flow/today") &&
           r.request().postDataJSON().op === "proposals.accept");
         await card(1).getByRole("button", { name: "Save and accept" }).click();
-        assert.equal((await response).status(), 200);
+        assert.equal(await acceptedStatus(page, await response), 200);
         await expect(suggest).toBeVisible();
         await feeling(page).click();
         await expect(page.getByRole("button", { name: "Very low", exact: true })).toBeEnabled();
@@ -975,17 +1030,24 @@ export const steps: AreaStep[] = [
     name: "keyboard move across zones",
     needs: ["edit title on Plan"],
     async run({ page, width, user, rows, flow, button }) {
-      const { plan, preference, date, start } = suggestionClocks.get(page)!;
+      const { plan, preference, date } = suggestionClocks.get(page)!;
       assert.notEqual(plan, preference);
       await rows`update day_plans set timezone=${plan} where user_id=${user.id} and local_date=${date}`;
       await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
+      const start = "14:15";
       const at = calendar(plan).at(date, start);
       const title = "Two clocks" + width;
-      const [made] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
-        values(${user.id},${title},${date},${minutes(start)},25,${at},${at + 1500000},'focus','planned','user',1,1) returning id`;
+      const [made] = await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+        values(${await fixtureBlock(rows, user.id, at, at + 1500000)},${user.id},${title},${date},${minutes(start)},25,${at},${at + 1500000},'focus','planned','user',1,1) returning id`;
+      // Moving to 14:00 always overlaps the last five minutes of this appointment.
+      const target = at - 15 * 60000;
+      const from = target - 5 * 60000;
+      const until = target + 5 * 60000;
+      const appointment = await fixtureBlock(rows, user.id, from, until);
+      await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+        values(${appointment},${user.id},'Appointment',${date},${minutes("13:55")},10,${from},${until},'focus','planned','user',1,1)`;
       await flow("today");
       const person = calendar(preference);
-      const target = at - 15 * 60000;
       await button("Move " + title).press("Enter");
       const field = page.getByLabel("New start");
       // The person reads and types their own clock. The plan keeps its own.
@@ -997,7 +1059,20 @@ export const steps: AreaStep[] = [
       await page.keyboard.type((twelve ? String(hour % 12 || 12).padStart(2, "0") : wanted.slice(0, 2))
         + wanted.slice(3) + (twelve ? hour >= 12 ? "p" : "a" : ""), { delay: 90 });
       await expect(field).toHaveValue(wanted);
+      // Earlier suggestions can occupy the first minutes of the new slot.
+      const move = JSON.stringify({ key: "block:" + made.id, start: target, end: target + 1500000 });
+      const [{ result }] = await rows`select flow_today(${user.id},'check_time',${move}::text::jsonb) as result`;
       await button("Move time").press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Check the time", exact: true });
+      await expect(dialog).toBeVisible();
+      const lines = [];
+      for (const hit of result.overlap.hits) {
+        const time = await displayedTime(page, hit.at, preference);
+        lines.push(`today ${time} overlaps “${hit.title}” by ${hit.minutes} ${hit.minutes === 1 ? "minute" : "minutes"}.`);
+      }
+      assert(lines.includes(`today ${await displayedTime(page, target, preference)} overlaps “Appointment” by 5 minutes.`));
+      await expect(dialog.locator("p")).toHaveText(lines);
+      await dialog.getByRole("button", { name: "Keep both", exact: true }).press("Enter");
       await page.getByText("Time moved.", { exact: true }).waitFor();
       for (const reload of [false, true]) {
         if (reload) await page.reload();
@@ -1009,7 +1084,7 @@ export const steps: AreaStep[] = [
       assert.equal(saved.start_minute, minutes(start) - 15);
       assert.equal(saved.day, date);
       console.log(width, "keyboard", plan, "to", preference, start, wanted);
-      await rows`update time_blocks set deleted_at=1 where id=${made.id}`;
+      await rows`update time_blocks set deleted_at=1 where id in (${made.id},${appointment})`;
     },
   },
   {
@@ -1024,8 +1099,8 @@ export const steps: AreaStep[] = [
       const title = "Night" + width;
       const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
         values(${user.id},${title},'todo','high',1,1) returning id`;
-      const [block] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,task_id,first_step,status,source,created_at,updated_at)
-        values(${user.id},${title},${shift(date, -1)},1390,25,${at},${at + 1500000},'task',${task.id},'Put the lamp on.','planned','user',1,1) returning id`;
+      const [block] = await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,task_id,first_step,status,source,created_at,updated_at)
+        values(${await fixtureBlock(rows, user.id, at, at + 1500000)},${user.id},${title},${shift(date, -1)},1390,25,${at},${at + 1500000},'task',${task.id},'Put the lamp on.','planned','user',1,1) returning id`;
       await rows`update day_plans set timezone=${plan},top_task_ids=array[${task.id}::uuid] where user_id=${user.id} and local_date=${date}`;
       const day = await api("today", "open_day", { date });
       assert.equal(day.data.plan.timezone, plan);
@@ -1078,12 +1153,14 @@ export const steps: AreaStep[] = [
       await rows`update calendar_events set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
       const at = calendar(plan).at(date, start) - 15 * 60000;
       const add = async (title: string, from: number, long: number) => {
-        const [made] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
-          values(${user.id},${title},${date},${minutes(calendar(zone).time(from))},${long},${from},${from + long * 60000},'focus','planned','user',1,1) returning id`;
+        const [made] = await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+          values(${await fixtureBlock(rows, user.id, from, from + long * 60000)},${user.id},${title},${date},${minutes(calendar(zone).time(from))},${long},${from},${from + long * 60000},'focus','planned','user',1,1) returning id`;
         return made.id as string;
       };
       const lunch = await add("Lunch" + width, at, 35);
-      const trio = await Promise.all(["Meet Ana", "Book train", "Collect bag"].map((title) => add(title + width, at + 90 * 60000, 15)));
+      const trio: string[] = [];
+      for (const title of ["Meet Ana", "Book train", "Collect bag"])
+        trio.push(await add(title + width, at + 90 * 60000, 15));
       await flow("today");
       const row = page.locator("[data-move-id='" + lunch + "']");
       const saved = async (id: string) => (await rows`select starts_at_ms,ends_at_ms,updated_at from time_blocks where id=${id}`)[0];
@@ -1179,8 +1256,7 @@ export const steps: AreaStep[] = [
       await honest(hidden, at + 45 * 60000, 15);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       for (const id of [lunch, ...trio]) await rows`update time_blocks set deleted_at=1 where id=${id}`;
-      await rows`update time_blocks set deleted_at=null where user_id=${user.id} and deleted_at=7`;
-      await rows`update calendar_events set deleted_at=null where user_id=${user.id} and deleted_at=7`;
+      await restoreDay(rows, user.id);
       console.log(width, "rule and row agree", zone, lunch);
     },
   },
@@ -1258,8 +1334,8 @@ export const steps: AreaStep[] = [
       await rows`update coach_outreach set state='opened' where user_id=${user.id} and state='sent'`;
       const now = Date.now();
       const from = now - 3600000;
-      const [block] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
-        values(${user.id},${"Letters" + width},${date},0,30,${from},${now - 1800000},'focus','planned','user',1,1) returning id`;
+      const [block] = await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+        values(${await fixtureBlock(rows, user.id, from, now - 1800000)},${user.id},${"Letters" + width},${date},0,30,${from},${now - 1800000},'focus','planned','user',1,1) returning id`;
       const body = "Time to start: Letters" + width;
       const [message] = await rows`insert into coach_outreach(user_id,kind,due_at,sent_at,body,target_id,state,once_key,created_at,updated_at)
         values(${user.id},'start',${from},${from},${body},${block.id},'sent',${"start:" + block.id + ":" + from},1,1) returning id`;
@@ -1284,6 +1360,7 @@ export const steps: AreaStep[] = [
       await page.waitForTimeout(500);
       await expect(line).toHaveCount(0);
       // The same message while its time runs: one press opens it.
+      await fixtureBlock(rows, user.id, from, now + 1800000, block.id);
       await rows`update time_blocks set ends_at_ms=${now + 1800000} where id=${block.id}`;
       await reload();
       await line.click();
@@ -1324,8 +1401,8 @@ export const steps: AreaStep[] = [
       const ids: string[] = [];
       for (const [title, time, long] of [["Morning", "11:15", 15], ["Tea", "11:45", 15], ["Lunch", "12:00", 35], ["Walk", "14:00", 60]] as const) {
         const from = cal.at(date, time);
-        const [made] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
-          values(${user.id},${title + width},${date},${minutes(time)},${long},${from},${from + long * 60000},'focus','planned','user',1,1) returning id`;
+        const [made] = await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+          values(${await fixtureBlock(rows, user.id, from, from + long * 60000)},${user.id},${title + width},${date},${minutes(time)},${long},${from},${from + long * 60000},'focus','planned','user',1,1) returning id`;
         ids.push(made.id);
       }
       await flow("today");
@@ -1366,8 +1443,7 @@ export const steps: AreaStep[] = [
         await expect(card).toContainText("today " + await displayedTime(page, wanted, zone));
       }
       for (const id of ids) await rows`update time_blocks set deleted_at=1 where id=${id}`;
-      await rows`update time_blocks set deleted_at=null where user_id=${user.id} and deleted_at=7`;
-      await rows`update calendar_events set deleted_at=null where user_id=${user.id} and deleted_at=7`;
+      await restoreDay(rows, user.id);
     },
   },
   {
@@ -1383,8 +1459,8 @@ export const steps: AreaStep[] = [
           ["2026-03-08", "2026-03-08T05:45:00Z", "2026-03-08T06:45:00Z", "2026-03-08T07:15:00Z"],
         ]) {
           const title = "Night" + date + width;
-          const [block] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
-            values(${user.id},${title},${date},105,15,${Date.parse(first)},${Date.parse(first) + 900000},'focus','planned','user',1,1) returning id`;
+          const [block] = await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+            values(${await fixtureBlock(rows, user.id, Date.parse(first), Date.parse(first) + 900000)},${user.id},${title},${date},105,15,${Date.parse(first)},${Date.parse(first) + 900000},'focus','planned','user',1,1) returning id`;
           await page.clock.setSystemTime(new Date(now));
           await flow("today");
           const instant = async () => Number((await rows`select starts_at_ms from time_blocks where id=${block.id}`)[0].starts_at_ms);
@@ -1438,7 +1514,19 @@ export const steps: AreaStep[] = [
           const fields = Object.fromEntries(editFields(proposal, cal).map(f => [f.name, f.value]));
           fields[edit] = edit === "title" ? "Draw" : edit === "minutes" ? "20" : "11:25";
           const input = { id: card.id, payload: editedPayload(proposal, fields, cal) };
-          const [out] = await rows`select flow_proposal(${user.id},'accept',${JSON.stringify(input)}::text::jsonb) as result`;
+          const accept = async () => (await rows`select flow_proposal(${user.id},'accept',${JSON.stringify(input)}::text::jsonb) as result`)[0];
+          let out = await accept();
+          if (edit !== "title") {
+            // Each edit deliberately overlaps the first proposal on this day.
+            const { overlap } = out.result;
+            assert.equal(overlap.hits.length, edit === "minutes" ? 1 : 2);
+            assert.deepEqual(overlap.hits.map((hit: { minutes: number }) => hit.minutes).sort((a: number, b: number) => a - b), edit === "minutes" ? [15] : [5, 10]);
+            assert(!out.result.savedId);
+            const review = JSON.stringify({ ...overlap, keep: overlap.hits });
+            const [decision] = await rows`select flow_today(${user.id},'check_time',${review}::text::jsonb) as result`;
+            assert.deepEqual(decision.result, {});
+            out = await accept();
+          }
           assert(out.result.savedId, out.result.error);
           const [saved] = await rows`select title,starts_at_ms,ends_at_ms,start_minute from time_blocks
             where user_id=${user.id} and id=${out.result.savedId} and deleted_at is null`;

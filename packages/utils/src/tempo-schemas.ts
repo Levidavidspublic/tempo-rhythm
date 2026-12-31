@@ -49,7 +49,10 @@ export const connection = z.enum([
   "revoking",
   "disconnected",
 ]);
-export const planRow = z.strictObject({ id, title: required.max(500), dueAt: ms, dueOn: date.optional() });
+export const planRow = z.strictObject({
+  id, title: required.max(500), dueAt: ms, dueOn: date.optional(),
+  timeEstimate: ms.min(1).max(1440).optional(), projectId: id.optional(), doOn: date.optional(),
+}).refine(row => !row.doOn || !row.dueOn);
 const step = z.strictObject({ id: required, text: required, completed: flag });
 const phrase = z.strictObject({
   id: required,
