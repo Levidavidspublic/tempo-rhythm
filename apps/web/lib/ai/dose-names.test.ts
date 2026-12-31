@@ -252,7 +252,7 @@ etonogestrel nexplanon nuvaring אטונוגסטרל נובארינג
 clomiphene clomifene clomid קלומיפן איקקלומין
 ?testosterone ?androgel nebido ?טסטוסטרון אנדרוג'ל
 tamsulosin flomax ?omnic טמסולוסין טמסולוזין אומניק
-finasteride propecia proscar פינסטריד פינאסטריד פרופסיה
+finasteride propecia proscar פינסטריד פינאסטריד ?פרופסיה
 dutasteride avodart דוטסטריד דוטאסטריד אבודרט
 oxybutynin ditropan אוקסיבוטינין דיטרופן
 solifenacin vesicare סוליפנצין סוליפנאצין ?וסיקר
@@ -301,7 +301,7 @@ donepezil aricept דונפזיל אריספט
 memantine ?namenda ebixa ממנטין ממאנטין אביקסה
 rivastigmine ?exelon ריבסטיגמין ריבאסטיגמין אקסלון
 galantamine reminyl גלנטמין גלאנטמין רמיניל
-levodopa sinemet madopar לבודופה לבודופא סינמט
+levodopa sinemet madopar לבודופה לבודופא ?סינמט
 carbidopa lodosyn קרבידופה קרבידופא
 ropinirole ?requip רופינירול רקוויפ
 pramipexole mirapex פרמיפקסול ?סיפרול פראמיפקסול
@@ -325,7 +325,21 @@ test("medicine catalogue covers distinct substances in both languages", () => {
   }
 });
 
-const spellings = new Set(catalogue.flatMap(row => row.split(" ")));
+// Additional brands and transliterations, independent of the product list.
+const aliases = `
+cyclosporine ciclosporin elatrol viepax depalept dopicar dexamol naxyn flixotide
+acamoli novimol ibufen artophen zaldiar micropirin enaladex disothiazide normiten cardiloc mercaptizol glucomin toujeo moxyvit ceforal resprim ciproxin ciprodex doxylin rafapen fungimon omepradex laxadin normalax movidip lorastine fenistil sinufed mucolit favoxil elatrolet trazodil xanagis alpralid zodorm ikaclomin femoston estrofem nortylin clonnirit alergyx papaverine
+dihydrocodeine
+ציקלוספורין דופיקר אטיבן אסיבל קלונופין טיילנול מוטרין סלברקס צלקוקסיב פלאג'יל פוסמקס ולטרקס רוסובסטטין אלבוטרול סינטרואיד דפקוט לקסאפרו אביליפי וויגובי אדלימומב אמביין רלרט דוקסיצילין גלוקופז' אנטאביוז סימבלתא
+סיקלוספורין ציפרמיל הלדול דורוג'סיק דורוגסיק טרנדייט אסאקול קלאסיד אריתרוצין מקרוביד ויראד קרינון מיקרוגינון נבידו מטוג'קט פרוטופיק אוברלוי אנטרסטו לבמיר אמוקסיקלב לידוקאין אפינפרין פנילאפרין
+מטוקרבמול מתוקרבמול פלוקלוקסצילין איברמקטין רניטידין דקסמתילפנידט
+טרסיבה נובולוג זנטק סנוקוט בוסקופן סטרפסילס ניקורט בטאדין
+מדיקינט אינטוניב קטפרס טורדול זסטריל קוזאר איזופטין טנורמין אינדרל קורדרון פרוקורלן לובנוקס זוקור טפזול פלונאז דופלק מוביקול דוספטלין סקופודרם מינוצין ספורנוקס וגיפם נקספלנון פרוסקר מדופאר מירפקס רוקלטרול וואןאלפא
+פונגימון איקאקלומין
+קורטף
+אקסדרין דקסדרין קסיזל דולקולקס פלומקס פלובנט אדוויר זנפלקס סודפד דרממין פפסיד דיהידרוקודאין
+`.trim().split(/\s+/);
+const spellings = new Set([...catalogue.flatMap(row => row.split(" ")), ...aliases]);
 for (const language of ["English", "Hebrew"]) {
   test(`${language} names stay local in titles, sentences and inflections`, () => {
     const missed: string[] = [];
@@ -365,6 +379,23 @@ for (const [topics, examples] of subjects) {
   });
 }
 
+test("professions and cinematic descriptions stay ordinary with Hebrew prefixes", () => {
+  const ordinary = [
+    "בחרתי פרופסיה חדשה.", "קראתי על הפרופסיה הזאת.", "לעבוד בפרופסיה אחרת",
+    "יש הרבה פרופסיות בתחום.", "לכתוב על הפרופסיות השונות", "הצטרפתי לכנס לפרופסיות חופשיות.",
+    "לצלם סרטון סינמטי", "אהבתי את המראה הסינמטי.", "העיצוב הפך לסינמטי יותר.",
+    "לבדוק את האליבי", "לטייל ליד הסנה", "לתלות פוסטר", "חלקי חילוף לסיקס",
+    "Read about Senna", "Meet at Nocturno", "Review the Attent Media brief", "Compare Clonex prints",
+  ];
+  for (const word of ["פרופסיה", "פרופסיות", "סינמטי"]) {
+    for (const prefix of ["", ..."והבלמשכ", "וב", "של", "מה", "ול"]) ordinary.push(prefix + word);
+  }
+  for (const text of ordinary) {
+    expect([text, namesMedicine(text), isMedicineTask(text), saysMedicine(text), doseTalk(text), route(text)])
+      .toEqual([text, false, false, false, null, { ask: text }]);
+  }
+});
+
 test("shared prefixes keep the flat stem search, including embedded and overlapping stems", () => {
   const stems = DOSE_NAMES.map((name) => /^[a-zא-ת]*/.exec(name.slice(0, -1))![0]);
   const flat = new RegExp(stems.join("|"));
@@ -375,7 +406,7 @@ test("shared prefixes keep the flat stem search, including embedded and overlapp
   // A substring search alone cannot detect losing a stem that contains another.
   const exact = new RegExp(`^(?:${brandStem.source})$`);
   const expected = new Set(stems);
-  expect(expected.size).toBe(1570);
+  expect(expected.size).toBe(1725);
   for (const stem of expected) {
     expect([stem, exact.test(stem)]).toEqual([stem, true]);
     const cut = stem.slice(0, -1);
