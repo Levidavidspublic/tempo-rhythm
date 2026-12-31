@@ -253,6 +253,7 @@ test("a tab that slept through the sign-out writes nothing back", async () => {
   const { uid, id, goal, server, context, open, title, typed } = await person();
   const { page, other } = await typed(asleep);
   const editor = await open(`/notes/${id}`, undefined, asleep);
+  await title(editor).waitFor();
   await leave(page);
   // Still on the screen there, and typed in once more.
   await description(other).fill("Quiet words again");
