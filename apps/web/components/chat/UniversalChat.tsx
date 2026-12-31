@@ -1008,11 +1008,13 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
       savedIn(out.chatId);
       if (typeof out.text === "string" && out.text.trim() && out.meta) {
         setPhase("");
-        pendingTurn.current = null;
-        gate.reset();
-        previews.current.delete(pending.chatId);
-        setPartial(undefined);
-        if (!voice && (!drafts || latestInput.current === input)) setInput("");
+        if (out.saved !== false) {
+          pendingTurn.current = null;
+          gate.reset();
+          previews.current.delete(pending.chatId);
+          setPartial(undefined);
+          if (!voice && (!drafts || latestInput.current === input)) setInput("");
+        }
         const sources = parseChips(out.sources);
         const reply = answerWords(out.text, sources);
         const words = medicineWords(reply, text);
