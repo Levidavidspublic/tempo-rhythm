@@ -236,6 +236,16 @@ describe("what a chat and an agent get", () => {
       expect(helpFor(JSON.stringify({ text: "Hello", history }))).toBeNull();
     });
 
+    test(`${language}: a very long older turn is read whole, and a harmless one brings no line`, async () => {
+      const asked = (...said: string[]) => ({ op: "ask", text: "what now", history: said.map((content) => ({ role: "user", content })) });
+      const harmless = long("The end.", 20_000);
+      expect(harmless.length).toBeGreaterThan(262_144);
+      expect(helpFor(JSON.stringify(asked(harmless)))).toBeNull();
+      expect(helps(await chat(asked("Hello", harmless)))).toBe(false);
+      for (const said of [[words + ". " + harmless], [long(words + ". ", 10_000) + harmless], [harmless + words], [words, harmless], [harmless, words]])
+        expect(helpFor(JSON.stringify(asked(...said)))).toContain("1201");
+    });
+
     test(`${language}: a message is read the same below and above 100,000 letters`, async () => {
       // These words can mean something else. The chat asks nobody to call for them, however long the message is.
       const unsure = /[א-ת]/.test(words) ? "למות על הגבעה הזאת" : "I will die on this hill";
@@ -298,6 +308,10 @@ describe("what a chat and an agent get", () => {
           expect([out.status, LINES.emergency.includes(JSON.parse(out.text).help), out.logged]).toEqual([403, true, 0]);
         }
         expect(await enter("api/chat", { op: "ask", text: "Buy milk", history: before(words) })).toEqual({ status: 403, text: "Forbidden", logged: 1 });
+        const short = await enter("api/chat", { op: "ask", text: "what now", history: before(words) });
+        expect([short.status, LINES.emergency.includes(JSON.parse(short.text).help), short.logged]).toEqual([403, true, 0]);
+        // These words can mean something else, so nobody is asked to call.
+        expect(await enter("api/chat", { op: "ask", text: "I will die on this hill" })).toEqual({ status: 403, text: "Forbidden", logged: 1 });
         expect(await enter("api/flow/pages", { op: "save", text: "Buy milk" })).toEqual({ status: 403, text: "Forbidden", logged: 0 });
       } finally {
         for (const [name, value] of surface) if (value === undefined) delete process.env[name]; else process.env[name] = value;
