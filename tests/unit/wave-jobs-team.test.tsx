@@ -1,3 +1,4 @@
+import { fixtureScript } from "./fixture-script";
 import { acknowledgedAccounts } from "./first-words-fixture";
 acknowledgedAccounts();
 // Goal 16, half B: one goal, two agents, one draft (docs/specs/tempo-wave/agents-b.md).
@@ -1765,7 +1766,7 @@ describe("in a browser", () => {
     });
     await page.goto("http://localhost/notifications");
     for (const name of ["flow.css", "areas/jobs.css"]) await page.addStyleTag({ content: file(`apps/web/components/flow/${name}`) });
-    await page.addScriptTag({ content: bundle, type: "module" });
+    await fixtureScript(page, bundle);
     await page.getByRole("button", { name: "Open jobs", exact: true }).focus();
     await page.keyboard.press("Enter");
     await page.getByRole("region", { name: "A newer job 7" }).waitFor();

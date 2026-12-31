@@ -1,3 +1,4 @@
+import { fixtureScript } from "./fixture-script";
 import { acknowledgedAccounts } from "./first-words-fixture";
 acknowledgedAccounts();
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
@@ -116,7 +117,7 @@ test("Coach reports why each composer change was made", async () => {
       } : { chats: [], models: [] } });
     });
     await page.goto("http://localhost:3115/reasons");
-    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await fixtureScript(page, bundle.stdout.toString());
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const box = page.getByRole("textbox", { name: "Message", exact: true });
     await box.fill("Add paper");
@@ -189,7 +190,7 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
       });
       const open = async (screen: string) => {
         await page.goto("http://localhost:3115/" + screen);
-        await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+        await fixtureScript(page, bundle.stdout.toString());
       };
       await open("coach");
       const box = page.locator("textarea");
@@ -283,7 +284,7 @@ for (const scenario of cases) {
       let step = 0;
       const open = async (query = "") => {
         await page.goto("http://localhost:3115/coach" + query);
-        await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+        await fixtureScript(page, bundle.stdout.toString());
         await box.waitFor();
       };
       await page.route("**/*", (route) => {
@@ -715,7 +716,7 @@ test("Coach checks the device zone on Send, Try again, stuck and a message from 
       return route.fulfill({ json: { text: "One answer", meta: { intensity: "fast" } } });
     });
     await page.goto("http://localhost:3115/coach");
-    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await fixtureScript(page, bundle.stdout.toString());
     await box.fill("Help me start");
     await button("Send").click();
     await button("Try again").waitFor();
@@ -763,7 +764,7 @@ for (const screen of ["coach", "chat", "capture", "room", "jobs"]) {
     });
     try {
       await page.goto("http://localhost:3180/" + screen);
-      await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+      await fixtureScript(page, bundle.stdout.toString());
       const box = page.locator("textarea").first();
       const panel = page.getByRole("alert").filter({ hasText: "Help is available" });
       const action = page.getByRole("button", { name: screen === "capture" ? "Sort it for me" : screen === "jobs" ? "Plan this job" : "Send", exact: true });
@@ -830,7 +831,7 @@ test("help panel uses earlier user turns and appears under an emergency reply", 
   });
   try {
     await page.goto("http://localhost:3180/chat");
-    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await fixtureScript(page, bundle.stdout.toString());
     const box = page.locator("textarea");
     const answer = page.locator('[data-role="assistant"]');
     for (const [i, text] of ["Hello", "Now I feel dizzy", "I took my pills twice"].entries()) {
@@ -879,7 +880,7 @@ for (const list of ["late", "failed"]) {
     });
     try {
       await page.goto("http://localhost:3180/chat");
-      await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+      await fixtureScript(page, bundle.stdout.toString());
       const box = page.locator("textarea");
       await box.fill("Help me start");
       await box.press("Enter");
@@ -918,7 +919,7 @@ async function helpPage(screen = "coach") {
   });
   await page.goto("http://localhost:3180/" + screen);
   if (screen === "room") await page.addScriptTag({ content: 'window.historyMessages=[{id:"old",sender_kind:"human",body:"I took too many pills"}]' });
-  await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+  await fixtureScript(page, bundle.stdout.toString());
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const box = page.locator(screen === "room" ? "textarea" : "[data-component=Composer] textarea");
   await box.waitFor();
@@ -1010,7 +1011,7 @@ for (const screen of ["coach", "chat", "room", "stuck"]) {
     try {
       await page.goto("http://localhost:3180/" + (screen === "stuck" ? "coach" : screen));
       await page.addScriptTag({ content: "window.replies=" + JSON.stringify(replies) });
-      await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+      await fixtureScript(page, bundle.stdout.toString());
       if (screen === "stuck") {
         await page.getByText("I’m stuck", { exact: true }).click();
         const stuck = page.locator(".coach-stuck");
@@ -1091,7 +1092,7 @@ test("Coach history keeps sources under the answer and lays out mixed Hebrew che
       return route.fulfill({ json: op === "open" ? { chat: { turns } } : { chats: archived ? [] : [chat], proposals: [] } });
     });
     await page.goto("http://localhost:3321/chat");
-    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await fixtureScript(page, bundle.stdout.toString());
     await page.getByRole("button", { name: "Your chats" }).click();
     await page.getByTitle("Menu").click();
     const card = page.locator('[data-component="ChatChecklist"]');
@@ -1139,7 +1140,7 @@ test("Rooms keep literal brackets in finished replies and human text", async () 
     await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" }));
     await page.goto("http://localhost:3321/room");
     await page.addScriptTag({ content: "window.historyMessages=" + JSON.stringify(messages) });
-    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await fixtureScript(page, bundle.stdout.toString());
     await check(page.locator('[data-sender=human] .tp-small')).toHaveText("Keep [S1]");
     expect(await page.locator('[data-sender=agent] .tp-small').allInnerTexts()).toEqual(replies);
   } finally { await page.close(); }
@@ -1155,7 +1156,7 @@ test("Capture preserves the words quoted in a proposal reason", async () => {
     await page.goto("http://localhost:3321/proposal");
     const proposal = { title, why, kind: "task", status: "pending", payload: { title } };
     await page.addScriptTag({ content: "window.proposal=" + JSON.stringify(proposal) });
-    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await fixtureScript(page, bundle.stdout.toString());
     expect(await page.locator("h3").innerText()).toBe(title);
     expect(await page.locator("p.quiet").innerText()).toBe(why);
   } finally { await page.close(); }

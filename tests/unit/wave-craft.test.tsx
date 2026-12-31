@@ -1,3 +1,4 @@
+import { fixtureScript } from "./fixture-script";
 import { expect, test } from "bun:test";
 import { createElement as h } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
@@ -128,7 +129,7 @@ test("message box fits at 1366 and sends by keyboard, with Shift+Enter for anoth
         readFileSync(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css"), "utf8") +
         readFileSync(join(web, "components/flow/flow.css"), "utf8").replaceAll(/@import .*;/g, ""),
     });
-    await page.addScriptTag({ type: "module", content: built.stdout.toString() });
+    await fixtureScript(page, built.stdout.toString());
     const text = page.getByRole("textbox", { name: "Message" });
     await text.waitFor();
     const box = await page.locator("form").boundingBox();
@@ -178,7 +179,7 @@ function scenario(name: string, width: number, check: (page: Page) => Promise<vo
       await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<body></body>" }));
       await page.goto("http://localhost/today");
       await page.addStyleTag({ content: css });
-      await page.addScriptTag({ content: bundle });
+      await fixtureScript(page, bundle, "text/javascript");
       await page.waitForFunction(() => window.reviewFixture);
       await page.evaluate(() => {
         history.pushState(null, "", "/tasks");
@@ -257,7 +258,7 @@ for (const width of [390, 1280]) {
     await page.getByRole("dialog").waitFor();
     await page.reload();
     await page.addStyleTag({ content: css });
-    await page.addScriptTag({ content: bundle });
+    await fixtureScript(page, bundle, "text/javascript");
     await page.waitForFunction(() => window.reviewFixture);
     await page.evaluate(() => window.reviewFixture.open("/tasks"));
     await page.getByLabel("Quick add").waitFor();
@@ -323,7 +324,7 @@ for (const width of [390, 1280]) test("Coach never carries a draft across accoun
       : route.fulfill({ json: { items: [], chats: [], models: [] } }));
     await page.goto("http://localhost/coach");
     await page.addStyleTag({ content: css });
-    await page.addScriptTag({ content: built.stdout.toString() });
+    await fixtureScript(page, built.stdout.toString(), "text/javascript");
     const text = page.getByRole("textbox", { name: "Message", exact: true });
     const switchTo = async (index: number) => {
       const old = await text.elementHandle();

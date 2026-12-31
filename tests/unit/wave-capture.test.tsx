@@ -1,3 +1,4 @@
+import { fixtureScript } from "./fixture-script";
 import { acknowledgedAccounts } from "./first-words-fixture";
 acknowledgedAccounts();
 // Tests of the capture area: a messy text becomes cards, and nothing is saved before Accept.
@@ -1026,7 +1027,7 @@ async function openCaptureScreen(
     return route.fulfill({ json: { proposals: pending } });
   });
   await page.goto(`${captureOrigin}/`);
-  await page.addScriptTag({ type: "module", content: captureBundle });
+  await fixtureScript(page, captureBundle);
   await page.getByLabel("What’s on your mind?").waitFor();
   return page;
 }
@@ -1318,7 +1319,7 @@ test("a folded edit and the box survive reload, failed load, retry and an answer
     await page.route("**/api/flow/capture", (route) =>
       route.fulfill({ status: 503, json: { error: "unavailable" } }), { times: 1 });
     await page.reload();
-    await page.addScriptTag({ type: "module", content: captureBundle });
+    await fixtureScript(page, captureBundle);
     await page.getByRole("button", { name: "Try again" }).click();
     await see(box).toHaveValue("שכר דירה $ 900");
     await see(summary).toHaveText("From before (2)");
@@ -1346,7 +1347,7 @@ async function revisit(page: Page, busy = false) {
     document.body.append(fieldset);
     fieldset.append(document.querySelector("main")!);
   });
-  await page.addScriptTag({ type: "module", content: captureBundle });
+  await fixtureScript(page, captureBundle);
   await page.getByLabel("What’s on your mind?").waitFor();
 }
 
