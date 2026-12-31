@@ -1,4 +1,5 @@
 import { existsSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page } from "@playwright/test";
 
@@ -24,6 +25,12 @@ async function bundle(ways: "0" | "1") {
             ? [".ts", ".tsx"].map(end => web + path.slice(1) + end).find(existsSync)!
             : realpathSync(web + "/node_modules/" + path + (path.includes("/") ? ".js" : "/index.js")),
         }));
+        // Bun's own search can miss files of a folder that its search for tests has listed before.
+        builder.onResolve({ filter: /^\.\.?\// }, ({ path, importer }) => {
+          const base = join(dirname(importer), path);
+          const file = importer.startsWith(web) && [".ts", ".tsx"].map(end => base + end).find(existsSync);
+          return file ? { path: file } : undefined;
+        });
         // Next's loader belongs to its server. Here the part loads the same way, without it.
         builder.onResolve({ filter: /^next\/dynamic$/ }, () => ({ path: "dynamic", namespace: "stub" }));
         builder.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
