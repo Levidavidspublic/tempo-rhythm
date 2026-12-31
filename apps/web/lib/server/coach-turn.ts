@@ -198,11 +198,11 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
     }
     log("question", "release");
   }
-  let saved = await deps.db("chat_thread", { u, op: "begin", a: beginArgs }).catch(() => null);
+  const begun = await deps.db("chat_thread", { u, op: "begin", a: beginArgs }).catch(() => null);
   const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
-  if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
+  if (!begun || !isChatId(begun.id) || !isChatId(begun.question)) {
     // The question may be stored although its reply was lost.
-    if (!saved) await giveBack();
+    if (!begun) await giveBack();
     // Use browser context only for fixed help when storage is unavailable.
     const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
     const fixed = conversationRoute(text, talk.words).own;
@@ -214,9 +214,10 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
       });
     }
   }
-  if (!saved) return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
-  if (!isChatId(saved.id) || !isChatId(saved.question))
+  if (!begun) return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
+  if (!isChatId(begun.id) || !isChatId(begun.question))
     return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
+  let saved: Input = begun;
   // Another request answers this same turn. Wait for it, but not longer than an answer may take or the browser stays.
   if (typeof saved.answer !== "string" && saved.claimed === false) {
     const over = AbortSignal.any([request.signal, AbortSignal.timeout(limitMs)]);
@@ -238,7 +239,7 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
       // Asking writes nothing. Only a turn that is free or answered is begun again.
       const still = await deps.db("chat_thread", { u, op: "waiting", a: place }).catch(() => null);
       if (!still || still.waiting === true) continue;
-      const next = await deps.db("chat_thread", { u, op: "begin", a: { ...beginArgs, id: saved.id } }).catch(() => null);
+      const next: Input | null = await deps.db("chat_thread", { u, op: "begin", a: { ...beginArgs, id: saved.id } }).catch(() => null);
       if (!next) continue;
       if (!isChatId(next.id) || !isChatId(next.question))
         return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
