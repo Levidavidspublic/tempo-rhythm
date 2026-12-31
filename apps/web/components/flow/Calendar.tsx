@@ -1,4 +1,5 @@
 import { overlapHint } from "@/lib/calendar/overlap";
+import { checkDays, checkTime } from "@/lib/insforge/flow/operations";
 import { FieldLabel } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { editEvent } from "@/lib/calendar/editEvent";
@@ -18,7 +19,7 @@ import { Drafts, usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, useDay } from "./Plan";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
 import { calendar, shift, validDay } from "@/lib/insforge/flow/dates";
-import { Button, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
+import { Button, Empty, Field, Form, Select, Sheet, To, useFlow, value } from "./ui";
 
 type EventRow = Row<"calendar_events">;
 type Block = Row<"time_blocks">;
@@ -371,14 +372,48 @@ function EventEditor({
                   : fields.endsAtMs <= fields.startsAtMs!)
             )
               return fail("validation");
+            const repeat = !mock && !all && !e && version.current === undefined && text.fields.repeat;
+            const days = repeat === "daily" ? 1 : repeat === "weekly" ? 7 : 0;
+            const events = days ? Array.from({ length: days === 1 ? 7 : 4 }, (_, index) => ({
+              id: index ? uuid() : id,
+              startsAtMs: instant(shift(start, index * days), value(d, "startTime")),
+              endsAtMs: time ? instant(shift(end, index * days), time) : null,
+            })) : null;
+            if (events) {
+              for (const [i, event] of events.entries()) {
+                const previous = events[i - 1];
+                if (previous && (previous.endsAtMs ?? previous.startsAtMs + 1800000) > event.startsAtMs)
+                  throw new ScheduleNotice("Choose a shorter event or repeat less often.");
+              }
+            } else if (!mock && all) {
+              const at = await checkDays("event:" + id, start, end);
+              if (at != null) {
+                fields.startDate = cal.date(at);
+                fields.endDate = shift(fields.startDate, (Date.parse(end) - Date.parse(start)) / 86400000);
+              }
+            } else if (!mock && fields.startsAtMs != null) {
+              const start = fields.startsAtMs;
+              const at = await checkTime("event:" + id, start, fields.endsAtMs ?? start + 1800000);
+              fields.startsAtMs = at;
+              if (fields.endsAtMs != null) fields.endsAtMs += at - start;
+            }
             const creating = version.current === undefined;
             const current = await verifyDraft(
-              () =>
-                version.current === undefined
+              async () => {
+                if (events) {
+                  const result = await callToday<{ events: typeof events }>("repeat_events", {
+                    title: fields.title, events,
+                  });
+                  fields.startsAtMs = result.events[0].startsAtMs;
+                  fields.endsAtMs = result.events[0].endsAtMs;
+                  return;
+                }
+                return version.current === undefined
                   ? create("calendar_events", fields, id)
                   : mock
                     ? update("calendar_events", id, fields)
-                    : editEvent(uid, id, version.current, fields),
+                    : editEvent(uid, id, version.current, fields);
+              },
               async () => (await client.list(uid, "calendar_events")).find((row) => row._id === id),
               fields,
               version.current,
@@ -511,6 +546,10 @@ function EventEditor({
             {!all && (text.fields.startTime === "00:00" || text.fields.endTime === "00:00") &&
               <p>00:00 is midnight. Did you mean 12:00?</p>}
             {overlap && <output dir="auto">{overlap}</output>}
+            {!mock && !e && !all && version.current === undefined && (
+              <Select label="Repeat" name="repeat" {...text.field("repeat")}
+                items={{ once: "Once", daily: "Daily for a week", weekly: "Weekly for four weeks" }} />
+            )}
           </>
         )}
         {removed && (

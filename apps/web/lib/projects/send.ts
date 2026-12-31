@@ -64,6 +64,8 @@ function recoverExpiredQuickAdds() {
         title: draft.title, body: "", inline: "", base: { title: "", body: "" },
         fields: {
           expired: expired ? "yes" : "", waiting, next,
+          ...(expired && typeof fields.sentTitle === "string" ? { sentTitle: fields.sentTitle } : {}),
+          ...(waiting && typeof fields.waitingDays === "string" ? { waitingDays: fields.waitingDays } : {}),
           doOn: typeof fields.doOn === "string" && validDay(fields.doOn) ? fields.doOn : "",
         },
       }]);

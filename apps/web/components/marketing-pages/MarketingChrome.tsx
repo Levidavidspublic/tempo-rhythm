@@ -47,7 +47,7 @@ export function MarketingChrome({
             <Link href="/#features">{t("mk.what")}</Link>
           </Button>
           <Button asChild variant="ghost" size="touch" className="front-wide">
-            <Link href="/pricing" aria-current={current === "pricing" ? "page" : undefined}>
+            <Link href="/#pricing" aria-current={current === "pricing" ? "page" : undefined}>
               {t("mk.pricing")}
             </Link>
           </Button>

@@ -22,6 +22,10 @@ export default function Contact() {
             <Link href="/download">Where to use Tempo →</Link>
           </>
         )}
+        <h2 style={{ marginTop: "1em" }}>Need help now?</h2>
+        <p>For an emergency, call your local emergency number. In Israel, you can call these numbers.</p>
+        <a href="tel:101">101 for an emergency</a>
+        <a href="tel:1201">1201 for emotional support</a>
       </Story>
     </PublicSite>
   );

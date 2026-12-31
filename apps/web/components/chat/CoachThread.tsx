@@ -70,12 +70,14 @@ const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
     ))
   : null;
 
+export type DraftReason = "sent" | "edited" | "message" | "checklist" | "reset";
+
 export type CoachTools = {
   storageKey: string;
   stepHelp?: ReactNode;
   mock: boolean;
   text: string;
-  write: (text: string, fromMessage?: boolean, items?: string[]) => void;
+  write: (text: string, reason: DraftReason, items?: string[]) => void;
   panel: string;
   show: (panel: string) => void;
   showMessages: () => void;
@@ -120,7 +122,7 @@ export function CoachThread({
   const voice = !!DeviceVoice && !mock && (!busy || panel === "voice") && !props.uploading && !props.help && !inlineHelp;
   const editor = useRangeEditor(input, value => {
     setConflict(false);
-    onInput(value);
+    onInput(value, "edited");
   });
   const box = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -215,7 +217,7 @@ export function CoachThread({
           if (busy || props.uploading) return;
           if (input && input.trim() !== text) return setConflict(true);
           setConflict(false);
-          onInput(text, true);
+          onInput(text, "message");
           show("draft");
         }}
       >
@@ -401,7 +403,7 @@ export function CoachThread({
                       <ReviewChecklist.Provider value={busy || props.uploading ? null : items => {
                         if (input) return setConflict(true);
                         setConflict(false);
-                        coach.write(items.join("\n"), false, items);
+                        coach.write(items.join("\n"), "checklist", items);
                         show("draft");
                       }}>
                         <LazyArtifact artifact={turn.artifact} />
@@ -435,6 +437,7 @@ export function CoachThread({
       {!inThread && feedback}
       {props.undo}
       {coach.storageError && <p>This browser can’t keep your draft after a reload.</p>}
+      <small className="coach-keys">{draft || mock ? "Enter starts a new line." : "Enter sends. Shift + Enter adds a line."}</small>
       <form
         data-component="Composer"
         onSubmit={(e) => {
@@ -452,7 +455,7 @@ export function CoachThread({
           {...editor}
           readOnly={busy}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !mock && !draft) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && !mock && !draft) {
               e.preventDefault();
               if (canSend && !e.repeat) send();
             }

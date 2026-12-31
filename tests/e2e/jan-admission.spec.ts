@@ -1,0 +1,519 @@
+import { execFileSync } from "node:child_process";
+import { randomInt } from "node:crypto";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { practice } from "../../apps/web/lib/insforge/flow/practice";
+import { betaSignOutPath } from "../../apps/web/lib/surface";
+import { firstUse } from "../../scripts/walk/first-words";
+
+const origin = "http://localhost:3000";
+const email = "reader@example.invalid";
+const saved = "Learn to sail";
+const draft = "Read the tide tables";
+
+// Like beta-flow-bundle, mount the production components in a browser-only bundle.
+// Keep the real OTP pages, waiting poll, session reader, browser adapter and workspace.
+// Next navigation, server actions and the remote data store are local to this context.
+let assets: { js: string; css: string };
+test.beforeAll(() => {
+	const modules = {
+		"admission.tsx": `
+      import "tailwindcss/preflight.css";
+      import { createRoot } from "react-dom/client";
+      import { usePathname } from "next/navigation";
+      import { BetaEntry } from "@/lib/insforge/beta-entry";
+      import { LocaleProvider } from "@/components/providers/LocaleProvider";
+      import { ThemeProvider } from "@/components/providers/ThemeProvider";
+      import SignUp from "@/app/sign-up/page";
+      import SignIn from "@/app/sign-in/page";
+      import Verify from "@/app/sign-in/verify/page";
+      function Entry() {
+        const path = usePathname();
+        return <BetaEntry access={document.body.dataset.access}>
+          {path === "/sign-up" && <SignUp/>}
+          {path === "/sign-in/verify" && <Verify/>}
+          {path === "/sign-in" && <SignIn/>}
+        </BetaEntry>;
+      }
+      createRoot(document.body).render(<ThemeProvider><LocaleProvider><Entry/></LocaleProvider></ThemeProvider>);
+    `,
+		"next/navigation": `
+      import { useSyncExternalStore } from "react";
+      // Next also notifies usePathname when onboarding replaces the current URL.
+      for (const method of ["replaceState", "pushState"]) {
+        const original = history[method].bind(history);
+        history[method] = (...args) => { original(...args); dispatchEvent(new Event("routechange")); };
+      }
+      const subscribe = fn => {
+        addEventListener("routechange", fn);
+        addEventListener("popstate", fn);
+        return () => { removeEventListener("routechange", fn); removeEventListener("popstate", fn); };
+      };
+      export const usePathname = () => useSyncExternalStore(subscribe, () => location.pathname);
+      export const useSearchParams = () => new URLSearchParams(location.search);
+      export const useRouter = () => ({
+        push(path) { history.pushState(null, "", path); },
+        replace: path => location.replace(path),
+      });
+      export const redirect = path => location.replace(path);
+      export const unstable_isUnrecognizedActionError = () => false;
+    `,
+		"convex/react":
+			"export const useConvexAuth = () => ({isAuthenticated:false,isLoading:false});",
+		"@convex-dev/auth/react": "export const useAuthActions = () => ({});",
+		"@/components/providers/providers":
+			"export const Providers = ({children}) => children;",
+		"@/app/sign-in/insforge-actions": `
+      export const requestInsforgeOtp = window.requestCode;
+      export const verifyInsforgeOtp = window.verifyCode;
+      export const signOutInsforge = window.restart;
+      export const signInAgent = () => { throw Error("Unexpected agent sign-in"); };
+    `,
+		"@insforge/sdk/ssr": `
+      export const createServerClient = () => ({setAccessToken() {}});
+      export const getAccessTokenCookieName = () => "unused";
+    `,
+		"@tempo/utils/src/tempo-backend": `
+      export { reconciliationIds } from "../../packages/utils/src/tempo-backend";
+      export function createTempoBackend() {
+        const client = { list: window.list, create: window.create, updateProfile: window.updateProfile };
+        return { account: window.account, current: window.current,
+          async restore() { return { status: "approved", account: await window.account(), client }; }
+        };
+      }
+    `,
+	};
+	assets = JSON.parse(
+		execFileSync(
+			"bun",
+			[
+				"-e",
+				`
+    const modules = await Bun.stdin.json();
+    const bundle = await Bun.build({
+      entrypoints: ["admission.tsx"], target: "browser", minify: true,
+      define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_DATA_BACKEND": '"insforge"' },
+      plugins: [{ name: "admission", setup(build) {
+        build.onResolve({filter: /.*/}, ({path}) => {
+          if (Object.hasOwn(modules, path)) return {path, namespace: "fixture"};
+        });
+        build.onLoad({filter: /.*/, namespace: "fixture"}, ({path}) => ({
+          contents: modules[path], resolveDir: process.cwd(), loader: "tsx",
+        }));
+      }}],
+    });
+    const read = ext => bundle.outputs.find(file => file.path.endsWith(ext)).text();
+    process.stdout.write(JSON.stringify({js: await read(".js"), css: await read(".css")}));
+  `,
+			],
+			{
+				cwd: "apps/web",
+				input: JSON.stringify(modules),
+				encoding: "utf8",
+				maxBuffer: 16 * 1024 * 1024,
+			},
+		),
+	);
+});
+
+async function admission(
+	context: BrowserContext,
+	initial: "pending" | "approved",
+) {
+	context.on("weberror", (error) => {
+		throw error.error();
+	});
+	const { client, account } = practice();
+	const user = { ...account.user, email };
+	let decision: "pending" | "approved" | "revoked" = initial;
+	let now = Date.now();
+	let expires = 0;
+	let accepted = false;
+	let code = "";
+	const access = () => (now < expires ? decision : "signed-out");
+	await context.exposeFunction("requestCode", (address: string) => {
+		expect(address).toBe(email);
+		code = String(randomInt(1_000_000)).padStart(6, "0");
+		return { status: "requested" };
+	});
+	await context.exposeFunction(
+		"verifyCode",
+		(address: string, digits: string) => {
+			if (address !== email || !code || digits !== code)
+				return { status: "invalid-code" };
+			code = "";
+			expires = now + 60 * 60 * 1000;
+			return { status: "verified" };
+		},
+	);
+	await context.exposeFunction("restart", () => {
+		expires = 0;
+	});
+	for (const method of [
+		"list",
+		"create",
+		"updateProfile",
+		"account",
+		"current",
+	] as const) {
+		await context.exposeFunction(method, (...args: unknown[]) => {
+			expect(access()).toBe("approved");
+			return Reflect.apply(client[method], client, args);
+		});
+	}
+
+	// Send the bundle once per tab instead of on every navigation.
+	await context.addInitScript({
+		content: `window.mountAdmission = () => {\n${assets.js}\n};`,
+	});
+	await context.route("**/*", async (route) => {
+		const request = route.request();
+		const url = new URL(request.url());
+		if (url.origin !== origin) return route.abort();
+		const path = url.pathname;
+		if (path === "/app.css")
+			return route.fulfill({
+				contentType: "text/css; charset=utf-8",
+				body: assets.css,
+			});
+		if (request.isNavigationRequest()) {
+			const state = access();
+			if (path === "/today" && state !== "approved")
+				return route.fulfill({
+					contentType: "text/html",
+					body: '<script>location.replace("/sign-in?next=%2Ftoday")</script>',
+				});
+			return route.fulfill({
+				contentType: "text/html; charset=utf-8",
+				body: `<!doctype html><html lang="en">
+        <link rel="stylesheet" href="/app.css"><body data-access="${state}">
+        <script>window.process={env:{NEXT_PUBLIC_INSFORGE_URL:location.origin,NEXT_PUBLIC_INSFORGE_ANON_KEY:"fixture"}}</script>
+        <script>window.mountAdmission()</script></body></html>`,
+			});
+		}
+		if (request.method() !== "POST") return route.abort();
+		if (path === "/api/auth/insforge/refresh")
+			return access() === "approved"
+				? route.fulfill({ json: { user } })
+				: route.fulfill({ status: 401, json: { user: null } });
+		if (path === betaSignOutPath) {
+			expires = 0;
+			return route.fulfill({ status: 204 });
+		}
+		const { op, owner, version, timeZone } = request.postDataJSON();
+		if (path === "/api/flow/access" && op === "me")
+			return route.fulfill({
+				json: { state: access() === "approved" ? "in" : "waiting" },
+			});
+		if (
+			path === "/api/flow/coach" &&
+			["first_words", "accept_first_words"].includes(op)
+		) {
+			if (op === "accept_first_words") accepted = true;
+			return route.fulfill({ json: { owner, version, allowed: accepted } });
+		}
+		if (op === "needs_you") return route.fulfill({ json: { items: [] } });
+		if (op === "seen")
+			return route.fulfill({ json: { seenTimeZone: timeZone } });
+		if (op === "gone_ticket") return route.fulfill({ json: {} });
+		return route.fulfill({ status: 404 });
+	});
+
+	return {
+		async enter(page: Page, signup = false) {
+			await screen(
+				page,
+				signup ? "Create your account" : "Sign in",
+				signup
+					? "We’ll email you a six-digit code. Someone reviews each new account before it opens."
+					: "We’ll email you a six-digit code. No password needed.",
+			);
+			await submit(page, "Email", email, "Request sign-in code");
+			await screen(
+				page,
+				"Enter your sign-in code",
+				"Check your email. Type or paste the six-digit code here.",
+			);
+			expect(code).toHaveLength(6);
+			await submit(page, "Sign-in code", code, "Verify code");
+		},
+		decide(status: "approved" | "revoked") {
+			decision = status;
+		},
+		async sleepPastExpiry(page: Page) {
+			now += 2 * 60 * 60 * 1000;
+			await page.clock.setFixedTime(new Date(now));
+		},
+	};
+}
+
+const button = (page: Page, name: string) =>
+	page.getByRole("button", { name, exact: true });
+const goal = (page: Page) =>
+	page.getByRole("textbox", { name: "Goal", exact: true });
+
+async function submit(
+	page: Page,
+	label: string,
+	value: string,
+	action: string,
+) {
+	const field = page.getByRole("textbox", { name: label, exact: true });
+	await expect(field).toBeEditable();
+	await field.focus();
+	await page.keyboard.type(value);
+	await page.keyboard.press("Tab");
+	await expect(button(page, action)).toBeFocused();
+	await page.keyboard.press("Enter");
+}
+
+async function screen(page: Page, heading: string, guidance: string) {
+	await expect(
+		page.getByRole("heading", { level: 1, name: heading, exact: true }),
+	).toBeVisible();
+	await expect(page.getByText(guidance, { exact: true })).toBeVisible();
+	expect(await page.locator("body").ariaSnapshot()).toContain(guidance);
+	expect(
+		await page.evaluate(
+			() => document.documentElement.scrollWidth <= innerWidth,
+		),
+	).toBe(true);
+}
+
+async function waiting(page: Page) {
+	await expect(page.getByTestId("approval-waiting")).toBeVisible();
+	await screen(
+		page,
+		"Waiting for approval",
+		"Your email is verified. You’re not on the list yet. Someone reviews each new account.",
+	);
+	await expect(
+		page.getByRole("heading", { name: "What happens next" }),
+	).toBeVisible();
+	const next =
+		"Keep this page open. Tempo opens automatically once you’re approved.";
+	await expect(page.getByText(next, { exact: true })).toBeVisible();
+	expect(await page.getByTestId("approval-waiting").ariaSnapshot()).toContain(
+		next,
+	);
+	await expect(
+		page.getByRole("link", { name: "Check approval" }),
+	).toHaveAttribute("href", "/today");
+	await expect(page.locator(".tf")).toHaveCount(0);
+}
+
+async function onboard(page: Page) {
+	await expect(
+		page.getByRole("heading", { name: "Before you use AI" }),
+	).toBeVisible();
+	await firstUse(page);
+	await screen(
+		page,
+		"Make Tempo yours",
+		"You’re in. Choose a first name or a nickname.",
+	);
+	await submit(page, "What should we call you?", "River", "Start my day");
+	await today(page);
+}
+
+async function today(page: Page) {
+	await expect(page).toHaveURL(`${origin}/today`);
+	await expect(
+		page.locator("[data-screen=today] .content > fieldset[aria-busy=false]"),
+	).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: "Today", level: 1 }),
+	).toBeVisible();
+	await expect(page.getByTestId("approval-waiting")).toHaveCount(0);
+}
+
+async function closed(page: Page) {
+	await expect(page.locator(".tf")).toHaveCount(0);
+	await expect(goal(page)).toHaveCount(0);
+	for (const words of [saved, draft]) {
+		await expect(page.locator("body")).not.toContainText(words);
+		expect(await page.locator("body").ariaSnapshot()).not.toContain(words);
+	}
+}
+
+async function ended(page: Page) {
+	await screen(
+		page,
+		"Sign in again",
+		"Your session ended, so sign in with the same account to return to this page.",
+	);
+	await expect(page.getByRole("alert")).toContainText("Your session ended");
+	await expect(button(page, "Check again")).toBeEnabled();
+	await closed(page);
+}
+
+const savedGoal = (page: Page) =>
+	page.getByRole("button", { name: new RegExp(saved) });
+
+async function startWithDraft(page: Page) {
+	const account = await admission(page.context(), "approved");
+	await page.goto(`${origin}/sign-in`);
+	await account.enter(page);
+	await onboard(page);
+	await page.goto(`${origin}/goals`);
+	await submit(page, "Goal", saved, "Add goal");
+	await expect(savedGoal(page)).toBeVisible();
+	await expect(goal(page)).toHaveValue("");
+	await goal(page).focus();
+	await page.keyboard.type(draft);
+	await expect(goal(page)).toHaveValue(draft);
+	return account;
+}
+
+for (const width of [390, 1280]) {
+	test.describe(`admission at ${width}px`, () => {
+		test.use({
+			viewport: { width, height: 844 },
+			contextOptions: { reducedMotion: "reduce", serviceWorkers: "block" },
+		});
+
+		test("a repeat signup waits until approval, then opens automatically", async ({
+			page,
+			context,
+		}) => {
+			const account = await admission(context, "pending");
+			await page.goto(`${origin}/sign-up`);
+			await account.enter(page, true);
+			await waiting(page);
+			await button(page, "Use a different email").press("Enter");
+			await page.getByRole("link", { name: "Create one" }).press("Enter");
+			await account.enter(page, true);
+			await waiting(page);
+			account.decide("approved");
+			await page.evaluate(() =>
+				document.dispatchEvent(new Event("visibilitychange")),
+			);
+			await onboard(page);
+		});
+
+		test("a declined request explains how to start again", async ({
+			page,
+			context,
+		}) => {
+			const account = await admission(context, "pending");
+			await page.goto(`${origin}/sign-up`);
+			await account.enter(page, true);
+			await waiting(page);
+			account.decide("revoked");
+			await page.getByRole("link", { name: "Check approval" }).press("Enter");
+			await screen(
+				page,
+				"Tempo isn’t open for this account",
+				"Access is paused. You can sign in with another email.",
+			);
+			await expect(page.getByTestId("approval-waiting")).toHaveCount(0);
+			await closed(page);
+			await button(page, "Use a different email").press("Enter");
+			await screen(
+				page,
+				"Sign in",
+				"We’ll email you a six-digit code. No password needed.",
+			);
+		});
+
+		test("wake after expiry and return to the same goal and draft", async ({
+			page,
+			context,
+		}) => {
+			const account = await startWithDraft(page);
+
+			// pageshow stands in for a waking computer. The fixture decides when the session expires.
+			await account.sleepPastExpiry(page);
+			const refresh = page.waitForResponse("**/api/auth/insforge/refresh");
+			await page.evaluate(() =>
+				window.dispatchEvent(
+					new PageTransitionEvent("pageshow", { persisted: true }),
+				),
+			);
+			expect((await refresh).status()).toBe(401);
+			await ended(page);
+			const opened = context.waitForEvent("page");
+			await page
+				.getByRole("link", { name: "Sign in in a new tab" })
+				.press("Enter");
+			const other = await opened;
+			await account.enter(other);
+			await today(other);
+			await button(page, "Check again").press("Enter");
+			await expect(page).toHaveURL(`${origin}/goals`);
+			await expect(
+				page.getByRole("heading", { name: "Goals", level: 1 }),
+			).toBeVisible();
+			await expect(savedGoal(page)).toBeVisible();
+			await expect(goal(page)).toHaveValue(draft);
+			expect(await page.locator("body").ariaSnapshot()).toContain(draft);
+		});
+
+		test("sign-out clears the draft in the original tab and Back stays private", async ({
+			page,
+			context,
+		}) => {
+			const account = await startWithDraft(page);
+			const other = await context.newPage();
+			await other.goto(`${origin}/goals`);
+			await expect(savedGoal(other)).toBeVisible();
+			await other.goto(`${origin}/today`);
+			await today(other);
+			const signedOut = other.waitForResponse(
+				(response) =>
+					new URL(response.url()).pathname === betaSignOutPath &&
+					response.request().method() === "POST",
+			);
+			await button(other, "Sign out").press("Enter");
+			expect((await signedOut).status()).toBe(204);
+			await expect(other).toHaveURL(`${origin}/sign-in`);
+			await screen(
+				other,
+				"Sign in",
+				"We’ll email you a six-digit code. No password needed.",
+			);
+			await closed(other);
+			await screen(page, "Check your sign-in", "We couldn’t verify access.");
+			await expect(page.getByRole("alert")).toHaveText(
+				"We couldn’t verify access.",
+			);
+			await expect(
+				page.getByRole("link", { name: "Sign in", exact: true }),
+			).toHaveAttribute("href", "/sign-in");
+			await closed(page);
+
+			// Re-open the previous document, with the session reader responsible for its contents.
+			await other.addInitScript(() => {
+				const observer = new MutationObserver(() => {
+					if (document.querySelector(".tf[data-screen]"))
+						document.documentElement.dataset.workspaceSeen = "yes";
+				});
+				observer.observe(document, { subtree: true, childList: true });
+			});
+			await other.goBack();
+			await expect(other).toHaveURL(`${origin}/goals`);
+			await ended(other);
+			await expect(other.locator("html")).not.toHaveAttribute(
+				"data-workspace-seen",
+				"yes",
+			);
+			await page
+				.getByRole("link", { name: "Sign in", exact: true })
+				.press("Enter");
+			await account.enter(page);
+			await today(page);
+			// Only the original tab held the unfinished goal.
+			await page.goto(`${origin}/goals`);
+			await expect(savedGoal(page)).toBeVisible();
+			await expect(goal(page)).toHaveValue("");
+
+			await button(other, "Check again").press("Enter");
+			await expect(other).toHaveURL(`${origin}/goals`);
+			await expect(savedGoal(other)).toBeVisible();
+			await expect(goal(other)).toHaveValue("");
+			await expect(other.locator("html")).toHaveAttribute(
+				"data-workspace-seen",
+				"yes",
+			);
+		});
+	});
+}

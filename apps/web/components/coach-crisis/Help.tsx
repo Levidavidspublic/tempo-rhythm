@@ -59,20 +59,51 @@ function useAlertHost(typing?: boolean) {
     const node = section.current!;
     if (!typing) return;
     const sheet = node.closest<HTMLElement>('[role="dialog"]');
-    const page = node.closest(".capture, .self-plan")?.closest("main");
+    const quick = node.closest("form.quick-add");
+    const page = (quick ?? node.closest(".capture, .self-plan"))?.closest("main");
     const parent = sheet?.querySelector('textarea[name="description"]') ? sheet : page;
     if (!parent) return;
     setHost(parent);
     const view = window.visualViewport;
-    const fit = () => {
-      const bottom = (view?.offsetTop ?? 0) + (view?.height ?? innerHeight);
+    const pane = quick?.closest<HTMLElement>(".content");
+    let touching = false;
+    const touch = (event: TouchEvent) => { touching = event.touches.length > 0; };
+    const fit = (event?: Event) => {
+      const height = view?.height ?? innerHeight;
+      if (quick) parent.setAttribute("data-quick-help", height < 320 ? "short" : "");
+      const bottom = (view?.offsetTop ?? 0) + height;
       const inset = Math.max(0, parent.getBoundingClientRect().bottom - bottom);
       parent.style.setProperty("--help-inset", inset + "px");
+      // Quick add replaces the input when a list starts. Never pull the
+      // page back to a detached field or follow a manual scroll.
+      if (!quick || touching || event?.type === "scroll") return;
+      const field = quick.querySelector<HTMLElement>("input:focus, textarea:focus");
+      if (pane && field) {
+        const bounds = pane.getBoundingClientRect();
+        // A horizontal scrollbar takes space inside the project list pane.
+        const edge = bounds.top + pane.clientTop + pane.clientHeight;
+        const top = Math.max(bounds.top, view?.offsetTop ?? 0);
+        const box = field.getBoundingClientRect();
+        pane.scrollTop += Math.min(box.top - top - 2, Math.max(0, box.bottom - edge + 2));
+      }
     };
+    // Moving the alert into the grid changes the available editor height.
+    const observer = pane && new ResizeObserver(() => fit());
+    pane?.addEventListener("touchstart", touch, { passive: true });
+    pane?.addEventListener("touchend", touch);
+    pane?.addEventListener("touchcancel", touch);
+    quick?.addEventListener("focusin", fit);
+    if (pane && observer) observer.observe(pane);
     fit();
     view?.addEventListener("resize", fit);
     view?.addEventListener("scroll", fit);
     return () => {
+      observer?.disconnect();
+      pane?.removeEventListener("touchstart", touch);
+      pane?.removeEventListener("touchend", touch);
+      pane?.removeEventListener("touchcancel", touch);
+      quick?.removeEventListener("focusin", fit);
+      if (quick) parent.removeAttribute("data-quick-help");
       view?.removeEventListener("resize", fit);
       view?.removeEventListener("scroll", fit);
       parent.style.removeProperty("--help-inset");
