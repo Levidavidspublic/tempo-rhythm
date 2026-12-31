@@ -13,9 +13,15 @@ export function WritingContacts() {
     const follow = () => {
       const active = document.activeElement;
       if (bar.current?.contains(active)) return;
-      setField(active instanceof HTMLElement && (active.matches(writing) ||
-        active.matches('[role="alert"] a[href="tel:101"], [role="alert"] a[href="tel:1201"]')) &&
-        !active.matches(":disabled, [readonly]") ? active : null);
+      if (!(active instanceof HTMLElement) || active.matches(":disabled, [readonly]")) {
+        setField(null);
+        return;
+      }
+      const dialog = active.closest('dialog, [role="dialog"], [role="alertdialog"]');
+      // Coach replaces its composer after a paste. A standalone help dialog
+      // already owns the links and has no writing field to protect.
+      const phone = active.matches('[role="alert"] a[href="tel:101"], [role="alert"] a[href="tel:1201"]');
+      setField(active.matches(writing) || (phone && (!dialog || dialog.querySelector(writing))) ? active : null);
     };
     const afterBlur = () => queueMicrotask(follow);
     follow();
