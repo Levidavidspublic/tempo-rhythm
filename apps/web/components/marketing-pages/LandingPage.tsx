@@ -4,6 +4,7 @@ import { BrandMark, Wordmark } from "@tempo/ui/brand";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/marketing/ThemeToggle";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { CONTACT_EMAIL } from "@/lib/contact";
 import { getLandingCopy, type SampleLine } from "@/lib/landing-copy";
 
 /**
@@ -11,8 +12,6 @@ import { getLandingCopy, type SampleLine } from "@/lib/landing-copy";
  * @source docs/design/claude-export/design-system/landing.html
  * English text and metadata come from lib/landing-copy.ts.
  */
-
-const CONTACT_EMAIL = "amit@tempoflow.app";
 
 const wrap = "mx-auto w-full max-w-[1240px] px-6 md:px-8";
 

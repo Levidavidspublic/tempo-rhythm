@@ -77,7 +77,7 @@ describe("/ask-founder", () => {
     const links = html.match(/<a\b[^>]*>/g) ?? [];
     expect(links).toHaveLength(1);
     const address = /href="mailto:([^"]+)"/.exec(links[0] ?? "")?.[1];
-    expect(address).toBe("amit@tempoflow.app");
+    expect(address).toBe("amitlevin@amitlevin.tech");
     expect(html).toContain(`<span dir="ltr">${address}</span>`);
     // No form and no buttons that do nothing.
     expect(html).not.toMatch(/<(form|button|input|textarea)\b/);
@@ -90,7 +90,7 @@ describe("/ask-founder", () => {
       expect(html).toContain(translate("he", key));
       expect(html).toContain(translate("en", key));
     }
-    expect(html).toContain('<span dir="ltr">amit@tempoflow.app</span>');
+    expect(html).toContain('<span dir="ltr">amitlevin@amitlevin.tech</span>');
   });
 
   test("no scaffold copy in either language", () => {

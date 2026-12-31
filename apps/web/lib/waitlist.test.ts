@@ -211,6 +211,9 @@ describe("waitlist form", () => {
     expect(form).toContain("Your email");
     expect(form).toContain('dir="ltr"');
     expect(form).toContain("Join the waitlist");
+    expect(form).toContain('id="tf-email-hero"');
+    expect(form).toContain('type="email"');
+    expect(form).toContain('name="email"');
     expect(form).toContain('aria-describedby="tf-waitlist-consent"');
     expect(form).toContain("one message when your spot opens");
     expect(form).toContain("browser cookie");

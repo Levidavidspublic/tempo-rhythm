@@ -10,6 +10,7 @@ const DEMO_INTERVAL_MS = 5200;
  * - cards with .tf-play start their scene once, when they scroll into view;
  * - the pointer moves the layered art a few pixels (fine pointers only);
  * - the three demo tabs switch on click and step on their own until a tab is clicked.
+ * - the header menu on narrow screens closes with Escape and after a tap on one of its links.
  * Motion is skipped under prefers-reduced-motion. Renders nothing.
  */
 export function ComingSoonEffects() {
@@ -42,6 +43,32 @@ export function ComingSoonEffects() {
       for (const scene of scenes) {
         scene.classList.add("tf-on");
       }
+    }
+
+    const menu = root.querySelector<HTMLDetailsElement>(".tf-menu");
+    if (menu) {
+      /** Escape closes the open menu and gives the focus back to its button. */
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape" && menu.open) {
+          const inside = menu.contains(document.activeElement);
+          menu.open = false;
+          if (inside) {
+            menu.querySelector("summary")?.focus();
+          }
+        }
+      };
+      /** A tap on a link closes the menu; the link itself works as usual. */
+      const onTap = (event: MouseEvent) => {
+        if (event.target instanceof Element && event.target.closest("a")) {
+          menu.open = false;
+        }
+      };
+      document.addEventListener("keydown", onKey);
+      menu.addEventListener("click", onTap);
+      cleanups.push(() => {
+        document.removeEventListener("keydown", onKey);
+        menu.removeEventListener("click", onTap);
+      });
     }
 
     if (!reduce && window.matchMedia("(pointer: fine)").matches) {

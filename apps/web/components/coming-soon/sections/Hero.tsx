@@ -1,6 +1,7 @@
 // Ported from the design export (public-coming-soon.html). Markup is the export's, converted to JSX;
 // colours are the export's tokens (--tp-*). Change the design in the export first, then here.
 import type { CSSProperties, ReactNode } from "react";
+import { frontWords } from "@/lib/front-words";
 
 export function Hero({ waitlist }: { waitlist: ReactNode }) {
   return (
@@ -703,8 +704,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
               } as CSSProperties
             }
           >
-            Brain-dump everything. Tempo turns it into one next step, plans the day around your
-            energy, and nudges you in your own words. Kind by default. Built for ADHD brains.
+            {frontWords.description}
           </p>
           <div className="tf-in" style={{ "--i": "3" } as CSSProperties}>
             {waitlist}
@@ -999,7 +999,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
                   "Teapot on? Then Dana. Ten minutes, tops."
                 </div>
                 <div style={{ fontSize: "13px", color: "var(--tp-ink-subtle)", marginTop: "4px" }}>
-                  Your words. Tempo just sends them.
+                  Coming next: your words, sent for you.
                 </div>
               </div>
               <div
@@ -1155,7 +1155,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
               flex: "none",
             }}
           ></span>
-          Nudges that sound like a friend.
+          Coming next: nudges that sound like a friend.
         </li>
       </ul>
       <div aria-hidden="true" style={{ position: "relative", height: "260px", marginTop: "-40px" }}>

@@ -7,8 +7,6 @@ export function Header({ nav }: { nav: ReactNode }) {
     <header
       className="tf-navin"
       style={{
-        position: "sticky",
-        top: "12px",
         zIndex: "20",
         maxWidth: "1200px",
         margin: "12px auto 0",

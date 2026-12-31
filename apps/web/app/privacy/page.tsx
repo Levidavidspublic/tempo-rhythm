@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { CONTACT_EMAIL as EMAIL } from "@/lib/contact";
+import { publicPageMetadata } from "@/lib/public-metadata";
 import { type LegalDoc, LegalDraft } from "./LegalDraft";
 
 /**
@@ -9,17 +11,16 @@ import { type LegalDoc, LegalDraft } from "./LegalDraft";
  * a minimum age, final erasure) is left for review and says so. Amit reviews before release.
  */
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: "Privacy (draft) — Tempo Flow",
   description:
     "A plain first draft of what Tempo Flow stores, why, and which services handle it. To be reviewed.",
-};
-
-const EMAIL = "amit@tempoflow.app";
+  path: "/privacy",
+});
 
 const en: LegalDoc = {
   title: "Privacy",
-  updated: "Draft of 16 October 2026",
+  updated: "Draft of 31 December 2026",
   lede: "What Tempo Flow keeps about you, why, and who else handles it. This page describes the app as it is built today.",
   sections: [
     {

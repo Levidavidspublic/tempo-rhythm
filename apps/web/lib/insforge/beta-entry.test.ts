@@ -115,29 +115,37 @@ describe("invite-beta proxy", () => {
   });
 
   test("payment and framework escape paths are closed before reading any session", async () => {
-    const read = mock(async () => ({ user, gate }));
-    for (const path of [
-      "/checkout",
-      "/checkout/",
-      "/api/checkout",
-      "/api/checkout/start",
-      "/api/checkout-session",
-      "/success",
-      "/billing",
-      "/billing/trial-end",
-      "/pricing",
-      "/premium",
-      "/upgrade",
-      "/settings/billing",
-      "/_next/image",
-      "/_next/data/build/today.json",
-      "/_next/static/app.js.map",
-    ]) {
-      for (const method of ["GET", "HEAD", "POST"]) {
-        expect((await betaProxy(request(path, method), read)).status).toBe(404);
+    const signedIn = mock(async () => ({ user, gate }));
+    const visitor = mock(async () => null);
+    for (const read of [visitor, signedIn]) {
+      for (const path of [
+        "/checkout",
+        "/checkout/",
+        "/api/checkout",
+        "/api/checkout/start",
+        "/api/checkout-session",
+        "/success",
+        "/billing",
+        "/billing/trial-end",
+        "/pricing",
+        "/premium",
+        "/upgrade",
+        "/settings/billing",
+        "/_next/image",
+        "/_next/data/build/today.json",
+        "/_next/static/app.js.map",
+      ]) {
+        for (const method of ["GET", "HEAD", "POST"]) {
+          const openPricing = path === "/pricing" && (method === "GET" || method === "HEAD");
+          if (openPricing) {
+            expect((await betaProxy(request(path, method), read)).headers.get("x-middleware-next")).toBe("1");
+          } else {
+            expect((await betaProxy(request(path, method), read)).status).toBe(404);
+          }
+        }
       }
+      expect(read).not.toHaveBeenCalled();
     }
-    expect(read).not.toHaveBeenCalled();
   });
 
   test("the real proxy and checkout handler fail closed on a production host", async () => {

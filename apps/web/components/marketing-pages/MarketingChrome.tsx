@@ -6,7 +6,7 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon, TpIconSprite } from "@/components/tempo/TpIcon";
 import { useOnline } from "@/lib/useOnline";
 
-type Current = "about" | "changelog" | "pricing";
+type Current = "about" | "about-amit" | "changelog" | "pricing";
 
 /**
  * The marketing pages' header and footer (docs/design/v3/screens/web/about.html,
@@ -30,18 +30,15 @@ export function MarketingChrome({
     <>
       {/* No app shell here, so the page draws the icon sprite itself. */}
       <TpIconSprite />
-      <a className="tp-skip" href="#main">
+      <a className="tp-skip" href="#main" style={{ minHeight: 44, minWidth: 44 }}>
         {t("mk.skip")}
       </a>
       <header className="tp-site-header" data-component="SiteHeader">
         <div className="tp-container tp-site-header__inner">
-          <Link className="tp-site-header__brand" href="/">
+          <Link className="tp-site-header__brand" href="/" style={{ minHeight: 44, minWidth: 44 }}>
             {t("mk.brand")}
           </Link>
           <nav className="tp-site-nav" aria-label={t("mk.nav")}>
-            <Link className="tp-site-link tp-site-link--wide" href="/#features">
-              {t("mk.what")}
-            </Link>
             <Link
               className="tp-site-link tp-site-link--wide"
               href="/pricing"
@@ -55,6 +52,16 @@ export function MarketingChrome({
               aria-current={current === "about" ? "page" : undefined}
             >
               {t("mk.about")}
+            </Link>
+            <Link
+              className="tp-site-link tp-site-link--wide"
+              href="/about/amit"
+              aria-current={current === "about-amit" ? "page" : undefined}
+            >
+              {t("mk.aboutMe")}
+            </Link>
+            <Link className="tp-site-link tp-site-link--wide" href="/contact">
+              {t("mk.contact")}
             </Link>
             <Link className="tp-site-link" href="/sign-in">
               {t("mk.signin")}
@@ -90,16 +97,38 @@ export function MarketingChrome({
             <Link className="tp-site-link" href="/privacy">
               {t("mk.privacy")}
             </Link>
-            <Link className="tp-site-link" href="/contact">
-              {t("mk.contact")}
+            <Link
+              className="tp-site-link"
+              href="/about"
+              aria-current={current === "about" ? "page" : undefined}
+            >
+              {t("mk.about")}
             </Link>
             <Link
               className="tp-site-link"
-              href="/changelog"
-              aria-current={current === "changelog" ? "page" : undefined}
+              href="/about/amit"
+              aria-current={current === "about-amit" ? "page" : undefined}
             >
-              {t("mk.changelog")}
+              {t("mk.aboutMe")}
             </Link>
+            <Link
+              className="tp-site-link"
+              href="/pricing"
+              aria-current={current === "pricing" ? "page" : undefined}
+            >
+              {t("mk.pricing")}
+            </Link>
+            <Link className="tp-site-link" href="/contact">
+              {t("mk.contact")}
+            </Link>
+            <a
+              className="tp-site-link"
+              href="https://github.com/Levidavidspublic/tempo-rhythm"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t("mk.github")}
+            </a>
           </nav>
           <p className="tp-site-footer__small">{t("mk.small")}</p>
         </div>

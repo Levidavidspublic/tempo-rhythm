@@ -387,7 +387,7 @@ export function Compare() {
                   minWidth: "200px",
                 }}
               >
-                Nudges you first, in your own words
+                Nudges you first, in your own words coming next
               </th>
               <td
                 style={{
@@ -400,7 +400,7 @@ export function Compare() {
                   color: "var(--tp-accent)",
                 }}
               >
-                ✓ Your words, at the right time
+                Coming: your words, at the right time
               </td>
               <td
                 style={{

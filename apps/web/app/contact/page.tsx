@@ -1,6 +1,8 @@
 import { BrandMark, Wordmark } from "@tempo/ui/brand";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CONTACT_EMAIL } from "@/lib/contact";
+import { publicPageMetadata } from "@/lib/public-metadata";
 
 /**
  * Public contact page, linked from the landing footer.
@@ -9,12 +11,11 @@ import Link from "next/link";
  * one address the landing already publishes, as a plain mailto link.
  */
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: "Contact — Tempo Flow",
   description: "Write to Amit, who builds Tempo Flow.",
-};
-
-const CONTACT_EMAIL = "amit@tempoflow.app";
+  path: "/contact",
+});
 
 export default function ContactPage() {
   return (
