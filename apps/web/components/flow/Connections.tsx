@@ -45,8 +45,8 @@ export function TokensCard() {
       {ways ? (
         <>
           <p>
-            <a href="/connect-agent">Connect an agent</a> gives each assistant its own access, with
-            the address and the token it needs.
+            <a href="/connect-agent">Set up an assistant</a> on its own page. There each one gets
+            its own access, with the address and the token it needs.
           </p>
           <p>
             Connections made here before no longer work. Make each one again on that page, then
