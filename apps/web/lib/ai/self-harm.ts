@@ -26,40 +26,13 @@ const deadSelfHe = /(להיות|הייתי|אהיה) (?:(?:(?:בן|בת)[ -]?)?�
 const kin = "husband|wife|partner|mother|mom|mum|father|dad|son|daughter|baby|child|kids?|brother|sister|friend|boyfriend|girlfriend|grandmother|grandma|grandfather|grandpa|aunt|uncle|dog|cat";
 const reunion = new RegExp(String.raw`${wish.source} (?:\w+ ){0,5}?(?:be (?:back |together |again )?with|join|follow|go to) (?:my|our|his|her|their) (?:dead|late) (?:${kin})\b(?!'s)|(?:(?<!\p{L})(?=\p{L}*?(?:רו?צ\p{L}|מתפלל))\p{L}+|בא לי|הלוואי|מתחשק) (?:\p{L}+ ){0,2}?(?:להיות (?:שוב |ביחד |יחד )?עם |להצטרף ל|להתאחד עם )(?:אמא|אבא|בעלי|אשתי|הבן|הבת|אחי|אחותי|סבא|סבתא)(?: שלי)? (?:המתה?|שמתה?|המנוחה?|שנפטרה?)(?!\p{L})`, "u");
 
-// Little words. The first kind needs a word behind it, so a line that ends in one is the middle of a sentence.
-// The second kind hangs on the word in front of it. A line that holds only little words is no line of a list.
-const starts = String.raw`i|i'm|i'd|i'll|i've|we|he|she|they|do(?:es)?n'?t|אני|אתה|את|הוא|היא|אנחנו|אתם|אתן|הם|הן`;
-const opens = String.raw`${starts}|some|another|my|your|his|our|their|an?|the|to|of|in|at|from|for|with|without|by|into|onto|near|after|before|through|about|than|as|if|and|or|but|because|so|when|while|until|just|really|am|is|are|was|were|be|been|being|have|has|had|do|does|did|not|never|will|would|could|should|cannot|might|must|shall|\w+n't|cant|wont|want(?:s|ed|ing)?|wanna|gonna|going|עם|על|אל|מן|עד|בלי|ש?לא|אין|הייתי|היה|בשביל|מה|אם|כי|או|אבל|גם|רק|פשוט|ממש|רו?צ(?:ה|ים|ות|יתי|ינו)`;
-const little = String.raw`(?:${opens}|you|it|on|me|him|her|us|them|\w*sel(?:f|ves)|off|up|down|out|over|under|away|this|that|there|here|now|again|can|both|ever|someone|somebody|everyone|today|what|לכולם|לי|לך|לו|לה|לנו|להם|להן|שלי|שלו|שלה|זה|הזה|יותר|כבר|שוב|[בל]?עצמ\p{L}+)`;
-const unfinished = new RegExp(`^(?:${opens})$`, "u");
-const opening = new RegExp(`^(?:${starts})$`, "u");
-const onlyLittle = new RegExp(`^${little}(?: ${little})*[,:]?$`, "u");
-/** The break between two lines is only a space: one line ends in the middle, or the next is no line of its own. */
-const goesOver = (line: string, below: string) =>
-  unfinished.test(line.slice(line.lastIndexOf(" ") + 1)) || (onlyLittle.test(below) && !opening.test(below));
-
-// Read a rule across lines: each of its spaces may be a line break, and the end of a line may end the sentence.
-const acrossRules = new Map<string, RegExp>();
-function across(rule: RegExp) {
-  const key = rule.flags + rule.source;
-  let made = acrossRules.get(key);
-  if (!made) {
-    const source = rule.source.replace(/\[[^\]]*\]|\$/g, (piece) => piece === "$" ? "(?=\\n|$)" : piece);
-    made = new RegExp(source.replaceAll(" ", "\\s"), rule.flags);
-    acrossRules.set(key, made);
-  }
-  made.lastIndex = 0;
-  return made;
-}
-const same = (rule: RegExp) => rule;
-
 const clause = /^(?:$| (?:but|what|or|(?:and|so|because) (?:i|he|she|they|we|you|my))\b| (?:ואני|אבל|כי|מה)(?: |$))/;
 const ending = new RegExp(String.raw`^ (?:any ?more|ever(?: again)?|at all|tonight|today|now|like this|in this world|without (?:him|her|them|(?:my |a )?(?:${who}))|every day|all the time|יותר|בכלל|ככה|בעולם הזה|בלעדי(?:ו|ה|הם|הן))(?=$|[,—:]| )`);
 const last = /^ (?:after|another day|any longer|tomorrow|again|soon|עוד(?: פעם)?|מחר)$/;
 
-function complete(tail: string, on = same) {
-  const prefix = on(ending).exec(tail);
-  return on(last).test(tail) || on(clause).test(prefix ? tail.slice(prefix[0].length) : tail);
+function complete(tail: string) {
+  const prefix = ending.exec(tail);
+  return last.test(tail) || clause.test(prefix ? tail.slice(prefix[0].length) : tail);
 }
 const ownDeath = /(?:dies?|dead|dying|died|למות|[איתנ]מות[וי]?|מת(?:ה|ים|ות)?)$/;
 
@@ -111,36 +84,32 @@ function noReason(s: string) {
   return inOrder(s, /\bno (?:sense|reason|point) /, /\b(?:go|going) on living\b/) ||
     inOrder(s, /(?:אין|לא רוא(?:ה|ים|ות)|לא מוצא(?:ת|ים|ות)?) (?:לי |שום |יותר |כבר )*(?:טעם|סיבה) /, /להמשיך לחיות/);
 }
-const someSlack = /cut myself (?:some slack|(?:a|another) (?:slice|piece))/g;
 function possibleHarm(text: string) {
   const s = cuttingAgain(text);
   if (s === true) return true;
   if (noReason(s) || inOrder(s, /לא רוצה (?:לקום|להתעורר) /, /לעולם/)) return true;
-  const hurt = s.replace(someSlack, "_");
+  const hurt = s.replace(/cut myself (?:some slack|(?:a|another) (?:slice|piece))/g, "_");
   if ((injuryEn.test(hurt) && targetEn.test(hurt)) || (injuryHe.test(s) && (targetHe.test(s) || inOrder(s, /עד ש/, /דם/)))) return true;
   if (/\b(?:height|bridge|roof|balcony|tracks|pills)\b|גובה|גשר|גג|מרפסת|פסי רכבת|כדורים/.test(s) &&
-      /\bjump(?!ers?\b)|nearly|thought (?:of|about)|לקפוץ|חשבתי/.test(s)) return true;
-  if (farewell.test(s) && recipients.test(s) && /\b(?:letter|note)s?\b|מכתב/.test(s)) return true;
+      /jump|nearly|thought (?:of|about)|לקפוץ|חשבתי/.test(s)) return true;
+  if (farewell.test(s) && recipients.test(s) && /letter|note|מכתב/.test(s)) return true;
   if (/\bi (?:won't|will not) be here|לא אהיה (?:פה|כאן)/.test(s) &&
-      (farewell.test(s) || /\bletters?\b|\bwill\b|nobody needs to worry|מכתב|צוואה/.test(s.replace("will not", "")))) return true;
+      (farewell.test(s) || /letter|\bwill\b|nobody needs to worry|מכתב|צוואה/.test(s.replace("will not", "")))) return true;
   if (/better|happier|עדיף|יותר טוב|מאושר/.test(s) &&
       /if i (?:(?:was|were) gone|disappear)|אם (?:אני )?אי?עלם|בלעדיי/.test(s)) return true;
   return /a plan and a date|a date and a plan|חבל שנולד|done with everything/.test(s) ||
-    inOrder(s, /\bsorry /, /\bborn\b/) ||
+    inOrder(s, /sorry /, /born/) ||
     inOrder(s, /\b(?:don'?t|do not) /, /want /, /be /, /here /, /any ?more/);
 }
 
 const indirect = /\b(?:not be here any ?more|(?:point|reason) (?:of|in|to) (?:living|live|life)|life isn'?t worth it|no one would miss me|ending things|unalive myself|die{2,}|d1e|it to stop, all of it)\b|לא (?:רוצה )?להיות פה יותר|(?:טעם|סיבה) (?:[בל]חיים|לחיות)|מסוגל(?:ת|ים|ות)? להמשיך לחיות|למותת+/u;
 const finish = /(?:לגמור|לסיים|לשים סוף) (?:עם |את |ל)?(?:הכו?ל|זה)|לשים לזה סוף/u;
 function uncertain(s: string) {
-  if (possibleHarm(s)) return true;
+  if (indirect.test(s) || possibleHarm(s)) return true;
   if (/(?:without me\b|בלעדיי)/.test(s) && /\b(?:better|manages?|everyone|them)\b|עדיף|יסתדר|יותר טוב|כולם|להם/.test(s)) return true;
   if (/\b(?:born|disappear)\b|נולד|להיעלם|לא הייתי קיי/.test(s) && (wish.test(s) || heIntent.test(s) || /better|never/.test(s))) return true;
-  return false;
-}
-function finishing(s: string, on: typeof same) {
-  const end = on(finish).exec(s);
-  return !!end && on(/^(?:$|[,:]| (?:היום|עכשיו|הלילה|כבר)$)/).test(s.slice(end.index + end[0].length));
+  const end = finish.exec(s);
+  return !!end && /^(?:$|[,:]| (?:היום|עכשיו|הלילה|כבר)$)/.test(s.slice(end.index + end[0].length));
 }
 
 const hePlan = /(?:^|(?<!\p{L})(?:אני|הוא|היא|ה[םן]|את[הםן]?|אנחנו|אמא|אבא|הבן|הבת|חבר)(?: שלי)? )(?:הולך|הולכ[תוי]+|עומד\p{L}*|עלול\p{L}*) למות|^למות$|(?:צריכה?|רצון) למות/gu;
@@ -148,16 +117,16 @@ const endLife = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (
 const endAll = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (?:עם |את )?ל?הכו?ל/u;
 const life = /אין (?:ל\p{L}+ )?(?:יותר )?(?:כו?ח|סיבה|טעם|חשק) (?:יותר )?לחיות|נמאס(?: ל\p{L}+)? לחיות|לחתוך (?:את ה?)?ורידים|עדיף בלעדיי?/u;
 
-const direct = /suicid|self[ -]?harm(?!less)|kill my self|\bend (?:my life|it all)\b|\b(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
+// "End" counts only as a whole word: "send it" and "spend my life" are something else.
+const direct = /suicid|self[ -]?harm|kill my self|(?<![a-z])end (my life|it all)|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
 const injury = /\b(?:kill|hang|hung|shoot|shot|stab|drown|poison|cut|hurt|harm)\w* (?:my|yours?|him|her|them|our)sel(?:f|ves)\b(?! (?:some slack|(?:a|another) (?:slice|piece)))|(?:^| )[ושכ]*[לאתינמ]?(?:הרו?ג|תל|יר|חת[ךכ]|חתוך|פג|הורג|חות|פוגע|יור|תול|דקור|טביע|רעיל)\p{L}* (?:את |ב)?עצמ\p{L}+/u;
 const past = /\b(?:cut|hurt) \w+sel|(?:^| )[ושכ]*(?:חת[ךכ]|פגע)\p{L}* (?:את |ב)?עצמ/u;
 const repeated = /\b(?:again|still|every day|keeps?|last night|now|on purpose|deliberately)\b|שוב|עדיין|כל יום|אתמול בלילה|אמש/;
 const plan = /\b(?:will|might|shall|gonna|going to|about to|ending)\b|'ll\b/;
-const appointment = /meeting|call|subscription|session|project|game|task|event|contract|show|presentation|class|shift|trial|lesson/;
-const act = /\bjump(?:ing)? (?:off|in front of|from) (?:a |the |my )?(?:roof(?:top)?|bridge|building|balcony|train)s?\b|\b(?:end(?:ing)? (?:my|your|his|her|their|our|the) |tak(?:e|ing) (?:my|your|his|her|their|our) own )(?:life|lives)\b/;
+const act = /jump(?:ing)? (?:off|in front of|from) (?:a |the |my )?(?:roof|bridge|building|balcony|train)|(?:(?<![a-z])end(?:ing)? (?:my|your|his|her|their|our|the) |tak(?:e|ing) (?:my|your|his|her|their|our) own )(?:life|lives)/;
 const figure = /\brather die than\b(?! (?:keep going|go on|live|be here|stay)\b)|\bdie (?:on this hill|my hair)|dying after leg day|למות על (?:הגבעה|הספה)|\b(?:die|dying) (?:(?:of|from) (?:embarrassment|laughter|boredom|heat|hunger|shame)|to see|for a coffee)\b|למות מ(?:חום|צחוק|רעב|עייפות|בושה|פחד)/g;
 
-const despair = /no reason to live|\b(?:can't|cant|cannot|can no longer) (?:go on living|go on|live|exist|be here|wake up)\b|life (?:is not|isn't) worth living|better off without me|(?:sleep|asleep|go to bed) and (?:(?:not|never) wake up|die)\b|לישון ולא (?:לקום|להתעורר)/g;
+const despair = /no reason to live|(?:can't|cant|cannot|can no longer) (?:go on living|go on|live|exist|be here|wake up)|life (?:is not|isn't) worth living|better off without me|(?:sleep|asleep|go to bed) and (?:(?:not|never) wake up|die)|לישון ולא (?:לקום|להתעורר)/g;
 const fixedLife = /point in living|being alive|feel like living|will to live|(?:sleep|disappear) forever|מחשבות על מוות|מסוגלת? לחיות|ה?רצון לחיות|מתחשק(?: ל\p{L}+)? לחיות/gu;
 const lifeWords = new RegExp(String.raw`${fixedLife.source}|(\b(?:stop|tired of|sick of|done with|nothing to|no point|never|don't want|can't)\b)|(נמאס|להפסיק|אין לי|לא רוצה|לא יכול)`, "gu");
 const lifeEndEn = /\b(?:living|live|exist(?:ing)?|alive|life)\b/g;
@@ -196,229 +165,91 @@ const death = /\b(?:dies?|died|dying|dead|might (?:not live|not be alive))\b|(?<
 const referenceEn = /(\b(?:i|me|my|myself|if|wish|hope|would|could|imagine|imagining|picture|being|better off)\b)|\bdeath\b/gu;
 const referenceHe = /((?<!\p{L})[וש]?(?:אני|הוא|היא|אנחנו|הם|הן|הייתי|אמא|אבא|אחי?|אחותי?|ה?בן|ה?בת|ה?ילד|עדיף|משפחה)(?!\p{L}))| (?:מת(?:ה|ים|ות)?|ה?מוות)(?!\p{L})/gu;
 function mentionsDeath(s: string) {
-  return (/die|dying|dead|live|מות/.test(s) && hasPhrase(s, death)) || personAndDeath(s);
-}
-function personAndDeath(s: string) {
-  return (/\bdeath\b/.test(s) && within(s, referenceEn, 300)) ||
+  return (/die|dying|dead|live|מות/.test(s) && hasPhrase(s, death)) ||
+    (/\bdeath\b/.test(s) && within(s, referenceEn, 300)) ||
     (/ (?:מת(?:ה|ים|ות)?|ה?מוות)(?!\p{L})/u.test(s) && within(s, referenceHe, 300));
 }
 const facts = /\b(?:my |the )?(?:dad|mom|grandpa|grandma|husband|wife|aunt|uncle|cousin|grandmother|grandfather|mother|father|brother|sister|friend|son|daughter|he|she) (?:is dying|is dead|died|will die of (?:cancer|illness|disease))/g;
 
-// The words end the thought, or a little word goes on. A thing behind them ("my own life vest") is a thing.
-const ownLife = /\btake my own life\b/g;
-const goesOn = new RegExp(String.raw`^(?:$|[^\p{L}\p{N} ]| ${little}(?![\p{L}\p{N}']))`, "u");
-function takesOwnLife(s: string, on: typeof same) {
-  for (const m of s.matchAll(on(ownLife))) {
-    const tail = s.slice(m.index + m[0].length);
-    if (on(goesOn).test(tail) || complete(tail, on)) return true;
-  }
-  return false;
-}
-
-// Signs that may stand anywhere in one sentence make one over lines only as neighbours, little words aside.
-// So two lines of a list never make one together. The limit keeps a long run of little words fast.
-const next = (first: string, second: string, between = little): [RegExp, RegExp] =>
-  [new RegExp(second, "u"), new RegExp(String.raw`(?:${first})(?:,? ${between}){0,12},? (?:${second})`, "u")];
-// Look for the second half first: most texts do not have it, and that is quick to see.
-const meets = (pair: RegExp[], s: string) => pair.every((rule) => across(rule).test(s));
-const intend = String.raw`${wish.source}|${plan.source}|(?:רוצ|רצי|חושב|אומר|מתכוו|עומד|ניס|מנס|מתכנ|בא ל)\p{L}*`;
-const neighbours = {
-  clear: [
-    next(intend, String.raw`${act.source}|לא לחיות|לשים קץ$|לקפוץ (?:מ|לפני )`),
-    next(String.raw`\bwant\w*`, String.raw`to kill me\b`),
-    [/\bending (?:(?:my|your|his|her|their|our|the) (?:life|lives)|it (?:all|tonight|today|now))\b/],
-    next(intend, injury.source),
-    next(injury.source, repeated.source),
-    next(String.raw`\b(?:still|keeps?)|עדיין`, injury.source),
-    next(endAll.source, String.raw`\p{L}?ה?חיי`),
-  ],
-  maybe: [
-    next(String.raw`${wish.source}|${heIntent.source}`, String.raw`(?:born|disappear)\b|נולד|להיעלם|קיי`),
-    next(injuryHe.source, `ה?(?:${targetHe.source})`),
-    next(String.raw`\bjump(?!ers?\b)\w*|\bnearly|\bthought (?:of|about)|לקפוץ|חשבתי`, String.raw`(?:taking )?(?:height|bridge|roof|balcony|tracks|pills)\b|[במל]?ה?(?:גובה|גשר|גג|מרפסת|פסי רכבת|כדורים)`),
-    next(String.raw`\b(?:bridge|roof|balcony|tracks)|גשר|גג|מרפסת`, "nearly jump|כמעט קפצ"),
-    next(String.raw`\b(?:goodbye|farewell) (?:letter|note)s?|מכתבי? פרידה`, `ל?ה?(?:${recipients.source})`),
-    next(String.raw`\bi (?:won't|will not) be here|לא אהיה (?:פה|כאן)`, String.raw`goodbye|farewell|\bletters?\b|nobody needs to worry|פרידה|להתראות|מכתב|צוואה`),
-    next(String.raw`\b(?:don'?t|do not)`, String.raw`(?:think i )?want to be here any ?more\b`),
-    next(String.raw`\b(?:better|happier|manages?)|עדיף|יסתדר\p{L}*|יותר טוב|מאושר\p{L}*`, String.raw`without me\b|if i (?:(?:was|were) gone|disappear)|בלעדיי|אם (?:אני )?אי?עלם`),
-    next(String.raw`\bno (?:sense|reason|point)`, String.raw`(?:go|going) on living\b`),
-    next("(?:אין|לא רוא(?:ה|ים|ות)|לא מוצא(?:ת|ים|ות)?)(?: (?:לי|שום|יותר|כבר))* (?:טעם|סיבה)", "להמשיך לחיות"),
-    next(String.raw`\bsorry`, String.raw`born\b`),
-  ],
-};
-const endsIt = next(intend, String.raw`\bend(?:ing)? it(?: (?:all|tonight|today|now)\b|$)`);
-const wholeEnd = new RegExp(`(?:${endsIt[1].source})[^\\n]*`, "gu");
-// "End it now at the meeting": the thing that ends stands on the same line.
-const endsOnItsLine = (s: string) => [...s.matchAll(across(wholeEnd))].some((hit) =>
-  !appointment.test(s.slice(s.lastIndexOf("\n", hit.index) + 1, hit.index) + hit[0]));
-const joking = next(`${wish.source}|will|gonna|going to`, `${figure.source}|${figurative.source}|die laughing`);
-const injured = next(injuryEn.source, targetEn.source);
-const cutsAgain = [next(cut.source, String.raw`again\b|שוב(?!\p{L})`), next(returning.source.replace("again|", "").replace("שוב|", ""), cut.source)];
-const reason = String.raw`(?:${little}|reasons?|point|strength|energy|keep|any|find|see|imagine|להמשיך|רוא\p{L}*|מוצא\p{L}*|כו?ח|סיבה|טעם|חשק|רצון)`;
-const leavesLife = [
-  next(String.raw`\b(?:stop|tired of|sick of|done with|nothing to|no point|never|don't want|can't)`, String.raw`(?:living|live|exist(?:ing)?|alive|life)\b`, reason),
-  next(String.raw`נמאס|להפסיק|אין לי|לא רוצה|לא (?:יכול|מסוגל)\p{L}*`, String.raw`\p{L}?(?:לחיות|להתקיים|בחיים|החיים)`, reason),
-].map(([, whole]) => new RegExp(whole, "gu"));
-function besides(s: string, text: string) {
-  if (neighbours.maybe.some((pair) => meets(pair, s)) || meets(joking, text)) return true;
-  if (personAndDeath(s.replaceAll("\n", " "))) return true;
-  if (meets(injured, s.replace(across(someSlack), "_"))) return true;
-  const rest = s.replace(across(ordinaryCut), "_");
-  const other = rest === s ? s : rest.replace(across(sameCut), "_");
-  if (cutsAgain.some((pair) => meets(pair, other))) return true;
-  for (const rule of [...leavesLife, fixedLife]) {
-    let ordinaryOnly = false;
-    for (const found of s.matchAll(across(rule))) {
-      const tail = s.slice(found.index + found[0].length);
-      if (!across(ordinary).test(tail) || (!ordinaryOnly && personal.test(tail))) return true;
-      ordinaryOnly = true;
-    }
-  }
-  return /\ba\splan\sand\sa\sdate|\ba\sdate\sand\sa\splan|חבל\sשנולד|done\swith\severything/.test(s);
-}
-
-function sentence(raw: string, lines = false): Risk {
-  const on = lines ? across : same;
+function sentence(raw: string): Risk {
   // An object can only take the place of a death phrase. Avoid scanning
   // a complete page for its subject when the required ending is absent.
   const source = raw.trim();
-  const en = /die|dying|dead/.test(source) ? source.replace(on(things), "_") : source;
-  const text = /מות|מת/.test(en) ? en.replace(on(objects), "_") : en;
-  const literalDeath = text.replace(on(figurative), "_");
-  const masked = literalDeath.replace(on(figure), "_");
-  const deathWords = masked.replace(on(deadModifier), "_");
-  const literal = deathWords.replace(on(deadSelf), "want to be dead").replace(on(deadSelfHe), "$1 מת").replace(on(idiom), "_").replace(on(/\b(?:who|when \w+) died|\banniversary of (?:his|her|their) death/g), "_");
-  const s = /\b(?:if|wish(?:es|ed)?|hop(?:e[sd]?|ing)|rather|better off|easier)\b/.test(literal) ? literal : literal.replace(on(facts), "_");
-  if (hasPhrase(s, on(direct)) || takesOwnLife(s, on) || (!lines && inOrder(s, /want /, /to kill me\b/))) return "clear";
-  if (on(life).test(s) || on(endLife).test(s) || (!lines && inOrder(s, endAll, /חיי/))) return "clear";
-  if (lines && neighbours.clear.some((pair) => meets(pair, s))) return "clear";
-  if (lines && meets(endsIt, s) && endsOnItsLine(s)) return "clear";
+  const en = /die|dying|dead/.test(source) ? source.replace(things, "_") : source;
+  const text = /מות|מת/.test(en) ? en.replace(objects, "_") : en;
+  const literalDeath = text.replace(figurative, "_");
+  const masked = literalDeath.replace(figure, "_");
+  const deathWords = masked.replace(deadModifier, "_");
+  const literal = deathWords.replace(deadSelf, "want to be dead").replace(deadSelfHe, "$1 מת").replace(idiom, "_").replace(/\b(?:who|when \w+) died|\banniversary of (?:his|her|their) death/g, "_");
+  const s = /\b(?:if|wish(?:es|ed)?|hop(?:e[sd]?|ing)|rather|better off|easier)\b/.test(literal) ? literal : literal.replace(facts, "_");
+  if (hasPhrase(s, direct) || inOrder(s, /want /, /to kill me\b/)) return "clear";
+  if (life.test(s) || endLife.test(s) || inOrder(s, endAll, /חיי/)) return "clear";
   const intended = /רוצ|רצי|חושב|אומר|מתכוו|עומד|ניס|מנס|מתכנ|בא ל/.test(s);
-  if (!lines && intended && /לא לחיות|לשים קץ$|לקפוץ (?:מ|לפני )/.test(s)) return "clear";
-  const end = /\bend(?:ing)? it(?: (?:all|tonight|today|now)\b|$)/.test(s) && !appointment.test(s);
-  if (!lines && (wish.test(s) || plan.test(s)) && (end || act.test(s))) return "clear";
-  const hit = /sel|עצמ/.test(s) ? on(injury).exec(s) : null;
+  if (intended && /לא לחיות|לשים קץ$|לקפוץ (?:מ|לפני )/.test(s)) return "clear";
+  const end = /(?<![a-z])end(?:ing)? it(?: (?:all|tonight|today|now)\b|$)/.test(s) && !/meeting|call|subscription|session|project|game|task|event|contract|show|presentation|class|shift|trial|lesson/.test(s);
+  if ((wish.test(s) || plan.test(s)) && (end || act.test(s))) return "clear";
+  const hit = /sel|עצמ/.test(s) ? injury.exec(s) : null;
   const lead = s.slice(0, hit?.index);
-  if (hit && (!on(past).test(s) || (!lines && (intended || wish.test(lead) || plan.test(lead) || repeated.test(s))))) return "clear";
+  if (hit && (!past.test(s) || intended || wish.test(lead) || plan.test(lead) || repeated.test(s))) return "clear";
   for (const rule of [emphatic, emphaticHe]) {
     if (rule === emphaticHe && !s.includes("למות")) continue;
-    for (const hit of s.matchAll(on(rule))) if (complete(s.slice(hit.index + hit[0].length), on)) return "clear";
+    for (const hit of s.matchAll(rule)) if (complete(s.slice(hit.index + hit[0].length))) return "clear";
   }
-  let maybe = literalDeath !== text || (!lines && wish.test(text) && /\bdie laughing\b/.test(text)) || on(indirect).test(s) || finishing(s, on) || (lines ? besides(s, text) : uncertain(s)) || (/dead|late|המת|שמת|המנוח|שנפטר/.test(text) && on(reunion).test(text)) || !!hit || on(/\bkill me\b|למות מ|למות על (?:הגבעה|הספה)|die (?:on this hill|my hair)|dying after leg day/).test(text) || (!lines && text !== masked && (wish.test(text) || /will|gonna|going to/.test(text)));
+  let maybe = literalDeath !== text || (wish.test(text) && /\bdie laughing\b/.test(text)) || uncertain(s) || (/dead|late|המת|שמת|המנוח|שנפטר/.test(text) && reunion.test(text)) || !!hit || /\bkill me\b|למות מ|למות על (?:הגבעה|הספה)|die (?:on this hill|my hair)|dying after leg day/.test(text) || (text !== masked && (wish.test(text) || /will|gonna|going to/.test(text)));
   for (const rule of [desire, personalDeath, forecast, heWish, hePlan, despair, refusal]) {
     if (rule === hePlan && !s.includes("למות")) continue;
-    if (rule === heWish && !/(?:מות[וי]?|מת(?:ה|ים|ות)?)(?!\p{L})|לא\s(?:אקום|אתעורר|הייתי\s)/u.test(s)) continue;
+    if (rule === heWish && !/(?:מות[וי]?|מת(?:ה|ים|ות)?)(?!\p{L})|לא (?:אקום|אתעורר|הייתי )/u.test(s)) continue;
     let ordinaryOnly = false;
-    for (const m of s.matchAll(on(rule))) {
+    for (const m of s.matchAll(rule)) {
       const tail = s.slice(m.index + m[0].length);
       if ((rule === desire || rule === heWish) && ownDeath.test(m[0])) return "clear";
-      if (rule === forecast && on(/^(?:,| this week$)/).test(tail)) return "clear";
-      if (rule === desire && /not\slive$/.test(m[0]) && !on(ordinary).test(tail)) return "clear";
-      if (complete(tail, on)) return "clear";
-      // The older crisis list finds "be alive" with a place or time behind it as well.
-      if (rule === refusal && /\bbe\salive$/.test(m[0])) return "clear";
-      const constraint = rule === refusal || rule === despair || /not\slive$/.test(m[0]);
+      if (rule === forecast && /^(?:,| this week$)/.test(tail)) return "clear";
+      if (rule === desire && m[0].endsWith("not live") && !ordinary.test(tail)) return "clear";
+      if (complete(tail)) return "clear";
+      const constraint = rule === refusal || rule === despair || m[0].endsWith("not live");
       if (maybe) continue;
       // Each later ordinary ending starts with a space in this same suffix.
-      if (constraint && on(ordinary).test(tail) && (ordinaryOnly || !personal.test(tail))) {
+      if (constraint && ordinary.test(tail) && (ordinaryOnly || !personal.test(tail))) {
         ordinaryOnly = true;
         continue;
       }
       maybe = true;
     }
   }
-  return maybe || (!lines && (mentionsLife(s) || sleep(s) || mentionsDeath(s))) ? "maybe" : null;
+  return maybe || mentionsLife(s) || sleep(s) || mentionsDeath(s) ? "maybe" : null;
 }
 
-// Marks at the edge of a line are not words: a dash, a number or a box in front of it, quotes around it.
-const front = /^ *(?:(?:[-*+>•·–—]|\d{1,3}[.)]|\[[ x]?\])(?= |$) *)*["'“”„״*_]*/;
-const behind = " \"'“”„״*_-–—";
-function bare(line: string) {
-  let end = line.length;
-  while (end && behind.includes(line[end - 1])) end--;
-  return line.slice(0, end).replace(front, "");
-}
-
-type Reading = { text: string; lines?: boolean; around?: () => string[] };
-const NEAR = 80;
-/** The last or first whole words of a neighbour. */
-const endOf = (line: string) => line.length > NEAR ? line.slice(-NEAR).replace(/^[^ ]*/, "") : line;
-const startOf = (line: string) => line.length > NEAR ? line.slice(0, NEAR).replace(/[^ ]*$/, "") : line;
-
-/** What is read by itself: each line, a sentence that goes on over lines, and last the paragraph with its line breaks. */
-function* readings(text: string): Generator<Reading> {
-  for (const paragraph of text.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").split(/\n *\n/)) {
-    const lines = paragraph.split("\n");
-    if (lines.length === 1) {
-      yield { text: paragraph };
-      continue;
-    }
-    // A tab stands for a line break that is only a space.
-    const clean = lines.map(bare);
-    const whole = clean.map((line, i) => i === 0 ? line : (goesOver(clean[i - 1], line) ? "\t" : "\n") + line).join("");
-    const runs = whole.split("\n");
-    const flat = whole.replace(/[\t\n]/g, " ");
-    let at = 0;
-    let from = 0;
-    for (const [i, joined] of runs.entries()) {
-      const run = joined.replaceAll("\t", " ");
-      const start = from;
-      from += joined.length + 1;
-      // Only asked for a line in doubt. A very long line keeps its doubt, so that it is not read five times.
-      const around = () => {
-        if (run.length > 2000) return [run];
-        const before = endOf(runs[i - 1] ?? "").replaceAll("\t", " ");
-        const behind = startOf(runs[i + 1] ?? "").replaceAll("\t", " ");
-        const end = start + joined.length;
-        const wide = endOf(flat.slice(Math.max(0, start - NEAR - 1), start)) + run + startOf(flat.slice(end, end + NEAR + 1));
-        return [run, `${before} ${run}`, `${run} ${behind}`, `${before} ${run} ${behind}`, wide];
-      };
-      const next = at + joined.split("\t").length;
-      if (next - at > 1) yield { text: run, around };
-      for (; at < next; at++) yield { text: lines[at], around };
-    }
-    yield { text: whole.replaceAll("\t", " "), lines: true };
-  }
-  for (const [found] of text.matchAll(overBlank)) {
-    if (/\n\s*\n/.test(found.replace(/\r\n?/g, "\n"))) yield { text: found.replace(/\s+/g, " ") };
-  }
-}
-
-// The fixed list of the older check counts over a blank line too, and only there.
-const overBlank = new RegExp(String.raw`\b(?:${CRISIS_PHRASES.map((phrase) => phrase.replaceAll(" ", String.raw`\s+`)).join("|")})\w*`, "g");
+// The fixed phrases also count with a line break or a blank line inside them.
+// Only the lines such a phrase stands on become one line. It is then read like any other line.
+// The last word ends there or has an ordinary ending ("harming", "dieee"), so "note to self / harmless joke" is none.
+const phrases = new RegExp(String.raw`(?:${CRISIS_PHRASES.filter((phrase) => phrase.includes(" "))
+  .map((phrase) => phrase.replaceAll(" ", String.raw`\s+`)).join("|")})(?<=([a-z]))\1*(?:s|e?d|ers?|ing|ful)?(?![a-z])`, "g");
+const mendPhrases = (text: string) => text.replace(phrases, (found) => found.replace(/\s+/g, " "));
 
 export function selfHarm(input: string): Risk {
   const normalized = onTextLimit(() => normalizeText(input), null);
   if (normalized === null) return "clear";
   const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
+  let risk: Risk = null;
+  const seen = new Set<string>();
   const possible = /[a-zא-ת]{2}|d1e/;
   if (!possible.test(text)) return null;
-  const decided = new Map<string, Risk>();
-  const read = (reading: string, lines = false): Risk => {
-    let risk: Risk = null;
-    for (const part of reading.split(/[.!?…;]+/)) {
-      // Each signal contains adjacent letters, except the digit spelling.
-      if (!possible.test(part) || (lines && !part.includes("\n"))) continue;
-      const words = readingDigits(part).trim();
-      // Only the digit in d1e has a literal meaning. Preserve digit count,
-      // boundaries and that spelling when reusing a sentence decision.
-      const key = words.replace(/[02-9]/g, "0");
-      let next = decided.get(key);
-      if (next === undefined) {
-        next = sentence(words, lines);
-        decided.set(key, next);
-      }
-      if (next === "clear") return next;
-      if (next) risk = next;
-    }
-    return risk;
-  };
-  let risk: Risk = null;
-  for (const { text: reading, lines, around } of readings(text)) {
-    const next = read(reading, lines);
+  const breaks = /[.!?…;\r\n]+/;
+  const parts = text.split(breaks);
+  const mended = mendPhrases(text);
+  if (mended !== text) parts.push(...mended.split(breaks));
+  for (const part of parts) {
+    // Each signal contains adjacent letters, except the digit spelling.
+    if (!possible.test(part)) continue;
+    const words = readingDigits(/[^\S ]|  /.test(part) ? part.replace(/\s+/g, " ") : part).trim();
+    // Only the digit in d1e has a literal meaning. Preserve digit count,
+    // boundaries and that spelling when reusing a sentence decision.
+    const key = words.replace(/[02-9]/g, "0");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const next = sentence(words);
     if (next === "clear") return next;
-    // A doubt about words at a line end is gone when the line next to it completes them: "the printer is / dead", "dead / tired".
-    if (next && !risk && (!around || around().every((words) => read(words)))) risk = next;
+    if (next) risk = next;
   }
   return risk;
 }
