@@ -11,7 +11,7 @@ import { shift } from "@/lib/insforge/flow/dates";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, elapsed, useFlow, value } from "./ui";
 
-import { Drafts, hasPageDraft, pageDrafts, RemovedDrafts, usePlannerText } from "./Pages";
+import { DeviceWords, Drafts, hasPageDraft, pageDrafts, RemovedDrafts, usePlannerText } from "./Pages";
 import { Item, ItemGroup } from "@/components/ui/item";
 import { Card } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -586,42 +586,6 @@ export function hasPrivateDraft(scope: object) {
 
 type Recovery = ReturnType<typeof pageDrafts>[number] & { moved: string | null };
 
-function DeviceWords({ draft, entry, finish }: {
-  draft: Recovery;
-  entry?: PrivateEntry;
-  finish: (choice: "append" | "separate" | "discard") => void;
-}) {
-  const [confirm, ask] = useState(false);
-  const [message, say] = useState("");
-  const area = useRef<HTMLElement>(null);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(draft.words);
-      say("Copied");
-    } catch {
-      const field = area.current?.querySelector("textarea");
-      field?.focus();
-      field?.select();
-      say("Text selected. Use Copy on your device.");
-    }
-  }
-  return <section ref={area} className="grid min-w-0 gap-2">
-    <h2>Unsaved words on this device</h2>
-    {entry && <p>Add these words to the end of “{entry.title}” or keep both as separate private pages.</p>}
-    <Area label="Unsaved words" aria-label="Unsaved words" value={draft.words}
-      readOnly autoComplete="off" spellCheck={false} onFocus={event => event.currentTarget.select()} />
-    <Button onClick={copy}>Copy draft</Button>
-    {message && <output>{message}</output>}
-    {entry && <Button onClick={() => finish("append")}>Add to page</Button>}
-    <Button onClick={() => finish("separate")}>{entry ? "Keep both" : "Save as a new private page"}</Button>
-    {confirm ? <>
-      <p>Discard the unsaved words on this device?</p>
-      <Button onClick={() => ask(false)}>Cancel</Button>
-      <Button onClick={() => finish("discard")}>Yes, discard</Button>
-    </> : <Button onClick={() => ask(true)}>Discard draft</Button>}
-  </section>;
-}
-
 function PrivatePlace() {
   const { day, uid, client, mock } = useFlow();
   const drafts = useContext(Drafts);
@@ -833,7 +797,7 @@ function PrivatePlace() {
                 list(data.entries);
                 const copies = await Promise.all(pageDrafts(drafts, uid).map(async copy => {
                   const status = await copy.check();
-                  return status.ordinary === false ? [{ ...copy, moved: status.moved }] : [];
+                  return status.ordinary === false || status.removed === true ? [{ ...copy, moved: status.moved }] : [];
                 }));
                 if (token !== session.current) return;
                 offerDrafts(copies.flat());
@@ -1001,8 +965,8 @@ function PrivatePlace() {
                   </>
                 ) : (
                   <>
-                    {recoveries.map((draft, index) => (
-                      <DeviceWords key={draft.scope + ":" + index} draft={draft}
+                    {recoveries.map(draft => (
+                      <DeviceWords inPrivate key={draft.key} draft={draft}
                         entry={entries.find(e => e.id === draft.moved)}
                         finish={choice => finishDraft(draft, choice)} />
                     ))}

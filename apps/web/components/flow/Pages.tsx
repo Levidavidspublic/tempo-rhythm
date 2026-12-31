@@ -497,6 +497,7 @@ export function pageDrafts(drafts: SessionDrafts | null, uid: string) {
     const device = readPageDraft(null, scope, key);
     // Another tab may have saved a different ending under the same key.
     const copies = JSON.stringify(tab) === JSON.stringify(device) ? [tab] : [tab, device];
+    const view = scope.startsWith("daily:") ? "Day view" : scope.startsWith("weekly:") ? "Week view" : "Page view";
     return copies.flatMap(draft => {
       if (!draft) return [];
       const target = draftTarget(scope, draft);
@@ -504,6 +505,9 @@ export function pageDrafts(drafts: SessionDrafts | null, uid: string) {
       const words = [draft.title, draft.body, draft.inline].filter(Boolean).join("\n\n");
       return [{
         scope, target, words,
+        key: scope + (draft === tab ? ":tab" : ":device"),
+        source: tab && device && copies.length > 1
+          ? view + (draft === tab ? " · this tab" : " · another tab") : view,
         check: () => checkDraft(uid, target),
         forget() {
           const saved = JSON.stringify(draft);
@@ -546,24 +550,76 @@ function useDraftStatus(uid: string, target?: ReturnType<typeof draftTarget>) {
   return status;
 }
 
-function MissingPage({ pageId, scope }: { pageId?: string; scope?: string }) {
-  const { id: routeId, uid, mock } = useFlow();
+export function DeviceWords({ draft, entry, finish, inPrivate = false }: {
+  draft: ReturnType<typeof pageDrafts>[number];
+  inPrivate?: boolean;
+  entry?: { title: string };
+  finish: (choice: "append" | "separate" | "discard") => void;
+}) {
+  const [confirm, ask] = useState(false);
+  const [message, say] = useState("");
+  const area = useRef<HTMLElement>(null);
+  const label = inPrivate ? "Unsaved words" : "Your draft";
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(draft.words);
+      say("Copied");
+    } catch {
+      const field = area.current?.querySelector("textarea");
+      field?.focus();
+      field?.select();
+      say("Text selected. Use Copy on your device.");
+    }
+  }
+  return <section ref={area} className="grid min-w-0 gap-2">
+    <h2>{inPrivate ? "Unsaved words on this device" : "Unsaved words from a removed page"}</h2>
+    <p>{draft.source}</p>
+    {entry && <p>Add these words to the end of “{entry.title}” or keep both as separate private pages.</p>}
+    <Area label={label} aria-label={label} value={draft.words}
+      readOnly autoComplete="off" spellCheck={false} onFocus={event => event.currentTarget.select()} />
+    <Button onClick={copy}>Copy draft</Button>
+    {message && <output>{message}</output>}
+    {entry && <Button onClick={() => finish("append")}>Add to page</Button>}
+    <Button onClick={() => finish("separate")}>{entry ? "Keep both" : inPrivate ? "Save as a new private page" : "Save as a new page"}</Button>
+    {confirm ? <>
+      <p>Discard the unsaved words on this device?</p>
+      <Button onClick={() => ask(false)}>Cancel</Button>
+      <Button onClick={() => finish("discard")}>Yes, discard</Button>
+    </> : <Button onClick={() => ask(true)}>Discard draft</Button>}
+  </section>;
+}
+
+function MissingPage({ pageId, scope, beside = false }: { pageId?: string; scope?: string; beside?: boolean }) {
+  const { id: routeId, uid, mock, create, run } = useFlow();
   const id = pageId ?? routeId;
   const drafts = useContext(Drafts);
-  const draft = mock ? drafts?.pages.get(scope ?? "page:" + id)
-    : pageDrafts(drafts, uid).find(copy => copy.target.id === id);
-  const checked = useDraftStatus(uid, draft && !mock ? { id } : undefined);
-  if (draft && !mock && !checked) return <output>Checking page…</output>;
-  if (draft && checked && checked !== "failed" && checked.ordinary === false) return <PrivateNotice />;
+  const [, refresh] = useState(0);
+  const local = mock && drafts?.pages.get(scope ?? "page:" + id);
+  const copies = mock ? [] : pageDrafts(drafts, uid).filter(copy => copy.target.id === id);
+  const checked = useDraftStatus(uid, copies.length ? { id } : undefined);
+  if (copies.length && !checked) return <output>Checking page…</output>;
+  if (copies.length && checked && checked !== "failed" && checked.ordinary === false) return <PrivateNotice />;
   return (
     <>
-      {draft && (mock || (checked && checked !== "failed" && checked.removed)) ? <section>
+      {local && <section>
         <p>This page is unavailable. You can copy your draft from this device.</p>
         <Area label="Your draft" aria-label="Your draft" readOnly
-          value={"words" in draft ? draft.words : [draft.title, draft.body, draft.inline].filter(Boolean).join("\n\n")}
+          value={[local.title, local.body, local.inline].filter(Boolean).join("\n\n")}
           onFocus={event => event.currentTarget.select()} />
-      </section> : draft && <p>This page is no longer available. Your draft is still on this device.</p>}
-      <Missing back="notes" />
+      </section>}
+      {copies.length > 0 && (checked && checked !== "failed" && checked.removed === true
+        ? copies.map(copy => <DeviceWords key={copy.key} draft={copy} finish={choice => {
+            const clear = () => {
+              copy.forget();
+              refresh(count => count + 1);
+            };
+            if (choice === "discard") clear();
+            else run(() => create("notes", {
+              title: "Words from this device", body: copy.words, pageType: "plain",
+            }), clear);
+          }} />)
+        : <p>This page is no longer available. Your draft is still on this device.</p>)}
+      {!beside && <Missing back="notes" />}
     </>
   );
 }
