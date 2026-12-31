@@ -6,7 +6,11 @@ export default function Page() {
     <MarketingChrome
       current="about"
       mainClassName="ab-main"
-      offline={{ title: aboutWords.p1, body: aboutWords.p2, className: "ab-offline" }}
+      offline={{
+        title: aboutWords.offlineTitle,
+        body: aboutWords.offlineBody,
+        className: "ab-offline",
+      }}
     >
       <section className="ab-block">
         <div className="ab-prose">

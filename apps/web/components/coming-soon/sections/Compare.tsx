@@ -400,7 +400,7 @@ export function Compare() {
                   color: "var(--tp-accent)",
                 }}
               >
-                ✓ Your words, at the right time
+                Coming: your words, at the right time
               </td>
               <td
                 style={{

@@ -6,7 +6,7 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon, TpIconSprite } from "@/components/tempo/TpIcon";
 import { useOnline } from "@/lib/useOnline";
 
-type Current = "about" | "changelog" | "pricing";
+type Current = "about" | "about-amit" | "changelog" | "pricing";
 
 /**
  * The marketing pages' header and footer (docs/design/v3/screens/web/about.html,
@@ -53,7 +53,11 @@ export function MarketingChrome({
             >
               {t("mk.about")}
             </Link>
-            <Link className="tp-site-link tp-site-link--wide" href="/about/amit">
+            <Link
+              className="tp-site-link tp-site-link--wide"
+              href="/about/amit"
+              aria-current={current === "about-amit" ? "page" : undefined}
+            >
               About me
             </Link>
             <Link className="tp-site-link tp-site-link--wide" href="/contact">
@@ -96,7 +100,11 @@ export function MarketingChrome({
             <Link className="tp-site-link" href="/about">
               {t("mk.about")}
             </Link>
-            <Link className="tp-site-link" href="/about/amit">
+            <Link
+              className="tp-site-link"
+              href="/about/amit"
+              aria-current={current === "about-amit" ? "page" : undefined}
+            >
               About me
             </Link>
             <Link className="tp-site-link" href="/pricing">

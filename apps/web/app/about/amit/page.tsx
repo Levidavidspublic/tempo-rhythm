@@ -26,11 +26,11 @@ export const metadata: Metadata = {
 export default function AmitPage() {
   return (
     <MarketingChrome
-      current="about"
+      current="about-amit"
       mainClassName="ab-main"
       offline={{
-        title: aboutAmitWords.p1,
-        body: aboutAmitWords.p3,
+        title: aboutAmitWords.offlineTitle,
+        body: aboutAmitWords.offlineBody,
         className: "ab-offline",
       }}
     >

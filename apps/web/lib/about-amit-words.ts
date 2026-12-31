@@ -10,4 +10,6 @@ export const aboutAmitWords = {
   paperHref:
     "https://en-kb.beitissie.org.il/item/emotional-reactivity-to-stressors-among-adults-with-complex-learning-disabilities/",
   p3: "Tempo started as a tool for my own brain. I knew what to do. Starting was the hard part.",
+  offlineTitle: "You're offline.",
+  offlineBody: "This page may not be up to date. It loads again when you're connected.",
 } as const;
