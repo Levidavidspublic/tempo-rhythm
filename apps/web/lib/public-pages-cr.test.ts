@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Compare } from "../components/coming-soon/sections/Compare";
+import { Hero } from "../components/coming-soon/sections/Hero";
 import { LocaleProvider } from "../components/providers/LocaleProvider";
 import { aboutAmitWords } from "./about-amit-words";
 import { aboutWords } from "./about-words";
@@ -12,6 +13,8 @@ mock.module("@/lib/useOnline", () => ({
 
 const { default: AboutPage } = await import("../app/about/page");
 const { default: AmitPage } = await import("../app/about/amit/page");
+const { default: PrivacyPage } = await import("../app/privacy/page");
+const { default: TermsPage } = await import("../app/terms/page");
 
 const offlineTitle = "You're offline.";
 const offlineBody = "This page may not be up to date. It loads again when you're connected.";
@@ -74,5 +77,22 @@ describe("public pages cr", () => {
     expect(html).not.toContain("✓ Your words, at the right time");
     expect(html).toContain("Reminders you set");
     expect(html).toContain("✓ Built for it");
+  });
+
+  test("the terms and privacy pages show the 31 December 2026 draft date", () => {
+    const terms = renderPage(TermsPage);
+    const privacy = renderPage(PrivacyPage);
+    for (const html of [terms, privacy]) {
+      expect(html).toContain("Draft of 31 December 2026");
+      expect(html).not.toContain("Draft of 16 October 2026");
+    }
+  });
+
+  test("the hero marks both nudge lines as coming next and drops the old lines", () => {
+    const html = renderToStaticMarkup(createElement(Hero, { waitlist: null }));
+    expect(html).toContain("Coming next: nudges that sound like a friend.");
+    expect(html).toContain("Coming next: your words, sent for you.");
+    expect(html).not.toContain("Nudges that sound like a friend.");
+    expect(html).not.toContain("Your words. Tempo just sends them.");
   });
 });

@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 
 const en: LegalDoc = {
   title: "Terms of use",
-  updated: "Draft of 16 October 2026",
+  updated: "Draft of 31 December 2026",
   lede: "The rules for using Tempo Flow during the beta, in plain words.",
   sections: [
     {

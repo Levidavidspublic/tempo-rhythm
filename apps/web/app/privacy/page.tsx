@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 
 const en: LegalDoc = {
   title: "Privacy",
-  updated: "Draft of 16 October 2026",
+  updated: "Draft of 31 December 2026",
   lede: "What Tempo Flow keeps about you, why, and who else handles it. This page describes the app as it is built today.",
   sections: [
     {

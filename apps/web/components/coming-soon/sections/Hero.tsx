@@ -999,7 +999,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
                   "Teapot on? Then Dana. Ten minutes, tops."
                 </div>
                 <div style={{ fontSize: "13px", color: "var(--tp-ink-subtle)", marginTop: "4px" }}>
-                  Your words. Tempo just sends them.
+                  Coming next: your words, sent for you.
                 </div>
               </div>
               <div
@@ -1155,7 +1155,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
               flex: "none",
             }}
           ></span>
-          Nudges that sound like a friend.
+          Coming next: nudges that sound like a friend.
         </li>
       </ul>
       <div aria-hidden="true" style={{ position: "relative", height: "260px", marginTop: "-40px" }}>
