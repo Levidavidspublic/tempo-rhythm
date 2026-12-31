@@ -44,6 +44,7 @@ window.start=async (scenario)=>{
      const first=!window.writes.length;
      window.writes.push(id);
      if(first)await new Promise(resolve=>window.completeTick=resolve);
+     if(window.failNext){window.failNext=false;throw Error("Offline")}
      if(first&&window.outcome==="failed")throw Error("Offline");
      const result=await update(uid,table,id,patch);
      rows.find(t=>t.id===id).done=patch.status==="done";
@@ -62,7 +63,7 @@ window.start=async (scenario)=>{
   window.snapshot=state;
   return <Day safeTop={window.safeTop} initialTasks={state.tasks} session={session} current={current}
    alarms={{supported:false,list:async()=>[]}} renew={fn=>scenario==="cached"||scenario==="partial"?Promise.reject(new Error("Offline")):fn()} today={today}
-   storage={{read:()=>({}),patch:()=>{}}} flow={flow}/>;
+   storage={{read:()=>window.unsent?{writing:{pending:{words:window.unsent,id:taskId,kind:"notes",page:"Notes"}}}:{},patch:()=>{}}} flow={flow}/>;
  }
  window.called=false;
  root.render(<Screen/>);
@@ -101,7 +102,7 @@ async function bundle(browser: boolean) {
   return {remove(){delete window.lifecycle}};
  }};
  export const Platform={...host,OS:${JSON.stringify(process.argv[2])}};
- export const AccessibilityInfo={announceForAccessibility:words=>{window.announced=words}};
+ export const AccessibilityInfo={announceForAccessibility:words=>{window.announced=words;window.announcements?.push(words)}};
  window.dayPlatform=Platform.OS;
  `,
 						}));

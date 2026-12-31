@@ -3,6 +3,7 @@ import { Row } from "../../controls";
 import { pendingSave } from "../../pending";
 import {
 	type ReactNode,
+	type Ref,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -593,6 +594,54 @@ export function Day({
 	const reason = !data && unavailable ? offlineReason : "";
 	const failure = compose.error || error;
 	const status = busy ? "One moment…" : reason || failure || message;
+	const statusScroll = useRef<ScrollView>(null);
+	useLayoutEffect(() => {
+		// A repeat tap creates a new request even when the words are identical.
+		if (
+			status ||
+			unavailable ||
+			compose.reminderWarning ||
+			reachError ||
+			undo ||
+			writing.pending
+		)
+			statusScroll.current?.scrollTo({ y: 0, animated: false });
+	}, [
+		status,
+		unavailable,
+		compose.reminderWarning,
+		reachError,
+		undo,
+		writing.pending,
+	]);
+	const reloadButton =
+		failure && !busy ? (
+			<Button
+				label={compose.error ? "Reload Today" : "Reload"}
+				press={compose.error ? session.refresh : () => run(reload)}
+			/>
+		) : null;
+	const undoButton = undo?.page === page && (
+		<Button
+			label="Undo last change"
+			disabled={busy}
+			press={() =>
+				run(async () => {
+					await undo.run();
+					setUndo(undefined);
+					setMessage("Undone.");
+					await reload();
+				})
+			}
+		/>
+	);
+	const retryButton = writing.pending && (
+		<Button
+			label="Retry save"
+			disabled={busy}
+			press={() => run(() => deliver(writing.pending!))}
+		/>
+	);
 	const feedback = (
 		<>
 			{taskPage ? (
@@ -602,12 +651,6 @@ export function Day({
 							key={reason ? unavailable?.tap : status}
 							text={status}
 							failed={!!failure && !reason && !busy}
-						/>
-					) : null}
-					{failure && !busy ? (
-						<Button
-							label={compose.error ? "Reload Today" : "Reload"}
-							press={compose.error ? session.refresh : () => run(reload)}
 						/>
 					) : null}
 					{compose.reminderWarning ? (
@@ -663,31 +706,14 @@ export function Day({
 					)}
 				</>
 			)}
-			{undo?.page === page && (
-				<Button
-					label="Undo last change"
-					disabled={busy}
-					press={() =>
-						run(async () => {
-							await undo.run();
-							setUndo(undefined);
-							setMessage("Undone.");
-							await reload();
-						})
-					}
-				/>
-			)}
+			{!taskPage && undoButton}
 			{writing.pending && (
 				<View style={s.line}>
 					<Words>Still on this phone</Words>
 					<Text selectable style={s.text}>
 						{writing.pending.words}
 					</Text>
-					<Button
-						label="Retry save"
-						disabled={busy}
-						press={() => run(() => deliver(writing.pending!))}
-					/>
+					{!taskPage && retryButton}
 				</View>
 			)}
 		</>
@@ -1117,7 +1143,21 @@ export function Day({
 				{pinned && navigation}
 			</ScrollView>
 			{taskPage && help === undefined && (
-				<TaskStatus key={page}>{feedback}</TaskStatus>
+				<TaskStatus
+					key={page}
+					scroll={statusScroll}
+					actions={
+						reloadButton || undoButton || retryButton ? (
+							<>
+								{reloadButton}
+								{undoButton}
+								{retryButton}
+							</>
+						) : null
+					}
+				>
+					{feedback}
+				</TaskStatus>
 			)}
 			{!pinned && navigation}
 		</View>
@@ -1136,11 +1176,23 @@ export function Day({
 
 // Reserve the largest status shown on this page. The list can get shorter
 // from the bottom, but clearing a message cannot pull its last row down.
-function TaskStatus({ children }: { children: ReactNode }) {
-	const [height, reserve] = useState(0);
+function TaskStatus({
+	children,
+	actions,
+	scroll,
+}: {
+	children: ReactNode;
+	actions: ReactNode;
+	scroll: Ref<ScrollView>;
+}) {
+	// Reserve the action row before the first tap. Only text may grow into
+	// space previously occupied by tasks, even when two actions are available.
+	const buttonHeight = 50;
+	const [height, reserve] = useState(buttonHeight);
 	const s = useStyles();
 	return (
 		<ScrollView
+			ref={scroll}
 			testID="task-status"
 			style={{ flexGrow: 0, flexShrink: 1 }}
 			keyboardShouldPersistTaps="handled"
@@ -1152,7 +1204,20 @@ function TaskStatus({ children }: { children: ReactNode }) {
 					reserve((old) => Math.max(old, next));
 				}}
 			>
-				{children}
+				<View style={{ flexGrow: 1 }}>{children}</View>
+				{actions && (
+					<ScrollView
+						horizontal
+						keyboardShouldPersistTaps="handled"
+						style={{ height: buttonHeight, flexGrow: 0, flexShrink: 0 }}
+						contentContainerStyle={{
+							flexGrow: 1,
+							justifyContent: "space-evenly",
+						}}
+					>
+						{actions}
+					</ScrollView>
+				)}
 			</View>
 		</ScrollView>
 	);
