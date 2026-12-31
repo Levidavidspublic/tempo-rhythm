@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { minutes } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import type { ReachSettings } from "@/lib/reach/types";
 import { words } from "@/lib/time/words";
 import { usePlannerText } from "./Pages";
 import { callToday } from "./Plan";
+import { firstZone } from "./TaskReminder";
 import { Button, Field, useFlow } from "./ui";
 
 type Hours = { start: string; end: string };
@@ -20,6 +21,10 @@ export function inside(work: Hours | undefined, rest: Hours) {
   return [-1440, 0, 1440].some(offset => a < d + offset && c + offset < b);
 }
 
+/** One tab after the other, so that the second one finds the task of the first. */
+const oneTab = (work: () => Promise<void>) =>
+  navigator.locks ? navigator.locks.request("tempo-arrange-cover", work) : work();
+
 export function WorkHours({ quiet, schedule }: {
   quiet: ReachSettings; schedule: (change: Partial<ReachSettings>) => Promise<void>;
 }) {
@@ -32,11 +37,12 @@ export function WorkHours({ quiet, schedule }: {
     }, () => { if (live) fail(true); });
     return () => { live = false; };
   }, []);
-  const { cal, run, create } = useFlow();
+  const { cal, prefs, client, uid, run, create } = useFlow();
   const draft = usePlannerText("work-hours", "", "", initial ?? {});
   const [review, show] = useState<Reserved[]>();
   const [moving, move] = useState("");
   const [message, tell] = useState("");
+  const covered = useRef(new WeakSet<Reserved>());
   if (!initial) return <output>{failed ? "Couldn’t load working hours." : "Loading working hours…"}</output>;
   const { start, end } = draft.fields;
   const dates = words(cal.timeZone);
@@ -72,14 +78,23 @@ export function WorkHours({ quiet, schedule }: {
         <div className="line">
           <Button onClick={() => move(item.id)}>Move</Button>
           <Button onClick={() => finish(item.id)}>Keep</Button>
-          <Button onClick={() => run(async () => {
+          <Button onClick={() => run(() => oneTab(async () => {
+            // On this page a second press waits for the first one. Then there is nothing left to do.
+            if (covered.current.has(item)) return;
             const dueAt = Math.max(Date.now() + 600000, Math.min(item.start - 3600000, Date.now() + 86400000));
-            const taskId = await create("tasks", { title: "Arrange cover for " + when, status: "todo", priority: "medium", dueAt });
+            // The zone comes first, so that a failure adds no task.
+            if (!quiet.timezone && !prefs.timeZone) await schedule(await firstZone(client, uid, cal.timeZone));
+            const title = "Arrange cover for " + when;
+            // Another tab may have added it a moment ago.
+            const same = (await client.list(uid, "tasks")).find(task =>
+              task.title === title && task.status === "todo" && (task.dueAt ?? 0) > Date.now());
+            const taskId = same?._id ?? await create("tasks", { title, status: "todo", priority: "medium", dueAt });
+            covered.current.add(item);
             const result = await callFlow<{ dueAt?: number }>("reach", "remind", { taskId, dueAt }).catch(() => null);
             tell(result?.dueAt ? "Reminder set for " + dates.when(result.dueAt) + "." :
               "Added to Tasks. The reminder couldn’t be confirmed.");
             finish(item.id);
-          })}>Remind me to arrange cover</Button>
+          }))}>Remind me to arrange cover</Button>
         </div>
         {moving === item.id && <form onSubmit={event => {
           event.preventDefault();
