@@ -16,6 +16,7 @@ export const steps: AreaStep[] = [{
     await picture("choose-" + width);
     await press("Start lesson");
     await press("This is new");
+    await expect(answer).toHaveAttribute("autocomplete", "off");
     await answer.fill("opening draft");
     await press("Teach me from the start");
     await press("Give me an example");
@@ -89,6 +90,7 @@ export const steps: AreaStep[] = [{
     await expect(area).toContainText("Time is up");
     await expect(area).toContainText("words across reload");
     await press("Choose another lesson");
+    await expect(area.getByLabel("Unsent answer")).toHaveAttribute("autocomplete", "off");
     await page.reload();
     await expect(area).toBeVisible();
     await press("Start lesson");
