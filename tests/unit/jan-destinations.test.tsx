@@ -76,6 +76,9 @@ Object.defineProperty(window, "sessionStorage", {value:{
   getItem:key=>session.get(key)??null, setItem:(key,value)=>session.set(key,value), removeItem:key=>session.delete(key)
 }});
 window.tempoShell = {version:"1",platform:"desktop"};
+if (typeof crypto.randomUUID !== "function") {
+  crypto.randomUUID = () => "00000000-0000-4000-8000-000000000001";
+}
 window.calls = [];
 window.fetch = async (path, init) => {
   const {op} = JSON.parse(init.body);
@@ -84,6 +87,8 @@ window.fetch = async (path, init) => {
   if(path==="/api/flow/play") return Response.json({version:1,data:{...book,settings:{...book.settings,on:true},
     stamps:[{day,id:"a",kind:"step"}],lastVisit:day}});
   if(path==="/api/flow/search" && op==="home") return Response.json({terms:[],saved:[],items:[]});
+  if(path==="/api/chat" && op==="models") return Response.json({models:[]});
+  if(path==="/api/chat" && op==="threads") return Response.json({chats:[]});
   return Response.json({error:"unavailable"},{status:503});
 };
 const root = createRoot(document.getElementById("root"));
@@ -106,29 +111,41 @@ openScreen("/command");
 `;
 
 async function bundle() {
-  const build = await Bun.build({
-    entrypoints: ["destinations.tsx"],
-    format: "iife",
-    target: "browser",
-    define: { "process.env.NODE_ENV": '"production"' },
-    loader: { ".css": "text" },
-    plugins: [{
-      name: "workspace fixture",
-      setup(build) {
-        build.onResolve({filter: /^destinations\.tsx$/}, () => ({path:"destinations.tsx",namespace:"fixture"}));
-        build.onLoad({filter: /.*/, namespace:"fixture"}, () => ({contents: fixture, loader:"js", resolveDir:web}));
-        build.onResolve({filter: /^(\.\.\/parts\/(search\/Search|rooms\/Rooms|addons\/Shelf|local\/Local|play\/Play)|\.\/Explore)$/},
-          ({path, importer}) => importer.endsWith("/flow/registry.tsx") ?
-            {path:join(web, "components/flow", path+".tsx"),namespace:"observed"} : undefined);
-        build.onLoad({filter: /.*/, namespace:"observed"}, ({path}) => ({
-          contents: `window.loaded.push(${JSON.stringify(path.split("/").at(-1))}); export {${path.endsWith("Explore.tsx") ? "Explore" : "default"}} from ${JSON.stringify(path)};`,
-          loader:"js",
-        }));
-      },
-    }],
-  });
-  if (!build.success) throw new Error(build.logs.join("\n"));
-  return build.outputs[0].text();
+  // Unit tests start at the repo root; packages and @/ live under apps/web.
+  const script = `
+    const web = ${JSON.stringify(web)};
+    const fixture = ${JSON.stringify(fixture)};
+    const build = await Bun.build({
+      entrypoints: ["destinations.tsx"],
+      format: "iife",
+      target: "browser",
+      tsconfig: "./tsconfig.json",
+      define: { "process.env.NODE_ENV": '"production"' },
+      loader: { ".css": "text" },
+      plugins: [{
+        name: "workspace fixture",
+        setup(build) {
+          build.onResolve({filter: /^destinations\\.tsx$/}, () => ({path:"destinations.tsx",namespace:"fixture"}));
+          build.onLoad({filter: /.*/, namespace:"fixture"}, () => ({contents: fixture, loader:"js", resolveDir:web}));
+          build.onResolve({filter: /^(\\.\\.\\/parts\\/(search\\/Search|rooms\\/Rooms|addons\\/Shelf|local\\/Local|play\\/Play)|\\.\\/Explore)$/},
+            ({path, importer}) => importer.endsWith("/flow/registry.tsx") ?
+              {path: web + "/components/flow/" + path + ".tsx", namespace:"observed"} : undefined);
+          build.onLoad({filter: /.*/, namespace:"observed"}, ({path}) => ({
+            contents: "window.loaded.push(" + JSON.stringify(path.split("/").at(-1)) + "); export {" + (path.endsWith("Explore.tsx") ? "Explore" : "default") + "} from " + JSON.stringify(path) + ";",
+            loader:"js",
+          }));
+        },
+      }],
+    });
+    if (!build.success) {
+      console.error(build.logs.map(String).join("\\n"));
+      process.exit(1);
+    }
+    process.stdout.write(await build.outputs[0].text());
+  `;
+  const result = Bun.spawnSync([process.execPath, "-e", script], { cwd: web });
+  if (!result.success) throw new Error(result.stderr.toString() || result.stdout.toString());
+  return result.stdout.toString();
 }
 
 test("workspace dispatch, keyboard, touch, result count, drafts and help before requests", async () => {
@@ -139,11 +156,17 @@ test("workspace dispatch, keyboard, touch, result count, drafts and help before 
       .map(path=>readFileSync(join(web,path),"utf8").replace(/^@import .*$/gm,"")).join("\n");
     const page = await browser.newPage();
     page.setDefaultTimeout(3000);
-    await page.route("**/*", route => route.abort());
+    await page.route("**/*", route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/offline") return route.fulfill({contentType:"text/html", body:"<h1>Offline</h1>"});
+      if (route.request().resourceType() === "document")
+        return route.fulfill({contentType:"text/html", body:"<main class=\"tf\" data-tempo-flow><div class=\"content\" id=\"root\"></div></main>"});
+      return route.abort();
+    });
     const errors: string[] = [];
     page.on("pageerror", e=>{errors.push(e.message); console.error(e.message);});
     const mount = async (on: boolean) => {
-      await page.setContent('<main class="tf" data-tempo-flow><div class="content" id="root"></div></main>');
+      await page.goto("https://tempo.test/command");
       await page.addStyleTag({content:css});
       const env = Object.fromEntries(tools.map(([flag])=>["NEXT_PUBLIC_TEMPO_PART_"+flag,on?"1":"true"]));
       await page.addScriptTag({content:'window.loaded=[];window.process={env:'+JSON.stringify(env)+'};\n'+js});
@@ -178,7 +201,7 @@ test("workspace dispatch, keyboard, touch, result count, drafts and help before 
     }
     const input=page.getByPlaceholder("Find a screen");
     await input.fill("a");
-    const matches=page.locator(".palette-list button");
+    const matches=page.locator(".palette-list button, a[href='/offline']");
     expect(await matches.count()).toBe(10);
     const more=page.getByRole("button",{name:/Show more/});
     const total=Number((await more.innerText()).match(/of (\d+)/)?.[1]);
@@ -242,7 +265,42 @@ test("workspace dispatch, keyboard, touch, result count, drafts and help before 
     expect(await composer.inputValue()).toContain("Offer two small starts");
     await composer.fill("Change this before sending");
     expect(await composer.inputValue()).toBe("Change this before sending");
-    expect(await calls()).toEqual(before);
+    const after = await calls();
+    expect(after.slice(0, before.length)).toEqual(before);
+    expect(after.slice(before.length).every((call: unknown) =>
+      Array.isArray(call) && call[0]==="/api/chat" && (call[1]==="models" || call[1]==="threads"))).toBe(true);
+    const seen = async (flag: string) => {
+      if (flag==="SEARCH") await page.getByPlaceholder("Try a word or two").waitFor();
+      else if (flag==="ROOMS") await button("Make my own").waitFor();
+      else if (flag==="ADDONS") await page.locator(".addonShelf").waitFor();
+      else if (flag==="STYLE") await page.getByText("Host writing tools").waitFor();
+      else if (flag==="PLAY") await page.getByLabel("A word of your own").waitFor();
+      else if (flag==="LOCAL") await button("Use an offline app").waitFor();
+      else await page.getByRole("heading",{name:"Offline"}).waitFor();
+    };
+    for (const width of [390,1280]) {
+      await page.setViewportSize({width,height:900});
+      for (const [flag,path,name] of tools) {
+        await open("/command");
+        if (flag==="OFFLINE") await page.getByRole("link",{name,exact:true}).click();
+        else await button(name).click();
+        await seen(flag);
+        if (flag==="OFFLINE") await mount(true);
+        else await open("/command");
+        const control=flag==="OFFLINE"?page.getByRole("link",{name,exact:true}):button(name);
+        await control.focus();
+        await page.keyboard.press("Enter");
+        await seen(flag);
+        if (flag==="OFFLINE") {
+          await page.goto("https://tempo.test/offline");
+          await seen(flag);
+          await mount(true);
+        } else {
+          await open(path);
+          await seen(flag);
+        }
+      }
+    }
     expect(await errors).toEqual([]);
   } finally {
     await browser.close();
