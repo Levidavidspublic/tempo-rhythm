@@ -270,6 +270,10 @@ test("ordinary words, cleared words and a box that has gone leave nothing behind
       await tappable(page);
       await page.getByRole("button", { name: button, exact: true }).click();
       await withdrawn(page);
+      // Also not a moment later, when the person goes on somewhere else.
+      await page.getByLabel("Done").focus();
+      await page.waitForTimeout(400);
+      expect(await page.locator("[data-writing-contacts] a").count()).toBe(0);
     }
   } finally {
     await page.close();
