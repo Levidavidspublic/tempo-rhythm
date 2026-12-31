@@ -379,7 +379,7 @@ for (const width of [390, 1280]) test("Private offers the device draft at " + wi
         return Response.json({ entry, entries: moved ? [entry] : [], moved: moved ? id : null, ordinary: !moved });
       }
       if (path === "/app.js") return new Response(js, { headers: { "Content-Type": "application/javascript" } });
-      if (path === "/tracking" || path.startsWith("/notes/"))
+      if (path === "/tracking" || path.startsWith("/week/") || path.startsWith("/notes/"))
         return new Response('<!doctype html><meta charset=utf-8><body><script src="/app.js"></script>', { headers: { "Content-Type": "text/html" } });
       return Response.json([]);
     },
@@ -416,6 +416,15 @@ for (const width of [390, 1280]) test("Private offers the device draft at " + wi
     await open(a);
     const draft = a.getByLabel("Unsaved words", { exact: true });
     expect(await draft.count()).toBe(0);
+    await a.evaluate(id => {
+      localStorage.setItem("tempo:page:second:page:" + id, JSON.stringify({
+        title: "Lakes", body: "Shared copy", inline: "", base: { title: "Lakes", body: "Blue water" },
+      }));
+    }, id);
+    await a.goto(path);
+    await a.getByText(/This page is no longer available/).waitFor();
+    expect(await a.locator("textarea").count()).toBe(0);
+    expect(await a.evaluate(() => JSON.stringify(localStorage).includes("Shared copy"))).toBe(true);
     await a.evaluate(() => localStorage.setItem("testAccount", "example"));
     await open(a);
     expect(await draft.inputValue()).toContain("Green water");
@@ -426,6 +435,22 @@ for (const width of [390, 1280]) test("Private offers the device draft at " + wi
     await draft.waitFor({ state: "detached" });
     expect(entry.body).toBe("Blue water\n\nLakes\n\nGreen water");
     expect(await a.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain("Green water");
+    await a.evaluate(() => {
+      localStorage.setItem("tempo:page:example:weekly:2026-01-05", JSON.stringify({
+        title: "Lakes", body: "Weekly ending", inline: "One more line", base: { title: "Lakes", body: "Blue water" },
+      }));
+    });
+    await a.goto(server.url + "week/2026-01-05");
+    await a.getByText(/This page is now in Private/).waitFor();
+    expect(await a.locator("textarea").count()).toBe(0);
+    await open(a);
+    expect(await draft.inputValue()).toContain("Weekly ending\n\nOne more line");
+    await a.getByRole("button", { name: "Discard draft" }).click();
+    expect(await draft.count()).toBe(1);
+    await a.getByRole("button", { name: "Yes, discard" }).click();
+    await draft.waitFor({ state: "detached" });
+    expect(await a.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain("Weekly ending");
+    expect(entry.rev).toBe(2);
   } finally {
     await Promise.all([a.context().close(), b.context().close()]);
     server.stop(true);

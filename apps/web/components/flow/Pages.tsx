@@ -632,7 +632,7 @@ export function MarkdownEditor({
   const lastWrite = useRef<string | null>(initial.draft ? JSON.stringify(initial.draft) : null);
   useLayoutEffect(() => {
     const draft = title !== saved.title || body !== saved.body || inline
-      ? { title, body, inline, base: conflict ?? saved, pageId: note?._id, fresh: !note || undefined } : undefined;
+      ? { title, body, inline, base: conflict ?? saved, pageId: note?._id, fresh: !note?._id || undefined } : undefined;
     if (draft) drafts?.pages.set(scope, draft);
     else drafts?.pages.delete(scope);
     drafts?.flush();
