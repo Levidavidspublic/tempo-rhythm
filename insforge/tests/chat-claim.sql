@@ -33,6 +33,7 @@ begin
   assert public.chat_thread(u,'waiting',a)->>'waiting'='true';
   assert public.chat_thread(u,'release',a || jsonb_build_object('claim',one))->>'released'='true';
   assert public.chat_thread(u,'release',a || jsonb_build_object('claim',one))->>'released'='false';
+  assert (select status='failed' and claim is null from public.chat_requests where user_id=u and request_key=a->>'turn');
   assert public.chat_thread(u,'waiting',a)->>'waiting'='false';
   -- A turn that was given back is taken at once, with the same question.
   row1 := public.chat_thread(u,'begin',a || jsonb_build_object('claim',two));
