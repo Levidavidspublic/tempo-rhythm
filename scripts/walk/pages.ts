@@ -1776,3 +1776,32 @@ steps.push({
 		}
 	},
 });
+
+steps.push({
+	name: "a removed page offers different endings from two tabs",
+	async run(area) {
+		const { rows, user } = area;
+		const { tab, visit, type } = await recoveryDevice(area);
+		try {
+			const [{ id }] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},'Two endings','Opening',1,1) returning id`;
+			await visit("notes/" + id);
+			const other = await tab.context().newPage();
+			await other.goto(tab.url());
+			await other.getByText("Markdown source", { exact: true }).click();
+			await type("First ending");
+			await other.getByLabel("Edit the whole page").fill("Second ending");
+			await expect(other.locator("[data-page-draft]")).toBeVisible();
+			await removeElsewhere(area, id);
+			await other.close();
+			await tab.bringToFront();
+			await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+			const drafts = tab.getByLabel("Your draft", { exact: true });
+			await expect(drafts).toHaveCount(2);
+			await expect(drafts.first()).toHaveValue(/First ending/);
+			await expect(drafts.last()).toHaveValue(/Second ending/);
+		} finally {
+			await tab.context().close();
+		}
+	},
+});
