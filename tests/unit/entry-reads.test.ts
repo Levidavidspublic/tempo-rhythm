@@ -56,6 +56,7 @@ test("in a browser the identity checks of several reads do not queue behind each
   let now = 0;
   let most = 0;
   let asked = 0;
+  let refuse = 0;
   const user = { id: "db8425d7-8fa9-4ff4-89ba-70066e38060e", email: "leaf@example.org", emailVerified: true };
   const server = Bun.serve({
     port: 0,
@@ -63,11 +64,11 @@ test("in a browser the identity checks of several reads do not queue behind each
     async fetch(request) {
       if (new URL(request.url).pathname !== "/api/auth/sessions/current")
         return new Response("<!doctype html><body></body>", { headers: { "content-type": "text/html" } });
-      asked++;
+      const status = ++asked === refuse ? 401 : 200;
       most = Math.max(most, ++now);
       await Bun.sleep(150);
       now--;
-      return Response.json({ user });
+      return Response.json({ user }, { status });
     },
   });
   let browser: Awaited<ReturnType<typeof launchChrome>> | undefined;
@@ -108,6 +109,12 @@ test("in a browser the identity checks of several reads do not queue behind each
       expect({ way, asked }).toEqual({ way, asked: 4 });
       expect({ way, most }).toEqual({ way, most: 4 });
     }
+    // One refused in the middle fails alone. It never borrows the answer of another.
+    asked = 0;
+    refuse = 2;
+    const ends = await page.evaluate(() => Promise.allSettled([1, 2, 3, 4].map(() =>
+      (window as unknown as Record<string, () => Promise<unknown>>).shared())).then((all) => all.map((one) => one.status)));
+    expect(ends.sort()).toEqual(["fulfilled", "fulfilled", "fulfilled", "rejected"]);
   } finally {
     await browser?.close();
     server.stop(true);

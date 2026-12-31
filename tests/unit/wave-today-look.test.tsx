@@ -1364,28 +1364,31 @@ test("Commit plan shows and preserves picks outside today in their saved order",
   await close();
 }, 60000);
 
-test("Plan offers every open task: today, then left over, then later", async () => {
+test("Plan offers every open task: today, no date, left over, later", async () => {
   for (const width of [390, 1280]) {
     const { page, button, close } = await show({ empty: true, path: "/plan", matrix: [
       { title: "Far", doOn: shift(day, 4), dueAt: null },
       { title: "Later", doOn: shift(day, 1), dueAt: null },
       { title: "Past", doOn: shift(day, -1), dueAt: null },
-      { title: "Now", doOn: day, dueAt: null },
+      { title: "Older", doOn: shift(day, -4), dueAt: null },
+      { title: "Loose", dueAt: null },
+      { title: "Now", doOn: day, dueAt: null, status: "in_progress" },
       { title: "Cancelled", status: "cancelled" },
       { title: "Done", status: "done", completedAt: at("08:00") },
     ] }, width);
     const boxes = page.locator(".plan-choice");
-    await seen(boxes).toHaveCount(4);
-    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(["Now", "Past", "Later", "Far"]);
-    for (const name of ["Past", "Later"]) await page.getByRole("checkbox", { name, exact: true }).check();
+    const order = ["Now", "Loose", "Older", "Past", "Later", "Far"];
+    await seen(boxes).toHaveCount(order.length);
+    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(order);
+    for (const name of ["Now", "Older", "Later"]) await page.getByRole("checkbox", { name, exact: true }).check();
     // A tick does not move a row under the hand.
-    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(["Now", "Past", "Later", "Far"]);
+    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(order);
     await button("Commit plan").click();
     await seen(page.locator(".saved")).toContainText("Saved");
     await page.evaluate(() => (window as Win).go("/tasks"));
     await page.locator("[data-screen=tasks]").waitFor();
     await page.evaluate(() => (window as Win).go("/plan"));
-    for (const name of ["Past", "Later"]) await seen(page.getByRole("checkbox", { name, exact: true })).toBeChecked();
+    for (const name of ["Now", "Older", "Later"]) await seen(page.getByRole("checkbox", { name, exact: true })).toBeChecked();
     await close();
   }
 }, 60000);
