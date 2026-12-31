@@ -148,8 +148,11 @@ test("hosted settings, owner decision, RTL keyboard and account change before th
     await page.waitForFunction('calls.filter(p=>p==="/api/owner").length===2');
     expect(await page.getByRole("link",{name:"Owner",exact:true}).count()).toBe(0);
     expect((await button(page,"Controls").boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await page.evaluate('draw("agent")');
     await button(page,"Medicine times").waitFor();
+    await page.evaluate('draw("agent")');
+    // The person's medicine is not for an agent account. Skills stays, so the settings are really on the screen.
+    await button(page,"Medicine times").waitFor({ state: "detached" });
+    await button(page,"Skills").waitFor();
     expect(await button(page,"Accounts").count()).toBe(0);
     expect(await page.locator("[data-looks]").count()).toBe(0);
   } finally { await page.close(); }
