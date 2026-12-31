@@ -2,7 +2,8 @@
 // Read aloud (contract P10): play / stop on an answer with the browser's own speechSynthesis.
 // The voice follows the app language (en, he); an answer written mostly in Hebrew is read in Hebrew.
 // "Read answers aloud" (Settings) reads each new chat answer by itself. The setting is kept on
-// this device only. Check the account on the server before asking the browser to speak.
+// this device only. Check consent before any reading that could leave the device.
+import { needsDeviceVoice } from "../../lib/ai/crisis";
 import { useVoiceCheck } from "../../lib/first-words-client";
 import { Button } from "@/components/ui/button";
 import { useCallback, useEffect, useId, useSyncExternalStore } from "react";
@@ -18,6 +19,8 @@ export type SpeechApi = {
     speak: (u: SpeechSynthesisUtterance) => void;
     cancel: () => void;
     getVoices?: () => SpeechSynthesisVoice[];
+    addEventListener?: (name: "voiceschanged", listener: () => void) => void;
+    removeEventListener?: (name: "voiceschanged", listener: () => void) => void;
   };
   Utterance: new (text: string) => SpeechSynthesisUtterance;
 };
@@ -78,9 +81,11 @@ export function spokenText(text: string): string {
 // utterance's late end event from clearing a newer one.
 let playingId: string | null = null;
 let token = 0;
+let failedId: string | null = null;
 const playListeners = new Set<() => void>();
 
-function setPlaying(id: string | null) {
+function setPlaying(id: string | null, failed: string | null = null) {
+  failedId = failed;
   playingId = id;
   for (const listen of playListeners) listen();
 }
@@ -102,7 +107,8 @@ export function speak(
   id: string,
   text: string,
   appLang: SpeechLang,
-  api: SpeechApi | null = speechApi()
+  api: SpeechApi | null = speechApi(),
+  selected?: SpeechSynthesisVoice | null
 ): boolean {
   if (!api) return false;
   api.synth.cancel();
@@ -111,10 +117,10 @@ export function speak(
     setPlaying(null);
     return false;
   }
-  const lang = speechLang(clean, appLang);
+  const lang = selected ? appLang : speechLang(clean, appLang);
   const utterance = new api.Utterance(clean);
   utterance.lang = BCP47[lang];
-  const voice = pickVoice(api.synth.getVoices?.() ?? [], lang);
+  const voice = selected ?? pickVoice(api.synth.getVoices?.() ?? [], lang);
   if (voice) utterance.voice = voice;
   const mine = ++token;
   const done = () => {
@@ -134,15 +140,72 @@ export function stopSpeaking(api: SpeechApi | null = speechApi()): void {
   setPlaying(null);
 }
 
+type VoiceCheck = (() => Promise<boolean>) & { active?: () => boolean };
+
+function localVoice(api: SpeechApi, lang: SpeechLang) {
+  return pickVoice((api.synth.getVoices?.() ?? []).filter(v => v.localService === true), lang);
+}
+
+// Some browsers initially list only network voices. Never use an implicit default while waiting.
+function waitForVoice(api: SpeechApi, lang: SpeechLang): Promise<SpeechSynthesisVoice | null> {
+  return new Promise(resolve => {
+    const finish = (voice: SpeechSynthesisVoice | null) => {
+      clearTimeout(timer);
+      api.synth.removeEventListener?.("voiceschanged", changed);
+      resolve(voice);
+    };
+    const changed = () => {
+      const voice = localVoice(api, lang);
+      if (voice) finish(voice);
+    };
+    const timer = setTimeout(() => finish(localVoice(api, lang)), 400);
+    api.synth.addEventListener?.("voiceschanged", changed);
+  });
+}
+
+async function readFixed(id: string, text: string, check: VoiceCheck) {
+  const api = speechApi();
+  stopSpeaking(api);
+  const mine = token;
+  const current = () => {
+    if (mine !== token) return false;
+    if (check.active?.() !== false) return true;
+    setPlaying(null);
+    return false;
+  };
+  setPlaying(id);
+  // A quoted reply or an appended English warning can be longer than the fixed Hebrew line.
+  const lang = /[א-ת]/.test(text) && needsDeviceVoice(text.replace(/[a-z]+/gi, " ")) ? "he" : "en";
+  const voice = api?.synth.getVoices && (localVoice(api, lang) ?? await waitForVoice(api, lang));
+  if (!current()) return;
+  if (!voice) {
+    const allowed = await check();
+    if (!current()) return;
+    if (!allowed || !api) {
+      setPlaying(null, id);
+      return;
+    }
+  }
+  speak(id, text, lang, api, voice);
+}
+
+export async function playAnswer(id: string, text: string, lang: SpeechLang, check: VoiceCheck) {
+  const enabled = process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE === "1";
+  if (enabled && needsDeviceVoice(text)) return readFixed(id, text, check);
+  const mine = token;
+  if (await check() && (!enabled || mine === token)) speak(id, text, lang);
+}
+
 /** Auto-read: speak a new answer only when "Read answers aloud" is on. */
 export function maybeAutoRead(
   on: boolean,
   id: string,
   text: string,
   appLang: SpeechLang,
-  api: SpeechApi | null = speechApi()
-): boolean {
+  api: SpeechApi | null | VoiceCheck = speechApi()
+) {
   if (!on) return false;
+  if (typeof api === "function") return playAnswer(id, text, appLang, api);
   return speak(id, text, appLang, api);
 }
 
@@ -262,20 +325,21 @@ export function ReadAloudButton({ id, text }: { id: string; text: string }) {
   const check = useVoiceCheck();
   const supported = useSpeechSupported();
   const lang = useSpeechLang();
-  const playing = useSyncExternalStore(
+  const state = useSyncExternalStore(
     subscribePlaying,
-    () => playingId === id,
-    () => false
+    () => playingId === id ? "playing" : failedId === id ? "failed" : "idle",
+    () => "idle"
   );
   if (!supported || !spokenText(text)) return null;
-  return (
+  return (<>
     <ReadAloudButtonView
-      playing={playing}
+      playing={state === "playing"}
       lang={lang}
-      onPlay={async () => { if (await check()) speak(id, text, lang); }}
+      onPlay={() => void playAnswer(id, text, lang, check)}
       onStop={() => stopSpeaking()}
     />
-  );
+    {state === "failed" && <span role="alert">{readAloudWord("uc.readAloudNone", lang)}</span>}
+  </>);
 }
 
 /** Stops reading when the chat screen closes. */

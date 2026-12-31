@@ -1,8 +1,8 @@
-import { normalizeText } from "./text-normalization";
+import { normalizeText, onTextLimit } from "./text-normalization";
 import { selfHarm } from "./self-harm";
-import { doseReply, doseTalk, type DoseTalk, ILL, namesMedicine, route, type Route } from "./dose";
+import { doseReply, doseTalk, type DoseTalk, ILL, MEDICINE_LINES, namesMedicine, route, type Route } from "./dose";
 import { readingDigits, TAKE_HE } from "./dose-words";
-import { LINES } from "./dose-lines";
+import { DOSE_EN, DOSE_HE, LINES, MORE } from "./dose-lines";
 
 export { selfHarm };
 
@@ -18,6 +18,19 @@ export const phoneLine = (line: string) => phoneLines.has(line.trim());
 function normalized(input: string) {
   return normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "")
     .replace(/[’‘]/g, "'").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+// A saved reply can include a quote or just one part of a dose reply.
+const fixedSpeech = [
+  ...phoneLines, ...MEDICINE_LINES.split("\n"), ...MORE,
+  ...[DOSE_EN, DOSE_HE].flatMap((refusal, i) => [refusal, LINES.dose[i].slice(refusal.length)]),
+].map(normalized).filter(Boolean);
+
+export function needsDeviceVoice(text: string) {
+  return onTextLimit(() => {
+    const words = normalized(text);
+    return fixedSpeech.some(line => words.includes(line));
+  }, true);
 }
 
 // Only an earlier emergency gives a short, otherwise ambiguous reply this meaning.

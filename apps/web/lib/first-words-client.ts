@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef } from "react";
+import { createContext, useMemo, useContext, useEffect, useRef } from "react";
 import { VERSION } from "./first-words";
 
 export async function checkNotice(owner: string, accept = false) {
@@ -22,12 +22,15 @@ export const NoticeOwner = createContext<string | null>(null);
 // Web Speech can leave the browser. Ask before handing it any audio or text.
 export function useVoiceCheck() {
   const owner = useContext(NoticeOwner);
-  const mounted = useRef(false);
+  const activeOwner = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  return useCallback(async () => {
-    return !!owner && await checkNotice(owner).catch(() => false) && mounted.current;
+    activeOwner.current = owner;
+    return () => { activeOwner.current = undefined; };
+  }, [owner]);
+  return useMemo(() => {
+    const active = () => activeOwner.current === owner;
+    return Object.assign(async () => {
+      return !!owner && await checkNotice(owner).catch(() => false) && active();
+    }, { active });
   }, [owner]);
 }
