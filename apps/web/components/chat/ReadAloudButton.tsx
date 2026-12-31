@@ -3,6 +3,8 @@
 // The voice follows the app language (en, he); an answer written mostly in Hebrew is read in Hebrew.
 // "Read answers aloud" (Settings) reads each new chat answer by itself. The setting is kept on
 // this device only. Check consent before any reading that could leave the device.
+import { type Place, StopLink } from "@/components/flow/StopLink";
+import { readStop } from "@/lib/ai/stops";
 import { callKeys, why } from "../flow/AiKeys";
 import { needsDeviceVoice } from "../../lib/ai/crisis";
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
@@ -83,7 +85,7 @@ export function spokenText(text: string): string {
 let playingId: string | null = null;
 let token = 0;
 let audio: HTMLAudioElement | undefined;
-let voiceStatus: { id: string; label?: string; failure?: string; unavailable?: boolean } | undefined;
+let voiceStatus: { id: string; label?: string; failure?: string; stop?: Place; unavailable?: boolean } | undefined;
 function reportVoice(status: typeof voiceStatus) {
   voiceStatus = status;
   for (const listen of playListeners) listen();
@@ -237,7 +239,8 @@ export async function playAnswer(id: string, text: string, lang: SpeechLang, che
       if (mine === token) reportVoice({ id, label: "Google · " + out.model });
     } else {
       setPlaying(null);
-      reportVoice({ id, failure: why(out.reason ?? out.code, String(out.model ?? "")) });
+      reportVoice({ id, stop: readStop(out.stop),
+        failure: typeof out.message === "string" ? out.message : why(out.reason ?? out.code, String(out.model ?? "")) });
     }
   } catch {
     if (mine !== token) return;
@@ -392,7 +395,7 @@ export function ReadAloudButton({ id, text }: { id: string; text: string }) {
     />
     {status?.label && <output>{status.label}</output>}
     {status?.unavailable && <span role="alert">{readAloudWord("uc.readAloudNone", lang)}</span>}
-    {status?.failure && <span role="alert">{status.failure} <Button type="button" onClick={async () => {
+    {status?.failure && <span role="alert">{status.failure} <StopLink stop={status.stop} /> <Button type="button" onClick={async () => {
       await playAnswer(id, text, lang, check, true);
     }}>Use Tempo this time</Button></span>}
   </>);

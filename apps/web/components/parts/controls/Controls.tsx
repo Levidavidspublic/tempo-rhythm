@@ -17,6 +17,7 @@ import {
   routes,
   rowFor,
   settings,
+  table,
   visible,
   type Level,
   type Row,
@@ -53,7 +54,7 @@ function problem(e: unknown) {
     case "stale":
       return "A change was saved elsewhere. Load the latest settings before trying again.";
     case "rate-limit":
-      return "You reached a practice limit. No money was spent.";
+      return "This example would go over a limit you set. Nothing was sent and no money was spent.";
     case "validation":
       return "Check the range and use up to two decimal places.";
     default:
@@ -73,7 +74,19 @@ function HelpLink() {
     </Button>
   );
 }
-export default function Controls() {
+/** What a choice really changes today. Every answer goes through these checks, but not every feature knows every choice. */
+export function follows(id: string) {
+  const [, code, key] = id.split("-");
+  if (["PROVIDER", "ACCOUNT", "MODEL"].includes(key))
+    return "This changes only the example. Settings, Who answers? decides who gives your real answers.";
+  if (code === "JOBS") return "Your agents’ jobs don’t follow this yet. It changes only the example.";
+  if (["VOICE", "SPEED", "WARN"].includes(key)) return "Real answers don’t follow this yet. It changes only the example.";
+  if (["LENGTH", "TONE", "LANG", "THINK", "KEEP"].includes(key)) return code === "ALL" || code === "COACH"
+    ? "Your real answers in Coach follow this." : "Real answers here don’t follow this yet. It changes only the example.";
+  return "Your real answers follow this.";
+}
+
+export default function Controls({ setting }: { setting?: string }) {
   const [saved, setSaved] = useState<Saved>();
   const [undo, setUndo] = useState<Values>();
   const [busy, setBusy] = useState(true);
@@ -126,7 +139,19 @@ export default function Controls() {
     let active = true;
     call<Saved>("read")
       .then((data) => {
-        if (active) setSaved(data);
+        if (!active) return;
+        setSaved(data);
+        // A refusal led here. Open the setting that it named.
+        const row = table.find((item) => item.id === setting && item.availability === "edit");
+        if (!row) return;
+        last.current = "controls-" + row.id;
+        choose(row.feature);
+        open(row);
+        type(data.values[row.id] ?? String(row.standard));
+        requestAnimationFrame(() => {
+          heading.current?.scrollIntoView({ block: "start" });
+          heading.current?.focus();
+        });
       })
       .catch((e) => {
         if (active) setError(problem(e));
@@ -137,7 +162,7 @@ export default function Controls() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [setting]);
   async function load() {
     setBusy(true);
     clear();
@@ -202,7 +227,7 @@ export default function Controls() {
             <>
               <p>{edit.feature}</p>
               <p id="controls-description">{edit.explain}</p>
-              {edit.id.startsWith("AI-") && <p>Preview with examples only. No charges.</p>}
+              {edit.id.startsWith("AI-") && <p>{follows(edit.id)}</p>}
               {edit.id === "AI-ALL-ON" && (
                 <p>
                   The first AI notice still needs your agreement. <ReturnToNotice />
@@ -222,7 +247,7 @@ export default function Controls() {
               )}
               {money(edit) ? (
                 <>
-                  <p>Practice limit · {edit.choices}. Each example counts as one cent.</p>
+                  <p>Limit · {edit.choices}. An answer counts with the most it can cost, and at least one cent.</p>
                   <Field
                     label={edit.name}
                     inputMode="decimal"
@@ -416,7 +441,7 @@ export default function Controls() {
                       </div>
                       {code && (
                         <p>
-                          <bdi>Practice only. Each answer counts as one cent. No charges.</bdi>
+                          <bdi>These choices are for your real answers. The free example costs nothing, but counts as one cent toward a limit you set.</bdi>
                         </p>
                       )}
                     </>

@@ -26,7 +26,7 @@ const errors: Record<string, string> = {
   busy: "Another job is running. Wait for it to finish.",
   plan: "You can still read, stop and export.",
   changed: "This changed. Open the list again.",
-  refused: "The practice check could not confirm this key. Check your key and AI settings.",
+  refused: "The check could not confirm this key. Check your key and AI settings.",
   duplicate: "Choose another name. This one is in use.",
   fallback: "Choose a ready account with a different company.",
   invalid: "Check the name, word and limits.",
@@ -411,9 +411,7 @@ export default function Accounts() {
       setUndo(back);
       if (change.op !== "read")
         setNote(
-          change.op === "save"
-            ? "Saved. The practice check passed."
-            : change.op === "stop"
+          change.op === "stop"
               ? "Jobs stopped."
               : "Saved."
         );
@@ -593,7 +591,7 @@ export default function Accounts() {
                   ))}
                 {!book.accounts.length && (
                   <p dir="auto">
-                    No accounts yet. {paid ? "Add a practice key in AI providers first." : ""}
+                    No accounts yet. {paid ? "Add a key in Settings, Who answers? first." : ""}
                   </p>
                 )}
                 {book.accounts.map((a, i) => (
@@ -644,7 +642,7 @@ export default function Accounts() {
                     </button>
                   ))}
                 {paid && (
-                  <p dir="auto">Practice keys only. Add a key below, then refresh this list.</p>
+                  <p dir="auto">Add a key in Settings, Who answers?, then refresh this list.</p>
                 )}
                 {book.rooms.map((r) => (
                   <article key={r.id}>
@@ -667,7 +665,10 @@ export default function Accounts() {
                     )}
                   </article>
                 ))}
-                <p dir="auto">Days follow {book.zone}. Amounts include money set aside.</p>
+                <p dir="auto">
+                  Days follow {book.zone}. Amounts count chat, reading aloud, lists, jobs and rooms, with money set aside.
+                  Where a model’s price isn’t known, Tempo counts $0.002 for 1,000 tokens, so your provider’s bill can differ.
+                </p>
                 <details>
                   <summary>History</summary>
                   {!book.history.length && <p dir="auto">No answers yet.</p>}

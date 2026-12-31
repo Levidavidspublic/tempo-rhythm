@@ -705,7 +705,7 @@ function AccountWorkspace({ appearance, session, path: pathname, mock, exit, inv
         .tf[data-tempo-flow] [data-preferences] :is(a,label) { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
         .tf[data-tempo-flow] :is([data-preferences],.who) :focus-visible { outline:3px solid var(--tp-accent, currentColor); outline-offset:2px; }
       `}</style>}
-      <AnswerFeedback key={path} />
+      <AnswerFeedback key={path} go={go} />
       {Feedback && !mock && <Suspense fallback={null}><Feedback key={uid} uid={uid} page={screen} requested={feedbackRequested && !dialog} onOpen={() => requestFeedback(false)} /></Suspense>}
       <a className="skip" href="#flow-content">
         Skip to content

@@ -43,6 +43,10 @@ function options(name: Job) {
   return Object.fromEntries(Object.entries(list).filter(([id]) => name !== "voice" || available(name, id).length));
 }
 
+/** A refusal of the person's own settings brings its own words. */
+const said = (out: Record<string, unknown>, model = "") =>
+  typeof out.message === "string" ? out.message : why(out.reason ?? out.code, model);
+
 export function WhoAnswers() {
   const { mock, account } = useFlow();
   const session = useContext(Drafts);
@@ -130,7 +134,7 @@ export function WhoAnswers() {
   }
   const refresh = (id: string, version: number) => run(async () => {
     const out = await callKeys("discover", { id, version });
-    if (!out.models) return why(out.code ?? out.reason);
+    if (!out.models) return said(out);
     await load();
     return "The model list is up to date.";
   });
@@ -164,7 +168,7 @@ export function WhoAnswers() {
             const first = keys.find(k => Object.hasOwn(list, k.provider));
             if (pending && Object.hasOwn(list, pending.provider)) {
               chooseProvider(pending.provider, pending.keyId, pending.model, true);
-            } else if (ownFirst && (!current || current.provider === "tempo")) {
+            } else if (ownFirst && saved?.provider === "missing") {
               chooseProvider(first?.provider ?? Object.keys(list)[0], first?.id, "", true);
             } else {
               chooseProvider(current?.provider ?? "tempo", current?.id ?? undefined, current?.model, true);
@@ -197,7 +201,7 @@ export function WhoAnswers() {
                     label: value(fields, "label"),
                     ...(custom ? { baseUrl: value(fields, "address"), discover: true } : { models: available("chat", provider) }) });
                   if (out.code === "changed") return "This key was changed or removed in another tab. Your entry is still here.";
-                  if (typeof out.id !== "string") return why(out.code ?? out.reason);
+                  if (typeof out.id !== "string") return said(out);
                   await load();
                   drafts.current.delete(formId);
                   remember("settings:label:" + formId);
@@ -241,7 +245,7 @@ export function WhoAnswers() {
               {key && <>
                 <Button aria-description={ownFirst ? "A test sends a short request that your provider may charge for." : undefined} disabled={busy || !valid} onClick={() => run(async () => {
                   const out = await callKeys("test", { ...ref, job, model: selected });
-                  return out.ok ? "Your key works with " + selected + "." : why(out.reason ?? out.code, selected);
+                  return out.ok ? "Your key works with " + selected + "." : said(out, selected);
                 })}>Test key</Button>
                 <RemoveKey key={key.id} busy={busy} remove={() => run(async () => {
                   const out = await callKeys("remove", ref);
