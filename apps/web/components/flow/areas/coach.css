@@ -578,10 +578,10 @@ html[data-look="glass"] .tf [role="dialog"]:has(> .writing-phones) > form {
 .tf[data-tempo-flow] main[data-quick-help] > .writing-phones > p {
   line-height: 1.25;
 }
-.tf[data-tempo-flow] main[data-quick-help] .today-main .quick-add textarea {
+.tf[data-tempo-flow] main[data-quick-help] form.quick-add textarea {
   min-height: 44px;
   max-height: 2.6em;
 }
-.tf[data-tempo-flow] main[data-quick-help] .today-main .quick-add > label:first-child {
+.tf[data-tempo-flow] main[data-quick-help] form.quick-add > label:first-child {
   flex-basis: 100%;
 }

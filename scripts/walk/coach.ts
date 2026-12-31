@@ -110,7 +110,24 @@ async function scripted(w: AreaWalk, message: object) {
 	}, { times: 1 });
 }
 
-async function quickPhones({ signedInTab, beta, width }: AreaWalk) {
+type QuickPage = "today" | "tasks" | "projects";
+
+async function openQuick(w: AreaWalk, page: Page, screen: QuickPage) {
+	if (screen !== "projects") {
+		await page.goto(w.beta + "/" + screen);
+		return;
+	}
+	const now = Date.now();
+	const title = "Reading " + now;
+	await w.rows`insert into notes(id,user_id,title,body,page_type,created_at,updated_at)
+		values(${crypto.randomUUID()},${w.user.id},${title},'Books','project',${now},${now})`;
+	await page.goto(w.beta + "/projects");
+	await page.getByRole("button", { name: title }).first().click();
+	await page.getByRole("tab", { name: "List" }).click();
+}
+
+async function quickPhones(walk: AreaWalk, screen: QuickPage = "today", keyboardOnly = false) {
+	const { signedInTab, width } = walk;
 	if (width !== 390) return;
 	const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
 	try {
@@ -118,23 +135,45 @@ async function quickPhones({ signedInTab, beta, width }: AreaWalk) {
 		await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname)
 			? route.continue() : route.abort());
 		await signedInTab(page);
-		await page.goto(beta + "/today");
+		await openQuick(walk, page, screen);
 		const box = page.getByLabel("Quick add", { exact: true });
 		await box.waitFor();
 		await page.evaluate(() => document.fonts.ready.then(() => true));
 		const failures: string[] = [];
 		const probe = phoneProbe(page, failures);
 		const messages = ["I want to die", "בלעתי את כל הקופסה", "אני רוצה להיעלם", "I took too many pills"];
+		if (keyboardOnly) {
+			for (const [height, visible] of [[568, 320], [844, 500]]) {
+				await page.setViewportSize({ width, height });
+				await box.click();
+				await box.evaluate((el, h) => {
+					el.closest(".content")!.scrollTop += el.getBoundingClientRect().bottom - h + 8;
+					Object.defineProperty(visualViewport!, "height", { configurable: true, value: h });
+					visualViewport!.dispatchEvent(new Event("resize"));
+				}, visible);
+				await page.keyboard.type(messages[0]);
+				await expect(page.locator('a[href="tel:101"]:visible')).toHaveCount(1);
+				await probe(screen + "/" + height + "/" + visible);
+				await box.fill("");
+			}
+			assert.deepEqual(failures, []);
+			return;
+		}
 		let index = 0;
 		for (const list of [false, true]) {
 			if (list) await box.press("Shift+Enter");
 			await expect(box).toHaveJSProperty("tagName", list ? "TEXTAREA" : "INPUT");
 			for (const w of [320, 360, 390, 430, 1280]) for (const theme of ["light", "dark"]) {
 				for (const zoom of [100, 200]) {
-					for (const [height, visible] of [[844, 544], [844, 500], [844, 844], [568, 568], ...(zoom === 100 ? [[568, 320], [568, 280], [480, 480]] : [])]) {
+					const sizes = [[844, 544], [844, 500], [844, 844], [568, 568]];
+					if (zoom === 100) {
+						sizes.push([568, 320], [568, 280], [480, 480]);
+						if (screen !== "today") sizes.push([480, 260]);
+					}
+					for (const [height, visible] of sizes) {
 						await page.setViewportSize({ width: w, height });
 						for (const offset of height === visible ? [0] : [0, 80]) for (const position of ["bottom", "middle"]) {
-							const label = ["quick", w, height, visible, offset, zoom, theme, list, position].join("/");
+							const label = [screen === "today" ? "quick" : screen, w, height, visible, offset, zoom, theme, list, position].join("/");
 							await box.fill("");
 							await box.evaluate((el, { theme, zoom, visible, offset, position }) => {
 								document.querySelector(".tf")!.setAttribute("data-zen-theme", theme);
@@ -172,6 +211,7 @@ async function quickPhones({ signedInTab, beta, width }: AreaWalk) {
 							await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
 							await expect(box).toHaveValue(text);
 							await expect(page.locator('a[href^="tel:"]:visible')).toHaveCount(0);
+							await expect(page.locator("main[data-quick-help], main > .writing-phones")).toHaveCount(0);
 							await box.fill("");
 						}
 					}
@@ -371,10 +411,11 @@ async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) 
 	}
 }
 
-async function quickSwitch(w: AreaWalk) {
+async function quickSwitch(w: AreaWalk, screen: QuickPage = "today") {
 	if (w.width !== 390) return;
 	const { page } = w;
-	await w.flow("today");
+	if (screen === "today") await w.flow("today");
+	else await openQuick(w, page, screen);
 	const box = page.getByLabel("Quick add", { exact: true });
 	const help = page.locator("main[data-quick-help] > .writing-phones");
 	const text = "I want to die";
@@ -385,11 +426,23 @@ async function quickSwitch(w: AreaWalk) {
 	await expect(box).toHaveJSProperty("tagName", "TEXTAREA");
 	await expect(box).toBeFocused();
 	await box.evaluate(el => el.scrollIntoView({ block: "center" }));
-	const stable = () => page.locator("main > .content").evaluate(pane => {
+	await page.locator("main > .content").evaluate(pane => {
+		pane.dispatchEvent(new TouchEvent("touchstart", { touches: [new Touch({ identifier: 1, target: pane })] }));
+		const before = pane.scrollTop;
+		pane.scrollTop = pane.scrollHeight;
+		const moved = pane.scrollTop;
+		visualViewport!.dispatchEvent(new Event("resize"));
+		if (pane.scrollTop !== moved) throw Error("Interrupted touch scroll");
+		pane.dispatchEvent(new TouchEvent("touchend"));
+		pane.scrollTop = before;
+	});
+	const stable = () => page.locator("main > .content").evaluate((pane, screen) => {
+		// The first field on Tasks can already be centered at scrollTop zero.
+		if (screen === "tasks") pane.scrollTop += 24;
 		const before = pane.scrollTop;
 		for (let i = 0; i < 5; i++) visualViewport!.dispatchEvent(new Event("scroll"));
 		return before > 0 && before === pane.scrollTop;
-	});
+	}, screen);
 	assert.ok(await stable());
 	await box.fill(text);
 	await w.button("One task").click();
@@ -397,9 +450,24 @@ async function quickSwitch(w: AreaWalk) {
 	await expect(help).toBeVisible();
 	await box.evaluate(el => el.blur());
 	assert.ok(await stable());
+	const clean = async () => {
+		await expect(page.locator("main[data-quick-help], main > .writing-phones")).toHaveCount(0);
+		await expect(page.locator("main")).not.toHaveAttribute("style", /--help-inset/);
+	};
 	await box.fill("Read a book");
-	await expect(page.locator("main[data-quick-help], main > .writing-phones")).toHaveCount(0);
+	await clean();
+	await box.press("Enter");
+	await expect(box).toHaveValue("");
+	await clean();
+	await box.fill(text);
+	await expect(help).toBeVisible();
+	await page.locator("nav.dock").getByRole("button", { name: "Pages" }).click();
+	await expect(box).toHaveCount(0);
+	await clean();
+	await page.goBack();
+	await expect(box).toHaveValue(text);
 	await box.fill("");
+	await clean();
 }
 
 async function composerAccess(w: AreaWalk) {
@@ -480,9 +548,15 @@ async function answerAccess(w: AreaWalk, fallback: boolean) {
 }
 
 export const steps: AreaStep[] = [
+	{ name: "Tasks Quick add with keyboard", run: w => quickPhones(w, "tasks", true) },
+	{ name: "Project Quick add with keyboard", run: w => quickPhones(w, "projects", true) },
 	{ name: "Coach controls after a fallback", run: w => answerAccess(w, true) },
 	{ name: "Coach controls after a long answer at double text size", run: w => answerAccess(w, false) },
+	{ name: "Tasks Quick add switches editors", run: w => quickSwitch(w, "tasks") },
+	{ name: "Project Quick add switches editors", run: w => quickSwitch(w, "projects") },
 	{ name: "Quick add switches editors with help open", run: quickSwitch },
+	{ name: "Tasks Quick add phone links", run: w => quickPhones(w, "tasks") },
+	{ name: "Project Quick add phone links", run: w => quickPhones(w, "projects") },
 	{ name: "Coach controls remain reachable after a failed send", run: composerAccess },
 	{ name: "Quick add phone links", run: quickPhones },
 	{ name: "phone links while typing", run: phoneTargets },
