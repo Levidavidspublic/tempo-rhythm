@@ -1,3 +1,4 @@
+import { sessionEndedChannel } from "./session-ended";
 import { SESSION_REQUEST_HEADER } from "./session-header";
 import { createServerClient, getAccessTokenCookieName } from "@insforge/sdk/ssr";
 
@@ -126,8 +127,8 @@ function makeInsforgeSessionReader(fetchSession: typeof fetch = fetch) {
     getInsforgeClient();
     if (response.status === 403 && response.headers.get("x-tempo-session-ended") === "1")
       return { data: { user: null }, error: null };
-    if (response.status === 401 && (await response.json()).user === null)
-      return { data: { user: null }, error: null };
+    // Only the session route says 401 here. The words around it can be anything.
+    if (response.status === 401) return { data: { user: null }, error: null };
     if (!response.ok) throw new Error("InsForge session unavailable");
     const data: { user: { id: string; email: string } | null } = await response.json();
     if (!data.user?.id?.trim()) throw new Error("InsForge session unavailable");
@@ -156,6 +157,7 @@ export function makeInsforgeSessionSource(
 
   return {
     getCurrentUser: fetchSession ? makeInsforgeSessionReader(fetchSession) : readBrowserSession,
+    endedChannel: sessionEndedChannel,
     subscribe(listener: () => void) {
       const triggers = [SESSION_CHANGED, "focus", "pageshow", "online"];
       for (const event of triggers) events?.addEventListener(event, listener);

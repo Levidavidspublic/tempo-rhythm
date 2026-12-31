@@ -6,14 +6,25 @@ import { launchChrome } from "./launch-chrome";
 
 let browser: Browser;
 let script: string;
+// The same view on the real session reader and adapter. Only the server and the workspace are made up.
+let live: string;
 
 beforeAll(async () => {
+  script = build(false);
+  live = build(true);
+  browser = await launchChrome({ args: ["--no-sandbox"] });
+}, 60000);
+afterAll(async () => { await browser?.close(); });
+
+function build(real: boolean) {
   const web = resolve(import.meta.dir, "../../apps/web");
   const bundle = Bun.spawnSync([process.execPath, "-e", `
+    const real = ${real};
     const bundle = await Bun.build({
       entrypoints: ["./components/flow/Auth.tsx"],
       target: "browser",
-      define: { "process.env": '{"NODE_ENV":"production"}' },
+      define: { "process.env": JSON.stringify({ NODE_ENV: "production",
+        ...(real && { NEXT_PUBLIC_INSFORGE_URL: "https://insforge.example.invalid", NEXT_PUBLIC_INSFORGE_ANON_KEY: "fixture" }) }) },
       plugins: [{
         name: "entry-view",
         setup(build) {
@@ -30,7 +41,20 @@ beforeAll(async () => {
             root.render(<LiveFlow path="/today" />);
           \`,
         }));
-        build.onLoad({ filter: /flow\\/adapter\\.ts$/ }, () => ({
+        if (real) {
+          build.onLoad({ filter: /tempo-backend\\.ts$/ }, () => ({ loader: "js", contents: \`
+            // The person's data. Without window.rows it never arrives.
+            export const createTempoBackend = () => ({
+              restore: id => window.rows ? Promise.resolve({ status: "approved", client: {},
+                account: { user: { id, emailVerified: true }, access: { status: "approved" } } }) : new Promise(() => {}),
+            });
+          \` }));
+          build.onResolve({ filter: /^@insforge\\/sdk\\/ssr$/ }, () => ({ path: "ssr", namespace: "fixture" }));
+          build.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ loader: "js", contents: \`
+            export const createServerClient = () => ({ setAccessToken() {} });
+            export const getAccessTokenCookieName = () => "unused";
+          \` }));
+        } else build.onLoad({ filter: /flow\\/adapter\\.ts$/ }, () => ({
           loader: "js",
           contents: \`
             export function browserAdapter() {
@@ -77,10 +101,8 @@ beforeAll(async () => {
     process.stdout.write(await bundle.outputs[0].text());
   `], { cwd: web });
   if (!bundle.success) throw new Error(bundle.stderr.toString());
-  script = bundle.stdout.toString();
-  browser = await launchChrome({ args: ["--no-sandbox"] });
-}, 30000);
-afterAll(async () => { await browser?.close(); });
+  return bundle.stdout.toString();
+}
 
 async function answer(page: Page, index: number, reply: string | { code: string } | { status: string }) {
   await page.waitForFunction(`window.answers?.length > ${index}`);
@@ -385,3 +407,172 @@ test("unmount cancels the deadline and a pending reply leaves it cancelled", asy
   expect(await page.locator("input").count()).toBe(0);
   await page.close();
 });
+
+type Reply = { status: number; headers?: Record<string, string>; body?: string } | "offline" | "silence";
+const person = (id: string): Reply => ({ status: 200, body: JSON.stringify({ user: { id, email: "" } }) });
+const words = "Read tomorrow";
+const field = (page: Page) => page.locator("input");
+const focus = (page: Page) => page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+
+/** Tabs of one browser. `say` is what the server answers from now on to "who is signed in". */
+async function tabs(count: number, viewport = { width: 390, height: 508 }, scheme: "light" | "dark" = "light") {
+  const context = await browser.newContext({ viewport, colorScheme: scheme });
+  context.setDefaultTimeout(3000);
+  let reply = person("Cedar");
+  const only = new Map<Page, Reply>();
+  let asked = 0;
+  await context.route("**/*", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/insforge/refresh") {
+      asked++;
+      const answer = only.get(route.request().frame().page()) ?? reply;
+      if (answer === "offline") return route.abort("internetdisconnected");
+      return answer === "silence" ? undefined : route.fulfill(answer);
+    }
+    if (path === "/api/flow/coach") {
+      const { owner } = route.request().postDataJSON();
+      return route.fulfill({ json: { owner, version: VERSION, allowed: true } });
+    }
+    return path === "/" ? route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }) : route.abort();
+  });
+  const pages: Page[] = [];
+  for (let n = 0; n < count; n++) {
+    const page = await context.newPage();
+    await page.clock.install();
+    await page.goto("http://127.0.0.1/");
+    await page.evaluate("window.rows = true");
+    await page.addScriptTag({ content: live, type: "module" });
+    await field(page).fill(words + n);
+    pages.push(page);
+  }
+  return { context, pages, asked: () => asked, only, say(next: Reply) { reply = next; } };
+}
+
+async function helpInReach(page: Page) {
+  for (const number of ["101", "1201"]) {
+    const link = page.locator(`a[href="tel:${number}"]:visible`);
+    expect(await link.count()).toBe(1);
+    await link.click({ trial: true });
+    const box = await link.boundingBox();
+    expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+  }
+}
+
+async function away(page: Page, text: string) {
+  await field(page).waitFor({ state: "detached" });
+  expect(await page.locator("body").innerText()).not.toContain("Cedar");
+  expect(await page.locator("body").innerText()).not.toContain(text);
+  await helpInReach(page);
+}
+
+const clear: [string, Reply][] = [
+  ["401 without a person", { status: 401, body: '{"user":null}' }],
+  ["401 with other words", { status: 401, body: "<p>Unauthorized</p>" }],
+  ["403 with the word that the session ended", { status: 403, headers: { "x-tempo-session-ended": "1" }, body: "Forbidden" }],
+  ["200 with another person", person("Pine")],
+];
+for (const [label, reply] of clear) {
+  test(`${label} closes both tabs at once and keeps the words`, async () => {
+    const { context, pages, say, asked } = await tabs(2);
+    const [first, second] = pages as [Page, Page];
+    // The data of whoever comes next does not arrive. Nobody waits for it.
+    await first.evaluate("window.rows = false");
+    say(reply);
+    const before = asked();
+    await focus(first);
+    await away(first, words);
+    // Nothing happens in the second tab, and it asks nothing itself.
+    await away(second, words);
+    expect(asked()).toBe(before + 1);
+    expect(await second.getByText("Your session ended", { exact: false }).isVisible()).toBe(true);
+    say(person("Cedar"));
+    await first.evaluate("window.rows = true");
+    for (const [n, page] of pages.entries()) {
+      // Coming back to the tab checks again, as the button does.
+      await focus(page);
+      await field(page).waitFor();
+      expect(await field(page).inputValue()).toBe(words + n);
+    }
+    await context.close();
+  }, 20000);
+}
+
+test("the 30-second check closes the other tab too, even when that one is offline", async () => {
+  const { context, pages, say, only } = await tabs(2);
+  const [first, second] = pages as [Page, Page];
+  only.set(second, "offline");
+  say({ status: 401, body: '{"user":null}' });
+  await first.clock.fastForward(30_001);
+  await away(first, words);
+  await away(second, words);
+  expect(await second.getByText("Your session ended", { exact: false }).isVisible()).toBe(true);
+  await context.close();
+}, 20000);
+
+test("a change of person never shows the words of the one before", async () => {
+  const { context, pages, say } = await tabs(2);
+  const [first, second] = pages as [Page, Page];
+  say(person("Pine"));
+  await focus(first);
+  await first.getByRole("heading", { name: "Pine" }).waitFor();
+  expect(await field(first).inputValue()).toBe("");
+  await away(second, words);
+  await focus(second);
+  await second.getByRole("heading", { name: "Pine" }).waitFor();
+  expect(await field(second).inputValue()).toBe("");
+  // The notice for Cedar does not touch Pine.
+  await focus(first);
+  await paint(first);
+  expect(await field(second).isVisible()).toBe(true);
+  await context.close();
+}, 20000);
+
+const unclear: [string, Reply][] = [
+  ["403 without a clear word", { status: 403, body: "Forbidden" }],
+  ["404", { status: 404, body: "Not found" }],
+  ["500", { status: 500, body: "" }],
+  ["503", { status: 503, body: '{"user":null}' }],
+  ["a timeout", "silence"],
+  ["being offline", "offline"],
+  ["200 without a person", { status: 200, body: '{"user":null}' }],
+  ["200 that cannot be read", { status: 200, body: "<p>Hello" }],
+];
+for (const [label, reply] of unclear) {
+  test(`${label} leaves the words up for 55 seconds, then hides them with help in reach`, async () => {
+    const { context, pages, say } = await tabs(2);
+    const [page, second] = pages as [Page, Page];
+    say(reply);
+    const asked = page.waitForRequest("**/api/auth/insforge/refresh");
+    await focus(page);
+    await asked;
+    await page.clock.fastForward(45_000);
+    await paint(page);
+    expect(await field(page).inputValue()).toBe(words + 0);
+    await page.clock.fastForward(10_001);
+    await away(page, words);
+    expect(await page.getByText("Your session ended", { exact: false }).count()).toBe(0);
+    // The clock runs in both tabs. No answer is not told as an ended session.
+    expect(await second.getByText("Your session ended", { exact: false }).count()).toBe(0);
+    if (reply !== "silence") {
+      say(person("Cedar"));
+      // The page asks again by itself.
+      await page.clock.fastForward(20_001);
+      await field(page).waitFor();
+      expect(await field(page).inputValue()).toBe(words + 0);
+    }
+    await context.close();
+  }, 20000);
+}
+
+test("the same person starts the 55 seconds anew", async () => {
+  const { context, pages } = await tabs(1);
+  const page = pages[0]!;
+  for (let n = 0; n < 4; n++) {
+    const answered = page.waitForResponse("**/api/auth/insforge/refresh");
+    await page.clock.fastForward(30_001);
+    await answered;
+    await paint(page);
+    expect(await field(page).inputValue()).toBe(words + 0);
+  }
+  await context.close();
+}, 20000);

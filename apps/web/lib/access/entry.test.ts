@@ -289,6 +289,20 @@ test("an outage denies access without rotating, while revocation ends the sessio
     expect(denied.cookies.getAll()).toHaveLength(0);
   }));
 
+test("a waiting account in this browser ends the session of the person before", () =>
+  afterAccessExpires(async ({ visit, setAccount, rotations }) => {
+    setAccount({ ...gate, approval_status: "pending" });
+    // Also when this very request renews the waiting account's own cookies.
+    const renewed = await visit("/api/auth/insforge/refresh", "POST");
+    expect(rotations()).toBe(1);
+    expect(renewed.cookies.has("insforge_refresh_token")).toBe(true);
+    for (const reply of [renewed, await visit("/api/auth/insforge/refresh", "POST")]) {
+      expect(reply.status).toBe(403);
+      expect(reply.headers.get("x-tempo-session-ended")).toBe("1");
+    }
+    expect((await visit("/today")).headers.has("x-tempo-session-ended")).toBe(false);
+  }));
+
 test("a replacement process can deliver a lost rotation only for the original session", () =>
   afterAccessExpires(async () => {
     const rows = new Map<string, string>();
