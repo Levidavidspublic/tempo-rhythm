@@ -134,8 +134,10 @@ test("every admission has an exact switch, method, path and audience", async () 
         if (admissions.some(other => other.path === path && other.method === verb)) continue;
         expect((await probe(url, verb, "owner", headers)).status, label).toBe(404);
       }
+      const slash = path.lastIndexOf("/");
       for (const bad of [path + "/", path + "x", path + "/x", path + "%2Fx",
-        path.replace("/", "//"), path.replace("/", "/%2f")]) {
+        path.slice(0, slash) + "/" + path.slice(slash),
+        path.slice(0, slash) + "/%2f" + path.slice(slash + 1)]) {
         expect((await probe(bad + query, method, "owner", headers)).status, label).toBe(404);
       }
       for (const name of ["next-action", "x-nextjs-data"]) {
@@ -175,10 +177,12 @@ test("a build pin, owner binding and credential boundaries survive runtime overr
       expect((await probe(path, "GET", "tester")).next).toBe("1");
     }
     const machine = { "x-telegram-bot-api-secret-token": "invalid" };
-    expect((await probe("/addons?key=invalid", "GET", "signed-out", machine)).next).toBeNull();
-    expect((await probe("/api/parts/messages", "POST", "signed-out", machine)).status).toBe(403);
+    const misplaced = await probe("/addons?key=invalid", "GET", "signed-out");
+    expect(misplaced.status).toBe(404);
+    expect(misplaced.location).toBeNull();
+    expect((await probe("/api/parts/messages", "POST", "signed-out", machine)).status).toBe(404);
     expect((await probe("/api/parts/messages?via=mail", "POST", "tester", machine)).status).toBe(404);
     expect((await probe("/api/parts/messages?via=unknown", "POST", "tester")).status).toBe(404);
-    expect((await probe("/api/parts/calendars?key=invalid", "POST", "signed-out")).status).toBe(403);
+    expect((await probe("/api/parts/calendars?key=invalid", "POST", "signed-out")).status).toBe(404);
   });
 });

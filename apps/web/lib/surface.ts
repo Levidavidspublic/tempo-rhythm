@@ -229,17 +229,19 @@ export const BETA_API_POSTS: ReadonlySet<string> = new Set([
 export function betaPart(url: Pick<URL, "pathname" | "searchParams">, method: string, headers: Headers) {
   const part = partAdmission(url.pathname, method, url.searchParams);
   if (!part) return;
+  const mail = headers.get("x-tempo-signature");
+  const telegram = headers.get("x-telegram-bot-api-secret-token");
+  const keys = url.searchParams.getAll("key");
   if (part.access === "feed" || part.access === "delivery") {
     if (headers.has(SESSION_REQUEST_HEADER) || headers.has("authorization") ||
         headers.has("cookie") || headers.has("origin")) return null;
     if (part.access === "feed")
-      return url.searchParams.get("key") && url.searchParams.getAll("key").length === 1 ? part : null;
-    const signed = part.via === "mail"
-      ? headers.get("x-tempo-time") && headers.get("x-tempo-signature")
-      : headers.get("x-telegram-bot-api-secret-token");
-    return signed ? part : null;
+      return keys.length === 1 && keys[0] && !mail && !telegram ? part : null;
+    const signed = part.via === "mail" ? mail && headers.get("x-tempo-time") && !telegram : telegram && !mail;
+    return signed && !keys.length ? part : null;
   }
-  return part;
+  // Do not copy a misplaced feed credential into a sign-in redirect.
+  return keys.length || mail || telegram ? null : part;
 }
 
 /** Signed in but not approved: these screens answer 404, so the person is not told that they exist. */

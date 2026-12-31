@@ -1,7 +1,7 @@
 // Route metadata only. Never load a feature or a server operation to decide admission.
 export const tickPath = "/api/flow/tick";
 
-const ownerFlag = "NEXT_PUBLIC_TEMPO_PART_OWNER";
+const switchName = (part: string) => `NEXT_PUBLIC_TEMPO_PART_${part}`;
 
 type Access = "approved" | "personal" | "owner" | "delivery" | "feed" | "public" | "paid" | "cron";
 
@@ -23,7 +23,7 @@ function route(
   access: Access,
   options?: Partial<Pick<Admission, "via" | "redirect" | "shared" | "switchboard">>
 ): Admission {
-  return { flag: `NEXT_PUBLIC_TEMPO_PART_${name}`, path, method, access, ...options };
+  return { flag: switchName(name), path, method, access, ...options };
 }
 
 // Shared operations keep their existing transport even when the operation is disabled.
@@ -76,6 +76,6 @@ export function partAdmission(path: string, method: string, query: URLSearchPara
   return admissions.find(row =>
     !row.shared && row.path === path && row.method === method &&
     (row.via === undefined || (query.get("via") === row.via && query.getAll("via").length <= 1)) &&
-    enabled(row.flag) && (!row.switchboard || enabled(ownerFlag))
+    enabled(row.flag) && (!row.switchboard || enabled(switchName("OWNER")))
   );
 }

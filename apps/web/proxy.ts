@@ -310,7 +310,8 @@ export async function betaProxy(
   }
 
   // The same 404 as the admin's screen below gives it, for every method.
-  if (isAgent(identity) && CLOSED_TO_AGENT.test(pathname)) return finish(closed());
+  const agent = isAgent(identity);
+  if (agent && CLOSED_TO_AGENT.test(pathname)) return finish(closed());
   if (pathname === ACCESS_ADMIN_PATH && !(reading && (await isAccessAdmin(identity)))) return finish(closed());
 
   const statusPage = pathname === "/coach-status" && reading;
@@ -318,7 +319,7 @@ export async function betaProxy(
   if ((statusPage || statusApi) && !(await isAccessAdmin(identity))) return finish(closed());
 
   if (part?.access === "owner" || part?.access === "personal") {
-    if (isAgent(identity) || headers.has("authorization")) return finish(closed());
+    if (agent || headers.has("authorization")) return finish(closed());
     if (part.access === "owner" && (
       request.cookies.has(AGENT_COOKIE) || !identity || identity.user.id !== process.env.TEMPO_OWNER_ID ||
       (part.switchboard && identity.user.id !== process.env.TEMPO_SWITCHBOARD_OWNER_ID)
