@@ -158,6 +158,7 @@ test(`Coach shows both numbers above the keyboard · ${colorScheme} · text ${si
       await expect(field).toBeVisible();
       await expect(field).toHaveValue(words);
       await inSight(page, "after Close");
+      await expect(field).toBeFocused();
       // Send shows the advice again and sends nothing.
       await page.getByRole("button", { name: "Send", exact: true }).dispatchEvent("click");
       await inSight(page, "after Send");

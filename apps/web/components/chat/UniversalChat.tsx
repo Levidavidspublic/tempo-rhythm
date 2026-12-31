@@ -250,6 +250,8 @@ export type UniversalChatViewProps = {
   cards?: ReactNode;
   /** Shown instead of the composer's Send, for a message that must not go to an AI. */
   help?: ReactNode;
+  /** The person closed the advice. `help` is only the two numbers then. */
+  folded?: boolean;
 };
 
 /** What one answer asks the person to decide. `proposals` is null when the cards could not be made. */
@@ -309,9 +311,10 @@ export function UniversalChatView(props: UniversalChatViewProps) {
   const inputId = useId();
   const wasHelping = useRef(false);
   useEffect(() => {
-    if (wasHelping.current && !props.help) document.getElementById(inputId)?.focus();
-    wasHelping.current = !!props.help;
-  }, [inputId, props.help]);
+    const asking = !!props.help && !props.folded;
+    if (wasHelping.current && !asking) document.getElementById(inputId)?.focus();
+    wasHelping.current = asking;
+  }, [inputId, props.help, props.folded]);
   const { turns, busy, error, notice, input } = props;
   const fileRef = useRef<HTMLInputElement>(null);
   return (
@@ -435,7 +438,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               className="tp-btn tp-btn--primary tp-btn--sm"
               type="submit"
               style={{ marginInlineStart: "auto" }}
-              disabled={busy || !input.trim() || !!props.help}
+              disabled={busy || !input.trim() || (!!props.help && !props.folded)}
             >
               {t("uc.send")}
             </button>
@@ -997,6 +1000,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         cards={!practice && cards?.(cardState)}
         inlineHelp={typing || folded ? helping : null}
         help={typing || folded ? null : helping}
+        folded={folded}
       />
     );
 
@@ -1052,6 +1056,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           embedded={embedded}
           cards={cards?.(cardState)}
           help={helping}
+          folded={folded}
         />
       </div>
     </div>

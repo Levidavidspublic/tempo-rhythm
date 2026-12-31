@@ -134,12 +134,13 @@ export function CoachThread({
   const wasHelping = useRef(false);
   const previousPanel = useRef(panel);
   useLayoutEffect(() => {
-    if (wasHelping.current && !props.help && !inlineHelp) box.current?.focus();
+    const asking = !!(props.help || inlineHelp) && !props.folded;
+    if (wasHelping.current && !asking) box.current?.focus();
     else if (previousPanel.current && !panel && document.activeElement === document.body)
       box.current?.focus({ preventScroll: true });
     previousPanel.current = panel;
-    wasHelping.current = !!(props.help || inlineHelp);
-  }, [panel, props.help, inlineHelp]);
+    wasHelping.current = asking;
+  }, [panel, props.help, inlineHelp, props.folded]);
   const bottom = useCallback(() => {
     const el = thread.current;
     if (el && getComputedStyle(el).overflowY === "visible")
