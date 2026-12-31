@@ -20,6 +20,67 @@ async function dismissSheet(page: Page, via: "Escape" | "Close" = "Escape") {
 
 export const steps: Step[] = [
   {
+    name: "Sheet headings and Close paint above the workspace",
+    async run({ page, flow, width }) {
+      const original = page.viewportSize()!;
+      const faults: string[] = [];
+      const task = "Read a chapter " + width;
+      const help = ["coach", "calendar", "brain-dump", "today", "notes", "habits"];
+      await flow("tasks");
+      const field = page.getByLabel("Quick add", { exact: true });
+      await field.fill(task);
+      await field.press("Enter");
+      await expect(field).toHaveValue("");
+      try {
+        for (const size of width === 390 ? [390, 768] : [1024, 1280]) {
+          await page.setViewportSize({ width: size, height: 844 });
+          for (const screen of [...help, "capture", "find", "task"]) {
+            await flow(help.includes(screen) ? screen : "tasks");
+            if (screen === "find") await page.keyboard.press("ControlOrMeta+k");
+            else {
+              const name = screen === "capture" ? "Empty my head" : screen === "task" ? task : "How this works";
+              await page.getByRole("button", { name, exact: true }).first().click();
+            }
+            const sheet = page.getByRole("dialog");
+            const title = sheet.getByRole("heading").first();
+            const close = sheet.getByRole("button", { name: "Close", exact: true });
+            await expect(title).toBeVisible();
+            await expect(close).toBeVisible();
+            await sheet.evaluate(async node => {
+              await Promise.allSettled(node.getAnimations().map(animation => animation.finished));
+            });
+            // Modal pointer blocking can make a covered button clickable. Include
+            // the inactive bars in hit testing without changing their paint order.
+            const bars = await page.addStyleTag({
+              content: ".tf :is(.topbar,.rail,.dock,.side-coach) { pointer-events: auto !important }",
+            });
+            try {
+              for (const control of [title, close]) {
+                await expect(control).toBeInViewport({ ratio: 1 });
+                const clear = await control.evaluate(el => {
+                  const dialog = el.closest('[role="dialog"]')!;
+                  const r = el.getBoundingClientRect();
+                  const points = [[.5, .5], [.05, .05], [.95, .05], [.05, .95], [.95, .95]];
+                  return points.every(([x, y]) =>
+                    dialog.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y))
+                  );
+                });
+                if (!clear) faults.push([size, screen, control === title ? "heading" : "Close"].join("/"));
+              }
+            } finally {
+              await bars.evaluate(node => node.parentNode?.removeChild(node));
+            }
+            await close.click();
+            await expect(sheet).toHaveCount(0);
+          }
+        }
+      } finally {
+        await page.setViewportSize(original);
+      }
+      expect(faults).toEqual([]);
+    },
+  },
+  {
     name: "Glass shows the whole date beside a working feeling control",
     async run({ page, flow, width }) {
       await flow("today");
@@ -268,11 +329,18 @@ export const steps: Step[] = [
       const field = page.getByLabel("What is in the way? (optional)");
       const words = "I took too many pills";
       await field.fill(words);
-      const help = page.locator(".coach-stuck").getByRole("alert");
+      const coach = page.locator(".coach-space").filter({ has: field });
+      const help = coach.locator(".coach-contacts").getByRole("alert");
+      await expect(help).toHaveCount(1);
+      await expect(coach.getByRole("alert")).toHaveCount(1);
+      const composer = coach.locator('[data-component="Composer"]');
+      await expect(composer).toBeVisible();
       await expect(field).toBeFocused();
       for (const number of ["101", "1201"]) {
         const link = help.locator(`a[href="tel:${number}"]`);
         await expect(link).toBeInViewport({ ratio: 1 });
+        expect(await link.evaluate(node => node.getBoundingClientRect().bottom))
+          .toBeLessThanOrEqual(await composer.evaluate(node => node.getBoundingClientRect().top));
         await link.click({ trial: true });
       }
       const close = help.getByRole("button", { name: "Close", exact: true });
