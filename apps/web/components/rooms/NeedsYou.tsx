@@ -4,7 +4,7 @@
 // until the page is opened again, so the person sees what happened.
 import { Loading, Empty, Problem } from "@/components/flow/ui";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { accessWords } from "@/lib/dashboards/words";
+import { accessWords, words } from "@/lib/dashboards/words";
 import { checked, type Library, type Pending } from "@/lib/dashboards/definition";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,6 +23,7 @@ export type NeedsYouViewProps = {
   items: readonly NeedsYouItem[];
   state: "loading" | "ready" | "error";
   jobsError?: boolean;
+  layoutsError?: boolean;
   layouts?: Pending[];
   busyOf?: (item: NeedsYouItem) => Decision | null;
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
@@ -47,9 +48,14 @@ export function NeedsYouView(props: NeedsYouViewProps) {
           </p>
         </div>
       </header>
+      {props.layoutsError && (
+        <Problem action={{ label: t("needs.retry"), onClick: props.onRetry }}>
+          Couldn’t load dashboard suggestions.
+        </Problem>
+      )}
       {!!props.layouts?.length && <div className="grid gap-2">
         <h2>{accessWords.pending}</h2>
-        {props.layouts.map(p=><Link key={p.id} href="/insights">{p.agent} · {p.definition.name} · {accessWords.review}</Link>)}
+        {props.layouts.map(p=><Link key={p.id} href="/insights">{p.agent || (p.origin === "coach" ? words.suggested : accessWords.agent)} · {p.definition.name} · {accessWords.review}</Link>)}
       </div>}
       {state === "loading" ? (
         <Loading>{t("needs.loading")}</Loading>
@@ -64,7 +70,7 @@ export function NeedsYouView(props: NeedsYouViewProps) {
               {t("needs.jobsError")}
             </output>
           ) : null}
-          {items.length === 0 && !props.layouts?.length ? (
+          {items.length === 0 && !props.layouts?.length && !props.layoutsError ? (
             <Empty>
               {t("needs.empty")} <Link href="/rooms">All rooms</Link>
             </Empty>
@@ -93,17 +99,30 @@ export function NeedsYouView(props: NeedsYouViewProps) {
 const keyOf = (i: NeedsYouItem) => `${i.kind}:${i.id}`;
 
 export function NeedsYouScreen() {
-  const [layouts,setLayouts]=useState<Pending[]>([]);
+  const [layouts, setLayouts] = useState<Pending[]>([]);
+  const [layoutsError, setLayoutsError] = useState(false);
   const [items, setItems] = useState<NeedsYouItem[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [jobsError, setJobsError] = useState(false);
   const decided = useRef(new Set<string>());
   const alive = useRef(true);
+  const generation = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++generation.current;
+    const current = () => alive.current && generation.current === request;
+    void callFlow<Pick<Library, "pending">>("dashboards", "pending")
+      .then(({ pending }) => {
+        if (!current()) return;
+        setLayouts(pending.filter((p) => checked(p.definition)));
+        setLayoutsError(false);
+      })
+      .catch(() => {
+        if (current()) setLayoutsError(true);
+      });
     try {
       const out = await roomsApi({ op: "needs_you" });
-      if (!alive.current) return;
+      if (!current()) return;
       const fresh = Array.isArray(out.items) ? (out.items as NeedsYouItem[]) : [];
       setItems((shown) => {
         const ids = new Set(fresh.map(keyOf));
@@ -116,7 +135,7 @@ export function NeedsYouScreen() {
       setJobsError(out.jobsError === true);
       setState("ready");
     } catch {
-      if (alive.current) setState((s) => (s === "ready" ? s : "error"));
+      if (current()) setState((s) => (s === "ready" ? s : "error"));
     }
   }, []);
 
@@ -124,9 +143,6 @@ export function NeedsYouScreen() {
 
   useEffect(() => {
     alive.current = true;
-    void callFlow<Pick<Library,"pending">>("dashboards","pending").then(({pending})=>{
-      if(alive.current)setLayouts(pending.filter(p=>checked(p.definition)));
-    }).catch(()=>{});
     void load();
     return () => {
       alive.current = false;
@@ -137,6 +153,7 @@ export function NeedsYouScreen() {
     <NeedsYouView
       items={items}
       layouts={layouts}
+      layoutsError={layoutsError}
       state={state}
       jobsError={jobsError}
       busyOf={busyOf}

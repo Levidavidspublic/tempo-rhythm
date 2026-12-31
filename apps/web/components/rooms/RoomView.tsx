@@ -63,6 +63,9 @@ export type RoomViewBodyProps = {
   stopping?: readonly string[];
   busy?: boolean;
   error?: string | null;
+  labels?: Record<string, string>;
+  retries?: string[];
+  onRetryTempo?: (handle: string) => void;
   initialDraft?: string;
   onSaved?: () => void;
   onStop: (handle: string) => void;
@@ -76,6 +79,11 @@ export type RoomViewBodyProps = {
   brief?: Brief | null;
   onSaveBrief?: (edit: BriefEdit, version?: number) => Promise<boolean | Brief>;
 };
+
+function RoomSource({ message, label }: { message: RoomMessage & { answer_source?: { label: string } }; label?: string }) {
+  const name = message.answer_source?.label ?? label;
+  return name ? <span style={{ fontSize: 18, overflowWrap: "anywhere" }}>{name}</span> : null;
+}
 
 function senderName(m: RoomMessage, agents: readonly RoomAgent[], you: string, tempo: string) {
   if (m.sender_kind === "human") return you;
@@ -214,6 +222,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                     >
                       {m.sender_kind === "human" ? m.body : <AnswerText text={messageWords(m)} />}
                     </p>
+                    <RoomSource message={m} label={props.labels?.[m.id]} />
                     {legacyHelp.has(m.id) && m.sender_kind === "human" && <AnswerText text={medicineWords("", m.body)} />}
                     {m.sender_kind !== "human" && <ReplyHelp text={medicineWords(m.body, questionFor(m))} />}
                   </div>
@@ -222,6 +231,8 @@ export function RoomViewBody(props: RoomViewBodyProps) {
             </ol>
           )}
         </section>
+        {props.retries?.map(handle => <button type="button" key={handle} disabled={props.busy} style={{ fontSize: 18 }}
+          onClick={() => props.onRetryTempo?.(handle)}>Use Tempo this time · @{handle}</button>)}
         {props.approvals && props.approvals.length > 0 && props.onDecide ? (
           <section
             aria-labelledby={`${id}-needs`}
@@ -374,6 +385,28 @@ export function RoomScreen({ id }: { id: string }) {
     }
   }, [data, error, id]);
 
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  const [retry, setRetry] = useState<{ messageId: string; handles: string[] }>();
+  const recordLabels = (out: Record<string, unknown>) => {
+    if (out.labels) setLabels(old => ({ ...old, ...out.labels as Record<string, string> }));
+  };
+  const retryTempo = async (handle: string) => {
+    if (busy || !retry) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await roomsApi({ op: "retry_tempo", room: id, messageId: retry.messageId, handle });
+      if (!out.ok) throw new Error();
+      recordLabels(out);
+    } catch {
+      setError("I couldn’t confirm the reply. Your message is still here.");
+    } finally {
+      setRetry({ ...retry, handles: retry.handles.filter(h => h !== handle) });
+      setBusy(false);
+      void load();
+    }
+  };
+
   const send = async (text: string) => {
     setBusy(true);
     setError(null);
@@ -399,6 +432,8 @@ export function RoomScreen({ id }: { id: string }) {
       setTimeout(() => void load(), 300);
       const out = await pending;
       if (out.ok !== true) throw new Error(String(out.error ?? "not_sent"));
+      recordLabels(out);
+      setRetry(Array.isArray(out.retry) ? { messageId: (out.message as RoomMessage).id, handles: out.retry } : undefined);
       if (pendingSend.current === sending) pendingSend.current = null;
       return !sending.edited && field?.value.trim() === text;
     } catch {
@@ -465,6 +500,9 @@ export function RoomScreen({ id }: { id: string }) {
       busy={busy}
       error={error}
       onStop={(h) => void stop(h)}
+      labels={labels}
+      retries={retry && messages.findLast(m => m.sender_kind === "human")?.id === retry.messageId ? retry.handles : []}
+      onRetryTempo={retryTempo}
       onSend={send}
       approvals={data.approvals}
       busyOf={busyOf}

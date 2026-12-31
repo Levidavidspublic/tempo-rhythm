@@ -1,0 +1,109 @@
+.sheet {
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  font: 1.125rem / 1.55 var(--tp-font-sans, system-ui, sans-serif);
+  max-width: 42rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 3vw, 2rem);
+  overflow-wrap: anywhere;
+}
+.sheet fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.sheet fieldset[hidden] {
+  display: none;
+}
+.sheet h2,
+.sheet h3 {
+  font-family: var(--tp-font-serif, Georgia, serif);
+  margin: 0.4em 0;
+  line-height: 1.25;
+}
+.sheet h2 {
+  font-size: 2rem;
+}
+.sheet h3 {
+  font-size: 1.4rem;
+}
+.sheet p {
+  margin: 0.6em 0;
+}
+.sheet article {
+  border-top: 1px solid var(--tp-line);
+  padding-block: 1rem;
+}
+.sheet [data-colour] h3::before {
+  content: "";
+  display: inline-block;
+  inline-size: 0.64em;
+  block-size: 0.64em;
+  margin-inline-end: 0.6em;
+  transform: rotate(45deg);
+  background: currentColor;
+  color: var(--tp-accent);
+}
+.sheet [data-colour="Pine"] h3::before {
+  color: var(--tp-done);
+}
+.sheet [data-colour="Clay"] h3::before {
+  color: var(--tp-caution);
+}
+.sheet :is(label, summary, a) {
+  display: block;
+  min-height: 44px;
+  margin-block: 0.6rem;
+}
+.sheet :is(input, select, button) {
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  background: var(--tp-paper);
+  min-height: 48px;
+  max-width: 100%;
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
+  padding: 0.5rem 0.8rem;
+  margin-block: 0.3rem;
+}
+.sheet :is(input, select) {
+  display: block;
+  width: 100%;
+}
+.sheet input[type="checkbox"] {
+  display: inline-block;
+  vertical-align: middle;
+  width: 1.5rem;
+}
+.sheet button {
+  margin-inline-end: 0.5rem;
+}
+.sheet :is(button, summary, a) {
+  cursor: pointer;
+}
+.sheet button.primary,
+.sheet button.primary:hover:not(:disabled) {
+  color: var(--tp-on-accent);
+  background: var(--tp-accent);
+}
+.sheet :focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+.sheet a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.sheet output {
+  display: block;
+  margin-block: 0.6rem;
+}
+.sheet:dir(rtl) :is(p, h3, output) {
+  text-align: right;
+}
+.sheet :is(label, summary, option) {
+  unicode-bidi: plaintext;
+}

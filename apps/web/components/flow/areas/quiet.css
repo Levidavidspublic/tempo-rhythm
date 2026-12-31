@@ -1,0 +1,5 @@
+/* Sheets render outside the main screen. Keep the same reading size on phones. */
+.quiet-times,
+[role="dialog"] .quiet-times :is(label, input, button, output, p, summary, legend) {
+  font-size: max(1.0625rem, 17px) !important;
+}

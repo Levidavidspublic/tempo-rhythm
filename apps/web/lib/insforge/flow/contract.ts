@@ -9,7 +9,7 @@ export type Approval = {
 };
 export type Account = {
   user: User;
-  access: { status: Approval["status"]; isAdmin: boolean; email: string; paid: boolean } | null;
+  access: { status: Approval["status"]; isAdmin: boolean; isAgent?: boolean; email: string; paid: boolean } | null;
   premium: boolean;
   profile: Profile | null;
 };
@@ -139,6 +139,7 @@ export type Fields = {
     warmPaper?: boolean | null;
     saveSound?: boolean | null;
     coachWebSearch?: boolean;
+    tempoMode?: "simple" | "standard" | "advanced";
   };
   coach_settings: { dial?: number; panicUntil?: number | null };
   conversations: { title?: string; technique?: string | null };

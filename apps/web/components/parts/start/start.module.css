@@ -1,0 +1,185 @@
+.sheet[data-start] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(94vw, 37rem);
+  max-height: 93dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: none;
+  border-radius: var(--tp-radius-md);
+  padding: clamp(20px, 5vw, 46px);
+  padding-bottom: clamp(94px, 16vw, 138px);
+  background:
+    var(--tp-paper) url("../../flow/art/mountains.svg") center bottom / 100% 80px no-repeat;
+  background-attachment: local;
+  color: var(--tp-ink);
+  font: 400 max(18px, 1.125rem) / 1.5 var(--tp-font-sans);
+  overflow-wrap: anywhere;
+}
+.sheet[data-start]::backdrop {
+  background: color-mix(in srgb, var(--tp-ink) 48%, transparent);
+}
+.sheet[data-start] :is(fieldset, form, .line) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.sheet[data-start] .line {
+  border-block-start: 1px solid var(--tp-line);
+  padding-block: 1rem;
+}
+.sheet[data-start] :is(p, label, textarea, input, button, output, li) {
+  font: inherit;
+  max-width: 100%;
+  margin: 0;
+}
+.sheet[data-start] h2 {
+  font:
+    500 clamp(1.8rem, 5vw, 2.4rem) / 1.15 Georgia,
+    serif;
+  margin: 0 0 0.4rem;
+  color: var(--tp-accent);
+  outline: none;
+}
+.sheet[data-start] .eyebrow {
+  color: var(--tp-ink-muted);
+}
+.sheet[data-start] textarea {
+  background: var(--tp-input);
+  color: var(--tp-ink);
+  border: 1px solid var(--tp-line-control);
+  border-radius: var(--tp-radius-md);
+  padding: 0.65rem;
+  width: 100%;
+  resize: vertical;
+}
+.sheet[data-start] button {
+  white-space: normal;
+  height: auto;
+  min-height: 46px;
+  padding: 0.5em 0.8em;
+}
+.sheet[data-start] button[aria-pressed="true"] {
+  border-color: var(--tp-accent);
+  background: var(--tp-accent-wash);
+}
+.sheet[data-start] .row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.sheet[data-start] .row:empty {
+  display: none;
+}
+.sheet[data-start] .line p {
+  white-space: pre-wrap;
+}
+.sheet[data-start] :is(button, input, textarea):focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet[data-start] * {
+    animation: none;
+    transition: none;
+  }
+}
+.sheet[data-start][data-big="true"],
+.sheet[data-start] [data-size^="Bigger"] {
+  font-size: max(22px, 1.375rem);
+}
+.sheet[data-start][data-easy="true"],
+.sheet[data-start] [data-size$="letters"] {
+  font-family: Verdana, sans-serif;
+  letter-spacing: 0.04em;
+}
+.sheet[data-start] select {
+  display: block;
+  width: 100%;
+  font: inherit;
+  padding: 0.5rem;
+  background: var(--tp-paper);
+  color: inherit;
+  border: 1px solid var(--tp-line-control);
+}
+.sheet[data-start] ol {
+  list-style: decimal;
+  padding-inline-start: 1.75rem;
+}
+@media print {
+  .sheet[data-start] {
+    position: static;
+    overflow: visible;
+    max-height: none;
+    width: 100%;
+    background: none;
+  }
+  .sheet[data-start] button {
+    display: none;
+  }
+}
+.sheet[data-start][data-choice="true"] {
+  width: min(94vw, 620px);
+  border-radius: 36px;
+  padding: clamp(24px, 4vw, 36px);
+  background: linear-gradient(
+    145deg,
+    var(--tp-paper),
+    color-mix(in srgb, var(--tp-paper) 92%, var(--tp-accent))
+  );
+}
+.sheet[data-start]::backdrop {
+  backdrop-filter: blur(5px);
+}
+.sheet[data-start][data-choice="true"] h2 {
+  max-width: calc(100% - 48px);
+}
+.sheet[data-start] button[data-dismiss] {
+  position: absolute;
+  inset-inline-end: 15px;
+  top: 15px;
+  font-size: 28px;
+  line-height: 1;
+  padding: 8px;
+}
+.sheet[data-start] button[data-duration] {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 18px;
+  text-align: start;
+  justify-items: start;
+  color: var(--tp-ink);
+  text-decoration: none;
+  padding: 12px;
+  border-radius: 22px;
+}
+.sheet[data-start] button[data-duration]:hover {
+  background: var(--tp-accent-wash);
+}
+.sheet[data-start] button[data-duration] strong {
+  display: block;
+  font:
+    500 1.65rem / 1.2 Georgia,
+    serif;
+}
+.sheet[data-start] .clock {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  display: grid;
+  place-items: center;
+}
+.clock::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}

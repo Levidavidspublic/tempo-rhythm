@@ -1,3 +1,4 @@
+import { partAdmission, tickPath } from "./parts/admission";
 import { BETA_SITE_GET_PATHS } from "./rootEntry";
 import { SESSION_REQUEST_HEADER } from "./insforge/session-header";
 import { normalizeSignInEmail } from "./email-link-sign-in";
@@ -220,7 +221,28 @@ export const BETA_API_POSTS: ReadonlySet<string> = new Set([
   ...wave3Areas.map((area) => `/api/flow/${area}`),
   "/api/rooms",
   "/api/ai-keys",
+  ...(process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1" ? ["/api/feedback"] : []),
 ]);
+
+/** Machine requests never consult or renew a browser session. The handlers alone
+ * verify the signature against the raw body or look up the private feed token. */
+export function betaPart(url: Pick<URL, "pathname" | "searchParams">, method: string, headers: Headers) {
+  const part = partAdmission(url.pathname, method, url.searchParams);
+  if (!part) return;
+  const mail = headers.get("x-tempo-signature");
+  const telegram = headers.get("x-telegram-bot-api-secret-token");
+  const keys = url.searchParams.getAll("key");
+  if (part.access === "feed" || part.access === "delivery") {
+    if (headers.has(SESSION_REQUEST_HEADER) || headers.has("authorization") ||
+        headers.has("cookie") || headers.has("origin")) return null;
+    if (part.access === "feed")
+      return keys.length === 1 && keys[0] && !mail && !telegram ? part : null;
+    const signed = part.via === "mail" ? mail && headers.get("x-tempo-time") && !telegram : telegram && !mail;
+    return signed && !keys.length ? part : null;
+  }
+  // Do not copy a misplaced feed credential into a sign-in redirect.
+  return keys.length || mail || telegram ? null : part;
+}
 
 /** Signed in but not approved: these screens answer 404, so the person is not told that they exist. */
 export const HIDDEN_FROM_PENDING: ReadonlySet<string> = new Set([
@@ -246,7 +268,7 @@ export const ACCESS_ROUTE = "/sign-in/access";
 export const ACCESS_ADMIN_PATH = "/admin/approvals";
 
 /** The wake-up address. A scheduler calls it, so it has a secret header and no session. */
-export const TICK_PATH = "/api/flow/tick";
+export const TICK_PATH = tickPath;
 export const CRON_HEADER = "x-tempo-cron-secret";
 
 /** True only when a secret is set and the header matches it. Compares every character. */

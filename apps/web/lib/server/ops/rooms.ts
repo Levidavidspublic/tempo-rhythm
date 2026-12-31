@@ -10,7 +10,7 @@ import { didNotCome } from "../../ai/cut";
 import { conversationDose, conversationRoute } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
 import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
-import { userEndpointResolver } from "../../ai/byok";
+import { type AnswerContext, answerRequest, jobProvider, KeyFailure, withSource } from "../../ai/job-provider";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { editFromInput } from "../../rooms/brief";
@@ -237,9 +237,9 @@ export type PostInput = {
 };
 
 export type TargetOutcome =
-  | { handle: string; outcome: "reply"; message: RoomMessage | null; reply: Reply }
+  | { handle: string; outcome: "reply"; message: RoomMessage | null; reply: Reply; label?: string }
   | { handle: string; outcome: "approval"; reason: ApprovalReason; approvalId: string | null }
-  | { handle: string; outcome: "offline" | "failed" | "stopped"; text: string };
+  | { handle: string; outcome: "offline" | "failed" | "stopped"; text: string; keyFailed?: boolean };
 
 export type PostResult =
   | { ok: false; error: string }
@@ -486,7 +486,8 @@ async function runAgent(
   ctx: RunCtx,
   agent: RoomAgent,
   skip: Skip = {},
-  reserved?: string
+  reserved?: string,
+  tempo = false
 ): Promise<TargetOutcome> {
   const { u, snap, message, sender, hop, deps } = ctx;
   const { db } = deps;
@@ -568,9 +569,10 @@ async function runAgent(
     // Never forward danger or a follow-up to a question already answered locally.
     const fixed = words.own !== undefined && (agent.kind === "builtin" ||
       LINES.emergency.some(line => line === words.own) || talk.slice(0, -1).some(t => t.endsWith("\n\n(medicine)")));
+    const receipt: AnswerContext = { tempo };
     const answer: Reply = fixed
       ? { kind: "final", text: "" }
-      : await Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]);
+      : await answerRequest.run(receipt, () => Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]));
     const reply = safeReply(answer, [talk]);
     if (!reply.call) clearTimeout(timer);
     // 7. Save the reply.
@@ -634,15 +636,20 @@ async function runAgent(
         hop: Math.min(hop + 1, 100),
         task_id: message.task_id,
       },
-      db
+      withSource(db, receipt.source)
     );
     if (posted.error === "unknown_sender") return removed();
     if (posted.error === "stopped") return stopped;
-    return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply };
-  } catch {
+    return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply,
+      ...(receipt.source && { label: receipt.source.label }) };
+  } catch (error) {
     clearTimeout(timer);
     if (timedOut) return await fail(noReplyText(handle, agent.timeout_s), "offline");
     if (control.signal.aborted) return stopped;
+    if (error instanceof KeyFailure) {
+      const result = await fail(`@${handle} · ${error.message}`);
+      return result.outcome === "failed" ? { ...result, keyFailed: true } : result;
+    }
     return await fail(`@${handle} hit a problem and stopped. Try again.`);
   } finally {
     clearTimeout(timer);
@@ -1040,13 +1047,8 @@ export function liveChat(
 ): BriefChat {
   return (input: ChatInput) =>
     chatWithBudget(input, {
-      ledger: rpcLedger(db),
-      deps: {
-        env,
-        fetch: (url, init) => fetch(url, init),
-        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-        resolveUserEndpoint: userEndpointResolver(db, env),
-      },
+      feature: "rooms", ledger: rpcLedger(db),
+      deps: jobProvider(db, env, "agents"),
     });
 }
 
@@ -1087,6 +1089,16 @@ export function liveDeps(
   };
 }
 
+function receipts(results: TargetOutcome[]) {
+  const labels: Record<string, string> = {};
+  const retry: string[] = [];
+  for (const result of results) {
+    if (result.outcome === "reply" && result.message && result.label) labels[result.message.id] = result.label;
+    if (result.outcome === "failed" && result.keyFailed) retry.push(result.handle);
+  }
+  return { ...(Object.keys(labels).length && { labels }), ...(retry.length && { retry }) };
+}
+
 /** One op for the signed-in person. `post` runs the engine; `stop` aborts running agents;
  *  `needs_you`, `decide` and `decide_job` are the Needs-you cards (P15). */
 export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<Input> {
@@ -1096,6 +1108,19 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
     throw new RoomInputError("owner_in_input");
   const { op: _op, ...rest } = a;
   if (PASS_THROUGH.has(op)) return roomCall(u, op as Parameters<typeof roomCall>[1], rest, deps.db);
+  if (op === "retry_tempo") {
+    if (!isUuid(a.room) || !isUuid(a.messageId) || !isRoomHandle(a.handle)) throw new RoomInputError("bad_input");
+    const snap = await snapshot(u, a.room, deps.db);
+    const message = snap?.messages.findLast(m => m.sender_kind === "human");
+    if (!snap || snap.room.archived_at || !message || message.id !== a.messageId) return { error: "changed" };
+    const sender = { kind: "human", handle: HUMAN } as const;
+    const agent = pickTargets(snap, message.mentions, sender)
+      .find(g => g.kind === "builtin" && g.status === "failed" && g.handle === a.handle);
+    if (!agent) return { error: "changed" };
+    // Reuse the saved words. Keep the normal approval checks and do not replay the round.
+    const result = await runAgent({ u, snap, message, sender, hop: 0, deps }, agent, {}, undefined, true);
+    return { ok: true, ...receipts([result]) };
+  }
   if (op === "post") {
     // Too long is refused before anything is saved or sent, so nobody loses the end of it.
     if (typeof a.room !== "string" || typeof a.body !== "string" || !a.body.trim() || a.body.length > 20000)
@@ -1124,7 +1149,7 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
       });
       if (!a.requestId) return { ...out, brief: patched.brief } as unknown as Input;
     }
-    if (out.ok && a.requestId) return { ok: true, message: out.message };
+    if (out.ok && a.requestId) return { ok: true, message: out.message, ...receipts(out.results) };
     return out as unknown as Input;
   }
   if (op === "brief_save") {

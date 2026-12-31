@@ -2,15 +2,51 @@ import type { Resource } from "@/lib/insforge/flow/contract";
 import { validId } from "@/lib/insforge/flow/contract";
 import { isoMonday } from "@/lib/insforge/flow/dates";
 
+// Standalone browser bundles can load routes without Node globals.
+const tutorEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1";
+const lectureEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_LECTURE === "1";
+
 const stats: Resource[] = ["tasks", "habits", "habit_check_ins", "notes", "goals", "focus_blocks"];
-function route(path: string, en: string, he: string, ...read: Resource[]) {
+function route(path: string, en: string, he = en, ...read: Resource[]) {
   return { path, en, he, read };
 }
+// Standalone browser bundles also import these routes without Next's env substitution.
+const workshopEnabled = (() => {
+  try {
+    return process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1";
+  } catch {
+    return false;
+  }
+})();
+
+// Keep disabled destinations out of both the catalogue and beta navigation.
+function tool<K extends string>(key: K, enabled: boolean, value: ReturnType<typeof route>) {
+  return (enabled ? { [key]: value } : {}) as Record<K, typeof value>;
+}
+const browserEnv = typeof process !== "undefined";
+export const searchEnabled = browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_SEARCH === "1";
+const tools = {
+  ...tool("lifeRooms", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_ROOMS === "1",
+    route("/rooms?life=1", "Life rooms", "חדרים לחיים")),
+  ...tool("addons", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_ADDONS === "1",
+    route("/addons", "Add-ons", "תוספים", "templates", "notes")),
+  ...tool("style", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1",
+    route("/style", "Writing tools", "כלי כתיבה", "notes")),
+  ...tool("play", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1",
+    route("/play", "Play", "משחק", "tasks", "habits", "habit_check_ins", "focus_blocks")),
+  ...tool("local", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_LOCAL === "1",
+    route("/local", "On this device", "במכשיר הזה")),
+};
+export const toolScreens = Object.keys(tools) as (keyof typeof tools)[];
+
 export const routes = {
   signIn: route("/sign-in", "Sign in", "כניסה"),
   signUp: route("/sign-up", "Create account", "יצירת חשבון"),
   verify: route("/sign-in/verify", "Check your email", "בדיקת הדואר"),
   onboarding: route("/onboarding", "Make Tempo yours", "נעים להכיר"),
+  ...(workshopEnabled
+    ? { workshop: route("/workshop", "Workshop", "סדנה", "tasks", "calendar_events", "goals") }
+    : {} as Record<"workshop", ReturnType<typeof route>>),
   today: route(
     "/today",
     "Today",
@@ -67,13 +103,13 @@ export const routes = {
   insights: route("/insights", "Insights", "תובנות", ...stats),
   activity: route("/activity", "Activity", "פעילות", ...stats),
   coach: route("/coach", "Coach", "אימון", "coach_settings"),
-  chat: route("/chat", "Chat", "Chat"),
-  jobs: route("/jobs", "Jobs", "Jobs"),
-  rooms: route("/rooms", "Rooms", "Rooms"),
-  room: route("/rooms/:id", "Room", "Room"),
-  needsYou: route("/needs-you", "Needs you", "Needs you"),
-  agentMap: route("/agents", "Who is doing what", "Who is doing what"),
-  guide: route("/guide", "Guide", "Guide"),
+  chat: route("/chat", "Chat"),
+  jobs: route("/jobs", "Jobs"),
+  rooms: route("/rooms", "Rooms"),
+  room: route("/rooms/:id", "Room"),
+  needsYou: route("/needs-you", "Needs you"),
+  agentMap: route("/agents", "Who is doing what"),
+  guide: route("/guide", "Guide"),
   history: route("/history", "Coach history", "שיחות קודמות", "conversations", "messages"),
   memory: route("/settings/memory", "Memory", "זיכרון", "memories"),
   importMemory: route("/settings/memory/import", "Import memory", "ייבוא זיכרונות", "memories"),
@@ -82,15 +118,19 @@ export const routes = {
   preview: route("/modules/preview/:id", "Module preview", "תצוגה מקדימה של מודול", "flow_items"),
   marketplace: route("/marketplace", "Marketplace", "קטלוג תוספים"),
   plugin: route("/marketplace/:id", "Plugin details", "פרטי התוסף"),
+  ...((tutorEnabled
+    ? { tutor: route("/tutor", "Live tutor", "מורה אישי", "notes") }
+    : {}) as { tutor: ReturnType<typeof route> }),
   study: route("/study", "Study", "למידה", "flow_items"),
   search: route("/search", "Search", "חיפוש", "notes", "tasks"),
+  ...tools,
   command: route("/command", "All destinations", "כל היעדים"),
   empty: route("/empty-states", "Getting started", "צעדים ראשונים"),
   notifications: route("/notifications", "Notifications", "התראות", "notifications"),
   settings: route("/settings", "Settings", "הגדרות"),
   profile: route("/settings/profile", "Profile", "פרופיל"),
   preferences: route("/settings/preferences", "Preferences", "העדפות"),
-  aiKeys: route("/settings/ai-keys", "AI providers", "AI providers"),
+  aiKeys: route("/settings/ai-keys", "Who answers?", "מי עונה?"),
   integrations: route("/settings/integrations", "Integrations", "חיבורים"),
   privacy: route("/settings/privacy", "Privacy", "פרטיות"),
   founder: route("/ask-founder", "Ask the founder", "שאלה למייסד"),
@@ -116,8 +156,10 @@ export const screenName = (key: Screen) => names[key] ?? routes[key].en;
 export const screens = (Object.keys(routes) as Screen[]).filter(key => key !== "beside" || focusEnabled);
 export const isAuth = (s: Screen) => s === "signIn" || s === "signUp" || s === "verify";
 export function resolve(path: string) {
-  if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1" && path === "/study/games")
+  if (typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1" && path === "/study/games")
     return { screen: "study" as Screen, id: "games", valid: true };
+  if (lectureEnabled && path === "/study/lecture")
+    return { screen: "study" as Screen, id: "lecture", valid: true };
   const normalized = path.replace(/^\/p\//, "/notes/");
   if (normalized.startsWith("/week/")) {
     const id = normalized.slice(6);
@@ -154,6 +196,7 @@ export function destination(path: string | null, admin = false) {
 
 // Opt in by screen so future app routes stay closed until reviewed for beta.
 export const betaScreens = new Set<Screen>([
+  ...(workshopEnabled ? ["workshop" as const] : []),
   "onboarding",
   "today",
   "dump",
@@ -206,8 +249,10 @@ export const betaScreens = new Set<Screen>([
   "preview",
   "marketplace",
   "plugin",
+  ...(tutorEnabled ? ["tutor" as Screen] : []),
   "study",
   "search",
+  ...toolScreens,
   "command",
   "empty",
   "notifications",
@@ -228,6 +273,7 @@ export function betaRoute(path: string) {
   if (
     path === canonical ||
     (match.screen === "study" && match.id === "games") ||
+    (match.screen === "study" && match.id === "lecture" && path === "/study/lecture") ||
     (match.screen === "page" && path === `/p/${match.id}`) ||
     (match.screen === "weekly" && path === `/week/${match.id}`)
   )

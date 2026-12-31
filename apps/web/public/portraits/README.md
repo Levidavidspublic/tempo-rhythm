@@ -1,0 +1,3 @@
+These original woodblock portraits were made with AI for this project through Sogni. The bases use MOSS Image SFT (Apache 2.0) and the faces use Qwen Image Edit 2511 (Apache 2.0).
+
+Run `python3 scripts/build-portraits.py ~/w/art/print` with Pillow, NumPy and SciPy. Optional trailing names select individual characters. Each folder supplies six square 1024 px WebPs (base, blink, mouth-small, mouth-wide, glad, think). Registration uses the face area, then each patch matches the surrounding paper and reuses fine texture from the base. The faces sheet contains three eye rows (blink, glad, thinking) and four mouth rows (small, wide, glad, thinking). Coordinates in the character files refer to the 768 px base.

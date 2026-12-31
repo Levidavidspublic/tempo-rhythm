@@ -4,7 +4,7 @@ import type { Row } from "@/lib/insforge/flow/contract";
 import { usePlannerText } from "./Pages";
 import { Area, Button, useFlow } from "./ui";
 
-export function MailDraft({ task }: { task: Row<"tasks"> }) {
+export function MailDraft({ task, title }: { task: Row<"tasks">; title: string }) {
   const { create, run } = useFlow();
   const [shown, show] = useState(false);
   const [notice, report] = useState("");
@@ -15,7 +15,7 @@ export function MailDraft({ task }: { task: Row<"tasks"> }) {
   const warning = gate.read(body);
   return <>
     <Button className="link" aria-expanded={shown} onClick={() => show(!shown)}>Draft an email</Button>
-    {shown && <section className="stack text-lg">
+    {shown && <div className="stack text-lg">
       <p>No sending account is connected here. You send from your mail app.</p>
       {draft.review || <>
         <Area label="Email draft" {...draft.description} onChange={event => {
@@ -26,8 +26,8 @@ export function MailDraft({ task }: { task: Row<"tasks"> }) {
         {warning ? <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
           <div className="line">
             <Button disabled={!body.trim()} onClick={() => run(() => create("notes", {
-              title: "Email · " + task.title.slice(0, 100), body, pageType: "plain",
-            }), () => report("Draft saved in Notes."))}>Save draft</Button>
+              title, body, pageType: "plain",
+            }), () => report("Draft saved in Pages."))}>Save draft</Button>
             <Button onClick={async () => {
               try {
                 await navigator.clipboard.writeText(body);
@@ -40,6 +40,6 @@ export function MailDraft({ task }: { task: Row<"tasks"> }) {
           </div>}
         <output>{notice}</output>
       </>}
-    </section>}
+    </div>}
   </>;
 }

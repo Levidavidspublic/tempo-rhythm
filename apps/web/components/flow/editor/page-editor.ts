@@ -514,6 +514,7 @@ function units(doc: Node) {
 export async function mountPage(body: string, root: HTMLElement, change: (value: string) => void, tick: (id: string) => void, refuse: (y: number) => void, claimed?: (id: string) => boolean) {
   const editor = await createPageEditor(body, root, change, tick, refuse, claimed).create();
   const view = editor.action(ctx => ctx.get(editorViewCtx));
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1") Object.assign(view.dom, { tempoWritingView: view });
   return {
     destroy: () => editor.destroy(),
     add: (check: boolean) => appendBlock(editor, check),

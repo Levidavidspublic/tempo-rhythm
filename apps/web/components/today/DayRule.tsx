@@ -1,3 +1,6 @@
+import { bands } from "@/lib/quiet";
+import { useQuiet } from "@/lib/quiet-store";
+import { shift } from "@/lib/insforge/flow/dates";
 import { ChevronsUpDown } from "lucide-react";
 import { createPortal, flushSync } from "react-dom";
 import { type CSSProperties, Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -583,6 +586,10 @@ function Item({ item, cal, open, move, report, holding, line, low, brief, half, 
   const seen = brief ? state : [state, source].filter(Boolean).join(" · ");
   const said = [state, source].filter(Boolean).join(" · ") || "Planned";
   const short = line || half;
+  if (item.id.startsWith("quiet:"))
+    return <div className={"rule-item " + className} data-kind="rest" style={style?.()}>
+      <span className="truncate text-[17px]"><bdi>{item.title}</bdi> · {range}</span>
+    </div>;
   return (
     <div
       className={"rule-item " + className}
@@ -762,6 +769,14 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
 }) {
   const { failure } = useFlow();
   const now = useClock();
+  const quiet = useQuiet(useFlow());
+  const start = cal.startOfDay(day);
+  const end = cal.startOfDay(shift(day, 1));
+  const times = bands(quiet.settings.rules, start, end);
+  const schedule = items.concat(times.map((s): RuleItem => ({
+    id: "quiet:" + s.start, title: "Quiet · " + s.names.join(" · "), rest: true,
+    kind: "block", start: Math.max(s.start, start), end: Math.min(s.end, end),
+  })));
   const [since] = useState(Date.now);
   const [said, say] = useState<{ what: Told }>({ what: null });
   const told = said.what;
@@ -787,7 +802,7 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
     if (!on) redraw((n) => n + 1);
   }, []);
   const drawn = useRef<ReturnType<typeof ruleDay>>(undefined);
-  if (!held.current || !drawn.current) drawn.current = ruleDay({ cal, day, items, now, since, inParts: split, fits, needs, freeNeeds });
+  if (!held.current || !drawn.current) drawn.current = ruleDay({ cal, day, items: schedule, now, since, inParts: split, fits, needs, freeNeeds });
   const { parts, earlier } = drawn.current;
   const live = cal.date(since) === day;
   const shared = { cal, open, move, report: (what: Told) => say({ what }), holding };

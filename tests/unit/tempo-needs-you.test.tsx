@@ -1,3 +1,4 @@
+import { templates } from "../../apps/web/lib/dashboards/words";
 // Contract P15: Needs-you cards and inbox. The fake `room` below follows
 // insforge/migrations/20261221080000_tempo-rooms.sql (decide changes a pending card once);
 // the fake jobs follow PR #2331 connect_jobs (claim needs the stored version).
@@ -585,6 +586,21 @@ describe("P15 cards on screen", () => {
     expect(out).toContain("In Launch week");
   });
 
+  test("the inbox names coach layouts and reports a failed layout read", () => {
+    const props = { onDecide: () => undefined, onRetry: () => undefined };
+    const out = html(createElement(NeedsYouView, {
+      items: [], state: "ready", ...props,
+      layouts: [{ id: "layout", origin: "coach", definition: templates[0], target: null }],
+    }));
+    expect(out).toContain("Coach suggestion");
+    const error = html(createElement(NeedsYouView, {
+      items: [], state: "ready", ...props, layoutsError: true,
+    }));
+    expect(error).toContain("Couldn’t load dashboard suggestions");
+    expect(error).toContain("Try again");
+    expect(error).not.toContain("Nothing needs you right now.");
+  });
+
   test("the inbox: empty, loading, error and a jobs problem", () => {
     const props = { onDecide: () => undefined, onRetry: () => undefined };
     expect(html(createElement(NeedsYouView, { items: [], state: "ready", ...props }))).toContain(
@@ -663,3 +679,55 @@ describe("P15 cards on screen", () => {
     );
   });
 });
+
+test("late dashboard failure cannot replace a successful inbox retry", async () => {
+  const { chromium } = await import("@playwright/test");
+  const entry = process.cwd() + "/apps/web/inbox-fixture.tsx";
+  const config = {
+    target: "browser", entrypoints: [entry], loader: { ".css": "text" },
+    define: { "process.env": '{"NODE_ENV":"production"}' },
+    files: { [entry]: `
+      import React from "react";
+      import { createRoot } from "react-dom/client";
+      import { LocaleProvider } from "./components/providers/LocaleProvider";
+      import { NeedsYouScreen } from "./components/rooms/NeedsYou";
+      createRoot(document.body).render(<LocaleProvider><NeedsYouScreen /></LocaleProvider>);
+    ` },
+  };
+  const script = Bun.spawnSync([process.execPath, "-e", `
+    const build = await Bun.build(await Bun.stdin.json());
+    if (!build.success) throw new AggregateError(build.logs);
+    await Bun.write(Bun.stdout, build.outputs[0]);
+  `], { stdin: Buffer.from(JSON.stringify(config)) });
+  if (!script.success) throw Error(script.stderr.toString());
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    const late = Promise.withResolvers<void>();
+    let loads = 0;
+    let rooms = 0;
+    await page.route("**/*", async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/") return route.fulfill({ contentType: "text/html", body: "<body></body>" });
+      if (path === "/api/rooms") return route.fulfill({ status: ++rooms === 1 ? 503 : 200, json: { items: [] } });
+      if (path !== "/api/flow/dashboards") return route.abort();
+      if (++loads === 1) {
+        await late.promise;
+        return route.fulfill({ status: 503, json: {} });
+      }
+      return route.fulfill({ json: { pending: [{ id: "p", definition: templates[0] }] } });
+    });
+    await page.goto("https://fixture.invalid/");
+    await page.addScriptTag({ content: script.stdout.toString() });
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByText(/Review in Insights/).waitFor();
+    const response = page.waitForResponse(r => r.status() === 503);
+    late.resolve();
+    await (await response).finished();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(await page.getByText(/Couldn’t load dashboard suggestions/).count()).toBe(0);
+  } finally {
+    await browser.close();
+  }
+}, 15000);

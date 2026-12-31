@@ -1,0 +1,291 @@
+.lifeRooms {
+  --ink: var(--tp-ink, midnightblue);
+  --paper: var(--tp-paper, white);
+  --edge: color-mix(in srgb, var(--ink) 24%, transparent);
+  color: var(--ink);
+  background: var(--paper);
+  font:
+    1.15rem / 1.55 system-ui,
+    sans-serif;
+  width: 100%;
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+  max-width: 46rem;
+  overflow-wrap: anywhere;
+}
+.lifeRooms *,
+.lifeRooms {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.lifeRooms header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border-block-start: 5px double currentColor;
+  padding-block: 1rem;
+  gap: 0.3rem;
+}
+.lifeRooms h1,
+.lifeRooms h2 {
+  font-family: Georgia, serif;
+  font-weight: 500;
+  line-height: 1.16;
+  margin-block: 1rem 0.6rem;
+}
+.lifeRooms h1 {
+  font-size: clamp(2rem, 6vw, 3rem);
+  margin-inline-end: auto;
+}
+.lifeRooms h2 {
+  font-size: 1.8rem;
+}
+.lifeRooms h3 {
+  font-size: 1.2rem;
+  margin-block: 1.2rem 0.4rem;
+}
+.lifeRooms p {
+  margin-block: 0.5rem;
+  white-space: pre-line;
+}
+.lifeRooms :is(button, input, textarea, select, summary, a) {
+  font: inherit;
+  color: inherit;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+}
+.lifeRooms :is(button, input, textarea, select) {
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  border-radius: 0.45rem;
+}
+.lifeRooms button {
+  margin-block: 0.2rem;
+  margin-inline-end: 0.4rem;
+  white-space: normal;
+}
+.lifeRooms button[aria-pressed="true"],
+.lifeRooms button:hover {
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px;
+}
+.lifeRooms button.lit,
+.lifeRooms button.lit:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--paper);
+}
+.lifeRooms button.name {
+  font-size: 1.4rem;
+  border: 0;
+  padding-inline-start: 0;
+}
+.lifeRooms [data-colour="Pine"] {
+  color: teal;
+}
+.lifeRooms [data-colour="Clay"] {
+  color: sienna;
+}
+.lifeRooms :focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+.lifeRooms :is(details, article) {
+  border-block-start: 1px solid var(--edge);
+  padding-block: 0.7rem;
+}
+.lifeRooms summary {
+  padding-inline: 0;
+}
+.lifeRooms a,
+.lifeRooms label:not([hidden]) {
+  display: block;
+  margin-block: 0.6rem;
+}
+.lifeRooms :is(input:not([type="checkbox"]), textarea, select) {
+  display: block;
+  width: 100%;
+  cursor: auto;
+}
+.lifeRooms textarea {
+  min-height: 6rem;
+}
+.lifeRooms input[type="checkbox"] {
+  vertical-align: middle;
+  width: 1.4rem;
+  margin-inline-end: 0.6rem;
+}
+.lifeRooms fieldset {
+  border: 0;
+  padding: 0;
+}
+.lifeRooms fieldset label:not([hidden]) {
+  display: inline-block;
+  margin-inline-end: 1rem;
+}
+.lifeRooms form {
+  margin-block: 1rem;
+}
+.lifeRooms [role="alert"] {
+  border-inline-start: 4px solid currentColor;
+  padding-inline: 1rem;
+}
+
+.lifeRooms output {
+  display: block;
+  white-space: pre-line;
+}
+
+.lifeRooms :is(p, strong, summary, output, h3) {
+  unicode-bidi: plaintext;
+}
+.lifeRooms input[type="checkbox"] {
+  accent-color: var(--ink);
+}
+.lifeRooms {
+  --ink: var(--tp-ink, midnightblue);
+  --paper: var(--tp-paper, floralwhite);
+  max-width: 76rem;
+  padding: 0 clamp(0.6rem, 2vw, 1.5rem) 2rem;
+  background: transparent;
+  line-height: 1.35;
+}
+.lifeRooms :is(header, .roomMain, .roomSide, .place) {
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 1.35rem;
+  box-shadow: 0 0.2rem 0.55rem color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.lifeRooms header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 0.45rem 1rem;
+}
+.lifeRooms header span {
+  margin-inline-end: auto;
+}
+.lifeRooms header h1 {
+  margin: 0.3rem auto 0.3rem 0;
+  font-size: clamp(1.5rem, 3vw, 2.4rem);
+}
+.lifeRooms nav.places {
+  flex-direction: row;
+  display: flex;
+  gap: 0.7rem;
+  overflow: auto;
+  padding: 0.6rem 0.2rem;
+}
+.lifeRooms button.place {
+  display: block;
+  flex: 1 0 8rem;
+  padding: 0 0 0.45rem;
+  overflow: hidden;
+  margin: 0;
+  font:
+    1.24rem Georgia,
+    serif;
+}
+.lifeRooms .place span {
+  display: block;
+  background: var(--tp-done);
+  color: var(--tp-paper);
+  font:
+    2rem / 1.6 Georgia,
+    serif;
+  margin-bottom: 0.3rem;
+}
+.lifeRooms .place:nth-child(3n) span {
+  background: var(--tp-caution);
+}
+.lifeRooms .place:nth-child(3n + 1) span {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+}
+.lifeRooms .place strong {
+  display: block;
+  font: 600 1.125rem system-ui;
+}
+.lifeRooms .roomGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(17rem, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+.lifeRooms :is(.roomMain, .roomSide) {
+  padding: clamp(0.8rem, 2vw, 1.5rem);
+}
+.lifeRooms .roomGrid h2 {
+  margin-top: 0;
+}
+.lifeRooms .tabs {
+  display: flex;
+  margin-bottom: 0.6rem;
+}
+.lifeRooms .tabs button {
+  flex: 1;
+  padding: 0.35rem;
+}
+.lifeRooms .roomMain section.decision[aria-label] {
+  background: color-mix(in srgb, sandybrown 25%, var(--paper));
+  border-radius: 1rem;
+  padding: 1rem;
+}
+.lifeRooms .decision h3 {
+  margin-top: 0;
+}
+.lifeRooms .decision button {
+  border-radius: 2rem;
+  padding: 0.45rem 0.8rem;
+}
+.lifeRooms .decision p {
+  margin-block: 0.35rem;
+}
+.lifeRooms .decision label {
+  margin: 0;
+}
+.lifeRooms output:empty {
+  display: none;
+}
+.lifeRooms .roomSide summary {
+  font-weight: 600;
+}
+.lifeRooms :is(button, input, textarea, select, summary) {
+  scroll-margin-block: 6rem 1rem;
+}
+.lifeRooms [role="alert"] {
+  display: block;
+  line-height: 1.3;
+}
+.lifeRooms [role="alert"] a {
+  margin-block: 0;
+  padding: 0;
+}
+.lifeRooms [role="alert"] h2 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+@media (max-width: 760px) {
+  .lifeRooms .roomGrid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .lifeRooms header span {
+    display: none;
+  }
+  .lifeRooms header {
+    padding: 0.4rem 0.55rem;
+  }
+  .lifeRooms header button {
+    margin: 0;
+    padding: 0.3rem 0.6rem;
+  }
+  .lifeRooms .roomMain section.decision[aria-label] {
+    padding: 0.75rem;
+  }
+  .lifeRooms .decision button {
+    padding: 0.4rem 0.55rem;
+  }
+}

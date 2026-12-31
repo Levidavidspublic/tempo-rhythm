@@ -1,0 +1,59 @@
+.local-ai {
+  max-inline-size: 34em;
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+  background: var(--tp-paper);
+  color: var(--tp-ink);
+  font: 1.125rem/1.55 var(--tp-font-sans, system-ui);
+  overflow-wrap: anywhere;
+  border-block-start: 4px solid var(--tp-accent);
+}
+.local-ai, .local-ai form, .local-ai label {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.local-ai :is(p, h2, h3) { margin: 0; }
+.local-ai h2, .local-ai h3 {
+  color: var(--tp-accent);
+  font: 600 1.5rem/1.2 var(--tp-font-serif, Georgia);
+}
+.local-ai h2 { font-size: clamp(2rem, 5vw, 2.75rem); }
+.local-ai :is(button, input, select, textarea, progress) {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  min-block-size: 48px;
+  font: inherit;
+  accent-color: var(--tp-accent);
+}
+.local-ai :is(button, input:not([type=checkbox]), select, textarea) {
+  background: var(--tp-paper);
+  color: var(--tp-ink);
+  padding: .5em .9em;
+  border: 1px solid var(--tp-line-control);
+  border-radius: .5rem;
+  white-space: normal;
+  height: auto;
+}
+.local-ai textarea { white-space: pre-wrap; resize: vertical; }
+.local-ai button.primary { background: var(--tp-accent); color: var(--tp-on-accent); }
+.local-ai button, .local-ai summary { cursor: pointer; }
+.local-ai :is(summary, a) { color: var(--tp-accent); text-decoration: underline; text-underline-offset: .2em; }
+.local-ai summary { padding-block: .6em; }
+.local-ai :focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 3px; }
+.local-ai .local-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6em; }
+.local-ai input[type=checkbox] { inline-size: 1.3em; }
+.local-ai .local-reply { display: block; white-space: pre-wrap; padding-inline-start: 1em; border-inline-start: 3px solid var(--tp-accent); }
+.local-ai output:empty { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .local-ai * { transition: none; animation: none; }
+}
+.local-ai :is(p, h2, h3, summary, output) { unicode-bidi: plaintext; }
+.local-ai > button:not(.primary) {
+  justify-self: start;
+  border-color: transparent;
+  padding-inline: 0;
+  color: var(--tp-accent);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}

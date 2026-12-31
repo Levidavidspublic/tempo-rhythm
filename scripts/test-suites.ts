@@ -50,8 +50,13 @@ const BUNDLE_SUITES = [
   "apps/web/lib/insforge/e2e-row-store.test.ts",
   "apps/web/lib/sources/fetch-link.test.ts",
   "packages/utils/src/blocks.test.ts",
+  "tests/unit/artifact-access.test.tsx",
+  "tests/unit/artifacts.test.tsx",
+  "tests/unit/crew-control.test.tsx",
+  "tests/unit/dashboards-layout.test.ts",
   "tests/unit/entry-view.test.ts",
   "tests/unit/tempo-link.test.ts",
+  "tests/unit/tempo-needs-you.test.tsx",
   "tests/unit/tempo-pages-checkbox.test.tsx",
   "tests/unit/wave-answer-text.test.ts",
   "tests/unit/wave-capture.test.tsx",
@@ -73,6 +78,7 @@ const BUNDLE_SUITES = [
   "tests/unit/wave-self.test.tsx",
   "tests/unit/wave-today-look.test.tsx",
   "tests/unit/wave-word-timing.test.ts",
+  "tests/unit/jan-destinations.test.tsx",
 ];
 
 const mode = process.argv[2] ?? "all";

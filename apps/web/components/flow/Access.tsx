@@ -18,7 +18,32 @@ import { Button, Empty, Field, Missing, useFlow, value } from "./ui";
 type People = { waiting: number; more: boolean; people: Person[] };
 /** How many lines more each time. */
 const PAGE = 200;
-type Agents = { agents: Agent[]; visits: Visit[] };
+type Amounts = { spent: number; reserved: number };
+type SiteBudget = Amounts & { left: number; end: string; notices: number[]; features: Record<string, Amounts> };
+type Agents = { agents: Agent[]; visits: Visit[]; budget?: SiteBudget };
+
+function BudgetView({ budget }: { budget?: SiteBudget }) {
+  if (!budget) return null;
+  const money = (usd: number) => usd.toLocaleString("en-US", {
+    style: "currency", currency: "USD", maximumFractionDigits: 9,
+  });
+  const amounts = (row: Amounts) => `${money(row.spent)} spent. ${money(row.reserved)} reserved.`;
+  return (
+    <section aria-label="Site AI budget" style={{ fontSize: "max(18px, 1rem)" }}>
+      <h2>Site AI budget</h2>
+      <p>{amounts(budget)} {money(budget.left)} left.</p>
+      <p>Ends {new Date(budget.end).toLocaleString(undefined, { timeZoneName: "short" })}.</p>
+      {budget.notices.map(level => (
+        <p key={level}>{level === 100 ? "The site budget stopped AI replies." : `AI spending reached ${level}%.`}</p>
+      ))}
+      <ul className="access-list">
+        {Object.entries(budget.features).map(([name, row]) => (
+          <li key={name}><strong>{name}</strong> {amounts(row)}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 const states = { waiting: "Waiting", approved: "Approved", declined: "Declined" } as const;
 const kinds = { "sign-in": "Agent account signed in", again: "Agent account in use again" } as const;
@@ -325,6 +350,7 @@ function AccessScreen() {
     );
   return (
     <div className="access">
+      <BudgetView budget={agents.budget} />
       <section aria-labelledby="access-people">
         <h2 id="access-people" tabIndex={-1}>
           People
@@ -406,6 +432,7 @@ export function AgentAlerts() {
   return useAdmin() ? <AgentLines /> : null;
 }
 function AgentLines() {
+  const [budget, setBudget] = useState<SiteBudget>();
   const [visits, setVisits] = useState<Visit[]>([]);
   const [lost, setLost] = useState(false);
   useEffect(() => {
@@ -414,6 +441,7 @@ function AgentLines() {
       callAccess<Agents>("agent_visits").then(
         (out) => {
           if (gone) return;
+          setBudget(out.budget);
           setVisits(out.visits.slice(0, 5));
           setLost(false);
         },
@@ -434,6 +462,7 @@ function AgentLines() {
   }, []);
   return (
     <div aria-live="polite">
+      <BudgetView budget={budget} />
       {lost && <p className="quiet">We couldn’t load the agent account’s last visits. They are on the Approvals screen.</p>}
       {visits.length > 0 && (
         <section aria-labelledby="access-alerts">

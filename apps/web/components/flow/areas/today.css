@@ -441,11 +441,16 @@
 }
 .tf[data-tempo-flow] .today-main > form.line > label {
   display: flex;
-  flex: 1 1 0;
+  flex: 1 1 120px;
   height: 48px;
   min-width: 0;
   justify-content: flex-end;
   overflow: clip;
+}
+.tf[data-tempo-flow] .today-main > form.quick-add > output {
+  flex-basis: 100%;
+  order: 1;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 370px) {
   .tf[data-tempo-flow] .today-main > form.line > label {
@@ -942,6 +947,7 @@
 }
 
 .tf[data-tempo-flow] .today-day-head {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1044,4 +1050,28 @@
   .tf[data-tempo-flow] .today-inside {
     grid-column: 1 / -1;
   }
+}
+
+.tf[data-tempo-flow] .today-task button.today-name[aria-expanded] {
+  border: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  font: 500 1.15em / 1.35 var(--tp-font-sans);
+  color: var(--tp-ink);
+  text-align: start;
+  text-wrap: wrap;
+  white-space: normal;
+  max-width: none;
+  padding: 0;
+}
+.tf[data-tempo-flow] .today-task button.today-name[aria-expanded="false"] .struck {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.tf[data-tempo-flow] button.today-name[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
 }

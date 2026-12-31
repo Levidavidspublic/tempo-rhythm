@@ -35,6 +35,7 @@ import {
 
 type Note = Row<"notes">;
 type PageDraft = {
+  pageId?: string;
   title: string;
   body: string;
   inline: string;
@@ -386,7 +387,7 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
     };
   }, [rows, client, uid, mock, noteId, daily, readPlannedTasks]);
   const active = snapshot?.base === rows ? snapshot : undefined;
-  return { note: active?.note ?? note, tasks: active?.tasks ?? rows.tasks, failed: active?.failed };
+  return { note: active?.note ?? note, missing: !!note && !!active && !active.failed && !active.note, tasks: active?.tasks ?? rows.tasks, failed: active?.failed };
 }
 
 function hasInlineTask(body: string) {
@@ -432,13 +433,43 @@ export function RemovedDrafts({ kind }: { kind: "task" | "goal" }) {
   })}</>;
 }
 
-function MissingPage() {
-  const { id, uid, mock } = useFlow();
+export function hasPageDraft(drafts: SessionDrafts | null, uid: string, note: Note) {
+  const scopes = ["page:" + note._id];
+  if (note.date) {
+    const period = note.pageType + ":" + note.date;
+    scopes.push(period, period + ":" + note._id);
+  }
+  if (drafts?.capture?.noteId === note._id) return true;
+  try {
+    return scopes.some(scope =>
+      drafts?.pages.has(scope) || localStorage.getItem("tempo:page:" + uid + ":" + scope) !== null
+    );
+  } catch {
+    // Leave the saved page in place until the device can check its drafts.
+    return true;
+  }
+}
+
+function MissingPage({ pageId }: { pageId?: string }) {
+  const { id: routeId, uid, mock } = useFlow();
+  const id = pageId ?? routeId;
   const scope = "page:" + id;
   const draft = readPageDraft(useContext(Drafts), scope, mock ? "" : "tempo:page:" + uid + ":" + scope);
+  const [checked, setChecked] = useState<{ scope: string; ordinary: boolean }>();
+  const check = !!draft && !mock;
+  useEffect(() => {
+    if (!check) return;
+    let active = true;
+    void callFlow<{ ordinary: boolean }>("pages", "private.draft", { id, account: uid }).then(
+      result => { if (active) setChecked({ scope, ordinary: result.ordinary === true }); },
+      () => { if (active) setChecked({ scope, ordinary: false }); }
+    );
+    return () => { active = false; };
+  }, [check, id, scope, uid]);
+  if (check && checked?.scope !== scope) return <output>Checking page…</output>;
   return (
     <>
-      {draft && <section>
+      {draft && (mock || checked?.ordinary) && <section>
         <p>This page is unavailable. You can copy your draft from this device.</p>
         <Area label="Your draft" aria-label="Your draft" readOnly
           value={[draft.title, draft.body, draft.inline].filter(Boolean).join("\n\n")}
@@ -460,14 +491,21 @@ export function MarkdownEditor({
 }) {
   const { update, create, run, go, remove, client, uid, mock, day, cal } = useFlow();
   const drafts = useContext(Drafts);
-  const { note, tasks, failed } = usePageSnapshot(loaded, period === "daily");
-  const scope = period ? `${period}:${date}` : `page:${note?._id}`;
+  const { note, tasks, failed, missing } = usePageSnapshot(loaded, period === "daily");
+  const [scope] = useState(() => {
+    if (!period) return "page:" + note?._id;
+    const key = period + ":" + date;
+    const existing = readPageDraft(drafts, key, mock ? "" : "tempo:page:" + uid + ":" + key);
+    return note && (!existing || (existing.pageId && existing.pageId !== note._id))
+      ? key + ":" + note._id : key;
+  });
   useEffect(() => {
     if (!mock) rememberOpenDraft(uid, scope);
   }, [mock, scope, uid]);
   const storageKey = mock ? "" : "tempo:page:" + uid + ":" + scope;
   const [initial] = useState(() => {
-    const draft = readPageDraft(drafts, scope, storageKey);
+    const stored = readPageDraft(drafts, scope, storageKey);
+    const draft = stored?.pageId && stored.pageId !== note?._id ? undefined : stored;
     const base = { title: note?.title ?? date ?? "", body: note?.body ?? "" };
     const merged = draft && reconcile(draft.base, draft, base);
     return { base, draft, merged };
@@ -510,7 +548,7 @@ export function MarkdownEditor({
   const lastWrite = useRef<string | null>(initial.draft ? JSON.stringify(initial.draft) : null);
   useLayoutEffect(() => {
     const draft = title !== saved.title || body !== saved.body || inline
-      ? { title, body, inline, base: conflict ?? saved } : undefined;
+      ? { title, body, inline, base: conflict ?? saved, pageId: note?._id } : undefined;
     if (draft) drafts?.pages.set(scope, draft);
     else drafts?.pages.delete(scope);
     drafts?.flush();
@@ -526,7 +564,7 @@ export function MarkdownEditor({
       }
       warnStorage(false);
     } catch { warnStorage(!!draft); }
-  }, [drafts, scope, storageKey, title, body, inline, saved, conflict]);
+  }, [drafts, scope, storageKey, title, body, inline, saved, conflict, note?._id]);
   const [kept, setKept] = useState(false);
   // Read the result after the editor's layout effect flushed this revision.
   useLayoutEffect(() => {
@@ -534,6 +572,7 @@ export function MarkdownEditor({
   });
   const plain = parseTempoBlocks(body).every(part => part.kind === "markdown");
   const [winner, found] = useState<Note>();
+  if (missing) return <MissingPage pageId={note?._id} />;
   const dayTasks = period === "daily" && date && tasks && <DayTasks date={date} tasks={tasks} />;
   if (conflict) {
     return (

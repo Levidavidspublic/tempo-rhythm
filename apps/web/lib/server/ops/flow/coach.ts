@@ -71,7 +71,7 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
     const facts = await stepFacts((name, op, args) => flowSql(db, name, u, op, args), (await clockNow.zone()).zone, guard, process.env);
     const out = await chatWithBudget(
       { userId: u, intensity: "fast", json: true, messages: withSaveRule([...facts, ...messages]) },
-      { ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
+      { feature: "coach", ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
     );
     return out.text;
   })).catch((error) => {

@@ -1,0 +1,46 @@
+{
+  "name": "Nilo",
+  "age": 33,
+  "character": "A night baker who watches the stars between batches.",
+  "sample": "Start with the easy part. Let the rest rise.",
+  "tone": "Sleepy humour. Pause often.",
+  "rate": 0.86,
+  "voice": "stuart_bell",
+  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "palette": [
+    "#19294d",
+    "#e7ac83",
+    "#613932",
+    "#3d6282",
+    "#e4b852"
+  ],
+  "pose": [
+    -5,
+    1.12,
+    0.98,
+    1.12
+  ],
+  "idle": {
+    "breath": 2,
+    "tilt": 1.4,
+    "sway": -1
+  },
+  "art": {
+    "eyes": [
+      266,
+      206,
+      223,
+      91
+    ],
+    "lips": [
+      297,
+      308,
+      168,
+      96
+    ],
+    "target": [
+      374,
+      589
+    ]
+  }
+}

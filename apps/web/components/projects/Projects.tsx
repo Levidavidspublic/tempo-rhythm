@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { RepeatTick } from "@/lib/parts/repeat/tasks";
 import type { Row } from "@/lib/insforge/flow/contract";
 import { emptyPage } from "@/lib/insforge/flow/markdown";
 import { shift } from "@/lib/insforge/flow/dates";
@@ -56,7 +57,10 @@ const VIEW_WORDS: Record<ViewName, string> = {
 };
 
 function useProjectState() {
-  const { mock, uid } = useFlow();
+  const { mock, uid, rows } = useFlow();
+  // Flow reloads the task rows after Undo. Waiting belongs to the separate
+  // project read, so refresh it too, without remounting any draft fields.
+  const taskRows = process.env.NEXT_PUBLIC_TEMPO_PART_REPEAT === "1" ? rows.tasks : undefined;
   const [state, setState] = useState(() => (mock ? mockSnapshot() : { extras: {}, versions: {}, resting: {}, noteVersions: {} }));
   const reload = () => {
     if (mock) {
@@ -65,13 +69,21 @@ function useProjectState() {
     }
     return loadExtras(uid, mock).then(setState);
   };
+  const alreadyLoaded = useEffectEvent((tasks: Task[]) =>
+    tasks.length > 0 && tasks.every((task) => state.versions[task._id] === task.updatedAt)
+  );
   useEffect(() => {
+    if (taskRows && alreadyLoaded(taskRows)) return;
     if (mock) {
       setState(mockSnapshot());
       return;
     }
-    void loadExtras(uid, mock).then(setState);
-  }, [mock, uid]);
+    let current = true;
+    void loadExtras(uid, mock).then((next) => {
+      if (current) setState(next);
+    });
+    return () => { current = false; };
+  }, [mock, uid, taskRows]);
   return { ...state, reload, live: liveStore(uid, mock) };
 }
 
@@ -169,6 +181,19 @@ function ProjectTile({
   );
 }
 
+export const projectDone = { status: "done", waitingFor: null } as const;
+
+export function saveProjectMove(
+  task: Task,
+  column: Column,
+  tick: ((row: Task) => Promise<void>) | RepeatTick,
+  ordinary: () => Promise<void>
+) {
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_REPEAT === "1" && column === "done" && "project" in tick)
+    return tick.project(task, ordinary);
+  return ordinary();
+}
+
 function OneProject({
   project,
   tasks,
@@ -180,7 +205,7 @@ function OneProject({
   hold: ReturnType<typeof useProjectState>;
   start?: ViewName;
 }) {
-  const { run, setFocus, go, focus, day, cal } = useFlow();
+  const { run, tick, setFocus, go, focus, day, cal } = useFlow();
   const [view, setView] = useState<ViewName>(() => start ?? readView(project._id));
   const [note, setNote] = useState("");
   const [stuck, setStuck] = useState("");
@@ -212,7 +237,7 @@ function OneProject({
   const move = (task: Task, column: Column, waitingFor?: string | null) => {
     const patch =
       column === "done"
-        ? { status: "done" as const, waitingFor: null }
+        ? projectDone
         : column === "doing"
           ? { status: "in_progress" as const, waitingFor: null }
           : column === "waiting"
@@ -220,7 +245,9 @@ function OneProject({
             : { status: "todo" as const, waitingFor: null };
     run(async () => {
       try {
-        await saveTask(hold.live, task._id, versionOf(task), patch);
+        await saveProjectMove(task, column, tick, async () => {
+          await saveTask(hold.live, task._id, versionOf(task), patch);
+        });
         await hold.reload();
       } catch (error) {
         const stale = error && typeof error === "object" && "code" in error && error.code === "stale";

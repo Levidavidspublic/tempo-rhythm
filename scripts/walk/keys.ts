@@ -28,7 +28,7 @@ const WRONG = "tempo-practice-wrong-000000cc33";
 const HIDDEN = "tempo-practice-hidden-000000dd44";
 const HALF = "tempo-practice-half-000000ee55";
 const INVENTED = [RIGHT, RIGHT2, WRONG, HIDDEN, HALF];
-const MODEL = "walk-model";
+const MODEL = "gpt-5.4-mini";
 /** Stands for any public address. Nothing is ever sent to it: see `network.cjs` below. */
 const PUBLIC = "93.184.215.14";
 /** A key of the other tester, put straight in the database. */
@@ -38,10 +38,37 @@ const planted = (width: number) => `00000000-0000-4000-9000-${String(width).padS
 const cleanPlanted = ({ rows, other, width }: AreaWalk) =>
 	rows`select ai_key(${other.id},'remove',${JSON.stringify({ id: planted(width) })}::text::jsonb)`;
 
-const row = (page: Page, id: string) => page.locator(`.keys-row[data-provider="${id}"]`);
-const opener = (page: Page, id: string) => row(page, id).locator(".keys-open");
-const note = (page: Page, id: string) => row(page, id).locator(".keys-note");
-const order = (page: Page) => page.locator(".keys-row").evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.provider));
+const jobs = (page: Page) => page.locator(".who-row");
+const button = (page: Page, name: string) => page.locator(".who").getByRole("button", { name, exact: true });
+const select = (page: Page, name: string) => page.locator(".who").getByRole("combobox", { name, exact: true });
+const note = (page: Page) => page.locator(".who-editor output");
+const field = (page: Page, name: string) => page.locator(".who").getByLabel(name, { exact: true });
+const keyField = (page: Page) => field(page, "API key");
+const saved = "Key saved. Choose a model and save this job.";
+const uncertain = "Reload to see what was saved";
+async function pick(page: Page, name: string, value: string) {
+	await select(page, name).click();
+	await page.locator(`[role=option][data-value="${value}"]`).click();
+	await expect(select(page, name)).toHaveAttribute("data-value", value);
+}
+async function openProvider(page: Page, id: string) {
+	await jobs(page).first().click();
+	if ((await select(page, "Provider").getAttribute("data-value")) !== id) await pick(page, "Provider", id);
+}
+async function fill(page: Page, label: string, key: string) {
+	await field(page, "Name").fill(label);
+	await expect(keyField(page)).toHaveAttribute("type", "password");
+	await keyField(page).fill(key);
+}
+async function stillTyped(page: Page, label: string, key = RIGHT) {
+	assert((await keyField(page).inputValue()) === key, "the typed key is gone");
+	await expect(field(page, "Name")).toHaveValue(label);
+}
+async function remove(page: Page) {
+	await button(page, "Remove key").click();
+	await button(page, "Yes, remove it").click();
+	await expect(note(page)).toContainText("Key removed");
+}
 async function types(page: Page, field: Locator, text: string) {
 	await field.click();
 	await page.keyboard.press("ControlOrMeta+A");
@@ -65,7 +92,7 @@ async function sound(page: Page) {
 	const wrong = await page.evaluate(
 		(secrets) => {
 			if (document.documentElement.scrollWidth > innerWidth) return "sideways";
-			for (const el of document.querySelectorAll<HTMLElement>(".keys button, .keys input, .keys p, .keys span"))
+			for (const el of document.querySelectorAll<HTMLElement>(".who button, .who input, .who p, .who span, .who output"))
 				if (el.offsetParent && (el.getBoundingClientRect().right > innerWidth + 1 || (el.tagName !== "INPUT" && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline")))
 					return "cut off " + el.className;
 			return secrets.some((s) => document.documentElement.outerHTML.includes(s)) ? "a key in the page" : "";
@@ -80,12 +107,6 @@ async function focused(field: Locator, by: "keys" | "mouse" = "keys") {
 	if (by === "mouse") return;
 	const ring = await field.evaluate((el) => getComputedStyle(el).outlineStyle + parseFloat(getComputedStyle(el).outlineWidth));
 	assert(/^(solid|auto)[1-9]/.test(ring), "no focus ring");
-}
-/** The field is marked, and the words about it are the ones on the row. */
-async function blamed(page: Page, id: string, field: Locator) {
-	await expect(field).toHaveAttribute("aria-invalid", "true");
-	const ids = ((await field.getAttribute("aria-describedby")) ?? "").split(" ");
-	assert(ids.includes((await note(page, id).getAttribute("id")) ?? "none"), "the words are not tied to the field");
 }
 /** The next save reaches the server, and its answer never reaches the page. */
 const loseNextSave = (page: Page) =>
@@ -118,47 +139,42 @@ const letListGo = (page: Page, works: boolean) =>
 		held.letListGo?.(works);
 		delete held.letListGo;
 	}, works);
-const kimi = ({ rows, user }: AreaWalk) =>
-	rows`select id, provider, model_list, secret_ciphertext, secret_hint, version, deleted_at from ai_keys
-		where user_id=${user.id} and provider='kimi' order by created_at`;
-/** Tab A: Kimi's first key is saved, and the answer never comes. The form still holds what was typed. */
+const trial = ({ rows, user }: AreaWalk) =>
+	rows`select id, label, model_list, secret_ciphertext, secret_hint, version, deleted_at from ai_keys
+		where user_id=${user.id} and provider='deepseek' order by created_at`;
+async function start(walk: AreaWalk) {
+	await walk.flow("settings/ai-keys");
+	await openProvider(walk.page, "deepseek");
+}
 async function lostSave(walk: AreaWalk) {
-	const { page, flow } = walk;
-	await flow("settings/ai-keys");
-	await opener(page, "kimi").click();
-	await types(page, row(page, "kimi").getByLabel("Your key"), RIGHT);
-	await types(page, row(page, "kimi").getByLabel("Models"), "first");
+	const { page } = walk;
+	await start(walk);
+	await fill(page, "First", RIGHT);
 	await loseNextSave(page);
-	await page.keyboard.press("Enter");
-	await expect(note(page, "kimi")).toContainText("Try again in a moment");
-	const [lost, ...none] = await kimi(walk);
+	await button(page, "Save key").click();
+	await expect(note(page)).toContainText(uncertain);
+	await stillTyped(page, "First");
+	const [lost, ...none] = await trial(walk);
 	assert(none.length === 0 && lost.version === 1 && lost.secret_hint === "aa11");
 	return lost;
 }
-/** Tab B: the same person, in a second tab, with Kimi's row open. */
 async function secondTab({ page, beta }: AreaWalk) {
 	const tab = await page.context().newPage();
 	await tab.goto(`${beta}/settings/ai-keys`);
-	await opener(tab, "kimi").click();
-	await row(tab, "kimi").getByRole("button", { name: "Replace Kimi" }).waitFor();
+	await openProvider(tab, "deepseek");
+	await expect(select(tab, "Key")).toContainText("First · …aa11");
 	return tab;
 }
-async function startReplace(tab: Page, key: string) {
-	await row(tab, "kimi").getByRole("button", { name: "Replace Kimi" }).click();
-	await types(tab, row(tab, "kimi").getByLabel("New key"), key);
+function scenario(name: string, check: (walk: AreaWalk) => Promise<void>): AreaStep {
+	return { name, needs: ["test and replace"], async run(walk) {
+		try {
+			await check(walk);
+			await sound(walk.page);
+		} finally {
+			await walk.rows`delete from ai_keys where user_id=${walk.user.id} and provider='deepseek'`;
+		}
+	} };
 }
-async function removeKimi(tab: Page) {
-	await row(tab, "kimi").getByRole("button", { name: "Remove Kimi" }).click();
-	await row(tab, "kimi").getByRole("button", { name: "Yes, remove it" }).click();
-}
-const press = (tab: Page, name: string) => row(tab, "kimi").getByRole("button", { name }).click();
-/** What the person typed is still in the form. The key is compared here and never printed. */
-async function stillTyped(page: Page, models: string) {
-	assert((await row(page, "kimi").getByLabel("Your key").inputValue()) === RIGHT, "the key that was typed is gone");
-	assert.equal(await row(page, "kimi").getByLabel("Models").inputValue(), models);
-}
-/** Made-up rows of one step only: the other steps count the rows. */
-const cleanKimi = ({ rows, user }: AreaWalk) => rows`delete from ai_keys where user_id=${user.id} and provider='kimi'`;
 /** The words are on the screen, with nothing over them. */
 async function seen(words: Locator) {
 	await expect
@@ -176,7 +192,7 @@ const mine = (walk: AreaWalk) =>
 		where user_id=${walk.user.id} and label <> 'Private key' order by created_at`;
 async function reload(page: Page) {
 	await page.reload();
-	await page.locator(".keys-row").first().waitFor();
+	await expect(jobs(page)).toHaveCount(4);
 }
 
 export const steps: AreaStep[] = [
@@ -186,13 +202,18 @@ export const steps: AreaStep[] = [
 			const { page, width, flow, rows, other } = walk;
 			await rows`select ai_key(${other.id},'add',${JSON.stringify({ id: planted(width), provider: "groq", label: "Private key", base_url: "https://api.groq.com/openai/v1", models: [MODEL], sealed: "invented", hint: "zz99" })}::text::jsonb)`;
 			await flow("settings");
-			await page.locator(".settings-list button").filter({ hasText: "AI providers" }).click();
+			const entry = page.locator(".settings-list button").filter({ hasText: "Who answers?" });
+			await expect(entry).toHaveCount(1);
+			await entry.click();
 			await expect(page).toHaveURL(/\/settings\/ai-keys$/);
 			for (const again of [false, true]) {
 				if (again) await reload(page);
-				await page.getByTestId("aik-empty").waitFor();
-				assert.equal((await order(page)).length, 14);
-				await expect(page.locator(".keys-state").filter({ hasText: /^Connected$/ })).toHaveCount(0);
+				await expect(jobs(page)).toHaveCount(4);
+				for (const job of ["Chat", "Plans and lists", "Voice", "Agents"])
+					await expect(jobs(page).filter({ hasText: job })).toContainText("Tempo");
+				await expect(page.getByText("Other saved keys")).toHaveCount(0);
+				await expect(page.locator(".who")).not.toContainText("zz99");
+				assert.deepEqual((await call(page, { op: "list", u: other.id })).data.keys, []);
 				await expect(page.getByText("Private key")).toHaveCount(0);
 			}
 			const { data } = await flowKeys(page, "providers", { u: other.id, userId: other.id });
@@ -211,102 +232,89 @@ export const steps: AreaStep[] = [
 		needs: ["list from Settings, without the other tester's key"],
 		async run(walk) {
 			const { page } = walk;
-			// By keyboard: the row opens, and the focus shows.
-			await opener(page, "xai").focus();
+			const chat = jobs(page).first();
+			await chat.focus();
 			await page.keyboard.press("Enter");
-			await focused(opener(page, "xai"));
-			await expect(opener(page, "xai")).toHaveAttribute("aria-expanded", "true");
+			await focused(chat);
+			await expect(chat).toHaveAttribute("aria-expanded", "true");
 			await page.keyboard.press("Tab");
-			await focused(row(page, "xai").getByLabel("Your key"));
-			await types(page, row(page, "xai").getByLabel("Your key"), WRONG);
-			await types(page, row(page, "xai").getByLabel("Models"), MODEL);
-			await page.keyboard.press("Enter");
-			await expect(note(page, "xai")).toContainText("didn’t accept this key");
-			await expect(note(page, "xai")).toContainText("Nothing was saved");
-			await seen(note(page, "xai"));
-			await blamed(page, "xai", row(page, "xai").getByLabel("Your key"));
-			await expect(row(page, "xai").getByLabel("Models")).toHaveAttribute("aria-describedby", "keys-models-help");
-			await sound(page);
-			assert.equal((await mine(walk)).length, 0);
+			await focused(select(page, "Provider"));
+			await pick(page, "Provider", "openai");
+			// Saving and testing are separate now. A failed test must never select this key for Chat.
+			for (const [key, words] of [[WRONG, "didn’t accept this key"], [HIDDEN, "didn’t accept this key"], [HALF, "can’t tell if this key works"]]) {
+				await fill(page, "Rejected", key);
+				await keyField(page).press("Enter");
+				await expect(note(page)).toHaveText(saved);
+				await button(page, "Test key").click();
+				await expect(note(page)).toContainText(words);
+				await seen(note(page));
+				await expect(chat).toContainText("Tempo");
+				await sound(page);
+				await remove(page);
+				const [gone] = await mine(walk);
+				assert(gone.deleted_at !== null && gone.secret_ciphertext === null);
+				await walk.rows`delete from ai_keys where user_id=${walk.user.id} and label='Rejected' and deleted_at is not null`;
+				assert.equal((await mine(walk)).length, 0);
+			}
 			await reload(page);
-			await page.getByTestId("aik-empty").waitFor();
+			await expect(chat).toContainText("Tempo");
 		},
 	},
 	{
-		name: "a right key connects and moves the row to the top",
+		name: "a double tap saves one encrypted key and Chat remembers the choice",
 		needs: ["a wrong key says why"],
 		async run(walk) {
 			const { page } = walk;
-			await opener(page, "xai").click();
-			await types(page, row(page, "xai").getByLabel("Your key"), RIGHT);
-			await types(page, row(page, "xai").getByLabel("Models"), MODEL);
-			// A double tap.
-			await row(page, "xai").getByRole("button", { name: "Try it and connect" }).dblclick();
-			await expect(note(page, "xai")).toHaveText("Connected. The key works.");
-			await seen(note(page, "xai"));
-			await expect(row(page, "xai").locator(".keys-state")).toHaveText("Connected");
-			assert.equal((await order(page))[0], "xai");
-			await focused(opener(page, "xai"), "mouse");
-			await sound(page);
-			const saved = await mine(walk);
-			assert.equal(saved.length, 1);
-			assert.equal(saved[0].secret_hint, "aa11");
-			assert(saved[0].secret_ciphertext.startsWith("v1.") && !saved[0].secret_ciphertext.includes(RIGHT));
+			await openProvider(page, "openai");
+			await fill(page, "Work", RIGHT);
+			await button(page, "Save key").dblclick();
+			await expect(note(page)).toHaveText(saved);
+			await seen(note(page));
+			await expect(select(page, "Key")).toContainText("Work · …aa11");
+			const rows = await mine(walk);
+			assert.equal(rows.length, 1);
+			assert.equal(rows[0].secret_hint, "aa11");
+			assert(rows[0].secret_ciphertext.startsWith("v1.") && !rows[0].secret_ciphertext.includes(RIGHT));
+			await button(page, "Save choice").click();
+			await expect(note(page)).toContainText("Chat now uses OpenAI");
 			await reload(page);
-			assert.equal((await order(page))[0], "xai");
-			await expect(row(page, "xai").locator(".keys-state")).toHaveText("Connected");
-			await expect(page.getByTestId("aik-empty")).toHaveCount(0);
+			await expect(jobs(page).first()).toContainText("OpenAI · " + MODEL + " · Work");
+			await openProvider(page, "openai");
+			await expect(select(page, "Key")).toContainText("Work · …aa11");
+			await sound(page);
 		},
 	},
 	{
 		name: "test and replace",
-		needs: ["a right key connects and moves the row to the top"],
+		needs: ["a double tap saves one encrypted key and Chat remembers the choice"],
 		async run(walk) {
 			const { page } = walk;
-			await opener(page, "xai").click();
-			await row(page, "xai").getByRole("button", { name: "Test xAI" }).click();
-			await expect(note(page, "xai")).toHaveText("xAI works.");
+			await button(page, "Test key").click();
+			await expect(note(page)).toHaveText("Your key works with " + MODEL + ".");
 			const [before] = await mine(walk);
-			await row(page, "xai").getByRole("button", { name: "Replace xAI" }).click();
-			await focused(row(page, "xai").getByLabel("New key"));
-			await page.keyboard.type(WRONG);
-			await page.keyboard.press("Enter");
-			await expect(note(page, "xai")).toContainText("The old key stays");
-			await seen(note(page, "xai"));
-			await blamed(page, "xai", row(page, "xai").getByLabel("New key"));
-			assert.deepEqual({ ...(await mine(walk))[0] }, { ...before });
-			for (const [key, words] of [
-				[HIDDEN, "didn’t accept this key"],
-				[HALF, "can’t tell if this key works"],
-			]) {
-				await types(page, row(page, "xai").getByLabel("New key"), key);
-				await page.keyboard.press("Enter");
-				await expect(note(page, "xai")).toContainText(words);
-				await expect(note(page, "xai")).toContainText("The old key stays");
-				await seen(note(page, "xai"));
-				const [still] = await mine(walk);
-				assert(still.version === 1 && still.secret_hint === "aa11");
-				assert.deepEqual({ ...still }, { ...before });
+			// Replace is still an API operation. The editor offers Add another key instead.
+			for (const [key, reason] of [[WRONG, "auth"], [HIDDEN, "auth"], [HALF, "unclear"]]) {
+				const test = await call(page, { op: "test", id: before.id, key });
+				assert.deepEqual(test.data, { ok: false, reason });
+				assert.deepEqual({ ...(await mine(walk))[0] }, { ...before });
 			}
-			await types(page, row(page, "xai").getByLabel("New key"), RIGHT2);
-			await row(page, "xai").getByRole("button", { name: "Try it and replace" }).dblclick();
-			await expect(note(page, "xai")).toHaveText("Replaced. The new key works.");
-			await seen(note(page, "xai"));
-			await expect(row(page, "xai").getByTestId("aik-hint")).toHaveText("bb22");
-			await focused(row(page, "xai").getByRole("button", { name: "Replace xAI" }), "mouse");
-			await sound(page);
+			assert.equal((await call(page, { op: "test", id: before.id, key: RIGHT2 })).data.ok, true);
+			assert.equal((await call(page, { op: "replace", id: before.id, version: 1, key: RIGHT2 })).status, 200);
 			const [after, ...rest] = await mine(walk);
 			assert.equal(rest.length, 0);
 			assert(after.id === before.id && after.secret_hint === "bb22" && after.version === 2 && after.secret_ciphertext !== before.secret_ciphertext);
-			// Another tab that still has the first version.
 			for (const op of ["replace", "remove"]) {
 				const late = await call(page, { op, id: after.id, key: RIGHT, version: 1 });
 				assert.deepEqual([late.status, late.data.code], [409, "stale"]);
 			}
 			assert.deepEqual({ ...(await mine(walk))[0] }, { ...after });
 			await reload(page);
-			await opener(page, "xai").click();
-			await expect(row(page, "xai").getByTestId("aik-hint")).toHaveText("bb22");
+			await expect(jobs(page).first()).toContainText("Key removed or changed");
+			await openProvider(page, "openai");
+			await expect(select(page, "Key")).toContainText("Work · …bb22");
+			await button(page, "Save choice").click();
+			await expect(note(page)).toContainText("Chat now uses OpenAI");
+			await sound(page);
 		},
 	},
 	{
@@ -314,675 +322,181 @@ export const steps: AreaStep[] = [
 		needs: ["test and replace"],
 		async run(walk) {
 			const { page } = walk;
-			await opener(page, "custom").click();
-			const form = row(page, "custom");
-			await types(page, form.getByLabel("Name", { exact: true }), "Elsewhere");
-			await types(page, form.getByLabel("Your key"), RIGHT);
-			await types(page, form.getByLabel("Models"), MODEL);
-			for (const address of ["https://openrouter.ai/api/v1", "https://127.0.0.1/v1", "https://box.internal/v1"]) {
-				await types(page, form.getByLabel("Address"), address);
-				await form.getByRole("button", { name: "Try it and connect" }).click();
-				await expect(note(page, "custom")).toContainText("That address can’t be used");
-				await seen(note(page, "custom"));
-				await expect(form.getByRole("button", { name: "Try it and connect" })).toBeEnabled();
+			await pick(page, "Provider", "custom");
+			await fill(page, "Elsewhere", RIGHT);
+			const address = field(page, "OpenAI-compatible address");
+			for (const url of ["https://openrouter.ai/api/v1", "https://127.0.0.1/v1", "https://box.internal/v1"]) {
+				await address.fill(url);
+				await button(page, "Save key and load models").click();
+				await expect(note(page)).toContainText("That address can’t be used");
+				await seen(note(page));
+				await stillTyped(page, "Elsewhere");
+				await expect(address).toHaveValue(url);
+				await expect(button(page, "Save key and load models")).toBeEnabled();
 			}
 			await sound(page);
 			assert.equal((await mine(walk)).length, 1);
 		},
 	},
-	{
-		name: "a lost answer, then another key and model",
-		needs: ["test and replace"],
-		async run(walk) {
-			const { page, rows, user, flow } = walk;
-			await flow("settings/ai-keys");
-			const kept = (id: string) =>
-				rows`select id, model_list, secret_hint, version from ai_keys where user_id=${user.id} and provider=${id} and deleted_at is null`;
-			// With and without a wrong key in between.
-			for (const [id, name, wrong] of [["kimi", "Kimi", false], ["zai", "Z.ai", true]] as const) {
-				const [key, models] = [row(page, id).getByLabel("Your key"), row(page, id).getByLabel("Models")];
-				await opener(page, id).click();
-				await types(page, key, RIGHT);
-				await types(page, models, "first");
-				await loseNextSave(page);
-				await page.keyboard.press("Enter");
-				await expect(note(page, id)).toContainText("Try again in a moment");
-				const [lost, ...none] = await kept(id);
-				assert(none.length === 0 && lost.version === 1 && lost.secret_hint === "aa11");
-				if (wrong) {
-					await types(page, key, WRONG);
-					await page.keyboard.press("Enter");
-					await expect(note(page, id)).toContainText("What you sent before was saved after all");
-					await expect(row(page, id).locator(".keys-state")).toHaveText("Connected");
-					await blamed(page, id, key);
-					await seen(note(page, id));
-					assert.deepEqual({ ...(await kept(id))[0] }, { ...lost });
-				}
-				await types(page, key, RIGHT2);
-				await types(page, models, "second");
-				await page.keyboard.press("Enter");
-				await expect(note(page, id)).toHaveText("Connected. What you sent before was saved too, and this took its place. The key works.");
-				await seen(note(page, id));
-				await sound(page);
-				const [now, ...more] = await kept(id);
-				assert.equal(more.length, 0);
-				assert(now.id === lost.id && now.version === 2 && now.secret_hint === "bb22");
-				assert.deepEqual(now.model_list, ["second"]);
-				await reload(page);
-				await opener(page, id).click();
-				await expect(row(page, id).getByTestId("aik-hint")).toHaveText("bb22");
-				await expect(row(page, id)).toContainText("Answers for second");
-				await row(page, id).getByRole("button", { name: `Remove ${name}` }).click();
-				await row(page, id).getByRole("button", { name: "Yes, remove it" }).click();
-				// xAI's key is still there, so not a word about Tempo's own AI.
-				await expect(note(page, id)).toHaveText(`Your ${name} key was removed.`);
-				// Made-up rows of this step only: the other steps count the rows.
-				await rows`delete from ai_keys where id=${now.id}`;
-			}
-		},
-	},
-	{
-		name: "two tabs: replaced elsewhere after a lost answer",
-		needs: ["test and replace"],
-		async run(walk) {
-			const { page } = walk;
-			for (const edited of [false, true]) {
-				await lostSave(walk);
-				const tab = await secondTab(walk);
-				await startReplace(tab, RIGHT2);
-				await press(tab, "Try it and replace");
-				await expect(note(tab, "kimi")).toHaveText("Replaced. The new key works.");
-				await tab.close();
-				const theirs = await kimi(walk);
-				assert(theirs.length === 1 && theirs[0].version === 2 && theirs[0].secret_hint === "bb22");
-				if (edited) await types(page, row(page, "kimi").getByLabel("Models"), "second");
-				// Again and again: it never writes.
-				for (let i = 0; i < 2; i++) {
-					await press(page, "Try it and connect");
-					if (edited)
-						await expect(note(page, "kimi")).toHaveText(
-							"The key you sent before was changed somewhere else. Nothing was saved now. Replace on that key changes only the key; its models stay: first. To use what you typed, press “Save it as a new key”.",
-						);
-					else await expect(note(page, "kimi")).toHaveText(/changed somewhere else\. Nothing was saved now\. To use what you typed, press Replace/);
-					await expect(row(page, "kimi").getByTestId("aik-hint")).toHaveText("bb22");
-					await stillTyped(page, edited ? "second" : "first");
-					assert.deepEqual(await kimi(walk), theirs);
-				}
-				await seen(note(page, "kimi"));
-				await sound(page);
-				// Only a press on Replace, with the row in view, does. The open form stays filled.
-				await startReplace(page, RIGHT);
-				await expect(row(page, "kimi")).toContainText("Only the key changes. Models: first");
-				await press(page, "Try it and replace");
-				await expect(note(page, "kimi")).toHaveText("Replaced. The new key works.");
-				await expect(row(page, "kimi").getByRole("button", { name: "Try it and connect" })).toHaveCount(1);
-				await stillTyped(page, edited ? "second" : "first");
-				const now = await kimi(walk);
-				assert(now.length === 1 && now[0].version === 3 && now[0].secret_hint === "aa11");
-				assert.deepEqual(now[0].model_list, ["first"]);
-				if (edited) {
-					await press(page, "Save it as a new key");
-					await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
-					const both = await kimi(walk);
-					assert.equal(both.length, 2);
-					assert.deepEqual(both.find((r: { version: number }) => r.version === 1)?.model_list, ["second"]);
-				}
-				await cleanKimi(walk);
-			}
-		},
-	},
-	{
-		name: "two tabs: removed elsewhere after a lost answer",
-		needs: ["test and replace"],
-		async run(walk) {
-			const { page } = walk;
-			for (const edited of [false, true]) {
-				await lostSave(walk);
-				const tab = await secondTab(walk);
-				await removeKimi(tab);
-				await expect(note(tab, "kimi")).toHaveText("Your Kimi key was removed.");
-				await tab.close();
-				const gone = await kimi(walk);
-				assert(gone.length === 1 && gone[0].deleted_at !== null && gone[0].secret_ciphertext === null);
-				if (edited) await types(page, row(page, "kimi").getByLabel("Models"), "second");
-				for (let i = 0; i < 2; i++) {
-					await press(page, "Try it and connect");
-					await expect(note(page, "kimi")).toContainText("removed somewhere else. Nothing was saved now.");
-					await expect(row(page, "kimi").locator(".keys-state")).toHaveText("Not on yet");
-					await stillTyped(page, edited ? "second" : "first");
-					assert.deepEqual(await kimi(walk), gone);
-				}
-				await seen(note(page, "kimi"));
-				await sound(page);
-				await press(page, "Save it as a new key");
-				await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
-				const [old, fresh, ...more] = await kimi(walk);
-				assert(more.length === 0 && old.deleted_at !== null && fresh.id !== old.id && fresh.version === 1);
-				assert.deepEqual(fresh.model_list, [edited ? "second" : "first"]);
-				await cleanKimi(walk);
-			}
-		},
-	},
-	{
-		name: "a lost answer, nobody else, the same form again",
-		needs: ["test and replace"],
-		async run(walk) {
-			const { page } = walk;
-			const lost = await lostSave(walk);
-			await press(page, "Try it and connect");
-			await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
-			await expect(row(page, "kimi").locator(".keys-state")).toHaveText("Connected");
-			assert.deepEqual((await kimi(walk)).map((r: object) => ({ ...r })), [{ ...lost }]);
-			await cleanKimi(walk);
-		},
-	},
-	{
-		name: "two tabs at the same moment, and an old tab that removes",
-		needs: ["test and replace"],
-		async run(walk) {
-			const { page } = walk;
-			for (const edited of [false, true]) {
-				await lostSave(walk);
-				const tab = await secondTab(walk);
-				await startReplace(tab, RIGHT2);
-				if (edited) await types(page, row(page, "kimi").getByLabel("Models"), "second");
-				await Promise.all([press(page, "Try it and connect"), press(tab, "Try it and replace")]);
-				await expect(note(page, "kimi")).toHaveText(/^Connected\.|changed somewhere else/);
-				await expect(note(tab, "kimi")).toHaveText(/^Replaced\.|This key changed since you opened it/);
-				const [now, ...more] = await kimi(walk);
-				assert(more.length === 0 && now.version === 2);
-				const [a, b] = [await note(page, "kimi").innerText(), await note(tab, "kimi").innerText()];
-				// The form wins only over its own row, and then the other tab is told. Otherwise the other tab's key is there.
-				const formWon = a.includes("this took its place");
-				assert(edited || !formWon);
-				assert.equal(b.startsWith("Replaced."), !formWon);
-				if (edited) assert.equal(a.startsWith("Connected."), formWon);
-				assert.equal(now.secret_hint, formWon ? "aa11" : "bb22");
-				assert.deepEqual(now.model_list, [formWon ? "second" : "first"]);
-				await tab.close();
-				await cleanKimi(walk);
-			}
-			// The second tab has version 1 on its screen, with the question open. The first tab replaces the key.
-			await lostSave(walk);
-			const tab = await secondTab(walk);
-			await row(tab, "kimi").getByRole("button", { name: "Remove Kimi" }).click();
-			await types(page, row(page, "kimi").getByLabel("Your key"), RIGHT2);
-			await press(page, "Try it and connect");
-			await expect(note(page, "kimi")).toContainText("this took its place");
-			const kept = await kimi(walk);
-			assert(kept.length === 1 && kept[0].version === 2 && kept[0].secret_hint === "bb22");
-			await press(tab, "Yes, remove it");
-			await expect(note(tab, "kimi")).toContainText("This key changed since you opened it");
-			await expect(row(tab, "kimi").getByTestId("aik-hint")).toHaveText("bb22");
-			await sound(tab);
-			assert.deepEqual(await kimi(walk), kept);
-			await tab.close();
-			await cleanKimi(walk);
-		},
-	},
-	{
-		name: "review: replace after a conflict keeps the typed models",
-		needs: ["two tabs: replaced elsewhere after a lost answer"],
-		async run(walk) {
-			const { page, rows, user, flow } = walk;
-			const live = () =>
-				rows`select id, version, model_list, secret_hint from ai_keys where user_id=${user.id} and provider='zai' and deleted_at is null order by created_at`;
-			await flow("settings/ai-keys");
-			await opener(page, "zai").click();
-			await types(page, row(page, "zai").getByLabel("Your key"), RIGHT);
-			await types(page, row(page, "zai").getByLabel("Models"), "first");
-			await loseNextSave(page);
-			await page.keyboard.press("Enter");
-			await expect(note(page, "zai")).toContainText("Try again in a moment");
-			const [lost, ...none] = await live();
-			assert(none.length === 0 && lost.version === 1);
-			const tab = await page.context().newPage();
-			await tab.goto(`${walk.beta}/settings/ai-keys`);
-			await opener(tab, "zai").click();
-			await row(tab, "zai").getByRole("button", { name: "Replace Z.ai" }).click();
-			await types(tab, row(tab, "zai").getByLabel("New key"), RIGHT2);
-			await row(tab, "zai").getByRole("button", { name: "Try it and replace" }).click();
-			await expect(note(tab, "zai")).toHaveText("Replaced. The new key works.");
-			await tab.close();
-			const theirs = await live();
-			assert(theirs.length === 1 && theirs[0].version === 2 && theirs[0].secret_hint === "bb22");
-			await row(page, "zai").getByRole("button", { name: "Try it and connect" }).click();
-			await types(page, row(page, "zai").getByLabel("Models"), "second");
-			await row(page, "zai").getByRole("button", { name: "Try it and connect" }).click();
-			await expect(note(page, "zai")).toContainText("Replace on that key changes only the key; its models stay: first");
-			await expect(note(page, "zai")).toContainText("Save it as a new key");
-			await expect(row(page, "zai").getByLabel("Models")).toHaveValue("second");
-			assert.deepEqual(await live(), theirs);
-			await row(page, "zai").getByRole("button", { name: "Replace Z.ai" }).click();
-			await expect(row(page, "zai")).toContainText("Only the key changes. Models: first");
-			await types(page, row(page, "zai").getByLabel("New key"), RIGHT);
-			await row(page, "zai").getByRole("button", { name: "Try it and replace" }).click();
-			await expect(note(page, "zai")).toHaveText("Replaced. The new key works.");
-			const [after, ...more] = await live();
-			assert(more.length === 0 && after.version === 3);
-			assert.deepEqual(after.model_list, ["first"]);
-			await expect(row(page, "zai").getByLabel("Models")).toHaveValue("second");
-			await expect(row(page, "zai").getByRole("button", { name: "Try it and connect" })).toHaveCount(1);
-			await row(page, "zai").getByRole("button", { name: "Save it as a new key" }).click();
-			await expect(note(page, "zai")).toHaveText("Connected. The key works.");
-			const saved = await live();
-			assert.equal(saved.length, 2);
-			assert.deepEqual(saved.find((r: { model_list: string[] }) => r.model_list.includes("second"))?.model_list, ["second"]);
-			await sound(page);
-			await rows`delete from ai_keys where user_id=${user.id} and provider='zai'`;
-		},
-	},
-	{
-		name: "a saved key whose list could not be read",
-		needs: ["test and replace"],
-		async run(walk) {
-			const { page, rows, user, flow } = walk;
-			const live = () =>
-				rows`select id, version from ai_keys where user_id=${user.id} and provider='kimi' and deleted_at is null`;
-			try {
-				await flow("settings/ai-keys");
-				await opener(page, "kimi").click();
-				await types(page, row(page, "kimi").getByLabel("Your key"), RIGHT);
-				await types(page, row(page, "kimi").getByLabel("Models"), "first");
-				await page.evaluate(() => {
-					const real = window.fetch;
-					window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-						const body = String(init?.body ?? "");
-						if (body.includes('"op":"list"')) {
-							window.fetch = real;
-							throw new TypeError("Failed to fetch");
-						}
-						return real(input, init);
-					}) as typeof fetch;
-				});
-				await page.keyboard.press("Enter");
-				await expect(note(page, "kimi")).toHaveText("Connected. The list could not be read. Read it again");
-				await expect(row(page, "kimi").getByRole("button", { name: "Read it again" })).toBeVisible();
-				assert.equal((await live()).length, 1);
-				await row(page, "kimi").getByRole("button", { name: "Try it and connect" }).click();
-				await expect(note(page, "kimi")).toHaveText(/Connected/);
-				assert.equal((await live()).length, 1);
-				const again = row(page, "kimi").getByRole("button", { name: "Read it again" });
-				if (await again.isVisible()) await again.click();
-				await expect(row(page, "kimi").locator(".keys-state")).toHaveText("Connected");
-				assert.equal((await live()).length, 1);
-				await sound(page);
-			} finally {
-				await rows`delete from ai_keys where user_id=${user.id} and provider='kimi'`;
-			}
-		},
-	},
-	{
-		name: "another provider after a saved key whose list could not be read",
-		needs: ["a saved key whose list could not be read"],
-		async run(walk) {
-			const { page, rows, user, flow } = walk;
-			const live = () =>
-				rows`select id, provider, model_list, version from ai_keys where user_id=${user.id} and provider in ('kimi','zai') and deleted_at is null order by created_at`;
-			const dropList = () =>
-				page.evaluate(() => {
-					const real = window.fetch;
-					window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-						const body = String(init?.body ?? "");
-						if (body.includes('"op":"list"')) {
-							window.fetch = real;
-							throw new TypeError("Failed to fetch");
-						}
-						return real(input, init);
-					}) as typeof fetch;
-				});
-			const twoRows = async (kimiId: string) => {
-				const now = await live();
-				assert.equal(now.length, 2);
-				const kimi = now.find((r: { provider: string }) => r.provider === "kimi");
-				const zai = now.find((r: { provider: string }) => r.provider === "zai");
-				assert(kimi && zai && kimi.id === kimiId && zai.id !== kimiId);
-				assert.deepEqual(kimi.model_list, ["first"]);
-				assert.deepEqual(zai.model_list, ["second"]);
-				assert(kimi.version === 1 && zai.version === 1);
-				await reload(page);
-				await expect(row(page, "kimi").locator(".keys-state")).toHaveText("Connected");
-				await expect(row(page, "zai").locator(".keys-state")).toHaveText("Connected");
-				await opener(page, "kimi").click();
-				await expect(row(page, "kimi")).toContainText("Answers for first");
-				await opener(page, "zai").click();
-				await expect(row(page, "zai")).toContainText("Answers for second");
-				// Both rows, each with its own id, version and models, are what they were before the reload.
-				assert.deepEqual((await live()).map((r: object) => ({ ...r })), now.map((r: object) => ({ ...r })));
-			};
-			try {
-				for (const read of [true, false]) {
-					await rows`delete from ai_keys where user_id=${user.id} and provider in ('kimi','zai')`;
-					await flow("settings/ai-keys");
-					await opener(page, "kimi").waitFor();
-					await opener(page, "kimi").click();
-					await types(page, row(page, "kimi").getByLabel("Your key"), RIGHT);
-					await types(page, row(page, "kimi").getByLabel("Models"), "first");
-					await dropList();
-					await page.keyboard.press("Enter");
-					await expect(note(page, "kimi")).toHaveText("Connected. The list could not be read. Read it again");
-					await expect(row(page, "kimi").getByRole("button", { name: "Read it again" })).toBeVisible();
-					const [saved, ...none] = await live();
-					assert(none.length === 0 && saved.provider === "kimi" && saved.version === 1);
-					const kimiId = saved.id as string;
-					if (read) {
-						await row(page, "kimi").getByRole("button", { name: "Read it again" }).click();
-						await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
-						const [same, ...still] = await live();
-						assert(still.length === 0 && same.id === kimiId && same.version === 1);
-					}
-					await opener(page, "zai").click();
-					await types(page, row(page, "zai").getByLabel("Your key"), RIGHT2);
-					await types(page, row(page, "zai").getByLabel("Models"), "second");
-					await page.keyboard.press("Enter");
-					await expect(note(page, "zai")).toHaveText(/Connected/);
-					await twoRows(kimiId);
-					await sound(page);
-				}
-			} finally {
-				await rows`delete from ai_keys where user_id=${user.id} and provider in ('kimi','zai')`;
-			}
-		},
-	},
-	{
-		name: "a second form opened while the list is still being read",
-		needs: ["another provider after a saved key whose list could not be read"],
-		async run(walk) {
-			const { page, rows, user, flow } = walk;
-			const clean = () => rows`delete from ai_keys where user_id=${user.id} and provider in ('kimi','zai')`;
-			const live = async () =>
-				(
-					await rows`select id, provider, model_list, secret_ciphertext, secret_hint, version from ai_keys
-						where user_id=${user.id} and provider in ('kimi','zai') and deleted_at is null order by created_at`
-				).map((r: object) => ({ ...r }));
-			try {
-				// Another provider, and the same one closed and opened again. The reading fails, or comes late.
-				for (const [second, works] of [["zai", false], ["kimi", false], ["zai", true], ["kimi", true]] as const) {
-					await clean();
-					await flow("settings/ai-keys");
-					await opener(page, "kimi").click();
-					await types(page, row(page, "kimi").getByLabel("Your key"), RIGHT);
-					await types(page, row(page, "kimi").getByLabel("Models"), "first");
-					await holdNextList(page);
-					await page.keyboard.press("Enter");
-					await listIsHeld(page);
-					const [first, ...none] = await live();
-					assert(none.length === 0 && first.version === 1 && first.secret_hint === "aa11");
-					await opener(page, second).click();
-					if (second === "kimi") await opener(page, second).click();
-					const [key, models] = [row(page, second).getByLabel("Your key"), row(page, second).getByLabel("Models")];
-					await expect(key).toHaveValue("");
-					await types(page, key, RIGHT2);
-					await types(page, models, "second");
-					await letListGo(page, works);
-					// The first request is over when the button has its own words again.
-					await expect(row(page, second).getByRole("button", { name: "Try it and connect" })).toBeVisible();
-					const [said, marks, there] = [await note(page, second).innerText(), await page.locator(".keys [aria-invalid]").count(), await models.evaluate((el) => el === document.activeElement)];
-					await models.press("Enter");
-					await expect(note(page, second)).toHaveText(/^Connected\./);
-					const both = await live();
-					assert.equal(both.length, 2);
-					assert.deepEqual(both[0], first);
-					await expect(note(page, second)).toHaveText("Connected. The key works.");
-					const { id, provider, model_list, secret_hint, version } = both[1];
-					assert.notEqual(id, first.id);
-					assert.deepEqual({ provider, model_list, secret_hint, version }, { provider: second, model_list: ["second"], secret_hint: "bb22", version: 1 });
-					// The late answer said nothing in the second form, marked nothing, and left the person in their field.
-					assert.deepEqual([said, marks, there], ["", 0, true]);
-					await sound(page);
-					await reload(page);
-					for (const [id, words] of [["kimi", "first"], [second, "second"]] as const) {
-						if ((await opener(page, id).getAttribute("aria-expanded")) === "false") await opener(page, id).click();
-						await expect(row(page, id)).toContainText(`Answers for ${words}`);
-					}
-					assert.deepEqual(await live(), both);
-				}
-			} finally {
-				await clean();
-			}
-		},
-	},
-	{
-		name: "save it as a new key, and again after a lost answer",
-		needs: ["two tabs: replaced elsewhere after a lost answer"],
-		async run(walk) {
-			const { page } = walk;
-			try {
-				for (const lose of ["the save", "the list"]) {
-					const first = await lostSave(walk);
-					const tab = await secondTab(walk);
-					await startReplace(tab, RIGHT2);
-					await press(tab, "Try it and replace");
-					await expect(note(tab, "kimi")).toHaveText("Replaced. The new key works.");
-					await tab.close();
-					await types(page, row(page, "kimi").getByLabel("Models"), "second");
-					await press(page, "Try it and connect");
-					await expect(note(page, "kimi")).toContainText("Save it as a new key");
-					await startReplace(page, RIGHT);
-					await press(page, "Try it and replace");
-					await expect(note(page, "kimi")).toHaveText("Replaced. The new key works.");
-					await stillTyped(page, "second");
-					if (lose === "the save") await loseNextSave(page);
-					else {
-						await holdNextList(page);
-						void listIsHeld(page).then(() => letListGo(page, false), () => {});
-					}
-					await press(page, "Save it as a new key");
-					await expect(note(page, "kimi")).toContainText(lose === "the save" ? "Try again in a moment" : "The list could not be read");
-					const once = await kimi(walk);
-					assert.equal(once.length, 2);
-					await stillTyped(page, "second");
-					// The very same button, with nothing changed.
-					await press(page, "Save it as a new key");
-					await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
-					assert.deepEqual(await kimi(walk), once);
-					await reload(page);
-					await opener(page, "kimi").click();
-					await expect(row(page, "kimi").locator(".keys-saved")).toHaveCount(2);
-					const after = await kimi(walk);
-					assert.deepEqual(after, once);
-					const [old, added] = after;
-					assert(old.id === first.id && old.version === 3 && added.id !== first.id && added.version === 1);
-					assert.deepEqual([old.model_list, added.model_list], [["first"], ["second"]]);
-					await sound(page);
-					await cleanKimi(walk);
-				}
-			} finally {
-				await cleanKimi(walk);
-			}
-		},
-	},
-	{
-		name: "a form that was changed after it was sent stays open",
-		needs: ["a saved key whose list could not be read"],
-		async run(walk) {
-			const { page, flow } = walk;
-			const [key, models] = [row(page, "kimi").getByLabel("Your key"), row(page, "kimi").getByLabel("Models")];
-			const another = row(page, "kimi").getByRole("button", { name: "Add another key" });
-			const unread = "Connected. The list could not be read. Read it again";
-			const newer = "Your key that ends in aa11, for first, is saved. This form was edited after you last sent it.";
-			const live = async () => (await kimi(walk)).map((r: object) => ({ ...r }));
-			const fill = async (secret: string, words: string) => {
-				await types(page, key, secret);
-				await types(page, models, words);
-			};
-			/** Every word is still there. The key is compared here and never printed. */
-			const holds = async (secret: string, words: string) => {
-				assert.equal(await models.count(), 1, "the form is gone");
-				assert.equal(await models.inputValue(), words);
-				assert((await key.inputValue()) === secret, "the key that was typed is gone");
-			};
-			/** One row, also after a reload, and the page shows it. */
-			const only = async (words: string, hint: string, version: number) => {
-				const now = await live();
-				assert.equal(now.length, 1);
-				assert.deepEqual([now[0].model_list, now[0].secret_hint, now[0].version, now[0].deleted_at], [[words], hint, version, null]);
-				await reload(page);
-				await opener(page, "kimi").click();
-				await expect(row(page, "kimi").locator(".keys-saved")).toHaveCount(1);
-				await expect(row(page, "kimi")).toContainText(`Answers for ${words}`);
-				await expect(row(page, "kimi").getByTestId("aik-hint")).toHaveText(hint);
-				assert.deepEqual(await live(), now);
-			};
-			const start = async () => {
-				await cleanKimi(walk);
-				await flow("settings/ai-keys");
-				await opener(page, "kimi").click();
-			};
-			const variants: Record<string, () => Promise<void>> = {
-				async "changed, then only read again"() {
-					await fill(RIGHT, "first");
-					await holdNextList(page);
-					await models.press("Enter");
-					await listIsHeld(page);
-					await letListGo(page, false);
-					await expect(note(page, "kimi")).toHaveText(unread);
-					await fill(RIGHT2, "second");
-					const before = await live();
-					await press(page, "Read it again");
-					await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
-					await expect(row(page, "kimi").locator(".keys-saved")).toHaveCount(1);
-					await holds(RIGHT2, "second");
-					await expect(row(page, "kimi")).toContainText(newer);
-					assert.deepEqual(await live(), before);
-					assert(before.length === 1 && before[0].version === 1 && before[0].secret_hint === "aa11");
-					await sound(page);
-					// The next save changes that same row.
-					await models.press("Enter");
-					await expect(note(page, "kimi")).toContainText("this took its place");
-					await expect(another).toBeVisible();
-					await expect(row(page, "kimi")).not.toContainText("edited after you last sent it");
-					assert.equal((await live())[0].id, before[0].id);
-					await only("second", "bb22", 2);
-				},
-				async "changed, and typed back to the same"() {
-					await fill(RIGHT, "first");
-					await holdNextList(page);
-					await models.press("Enter");
-					await listIsHeld(page);
-					await letListGo(page, false);
-					await expect(note(page, "kimi")).toHaveText(unread);
-					await fill(RIGHT2, "second");
-					await fill(RIGHT, "first");
-					const before = await live();
-					await press(page, "Read it again");
-					await expect(row(page, "kimi").locator(".keys-saved")).toHaveCount(1);
-					await holds(RIGHT, "first");
-					// True for these words too: it says what is saved and what was not sent, not that they differ.
-					await expect(row(page, "kimi")).toContainText(newer);
-					await expect(row(page, "kimi")).not.toContainText("not saved");
-					await sound(page);
-					// The same again writes nothing, and the page does not say that something took a place.
-					await models.press("Enter");
-					await expect(another).toBeVisible();
-					await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
-					await expect(models).toHaveCount(0);
-					assert.deepEqual(await live(), before);
-					await only("first", "aa11", 1);
-				},
-				async "changed while the list is still being read"() {
-					await fill(RIGHT, "first");
-					await holdNextList(page);
-					await models.press("Enter");
-					await listIsHeld(page);
-					await fill(RIGHT2, "second");
-					await letListGo(page, true);
-					await expect(row(page, "kimi").locator(".keys-saved")).toHaveCount(1);
-					await expect(row(page, "kimi").getByRole("button", { name: "Try it and connect" })).toBeVisible();
-					await holds(RIGHT2, "second");
-					await expect(row(page, "kimi")).toContainText(newer);
-					await focused(models);
-					await sound(page);
-					await models.press("Enter");
-					await expect(note(page, "kimi")).toContainText("this took its place");
-					await expect(another).toBeVisible();
-					await only("second", "bb22", 2);
-				},
-				async "an old list is not a reading"() {
-					await fill(RIGHT, "first");
-					await loseNextSave(page);
-					await models.press("Enter");
-					await expect(note(page, "kimi")).toContainText("Try again in a moment");
-					await types(page, key, WRONG);
-					await key.press("Enter");
-					await expect(note(page, "kimi")).toContainText("What you sent before was saved after all");
-					await fill(RIGHT2, "second");
-					await holdNextList(page);
-					await models.press("Enter");
-					await listIsHeld(page);
-					await letListGo(page, false);
-					await expect(note(page, "kimi")).toHaveText(unread);
-					await holds(RIGHT2, "second");
-					// Nothing was changed since, so a real reading ends the form.
-					await press(page, "Read it again");
-					await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
-					await expect(another).toBeVisible();
-					await expect(models).toHaveCount(0);
-					await only("second", "bb22", 2);
-				},
-				async "unchanged, sent again"() {
-					await fill(RIGHT, "first");
-					await holdNextList(page);
-					await models.press("Enter");
-					await listIsHeld(page);
-					await letListGo(page, false);
-					await expect(note(page, "kimi")).toHaveText(unread);
-					await holds(RIGHT, "first");
-					await press(page, "Try it and connect");
-					await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
-					await expect(another).toBeVisible();
-					await expect(models).toHaveCount(0);
-					await only("first", "aa11", 1);
-				},
-			};
-			try {
-				for (const run of Object.values(variants)) {
-					await start();
-					await run();
-				}
-			} finally {
-				await cleanKimi(walk);
-			}
-		},
-	},
-	{
-		name: "a late Replace leaves the Replace form that was opened after it",
-		needs: ["a saved key whose list could not be read"],
-		async run(walk) {
-			const { page, flow } = walk;
-			try {
-				await cleanKimi(walk);
-				await flow("settings/ai-keys");
-				await opener(page, "kimi").click();
-				await types(page, row(page, "kimi").getByLabel("Your key"), RIGHT);
-				await types(page, row(page, "kimi").getByLabel("Models"), "first");
-				await page.keyboard.press("Enter");
-				await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
-				await startReplace(page, RIGHT2);
-				await holdNextList(page);
-				await page.keyboard.press("Enter");
-				await listIsHeld(page);
-				await press(page, "Keep the old key");
-				await startReplace(page, RIGHT);
-				await letListGo(page, true);
-				await expect(note(page, "kimi")).toHaveText("Replaced. The new key works.");
-				await expect(row(page, "kimi").getByTestId("aik-hint")).toHaveText("bb22");
-				const field = row(page, "kimi").getByLabel("New key");
-				assert.equal(await field.count(), 1, "the second form is gone");
-				assert((await field.inputValue()) === RIGHT, "what was typed is gone");
-				// Its own finish closes it.
-				await field.press("Enter");
-				await expect(field).toHaveCount(0);
-				await reload(page);
-				await opener(page, "kimi").click();
-				await expect(row(page, "kimi").getByTestId("aik-hint")).toHaveText("aa11");
-				const [now, ...more] = await kimi(walk);
-				assert(more.length === 0 && now.version === 3 && now.secret_hint === "aa11");
-			} finally {
-				await cleanKimi(walk);
-			}
-		},
-	},
+	scenario("a lost answer, then another key and name", async (walk) => {
+		const { page } = walk;
+		const first = await lostSave(walk);
+		await fill(page, "Edited", RIGHT2);
+		await button(page, "Save key").click();
+		await expect(note(page)).toHaveText(saved);
+		await expect(select(page, "Key")).toContainText("Edited · …bb22");
+		const [now, ...none] = await trial(walk);
+		assert(!none.length && now.id === first.id && now.version === 2 && now.secret_hint === "bb22");
+	}),
+	...(["replace", "remove"] as const).map(op => scenario("two tabs: " + op + " elsewhere after a lost answer", async (walk) => {
+		const { page } = walk;
+		const first = await lostSave(walk);
+		const tab = await secondTab(walk);
+		try {
+			if (op === "remove") await remove(tab);
+			else assert.equal((await call(tab, { op, id: first.id, version: 1, key: RIGHT2 })).status, 200);
+			const [changed] = await trial(walk);
+			assert(changed.version === 2 && (op === "remove" ? changed.secret_ciphertext === null : changed.secret_hint === "bb22"));
+			await button(page, "Save key").click();
+			await expect(note(page)).toContainText("changed");
+			await stillTyped(page, "First");
+			assert.deepEqual({ ...(await trial(walk))[0] }, { ...changed });
+		} finally { await tab.close(); }
+	})),
+	scenario("a lost answer, nobody else, the same form again", async (walk) => {
+		const first = await lostSave(walk);
+		await button(walk.page, "Save key").click();
+		await expect(note(walk.page)).toHaveText(saved);
+		assert.deepEqual((await trial(walk)).map(row => ({ ...row })), [{ ...first }]);
+	}),
+	scenario("two tabs at the same moment, and an old tab that removes", async (walk) => {
+		const first = await lostSave(walk);
+		const tab = await secondTab(walk);
+		try {
+			await fill(walk.page, "Edited", RIGHT2);
+			await button(walk.page, "Save key").click();
+			await expect(note(walk.page)).toHaveText(saved);
+			await button(tab, "Remove key").click();
+			await button(tab, "Yes, remove it").click();
+			await expect(note(tab)).toContainText("changed");
+			const [now] = await trial(walk);
+			assert(now.id === first.id && now.version === 2 && now.secret_hint === "bb22" && !now.deleted_at);
+		} finally { await tab.close(); }
+	}),
+	scenario("a changed form after a conflict keeps the typed name and key", async (walk) => {
+		const { page } = walk;
+		const first = await lostSave(walk);
+		assert.equal((await call(page, { op: "replace", id: first.id, version: 1, key: RIGHT2 })).status, 200);
+		await fill(page, "Edited", RIGHT);
+		await button(page, "Save key").click();
+		await expect(note(page)).toContainText("changed");
+		await stillTyped(page, "Edited");
+		const [now] = await trial(walk);
+		assert(now.version === 2 && now.secret_hint === "bb22");
+	}),
+	scenario("a saved key whose list could not be read", async (walk) => {
+		const { page } = walk;
+		await start(walk);
+		await fill(page, "First", RIGHT);
+		await holdNextList(page);
+		await button(page, "Save key").click();
+		await listIsHeld(page);
+		await letListGo(page, false);
+		await expect(note(page)).toContainText(uncertain);
+		await stillTyped(page, "First");
+		await button(page, "Save key").click();
+		await expect(note(page)).toHaveText(saved);
+		const [only, ...none] = await trial(walk);
+		assert(!none.length && only.version === 1 && only.secret_hint === "aa11");
+	}),
+	scenario("another provider after a saved key whose list could not be read", async (walk) => {
+		const { page } = walk;
+		await start(walk);
+		await fill(page, "First", RIGHT);
+		await holdNextList(page);
+		await button(page, "Save key").click();
+		await listIsHeld(page);
+		await letListGo(page, false);
+		await expect(note(page)).toContainText(uncertain);
+		await pick(page, "Provider", "openai");
+		await expect(select(page, "Key")).toContainText("Work · …bb22");
+		await pick(page, "Provider", "deepseek");
+		await stillTyped(page, "First");
+		await button(page, "Save key").click();
+		await expect(note(page)).toHaveText(saved);
+		assert.equal((await trial(walk)).length, 1);
+	}),
+	scenario("the second form waits while the list is still being read", async (walk) => {
+		const { page } = walk;
+		await start(walk);
+		await fill(page, "First", RIGHT);
+		await holdNextList(page);
+		await button(page, "Save key").click();
+		await listIsHeld(page);
+		try {
+			await expect(select(page, "Provider")).toBeDisabled();
+			await expect(jobs(page).nth(1)).toBeDisabled();
+			await expect(button(page, "Save key")).toBeDisabled();
+		} finally { await letListGo(page, true); }
+		await expect(note(page)).toHaveText(saved);
+		await pick(page, "Key", "new");
+		await fill(page, "Second", RIGHT2);
+		await button(page, "Save key").click();
+		await expect(select(page, "Key")).toContainText("Second · …bb22");
+		assert.deepEqual((await trial(walk)).map(row => row.secret_hint), ["aa11", "bb22"]);
+	}),
+	scenario("save it as a new key, and again after a lost answer", async (walk) => {
+		const { page } = walk;
+		const first = await lostSave(walk);
+		await reload(page);
+		await openProvider(page, "deepseek");
+		await pick(page, "Key", "new");
+		await fill(page, "Second", RIGHT2);
+		await loseNextSave(page);
+		await button(page, "Save key").click();
+		await expect(note(page)).toContainText(uncertain);
+		await stillTyped(page, "Second", RIGHT2);
+		await button(page, "Save key").click();
+		await expect(note(page)).toHaveText(saved);
+		const [old, other, ...none] = await trial(walk);
+		assert.deepEqual({ ...old }, { ...first });
+		assert(!none.length && other.version === 1 && other.secret_hint === "bb22");
+	}),
+	scenario("an in-flight save locks the fields and leaves a later draft alone", async (walk) => {
+		const { page } = walk;
+		await start(walk);
+		await fill(page, "First", RIGHT);
+		await holdNextList(page);
+		await button(page, "Save key").click();
+		await listIsHeld(page);
+		try {
+			await expect(keyField(page)).toBeDisabled();
+			await expect(field(page, "Name")).toBeDisabled();
+			await stillTyped(page, "First");
+		} finally { await letListGo(page, true); }
+		await expect(note(page)).toHaveText(saved);
+		await pick(page, "Key", "new");
+		await fill(page, "Later", RIGHT2);
+		await jobs(page).nth(1).click();
+		await openProvider(page, "deepseek");
+		await pick(page, "Key", "new");
+		await stillTyped(page, "Later", RIGHT2);
+		assert.equal((await trial(walk)).length, 1);
+	}),
+	scenario("a late Replace leaves the new form in the second tab alone", async (walk) => {
+		const first = await lostSave(walk);
+		const tab = await secondTab(walk);
+		try {
+			await pick(tab, "Key", "new");
+			await fill(tab, "Later", RIGHT2);
+			assert.equal((await call(walk.page, { op: "replace", id: first.id, version: 1, key: RIGHT2 })).status, 200);
+			await stillTyped(tab, "Later", RIGHT2);
+			await button(tab, "Save key").click();
+			await expect(note(tab)).toHaveText(saved);
+			const [old, added, ...none] = await trial(walk);
+			assert(!none.length && old.version === 2 && added.version === 1 && added.label === "Later");
+		} finally { await tab.close(); }
+	}),
 	{
 		name: "whose key answered",
 		needs: ["test and replace"],
@@ -1007,7 +521,7 @@ export const steps: AreaStep[] = [
 				await rows`delete from messages where conversation_id=${id}`;
 				await rows`delete from conversations where id=${id}`;
 			}
-			await page.locator(".keys").waitFor();
+			await page.locator(".who").waitFor();
 		},
 	},
 	{
@@ -1016,31 +530,53 @@ export const steps: AreaStep[] = [
 		async run(walk) {
 			const { page, width, rows, flow } = walk;
 			await flow("settings/ai-keys");
-			await opener(page, "xai").click();
-			await row(page, "xai").getByRole("button", { name: "Remove xAI" }).focus();
+			await openProvider(page, "openai");
+			await button(page, "Remove key").focus();
 			await page.keyboard.press("Enter");
-			await focused(row(page, "xai").getByRole("button", { name: "Keep it" }));
+			await focused(button(page, "Keep it"));
 			await sound(page);
 			await page.keyboard.press("Enter");
-			await focused(row(page, "xai").getByRole("button", { name: "Remove xAI" }));
+			await focused(button(page, "Remove key"));
 			assert.equal((await mine(walk))[0].deleted_at, null);
 			await page.keyboard.press("Enter");
 			await page.keyboard.press("Tab");
-			await focused(row(page, "xai").getByRole("button", { name: "Yes, remove it" }));
+			await focused(button(page, "Yes, remove it"));
 			await page.keyboard.press("Enter");
-			await expect(note(page, "xai")).toHaveText("Your xAI key was removed. Tempo’s own AI answers again.");
-			await page.getByTestId("aik-empty").waitFor();
-			await focused(opener(page, "xai"));
+			await expect(note(page)).toContainText("Key removed");
+			await expect(select(page, "Key")).toHaveCount(0);
 			await sound(page);
 			const [gone, ...rest] = await mine(walk);
 			assert.equal(rest.length, 0);
 			assert(gone.deleted_at !== null && gone.secret_ciphertext === null);
 			await reload(page);
-			await page.getByTestId("aik-empty").waitFor();
-			assert.notEqual((await order(page))[0], "xai");
+			await expect(jobs(page).first()).toContainText("Key removed or changed");
+			await openProvider(page, "openai");
+			await expect(keyField(page)).toBeVisible();
+			await expect(select(page, "Key")).toHaveCount(0);
 			// The other tester's key is still there.
 			const [theirs] = await rows`select deleted_at from ai_keys where id=${planted(width)}`;
 			assert.equal(theirs.deleted_at, null);
+		},
+	},
+	{
+		name: "older saved keys also ask once before removal",
+		needs: ["remove asks once"],
+		async run({ page, flow, rows, user }) {
+			const id = crypto.randomUUID();
+			await rows`select ai_key(${user.id},'add',${JSON.stringify({ id, provider: "groq", label: "Older", base_url: "https://api.groq.com/openai/v1", models: [MODEL], sealed: "invented", hint: "zz88" })}::text::jsonb)`;
+			try {
+				await flow("settings/ai-keys");
+				await page.getByText("Other saved keys", { exact: true }).click();
+				await expect(page.getByText("Older · …zz88")).toBeVisible();
+				await button(page, "Remove key").click();
+				await button(page, "Keep it").click();
+				assert.equal((await rows`select deleted_at from ai_keys where id=${id}`)[0].deleted_at, null);
+				await button(page, "Remove key").click();
+				await button(page, "Yes, remove it").click();
+				await expect(page.getByText("Other saved keys")).toHaveCount(0);
+				const [gone] = await rows`select deleted_at, secret_ciphertext from ai_keys where id=${id}`;
+				assert(gone.deleted_at !== null && gone.secret_ciphertext === null);
+			} finally { await rows`delete from ai_keys where user_id=${user.id} and id=${id}`; }
 		},
 	},
 	{
@@ -1165,6 +701,11 @@ async function main() {
 			port: 0,
 			tls: { cert: await Bun.file(env.NODE_EXTRA_CA_CERTS).text(), key: await Bun.file(root + "/local.key").text() },
 			async fetch(req) {
+				if (req.method === "GET" && new URL(req.url).pathname === "/v1/models") {
+					const key = req.headers.get("authorization")?.slice(7);
+					if (key !== RIGHT && key !== RIGHT2) return Response.json({}, { status: 401 });
+					return Response.json({ data: [{ id: key === RIGHT ? "turns-model" : "steady-model" }] });
+				}
 				const body = (await req.json()) as { model: string; messages: { content: string }[] };
 				asked.push({ path: `${req.headers.get("host")}${new URL(req.url).pathname}`, key: req.headers.get("authorization")?.slice(7) ?? "", model: body.model, words: body.messages.at(-1)!.content });
 				return Response.json({ choices: [{ message: { role: "assistant", content: "Hello from elsewhere." } }], usage: { prompt_tokens: 5, completion_tokens: 6 } });
@@ -1225,7 +766,7 @@ async function main() {
 		});
 		stops.push(() => insforge.stop(true));
 
-		// The web server's network: this machine, and the addresses of xAI, Kimi and Z.ai, which are the stand-in. Everything else fails.
+		// The web server's network: this machine, and the addresses of OpenAI and DeepSeek, which are the stand-in. Everything else fails.
 		// Names under example.com: turns-* has a public address the first time and this machine's own address after that.
 		// The others are always public. A connection to that public address reaches the stand-in; every lookup and every
 		// connection is written down. No part of the app knows about this.
@@ -1235,7 +776,7 @@ async function main() {
 globalThis.fetch = (input, init) => {
 	const url = new URL(input instanceof Request ? input.url : String(input));
 	if (["127.0.0.1", "localhost"].includes(url.hostname)) return real(input, init);
-	if (["api.grok.com", "api.moonshot.ai", "api.z.ai"].includes(url.host)) return real("http://127.0.0.1:${ports.provider}" + url.pathname, init);
+	if (["api.openai.com", "api.deepseek.com"].includes(url.host)) return real("http://127.0.0.1:${ports.provider}" + url.pathname, init);
 	return Promise.reject(new TypeError("fetch failed"));
 };
 const dns = require("node:dns/promises"), https = require("node:https"), fs = require("node:fs");
@@ -1272,17 +813,6 @@ require("node:module").syncBuiltinESMExports();`,
 		const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined });
 		stops.push(() => browser.close());
 
-		/** Chat's Settings: the model's name in the list says whose key it uses. Then the chat is there again. */
-		const pickModel = async (page: Page, model: string) => {
-			const settings = page.locator(".coach-head").getByRole("button", { name: "Settings", exact: true });
-			await settings.click();
-			await page.getByRole("combobox", { name: "Model", exact: true }).click();
-			const option = page.locator(`[role=option][data-value="${model}"]`);
-			await expect(option).toHaveText(/your key/);
-			await option.click();
-			await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveAttribute("data-value", model);
-			await settings.click();
-		};
 		const chat: AreaStep = {
 			name: "an answer in chat used the person's key",
 			async run({ page, rows, user }) {
@@ -1290,17 +820,17 @@ require("node:module").syncBuiltinESMExports();`,
 				await page.goto(beta + "/chat");
 				await page.locator("[data-component=Composer] textarea").waitFor();
 				const label = page.locator(".coach-used");
-				await pickModel(page, MODEL);
+
 				await types(page, page.locator("[data-component=Composer] textarea"), words);
 				await page.getByRole("button", { name: "Send", exact: true }).click();
 				await page.locator(".tp-msg__text").filter({ hasText: "Hello from the stand-in." }).waitFor();
-				await expect(label).toContainText("your key");
+				await expect(label).toContainText("OpenAI · " + MODEL + " · Work");
 				if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow chat");
 				const sent = asked.filter((a) => a.words === words);
 				assert.equal(sent.length, 1);
 				assert(sent[0].key === RIGHT2 && sent[0].path === "/v1/chat/completions" && sent[0].model === MODEL);
 				const [saved] = await rows`select id, byok, provider from messages where user_id=${user.id} and role='assistant' and content like 'Hello from the stand-in.%'`;
-				assert.deepEqual((await flowKeys(page, "answered", { messageIds: [saved.id] })).data.answers, [{ messageId: saved.id, whose: "yours", provider: "xai" }]);
+				assert.deepEqual((await flowKeys(page, "answered", { messageIds: [saved.id] })).data.answers, [{ messageId: saved.id, whose: "yours", provider: "openai" }]);
 			},
 		};
 		const own: AreaStep = {
@@ -1310,41 +840,48 @@ require("node:module").syncBuiltinESMExports();`,
 					(await Bun.file(join(root, "wire.log")).text().catch(() => "")).split("\n").filter((line) => line.includes(` ${name} `));
 				const turns = `turns-${width}.example.com`;
 				await flow("settings/ai-keys");
-				const form = row(page, "custom");
-				await opener(page, "custom").click();
-				await types(page, form.getByLabel("Address"), `https://${turns}/v1`);
-				await types(page, form.getByLabel("Name", { exact: true }), "Elsewhere");
-				await types(page, form.getByLabel("Your key"), RIGHT);
-				await types(page, form.getByLabel("Models"), "turns-model");
-				await page.keyboard.press("Enter");
-				await expect(note(page, "custom")).toHaveText("Connected. The key works.");
+				await openProvider(page, "custom");
+				async function discover(name: string, host: string, key: string, model: string) {
+					await fill(page, name, key);
+					await field(page, "OpenAI-compatible address").fill(`https://${host}/v1`);
+					await button(page, "Save key and load models").click();
+					await expect(note(page)).toHaveText(saved);
+					await expect(select(page, "Model")).toHaveAttribute("data-value", model);
+				}
+				await discover("Elsewhere", turns, RIGHT, "turns-model");
 				const once = [`lookup ${turns} ${PUBLIC}`, `connect ${turns} ${PUBLIC}`];
 				assert.deepEqual(await wire(turns), once);
-				assert.equal(asked.at(-1)!.path, `${turns}/v1/chat/completions`);
 				const before = asked.length;
 				// Now the name points at this machine.
-				await form.getByRole("button", { name: "Test Elsewhere" }).click();
-				await expect(note(page, "custom")).toContainText("That address can’t be used");
+				await button(page, "Test key").click();
+				await expect(note(page)).toContainText("That address can’t be used");
 				await sound(page);
 				assert.deepEqual(await wire(turns), [...once, `lookup ${turns} 127.0.0.1`]);
 				assert.equal(asked.length, before);
 
 				// An answer in Chat goes the same way.
 				const steady = `steady-${width}.example.com`;
-				const added = await call(page, { op: "add", provider: "custom", label: "Steady", key: RIGHT2, models: "steady-model", baseUrl: `https://${steady}/v1` });
-				assert.equal(added.status, 200);
+				await pick(page, "Key", "new");
+				await discover("Steady", steady, RIGHT2, "steady-model");
+				await button(page, "Save choice").click();
+				await expect(note(page)).toContainText("Chat now uses");
 				const words = `Hello elsewhere from ${width}`;
 				await page.goto(beta + "/chat");
 				await page.locator("[data-component=Composer] textarea").waitFor();
-				await pickModel(page, "steady-model");
+
 				await types(page, page.locator("[data-component=Composer] textarea"), words);
 				await page.getByRole("button", { name: "Send", exact: true }).click();
 				await page.locator(".tp-msg__text").filter({ hasText: "Hello from elsewhere." }).waitFor();
-				await expect(page.locator(".coach-used").last()).toContainText("your key");
+				await expect(page.locator(".coach-used").last()).toContainText("steady-model · Steady");
 				const sent = asked.filter((a) => a.words === words);
 				assert.equal(sent.length, 1);
 				assert.deepEqual(sent[0], { path: `${steady}/v1/chat/completions`, key: RIGHT2, model: "steady-model", words });
-				assert.deepEqual(await wire(steady), [`lookup ${steady} ${PUBLIC}`, `connect ${steady} ${PUBLIC}`]);
+				const pinned = [`lookup ${steady} ${PUBLIC}`, `connect ${steady} ${PUBLIC}`];
+				assert.deepEqual(await wire(steady), [...pinned, ...pinned]);
+				await flow("settings/ai-keys");
+				await openProvider(page, "openai");
+				await button(page, "Save choice").click();
+				await expect(note(page)).toContainText("Chat now uses OpenAI");
 				// Made-up rows of this step only: the next one counts the rows.
 				await rows`delete from ai_keys where user_id=${user.id} and provider='custom'`;
 			},

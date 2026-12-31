@@ -1,0 +1,46 @@
+{
+  "name": "Emil",
+  "age": 30,
+  "character": "A wheelchair racer and trainer who sets a brisk pace.",
+  "sample": "Set a short timer. Start when you’re ready.",
+  "tone": "Brisk and clear.",
+  "rate": 1.09,
+  "voice": "javert",
+  "license": "CC0 • Kyutai Unmute Voice Donation Project • https://huggingface.co/kyutai/tts-voices#voice-donations",
+  "palette": [
+    "#19294d",
+    "#7b4836",
+    "#292944",
+    "#355891",
+    "#5ebbb7"
+  ],
+  "pose": [
+    10,
+    0.96,
+    1,
+    0.96
+  ],
+  "idle": {
+    "breath": 2,
+    "tilt": 2,
+    "sway": 2
+  },
+  "art": {
+    "eyes": [
+      266,
+      193,
+      226,
+      88
+    ],
+    "lips": [
+      297,
+      295,
+      168,
+      96
+    ],
+    "target": [
+      566,
+      685
+    ]
+  }
+}

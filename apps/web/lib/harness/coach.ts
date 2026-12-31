@@ -1,5 +1,5 @@
 import { chatWithBudget, rpcLedger } from "../ai/budget";
-import { userEndpointResolver } from "../ai/byok";
+import { jobProvider } from "../ai/job-provider";
 import { wholeSentences } from "../ai/cut";
 import { emergencyAnswer, conversationDose } from "../ai/crisis";
 import { MarkError } from "../ai/dose-lines";
@@ -69,15 +69,10 @@ export async function ask(
       ],
     },
     {
-      ledger: rpcLedger(db),
+      feature: "jobs", ledger: rpcLedger(db),
       keepsMedicine: true,
       deps: withFreshClock(
-        {
-          env: process.env,
-          fetch: (url, init) => fetch(url, init),
-          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-          resolveUserEndpoint: userEndpointResolver(db, process.env),
-        },
+        jobProvider(db, process.env, "agents"),
         clockNow,
       ),
     }

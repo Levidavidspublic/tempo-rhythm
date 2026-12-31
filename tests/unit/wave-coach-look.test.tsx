@@ -27,6 +27,10 @@ async function launchFixture() {
     import {NoticeOwner} from "${web}/lib/first-words-client";
     const original = window.fetch;
     window.fetch = (url, init) => {
+      if (url === "/api/ai-keys" && JSON.parse(init.body).op === "voice") {
+        document.body.dataset.voiceRequest = JSON.parse(init.body).text;
+        return Promise.resolve({ ok: true, json: async () => ({ tempo: "quick" }) });
+      }
       if (url === "/api/flow/coach") {
         const {op,owner,version} = JSON.parse(init.body);
         if (op === "first_words") return Promise.resolve({ ok: true, json: async () => ({ owner, version, allowed: true }) });
@@ -952,6 +956,7 @@ test("Coach history keeps sources under the answer and lays out mixed Hebrew che
       speechSynthesis.speak = utterance => { document.body.dataset.spoken = utterance.text; };
     });
     await page.locator('[data-component="ReadAloudButton"]').click();
+    expect(await page.evaluate(() => document.body.dataset.voiceRequest)).toBe(await reply.innerText());
     expect(await page.evaluate(() => document.body.dataset.spoken)).toBe(await reply.innerText());
     await label.click();
     await check(card.getByText("1/4")).toBeVisible();

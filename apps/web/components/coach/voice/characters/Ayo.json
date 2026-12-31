@@ -1,0 +1,46 @@
+{
+  "name": "Ayo",
+  "age": 34,
+  "character": "A systems engineer with a dry sense of humour.",
+  "sample": "One change at a time. Even computers prefer that.",
+  "tone": "Dry. Keep sentences short.",
+  "rate": 0.99,
+  "voice": "anna",
+  "license": "CC BY 4.0 • https://creativecommons.org/licenses/by/4.0/ • J. Yamagishi, C. Veaux & K. MacDonald, CSTR VCTK 0.92 (2019), University of Edinburgh • https://doi.org/10.7488/ds/2645 • p228_023, enhanced by ai-coustics for Kyutai • https://huggingface.co/kyutai/tts-voices#vctk",
+  "palette": [
+    "#19294d",
+    "#744038",
+    "#2c243e",
+    "#345677",
+    "#de8a4e"
+  ],
+  "pose": [
+    -4,
+    1.04,
+    1.01,
+    1.01
+  ],
+  "idle": {
+    "breath": 1.3,
+    "tilt": 1.7,
+    "sway": -1
+  },
+  "art": {
+    "eyes": [
+      270,
+      206,
+      241,
+      88
+    ],
+    "lips": [
+      306,
+      314,
+      168,
+      96
+    ],
+    "target": [
+      355,
+      611
+    ]
+  }
+}

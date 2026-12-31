@@ -73,6 +73,7 @@ export function TaskLine({ task, draw, finished, note, children }: {
 }) {
   const { run, tick, cal, day, go } = useFlow();
   const id = useId();
+  const [expanded, expand] = useState(false);
   const dates = words(cal.timeZone);
   const done = task.status === "done";
   const facts = done
@@ -96,9 +97,18 @@ export function TaskLine({ task, draw, finished, note, children }: {
           }}
         />
       </span>
-      <Button className="text today-name" dir="auto" onClick={() => go("tasks", task._id)}>
-        <Struck done={done} draw={draw}><bdi>{task.title}</bdi></Struck>
-      </Button>
+      {task.title.length > 28 ? (
+        <Button className="today-name text" dir="auto" aria-expanded={expanded}
+          onClick={() => expand(!expanded)}>
+          <Struck done={done} draw={draw}><bdi>{task.title}</bdi></Struck>
+          <ChevronDown aria-hidden="true" size={16} />
+        </Button>
+      ) : (
+        <Button className="text today-name" dir="auto" onClick={() => go("tasks", task._id)}>
+          <Struck done={done} draw={draw}><bdi>{task.title}</bdi></Struck>
+        </Button>
+      )}
+      {expanded && task.title.length > 28 && <Button onClick={() => go("tasks", task._id)}>Open task</Button>}
       {facts.length > 0 && <small className="today-when">{facts.join(", ")}</small>}
       {children && <div className="today-inside">{children}</div>}
     </li>

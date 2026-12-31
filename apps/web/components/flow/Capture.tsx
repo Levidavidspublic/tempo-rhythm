@@ -1,5 +1,6 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
+import { MapKit } from "../parts/map/Door";
+import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { fail, type Proposal as CardData, uuid } from "@/lib/insforge/flow/contract";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Label } from "@/components/ui/label";
@@ -10,6 +11,8 @@ import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Field, Loading, To, useFlow } from "./ui";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
+
+type Proposal = CardData & { answeredBy?: string };
 
 export type CaptureDraft = {
   text: string;
@@ -297,6 +300,7 @@ function Cards({
             </div>
             {p.status === "pending" && notes[p.id] && <p>{notes[p.id]}</p>}
             <ProposalCard proposal={p} area="capture" onChange={change} />
+            {p.answeredBy && <div className="answer-label">{p.answeredBy}</div>}
             <ReplyHelp text={p.why} quoted />
           </li>
         ))}
@@ -326,6 +330,7 @@ function FromBefore({
             {notes[p.id] && <p>{notes[p.id]}</p>}
             {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
             <ProposalCard proposal={p} area="capture" onChange={change} />
+            {p.answeredBy && <div className="answer-label">{p.answeredBy}</div>}
             <ReplyHelp text={p.why} quoted />
           </li>
         ))}
@@ -335,6 +340,7 @@ function FromBefore({
 }
 
 export function Capture() {
+  const [mapping, openMap] = useState(false);
   const { day, create, client, uid, cal, run, go, screen, mock } = useFlow();
   const drafts = useContext(Drafts);
   const [initial] = useState(() => drafts?.capture);
@@ -379,7 +385,7 @@ export function Capture() {
   }
   const [modelFailed, setModelFailed] = useState(false);
   const [sorting, setSorting] = useState(false);
-  const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
+  const [sorted, setSorted] = useState<{ ids: string[]; later: string[]; answeredBy?: string }>();
   const [result, setResult] = useState<string[] | null>(null);
   const [hold, setHold] = useState(false);
   const [pins, setPins] = useState<Record<string, CardPlace>>({});
@@ -465,7 +471,18 @@ export function Capture() {
     showOpenCard(form);
     return true;
   }
-  // Not through run(): it would say "Saved", and sorting saves nothing.
+  // Keep the original independently of model output and later decisions on individual cards.
+  async function saveOriginal() {
+    if (!keep || saved) return;
+    await create("notes", { title: "Brain dump", body: text, pageType: "brain-dump" }, noteId);
+    setSaved(true);
+  }
+  const original = saved && (
+    <div className="line">
+      <output>Original saved in Pages.</output>
+      <To screen="page" id={noteId}>Open original in Pages</To>
+    </div>
+  );
   function trySort() {
     if (worried) return setHelp("send");
     if (stopForOpenCard()) return;
@@ -478,7 +495,8 @@ export function Capture() {
     setSorting(true);
     setSorted(undefined);
     try {
-      const out = await callFlow<Found & { later: string[]; help?: string; modelFailed?: boolean }>("capture", "split", {
+      await saveOriginal();
+      const out = await callFlow<Found & { later: string[]; answeredBy?: string; help?: string; modelFailed?: boolean }>("capture", "split", {
         text,
         timeZone: cal.timeZone,
       });
@@ -495,7 +513,7 @@ export function Capture() {
       add(out, entryStart);
       const ids = out.proposals.map((p) => p.id);
       setResult(ids);
-      setSorted({ ids, later: out.later });
+      setSorted({ ids, later: out.later, answeredBy: out.answeredBy });
     } catch (error) {
       setModelFailed(true);
       run(() => Promise.reject(error));
@@ -514,10 +532,18 @@ export function Capture() {
   function edit(next: string) {
     gate.reset();
     setHelp("typing");
+    if (next !== text) {
+      setNoteId(uuid());
+      setSaved(false);
+    }
     set(next);
     setSorted(undefined);
   }
   const showHelp = worried && help !== "closed";
+  if (MapKit && mapping && !mock && screen === "dump")
+    return <Suspense fallback={<Loading>Opening your map…</Loading>}>
+      <MapKit key={uid} draft={text} write={edit} close={() => openMap(false)} />
+    </Suspense>;
   if (!rows.length)
     return (
       <div className="capture-layout">
@@ -532,10 +558,12 @@ export function Capture() {
             aria-describedby={tooLong ? "capture-long" : undefined}
             onChange={(e) => edit(e.target.value)}
           />
+          {MapKit && !mock && screen === "dump" && !showHelp &&
+            <Button disabled={sorting} onClick={() => !stopForOpenCard() && openMap(true)}>Mind map and tools</Button>}
           <div className="capture-actions">
             {screen === "dump" && (
               <Label>
-                <Checkbox checked={keep} onCheckedChange={(checked) => toggle(checked === true)} />
+                <Checkbox checked={keep} disabled={sorting} onCheckedChange={(checked) => toggle(checked === true)} />
                 Also keep the original as a note
               </Label>
             )}
@@ -571,6 +599,7 @@ export function Capture() {
               </Button>
             )}
           </div>
+          {original}
           <p className="quiet">Review tasks makes one task per line for today.</p>
           {tooLong && (
             <p id="capture-long">
@@ -589,6 +618,7 @@ export function Capture() {
           {!showHelp && staleNote && <output>{staleSort}</output>}
           {sorting && <Loading rows={2}>Reading your words. This can take a minute.</Loading>}
           <output>{sorted && sortedWords(sorted.ids, cards)}</output>
+          {sorted?.answeredBy && !cards.some(p => sorted.ids.includes(p.id) && p.answeredBy) && <output className="answer-label">{sorted.answeredBy}</output>}
           {!!sorted?.later.length && (
             <div>
               <h2>Left as it is</h2>
@@ -641,6 +671,7 @@ export function Capture() {
               {decided.map((p) => (
                 <div key={p.id}>
                   <ProposalCard proposal={p} area="capture" onChange={change} />
+                  {p.answeredBy && <div className="answer-label">{p.answeredBy}</div>}
                   <ReplyHelp text={p.why} quoted />
                 </div>
               ))}
@@ -677,7 +708,7 @@ export function Capture() {
           </Button>
         </div>
       ))}
-      {saved && <output>Original note saved.</output>}
+      {original}
       <Button
         className="primary"
         disabled={
@@ -688,14 +719,7 @@ export function Capture() {
         onClick={() =>
           run(
             async () => {
-              if (keep && !saved) {
-                await create(
-                  "notes",
-                  { title: "Brain dump", body: text, pageType: "brain-dump" },
-                  noteId
-                );
-                setSaved(true);
-              }
+              await saveOriginal();
               const result = await client.addPlan(
                 uid,
                 accepted.map((r) => ({ id: r.id, title: r.title.trim(), ...cal.onlyDay(planDay) }))
@@ -722,8 +746,6 @@ export function Capture() {
       </Button>
       <Button
         onClick={() => {
-          setNoteId(uuid());
-          setSaved(false);
           propose([]);
         }}
       >

@@ -15,21 +15,42 @@ import {
 } from "./contract";
 import { undoWindow } from "./practice";
 
+// Callers without a persistent draft ID can retry with the same definition object.
+const dashboardCreates = new WeakMap<object, string>();
+
 /** One call to POST /api/flow/<area>. Throws a FailureCode, so `run` in ui.tsx can show it. */
 export async function callFlow<T = Record<string, unknown>>(
   area: FlowArea,
   op: string,
   input: Record<string, unknown> = {},
-  send: typeof fetch = fetch
+  send: typeof fetch = fetch,
+  tempoOnce = false
 ): Promise<T> {
+  const draft = input.definition;
+  if (area === "dashboards" && op === "save" && !input.id && draft && typeof draft === "object") {
+    const requestId = typeof input.requestId === "string" ? input.requestId : dashboardCreates.get(draft) ?? uuid();
+    dashboardCreates.set(draft, requestId);
+    input = { ...input, requestId };
+  }
   const response = await send(`/api/flow/${area}`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-tempo-session": "1" },
+    headers: { "content-type": "application/json", "x-tempo-session": "1", ...(tempoOnce && { "x-tempo-once": "1" }) },
     body: JSON.stringify({ ...input, op }),
   }).catch(() => fail("unavailable"));
   const data: unknown = await response.json().catch(() => null);
+  const label = response.headers?.get("x-tempo-answer");
+  if (response.ok && label && typeof window !== "undefined")
+    window.dispatchEvent(new CustomEvent("tempo-answer", { detail: decodeURIComponent(label) }));
   if (response.ok && data && typeof data === "object") return data as T;
   const code = data && typeof data === "object" && "error" in data ? data.error : null;
+  if (!tempoOnce && code === "own_key" && typeof window !== "undefined") {
+    const message = (data as { message: string }).message;
+    const retry = await new Promise<boolean>(done => {
+      const event = new CustomEvent("tempo-key-failure", { cancelable: true, detail: { message, done } });
+      if (window.dispatchEvent(event)) done(false);
+    });
+    if (retry) return callFlow<T>(area, op, input, send, true);
+  }
   return fail(failureCodes.find((known) => known === (code as FailureCode)) ?? "unavailable");
 }
 

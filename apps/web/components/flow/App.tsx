@@ -1,6 +1,7 @@
 import { displayChoices } from "./settingChoices";
 import { type Failure, reconciliationIds } from "@tempo/utils/src/tempo-backend";
 import { createPortal } from "react-dom";
+import { AnswerFeedback } from "./AnswerFeedback";
 import { CoachSession } from "../chat/UniversalChat";
 import { roomsApi } from "../rooms/api";
 import { useLayers } from "./shell/useLayers";
@@ -29,6 +30,7 @@ import { watchTyped } from "@/lib/self/draft";
 import { holdDrafts, letGo } from "@/lib/self/morning";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
+import { clearPrivateDraft, hasPrivateDraft, restorePrivateDraft } from "./Life";
 import { Drafts, openDrafts } from "./Pages";
 import { WelcomeDoor } from "../parts/welcome/Door";
 import { Content } from "./registry";
@@ -41,9 +43,10 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { Directory, entries, type Entry } from "./shell/Directory";
 
 // A pending receipt can add a task read even on screens that load tasks separately.
-const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily"]);
+const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily", "insights"]);
 
 const Find = lazy(() => import("./shell/Find"));
+const Feedback = process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1" ? lazy(() => import("../parts/feedback/Launcher")) : null;
 
 type Props = {
   session: Extract<Session, { status: "approved" }>;
@@ -53,26 +56,75 @@ type Props = {
   path: string;
 };
 type Snapshot = Pick<View, "rows" | "queue" | "connection"> & { path: string };
+type GraphModule = typeof import("./Knowledge");
+
+// An unset public variable can survive compilation. Keep the whole graph
+// behind a dynamic import, including its store and related-search code.
+function GraphWorkspace(props: Props) {
+  const [graph, setGraph] = useState<GraphModule>();
+  useEffect(() => {
+    // Mount once when the module arrives, independent of Suspense's retry timer.
+    let active = true;
+    void import("./Knowledge").then(
+      (module) => { if (active) setGraph(module); },
+      (error) => { if (active) setGraph(() => { throw error; }); }
+    );
+    return () => { active = false; };
+  }, []);
+  return graph ? <WithDomains {...props} graph={graph} /> : null;
+}
+
+function WithDomains({ graph, ...props }: Props & { graph: GraphModule }) {
+  const store = graph.useDomains(props.session.account.user.id, props.mock);
+  const brief = store.current && graph.domainBrief(store.current, store.choices);
+  return <AccountWorkspace {...props} Knowledge={graph.Knowledge} domains={store} brief={brief} />;
+}
+
 function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
-  if (drafts.focus || drafts.capture) return true;
+  if (drafts.focus || drafts.capture || hasPrivateDraft(drafts)) return true;
   return [...drafts.pages.keys()].some((key) => !key.startsWith("tempo:coach:"));
 }
 
 export function Workspace(props: Props) {
+  if (process.env.NEXT_PUBLIC_DOMAINS === "on") {
+    return <GraphWorkspace key={props.session.account.user.id} {...props} />;
+  }
   return <AccountWorkspace key={props.session.account.user.id} {...props} />;
 }
 
-function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
+function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, domains, brief }: Props & {
+  Knowledge?: GraphModule["Knowledge"];
+  domains?: ReturnType<GraphModule["useDomains"]>;
+  brief?: string;
+}) {
   const { client } = session;
   // This workspace is keyed by account. Drafts never leave the session.
-  const [drafts] = useState(() => holdDrafts(mock ? "practice" : session.account.user.id, () => openDrafts(mock ? null : session.account.user.id)));
+  const [drafts] = useState(() => {
+    const owner = session.account.user.id;
+    return holdDrafts(mock ? "practice" : owner, () => {
+      const current = openDrafts(mock ? null : owner);
+      if (!mock) restorePrivateDraft(current, owner);
+      return current;
+    });
+  });
   useEffect(watchTyped, []);
   const leave = () => {
-    if (hasUnsavedChanges(drafts) &&
+    let offline = false;
+    try {
+      offline = !mock && !!localStorage.getItem("tempo:offline:v1:" + session.account.user.id);
+    } catch {
+      // Unavailable storage must not block sign-out.
+    }
+    if (offline) {
+      if (!window.confirm(
+        "Signing out removes unsaved changes and this device’s offline copy, including unsynced words. Cancel to save them online first. Sign out?"
+      )) return;
+    } else if (hasUnsavedChanges(drafts) &&
       !window.confirm("Leave and discard your unsaved changes?")) return;
     stopRef.current?.();
     // Keep the first account’s theme for the next sign-in if this device had no choice.
     if (!mock && !readDisplay().theme) saveDisplay({ theme: display.theme });
+    clearPrivateDraft(drafts);
     drafts.clear();
     letGo();
     exit();
@@ -179,7 +231,14 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     },
     [mock, navigate]
   );
+  const [feedbackRequested, requestFeedback] = useState(false);
   const choose = (key: Entry) => {
+    if (key === "reminders") return go("notifications");
+    if (key === "feedback") {
+      if (dialog) close();
+      requestFeedback(true);
+      return;
+    }
     if (key === "mailbox") return open("mailbox");
     go(key === "updates" ? "agentMap" : key);
   };
@@ -520,8 +579,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     <>
       {receipt && data && <output>{receipt}</output>}
       {data && last && (
-        <div className="undo">
-          <output>{last.message}</output>
+        <div className="undo sticky top-0 z-10 shrink-0">
+          <output aria-hidden="true"><span>{last.message}</span>. Undo available.</output>
           <Button
             ref={undoButton}
             aria-keyshortcuts="Control+z Meta+z"
@@ -575,6 +634,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       data-plain={device.plainMode}
       data-still={device.reducedMotion}
     >
+      <AnswerFeedback key={path} />
+      {Feedback && !mock && <Suspense fallback={null}><Feedback key={uid} uid={uid} page={screen} requested={feedbackRequested && !dialog} onOpen={() => requestFeedback(false)} /></Suspense>}
       <a className="skip" href="#flow-content">
         Skip to content
       </a>
@@ -602,6 +663,9 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
             >
               {needsIntro && <Mascot />}
               <PageTitle screen={screen} day={cal.date(now)} />
+              <output className="sr-only" aria-live="polite" aria-atomic="true">
+                {last && !busy && !failure && <span key={last.expiresAt}>{last.message}. Undo available.</span>}
+              </output>
               {!covered && !hasUndo && feedback}
               {stopAnswer && !full && !visible && (
                 <div className="line">
@@ -623,6 +687,10 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                         <div ref={pageSlot} />
                       ) : screen === "command" ? (
                         <Directory choose={choose} />
+                      ) : Knowledge && domains ? (
+                        <Knowledge store={domains}>
+                          <Content screen={screen} />
+                        </Knowledge>
                       ) : (
                         <Content screen={screen} />
                       )}
@@ -687,6 +755,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                           return host.isConnected;
                         },
                       }}>
+                        {brief && <p>{brief}</p>}
                         <CoachContent
                           view={{ ...view, run: (write, after) => run(write, after, true) }}
                           available={!!data}
