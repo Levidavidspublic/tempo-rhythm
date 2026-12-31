@@ -56,7 +56,7 @@ function messageOf(take: (words: string) => void) {
   let naming = false;
   let isKey = false;
   let key = "";
-  let escape = "";
+  let escaped = "";
   const plain = /[^"\\]+/y;
   return (part: string) => {
     for (let i = 0; i < part.length;) {
@@ -73,16 +73,16 @@ function messageOf(take: (words: string) => void) {
         continue;
       }
       let words = "";
-      if (escape || c === "\\") {
-        escape += c;
+      if (escaped || c === "\\") {
+        escaped += c;
         i++;
-        if (escape.length < (escape[1] === "u" ? 6 : 2)) continue;
+        if (escaped.length < (escaped[1] === "u" ? 6 : 2)) continue;
         try {
-          words = JSON.parse(`"${escape}"`);
+          words = JSON.parse(`"${escaped}"`);
         } catch {
           // A broken escape stands for nothing.
         }
-        escape = "";
+        escaped = "";
       } else if (c === '"') {
         quoted = false;
         i++;

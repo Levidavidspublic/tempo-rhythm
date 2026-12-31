@@ -155,7 +155,8 @@ export function Help({ hint, close, clear, typing, children }: Actions) {
   const { section, host } = useAlertHost(typing, !!close);
   // Don't steal the caret from an editable field or move focus through old replies.
   useEffect(() => {
-    if (focus) phone.current?.focus();
+    // The row replaces the first alert, so the link is looked up where it stands now.
+    if (focus) (host?.querySelector<HTMLElement>(":scope > .writing-phones a") ?? phone.current)?.focus();
   }, [focus, host]);
   const title = close ? <h2>Help is available</h2> : <h3>Help is available</h3>;
   const details = (
