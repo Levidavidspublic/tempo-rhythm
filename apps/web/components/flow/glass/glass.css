@@ -2203,3 +2203,5 @@ html[data-look=glass] .tf:has(.mode-bar:is([data-focus="list"], [data-focus="set
 ):not(:focus-within, [contenteditable], [role="alert"], :has(textarea, [contenteditable], [role="alert"]), [contenteditable] *) {
   display: none !important;
 }
+/* The simple mode has no bar behind its controls. Undo must not stand on the sky. */
+html[data-look=glass] .tf .mode-bar .mode-undo { background: var(--water-reading); }
