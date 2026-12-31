@@ -1,9 +1,25 @@
+import { selfHarm } from "@/lib/ai/crisis";
+import { CRISIS_CARD, crisisCardText } from "@/convex/lib/crisisWords";
 import { dayBoundsMs, isValidTimeZone, localDateOf } from "@/convex/lib/mcp/dates";
 import { handleRpc, SUPPORTED_PROTOCOL_VERSIONS } from "@/convex/lib/mcp/dispatch";
-import { isRecord, parseRequest, rpcError } from "@/convex/lib/mcp/jsonrpc";
+import { isRecord, parseRequest, rpcError, rpcResult } from "@/convex/lib/mcp/jsonrpc";
 import { isTokenShaped, hashToken, parseBearer } from "@/convex/lib/mcp/token";
 import { readBodyLimited } from "../read-body";
-import { type Input, reply, rpc } from "./connect";
+import { type Input, reply, rpc, type Rpc } from "./connect";
+
+const DUMP_HELP = {
+  crisis: true,
+  accepted: false,
+  created: 0,
+  plan: { priorities: [] },
+  resources: crisisCardText(CRISIS_CARD),
+};
+
+let rpcForMcp: Rpc | undefined;
+/** Tests of POST /api/mcp set the store. Production leaves this unset. */
+export function setMcpRpc(db?: Rpc) {
+  rpcForMcp = db;
+}
 
 function calendarWrite(name: unknown) {
   return name === "calendar_create" || name === "calendar_update";
@@ -39,7 +55,7 @@ function prepare(name: string, a: Input): Input | null {
   return a;
 }
 
-export async function mcp(request: Request, db = rpc) {
+export async function mcp(request: Request, db = rpcForMcp ?? rpc) {
   const unauthorized = () =>
     reply(rpcError(null, -32600, "Missing or invalid token"), 401, {
       "WWW-Authenticate": 'Bearer realm="tempo-mcp"',
@@ -84,10 +100,29 @@ export async function mcp(request: Request, db = rpc) {
       return null;
     }
   }
+  // Check the whole dump before schema length, the six-line cut, or a store.
+  const params = message.params;
+  if (
+    message.method === "tools/call" &&
+    isRecord(params) &&
+    params.name === "brain_dump" &&
+    isRecord(params.arguments) &&
+    typeof params.arguments.text === "string" &&
+    selfHarm(params.arguments.text) === "clear"
+  ) {
+    await run();
+    if (failure) return failure;
+    if (message.id === undefined) return new Response(null, { status: 202 });
+    return reply(
+      rpcResult(message.id ?? null, {
+        content: [{ type: "text", text: JSON.stringify(DUMP_HELP) }],
+        structuredContent: DUMP_HELP,
+      }),
+    );
+  }
   // The shared dispatcher validates the original tool schema. Extract only
   // this InsForge extension, leaving every other argument for validation.
   let keepBoth: Input[] | undefined;
-  const params = message.params;
   if (message.method === "tools/call" && isRecord(params) && calendarWrite(params.name)
     && isRecord(params.arguments)) {
     const { keepBoth: hits, ...args } = params.arguments;
