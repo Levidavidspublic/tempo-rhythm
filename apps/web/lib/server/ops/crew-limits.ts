@@ -1,10 +1,23 @@
 export const DEPTH =
-  "This job cannot start another job. The chain is already at its limit. Stop a job in the chain, then try again.";
+  "This job cannot be passed on. A chain has room for five agents, and this one is the last. Do this part yourself, then send the result.";
 export const GAP =
-  "A repeat waits 24 hours after the last one. Nothing new was started. Wait until the 24 hours have passed, or correct the daily job that is already waiting.";
+  "A daily job starts once in 24 hours, and this one already waits for its next turn. Nothing new was started. To change it, change the text and send it again.";
+export const CORRECTED =
+  "The daily job is changed. It starts at its next turn, and nothing was started now.";
+export const HALF =
+  "Your own jobs are stopped. The outside jobs, repeats and the morning wake may still run. Press Stop all again.";
 
-/** One sentence after Stop all: what stopped, Resume, and what must be set up again. */
-export function stoppedWords(jobs: number) {
-  const n = jobs === 1 ? "1 job" : `${jobs} jobs`;
-  return `Stopped ${n}. Each job has Resume. Outside jobs, repeats and the morning wake must be set up again.`;
+type Stopped = { jobs: number; outside: number; repeats: number; wake: boolean };
+const many = (n: number, one: string) => (n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
+
+/** What was stopped, and how each of it goes on. */
+export function stoppedWords({ jobs, outside, repeats, wake }: Stopped) {
+  const crew = [...many(outside, "outside job"), ...many(repeats, "repeat"), ...(wake ? ["the morning wake"] : [])];
+  const all = [...many(jobs, "job"), ...crew];
+  if (!all.length) return "Nothing was running or waiting, so nothing was stopped.";
+  return [
+    `Stopped ${all.join(", ").replace(/, ([^,]*)$/, " and $1")}.`,
+    jobs && "Under Jobs, each job has Resume, or Review plan if it had not started.",
+    crew.length && "Outside jobs, repeats and the morning wake must be set up again.",
+  ].filter(Boolean).join(" ");
 }

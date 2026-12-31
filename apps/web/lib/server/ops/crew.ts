@@ -8,8 +8,8 @@ import {
 import { crisis, conversationRoute } from "../../ai/crisis";
 import { doseReply } from "../../ai/dose";
 import type { Rpc, Input } from "./connect";
-import { DEPTH, GAP, stoppedWords } from "./crew-limits";
-import { stopOpenJobs } from "./flow/stop-all";
+import { CORRECTED, DEPTH, GAP, HALF } from "./crew-limits";
+import { stopEverything } from "./flow/stop-all";
 
 export function enabled() {
   return process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
@@ -117,8 +117,13 @@ export async function control(
   if (!a) return { status: 400 };
   const advice = help(a);
   if (advice) return { status: 422, help: advice };
+  if (a.op === "stopAll") {
+    const { failed, jobs, message } = await stopEverything(db, u, true);
+    return failed ? { status: failed, help: HALF } : { jobs, message };
+  }
   const token = a.op === "register" ? generateToken() : undefined;
-  const command = a.op === "offer" ? { ...a, project: a.project.trim() } : a;
+  // One spelling for one project. The database compares the names and refuses an empty one.
+  const command = a.op === "offer" ? { ...a, project: a.project.normalize().replace(/\s+/g, " ").trim() } : a;
   const out = await db("crew", {
     u,
     h: null,
@@ -126,13 +131,7 @@ export async function control(
     a: token ? { ...command, digest: await digest(token) } : command,
   });
   if (a.op === "offer" && out.status === 409 && out.gap) return { status: 409, help: GAP };
-  if (a.op === "stopAll") {
-    const crewFailed = typeof out.status === "number" && out.status >= 400 && out.status !== 403;
-    const stopped = await stopOpenJobs(db, u);
-    const jobs = typeof stopped.jobs === "number" ? stopped.jobs : 0;
-    if (crewFailed) return out;
-    return { ...out, jobs, message: stoppedWords(jobs) };
-  }
+  if (a.op === "offer" && out.corrected) return { ...out, message: CORRECTED };
   return token && out.id ? { ...out, token } : out;
 }
 const headers = {
@@ -196,7 +195,7 @@ export async function exchange(
       a: { ...a, messageId: msg?.messageId, contextId: msg?.contextId },
     });
     if (typeof out.status === "number") {
-      // A handoff that is refused while the parent is still working hit the depth limit.
+      // Only the last agent of a full chain gets this sentence.
       if (out.status === 409 && out.depth) return error(409, DEPTH);
       return error(
         out.status,

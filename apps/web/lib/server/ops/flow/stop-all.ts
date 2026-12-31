@@ -1,7 +1,27 @@
 import type { Rpc } from "../connect";
+import { stoppedWords } from "../crew-limits";
 import { flowSql } from "./proposals";
 
-/** Stop every open job of this person in one database step. A finish after this saves nothing. */
-export async function stopOpenJobs(db: Rpc, u: string) {
-  return flowSql(db, "flow_jobs", u, "stopAll", {});
+/** Stopping again changes nothing. So one try that is lost on the way is no lost stop. */
+const twice = <T>(work: () => Promise<T>) => work().catch(work);
+const count = (n: unknown) => (typeof n === "number" ? n : 0);
+
+/**
+ * Stop everything of this person: outside jobs, repeats and the morning wake first, then every open job.
+ * The jobs are stopped even when the outside part fails. Then "failed" says so, and nothing is called stopped.
+ */
+export async function stopEverything(db: Rpc, u: string, crew: boolean) {
+  const outside: Record<string, unknown> = crew
+    ? await twice(() => db("crew", { u, h: null, op: "stopAll", a: { op: "stopAll" } })).catch(() => ({ status: 503 }))
+    : {};
+  const { jobs } = await twice(() => flowSql(db, "flow_jobs", u, "stopAll", {}));
+  // 403: this account has no outside agents.
+  const failed = typeof outside.status === "number" && outside.status !== 403 ? outside.status : undefined;
+  const stopped = {
+    jobs: count(jobs),
+    outside: count(outside.jobs),
+    repeats: count(outside.repeats),
+    wake: outside.wake === true,
+  };
+  return { ...stopped, failed, message: stoppedWords(stopped) };
 }

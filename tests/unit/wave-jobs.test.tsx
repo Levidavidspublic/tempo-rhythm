@@ -5,32 +5,21 @@ import { expect, test } from "bun:test";
 import { jobsReplies } from "../../apps/web/lib/ai/fakes/jobs";
 import { jobs } from "../../apps/web/lib/server/ops/flow/jobs";
 
-test("stop all stops this person's waiting and running jobs and leaves paused ones", async () => {
-  const left = new Map([
-    ["wait", { id: "wait", status: "waiting", version: 1 }],
-    ["run", { id: "run", status: "running", version: 2 }],
-    ["pause", { id: "pause", status: "paused", version: 3 }],
-  ]);
-  const calls: string[] = [];
+// Which jobs it stops is the database's: insforge/tests/stop-all.sql and tests/unit/j49b-stop-all.test.ts.
+test("stop all is one step for the owner it was given, and says what the database counted", async () => {
+  const calls: unknown[] = [];
   const out = await jobs({
     u: "owner",
     op: "stopAll",
-    input: {},
+    input: { u: "someone else" },
     db: async (name, args) => {
-      calls.push(`${name}:${args.op}`);
-      expect(args.u).toBe("owner");
-      expect(args.op).toBe("stopAll");
-      for (const [id, run] of left) {
-        if (run.status === "waiting" || run.status === "running") left.set(id, { ...run, status: "stopped" });
-      }
+      calls.push([name, args]);
       return { stopped: true, jobs: 2 };
     },
   });
-  expect(calls).toEqual(["flow_jobs:stopAll"]);
-  expect(left.get("wait")?.status).toBe("stopped");
-  expect(left.get("run")?.status).toBe("stopped");
-  expect(left.get("pause")?.status).toBe("paused");
-  expect(String((out as { message?: string }).message)).toContain("Each job has Resume");
+  expect(calls).toEqual([["flow_jobs", { u: "owner", op: "stopAll", a: {} }]]);
+  expect(out).toMatchObject({ stopped: true, jobs: 2 });
+  expect(String((out as { message?: string }).message)).toContain("Stopped 2 jobs. Under Jobs, each job has Resume");
 });
 
 test("jobs sends its operations to its own SQL function, for the owner it was given", async () => {
