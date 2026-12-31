@@ -391,7 +391,7 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
     function checkMove() {
       if (!noteId || mock || document.hidden || !navigator.onLine) return;
       void checkDraft(uid, { id: noteId }).then(status => {
-        if (status.ordinary === false || status.removed) hide(noteId);
+        if (status.ordinary === false) hide(noteId);
       }).catch(() => { /* Keep the local edit until the next check. */ });
     }
     window.addEventListener("online", checkMove);
@@ -460,7 +460,7 @@ export function hasPageDraft(drafts: SessionDrafts | null, uid: string, note: No
   const scopes = ["page:" + note._id];
   if (note.date) {
     const period = note.pageType + ":" + note.date;
-    scopes.push(period, period + ":" + note._id);
+    scopes.push(period, period + ":" + note._id, period + ":new");
   }
   if (drafts?.capture?.noteId === note._id) return true;
   try {
@@ -991,6 +991,7 @@ function PeriodEditor({ period, date, note }: { period: "daily" | "weekly"; date
   const { uid, mock, run } = useFlow();
   const drafts = useContext(Drafts);
   const key = period + ":" + date;
+  const [startWeek, openWeek] = useState(false);
   const [copies] = useState(() => mock ? [] : pageDrafts(drafts, uid).filter(copy =>
     copy.scope === key || copy.scope.startsWith(key + ":") || copy.periodKey === key
   ));
@@ -1006,7 +1007,9 @@ function PeriodEditor({ period, date, note }: { period: "daily" | "weekly"; date
     {[...oldIds].map(id => <MissingPage key={id} pageId={id} beside />)}
     {!mock && period === "daily" && !note
       ? <Button onClick={() => run(() => callFlow("pages","open_daily",{ date }))}>Open daily page</Button>
-      : <MarkdownEditor note={note} date={date} period={period} separate={moved} />}
+      : moved && !note && !startWeek
+        ? <Button onClick={() => openWeek(true)}>Start a new week page</Button>
+        : <MarkdownEditor note={note} date={date} period={period} separate={moved} />}
   </>;
 }
 
