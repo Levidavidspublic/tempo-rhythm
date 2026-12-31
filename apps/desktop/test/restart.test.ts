@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readStore, writeStore } from "../core/store";
-import { mkdtempSync, mkdirSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expectOnlyThisPersonCanRead } from "./private-file";
@@ -70,4 +70,51 @@ test("reminder history keeps only recent hashes and timestamps", async () => {
   expect(data).toHaveLength(1024);
   expect(data[0][0]).toBe("1".padStart(64, "0"));
   expect(data.at(-1)).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), expect.any(Number)]);
+});
+
+test("blocked history replacement never leaves temporary files", async () => {
+  const { reminderHistory } = await import("../core/store");
+  const dir = mkdtempSync(join(tmpdir(), "tempo-blocked-"));
+  mkdirSync(join(dir, "reminders.json"));
+  writeFileSync(join(dir, "reminders.json.tmp"), "interrupted");
+  const record = reminderHistory(dir);
+  for (let i = 0; i < 6; i++) expect(record("server", "a", String(i), 1)).toBe(true);
+  expect(readdirSync(dir)).toEqual(["reminders.json"]);
+  expect(record("server", "a", "0", 1)).toBe(false);
+});
+
+test("waiting history survives 31 days, including a restart and another person's empty list", async () => {
+  const { reminderHistory } = await import("../core/store");
+  const dir = mkdtempSync(join(tmpdir(), "tempo-waiting-"));
+  const now = Date.now();
+  const first = reminderHistory(dir);
+  first.waiting("server", "a", [["old", 1]]);
+  expect(first("server", "a", "old", 1)).toBe(true);
+  const later = reminderHistory(dir, () => now + 31 * 86400000);
+  later.waiting("other", "a", []);
+  later.waiting("server", "b", []);
+  later.waiting("server", "a", [["old", 1]]);
+  expect(later("server", "a", "old", 1)).toBe(false);
+  later.waiting("server", "a", []);
+  expect(later("server", "a", "old", 1)).toBe(true);
+});
+
+test("waiting history at the upper limit evicts the oldest gone occurrence first", async () => {
+  const { reminderHistory } = await import("../core/store");
+  const dir = mkdtempSync(join(tmpdir(), "tempo-limit-"));
+  const path = join(dir, "reminders.json");
+  const now = Date.now();
+  const initial = reminderHistory(dir);
+  initial.waiting("server", "a", [["old", 1]]);
+  initial("server", "a", "old", 1);
+  const [old] = JSON.parse(readFileSync(path, "utf8"));
+  const gone = Array.from({ length: 1023 }, (_, i) => [i.toString(16).padStart(64, "0"), now + i]);
+  writeFileSync(path, JSON.stringify([old, ...gone]));
+  const after = reminderHistory(dir, () => now + 2000);
+  after.waiting("server", "a", [["old", 1], ["new", 2]]);
+  expect(after("server", "a", "new", 2)).toBe(true);
+  const kept = JSON.parse(readFileSync(path, "utf8"));
+  expect(kept).toHaveLength(1024);
+  expect(kept[0]).toEqual(old);
+  expect(kept[1]).toEqual(gone[1]);
 });

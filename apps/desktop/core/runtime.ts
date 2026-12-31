@@ -21,7 +21,7 @@ import { captureService } from "./capture";
 import { capturePage, firstStartPage, offlinePage, shortcutPage } from "./pages";
 import { installMenu } from "./menu";
 import { permissions } from "./permissions";
-import { readStore, reminderHistory, writeStore } from "./store";
+import { readStore, reminderHistory, reminderKey, writeStore } from "./store";
 import { createWinWindow, type ShellWindow } from "../win/window";
 import type { ShellActions, ShellPlatform } from "./types";
 import { updates } from "./updates";
@@ -465,13 +465,16 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     capture.show();
     capture.focus();
   }
-  const notifications = new Set<Notification>();
+  const notifications = new Map<string, { notice: Notification; retryAt: number; inbox: boolean }>();
+  function dismiss(notice: Notification) {
+    try { notice.close(); } catch { /* The native service may already be gone. */ }
+  }
   // The OS can dismiss a notice during the question. Keep a separate strong
   // reference until the asynchronous click handler finishes.
   let openingNotice: Notification | undefined;
   function clearNotifications() {
     accountVersion++;
-    for (const notification of notifications) notification.close();
+    for (const { notice } of notifications.values()) dismiss(notice);
     notifications.clear();
     shownNotes.clear();
     if (win && !win.isDestroyed()) win.webContents.send("tempo:clear-reminders");
@@ -519,38 +522,97 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   }
   const recordReminder = reminderHistory(dir);
   const shownNotes = new Set<string>();
+  ipcMain.handle("tempo:waiting", (event, items, version) => {
+    const server = origin();
+    const person = notes.confirmedUser();
+    if (!from(event, win) || !server || !person || version !== accountVersion ||
+        !Array.isArray(items) || !items.every(item => Array.isArray(item) && item.length === 2 &&
+          typeof item[0] === "string" && (item[1] === null || Number.isSafeInteger(item[1])))) return;
+    const waiting = recordReminder.waiting(server, person, items);
+    // A silent attempt may never emit close either. Retire it once the
+    // inbox no longer lists it, without withdrawing unrelated notices.
+    for (const [key, attempt] of notifications) {
+      if (attempt.inbox && !waiting.has(key) && performance.now() >= attempt.retryAt) {
+        notifications.delete(key);
+        dismiss(attempt.notice);
+      }
+    }
+  });
   ipcMain.handle("tempo:notify", (event, title, body, id, action, targetId, dueAt, version) => {
-    if (
-      !from(event, win) ||
-      typeof title !== "string" ||
-      typeof body !== "string" ||
-      !Notification.isSupported()
-    )
-      return false;
+    if (!from(event, win) || typeof title !== "string" || typeof body !== "string") return false;
     // A reminder is for when the window is not in front, and only once.
     if (win.isFocused() && win.isVisible() && !win.isMinimized()) return false;
     const server = origin();
     const person = notes.confirmedUser();
     if (version !== undefined && (version !== accountVersion || !person)) return false;
-    if (typeof id === "string" && id && server && person) {
-      if (!recordReminder(server, person, id, Number.isSafeInteger(dueAt) ? dueAt : null)) return false;
-    } else {
-      // Older clients can send unscoped notifications. Keep those in memory only.
-      const identity = typeof id === "string" && id ? [id, dueAt] : [title, body];
-      const key = createHash("sha256").update(JSON.stringify(identity)).digest("hex");
-      if (shownNotes.has(key)) return false;
-      shownNotes.add(key);
-      if (shownNotes.size > 1024) shownNotes.delete(shownNotes.values().next().value!);
+    const due = Number.isSafeInteger(dueAt) ? dueAt : null;
+    const scoped = typeof id === "string" && !!id && !!server && !!person;
+    // Unscoped notifications from older clients stay in memory only.
+    const key = scoped ? reminderKey(server, person, id, due) :
+      createHash("sha256").update(JSON.stringify(id ? [id, due] : [title, body])).digest("hex");
+    const shown = () => scoped ? recordReminder.has(key) : shownNotes.has(key);
+    if (shown()) return false;
+    const prior = notifications.get(key);
+    if (prior) {
+      // A timeout allows the next look to retry. Keep listening until then:
+      // Electron's close() detaches the native callback, including a late show.
+      if (performance.now() < prior.retryAt) return false;
+      dismiss(prior.notice);
+      if (shown()) return false;
     }
-    // Linux notice servers can dismiss a body click without a click event. The Open task button still reaches the shell.
-    const notification = new Notification({
-      title: title.slice(0, 120),
-      body: body.slice(0, 500),
-      actions: [{ type: "button", text: action === "Do now" ? "Do now" : "Open task" }],
-    });
-    notifications.add(notification);
-    notification.once("close", () => notifications.delete(notification));
+    let notification: Notification;
+    try {
+      if (!Notification.isSupported()) return false;
+      notification = new Notification({
+        id: key.slice(0, 16),
+        title: title.slice(0, 120),
+        body: body.slice(0, 500),
+        actions: [{ type: "button", text: action === "Do now" ? "Do now" : "Open task" }],
+      });
+    } catch {
+      return false;
+    }
     const issuedTo = accountVersion;
+    const attempt = { notice: notification, retryAt: performance.now() + 3000, inbox: version !== undefined };
+    notifications.set(key, attempt);
+    const release = () => {
+      if (notifications.get(key) === attempt) notifications.delete(key);
+    };
+    let displayed = false;
+    function failed() {
+      // Windows can report a toast failure after accepting Show().
+      if (displayed && (!notifications.has(key) || notifications.get(key) === attempt)) {
+        if (scoped) recordReminder.forget(key);
+        else shownNotes.delete(key);
+      }
+      release();
+    }
+    notification.once("close", release);
+    notification.once("failed", failed);
+    notification.once("show", () => {
+      const current = notifications.get(key);
+      if (shown()) {
+        release();
+        dismiss(notification);
+        return;
+      }
+      displayed = true;
+      if (scoped) recordReminder(server, person, id, due);
+      else if (issuedTo === accountVersion) {
+        shownNotes.add(key);
+        if (shownNotes.size > 1024) shownNotes.delete(shownNotes.values().next().value!);
+      }
+      if (current && current !== attempt) {
+        notifications.delete(key);
+        dismiss(current.notice);
+      }
+      if (issuedTo !== accountVersion) {
+        dismiss(notification);
+        return;
+      }
+      attempt.retryAt = Infinity;
+      notifications.set(key, attempt);
+    });
     const task = action === "Open task" && typeof targetId === "string" && taskUuid.test(targetId)
       ? targetId : null;
     function followNotice() {
@@ -583,8 +645,13 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     };
     notification.once("click", openFromNotice);
     notification.once("action", openFromNotice);
-    notification.show();
-    return true;
+    try {
+      notification.show();
+      return true;
+    } catch {
+      failed();
+      return false;
+    }
   });
   ipcMain.handle("tempo:window-away", (event, request) => {
     if (!from(event, win)) return false;

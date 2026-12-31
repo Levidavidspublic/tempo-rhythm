@@ -6,6 +6,20 @@ The shell opens the web app. The web app does not call `window.tempoShell` yet.
 
 The shell checks the signed-in inbox for due reminders on every screen. If this window is not in front, it shows that reminder as a desktop notification once. A normal browser does not run this watch.
 
+### Delivery on Electron 45.8.2
+
+The shell records delivery on the native `show` event. This confirms that the OS accepted the notification. It cannot tell whether a person saw a banner. The [Electron notification API](https://github.com/electron/electron/blob/v45.8.2/docs/api/notification.md) and the platform implementations describe the following behavior.
+
+| System | What Electron reports |
+| --- | --- |
+| [Windows](https://github.com/electron/electron/blob/v45.8.2/shell/browser/notifications/win/windows_toast_notification.cc) | A successful toast Show call emits `show`. Setup and display errors can emit `failed`, including a later failure from Windows. |
+| [macOS](https://github.com/electron/electron/blob/v45.8.2/shell/browser/notifications/mac/cocoa_notification.mm) | The notification center completion handler reports `show` on success or `failed` on error. The app needs code signing for notifications. |
+| [Linux](https://github.com/electron/electron/blob/v45.8.2/shell/browser/notifications/linux/libnotify_notification.cc) | libnotify success emits `show`. Electron can forward a libnotify error as `failed`, although the API does not guarantee that event on Linux. If no presenter is available, there may be no event at all. |
+
+Each inbox check tries a waiting occurrence at most once. An exception or a failure permits another try on a later check. After three seconds of silence, the next check can replace the unanswered attempt. A late `show` counts. The regular poll runs every 15 seconds while the window is away.
+
+The desktop profile keeps up to 1,024 occurrences in `reminders.json`. Hashes distinguish the server, person, reminder and scheduled time. The file contains hashes and display times only. A successful inbox check protects still-waiting entries beyond 30 days. At capacity the shell evicts the oldest entry no longer waiting first. If the file cannot be replaced, the running app remembers deliveries in memory and retries the write on a subsequent inbox check.
+
 When a reminder is due, the web app can also call:
 
 ```js

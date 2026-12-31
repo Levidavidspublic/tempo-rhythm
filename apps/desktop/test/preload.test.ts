@@ -363,3 +363,16 @@ test("a failed local edit can be retried after going offline only with its origi
   expect(note.value).toBe("");
   expect(calls.slice(before)).toEqual([["tempo:edit", "old editor", 1]]);
 });
+
+test("one attempt per inbox look for duplicate waiting rows and no words in the waiting list", async () => {
+  const row = { ...items[0]!, dueAt: 100 };
+  const inbox = [row, row, { ...row, state: "opened" }];
+  const page = launch("/today", new Map(), inbox);
+  await settle();
+  expect(page.calls.filter(call => call[0] === "tempo:notify")).toHaveLength(1);
+  expect(page.calls.find(call => call[0] === "tempo:waiting")?.[1]).toEqual([["one", 100]]);
+  inbox.length = 0;
+  page.tick();
+  await settle();
+  expect(page.calls.filter(call => call[0] === "tempo:waiting").at(-1)?.[1]).toEqual([]);
+});

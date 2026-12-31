@@ -363,7 +363,14 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
       if (generation !== start || !Array.isArray(data?.items)) return;
       const folded = Array.from(document.querySelectorAll("button")).some(button =>
         button.textContent?.trim() === "A reminder is waiting");
+      const unique = new Map<string, Reminder>();
       for (const item of dueReminders(data.items)) {
+        const due = Number.isSafeInteger(item.dueAt) ? item.dueAt : undefined;
+        unique.set(JSON.stringify([item.id, due]), { ...item, dueAt: due });
+      }
+      const waiting = Array.from(unique.values(), item => [item.id, item.dueAt ?? null]);
+      await ipcRenderer.invoke("tempo:waiting", waiting, away.version);
+      for (const item of unique.values()) {
         if (generation !== start) return;
         const title = item.kind === "task" ? "Task reminder" : "Tempo Flow";
         const action = item.kind === "task" ? "Open task" : "Do now";

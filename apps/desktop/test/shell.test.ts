@@ -1,9 +1,9 @@
 import { editCases } from "./edit-cases";
 import { beforeAll, test, expect, mock } from "bun:test";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, existsSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeStore, readStore } from "../core/store";
+import { writeStore, readStore, reminderHistory } from "../core/store";
 import type { ShellActions } from "../core/types";
 
 const server = "http://127.0.0.1:3171";
@@ -17,7 +17,7 @@ let actions: ShellActions;
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 let signedIn = true;
 let person = "one";
-let checkBeforeShow: (() => void) | undefined;
+let checkAfterShow: (() => void) | undefined;
 let healthChecks = 0;
 let revision = "build-one";
 let about = "";
@@ -261,7 +261,9 @@ mock.module("electron", () => ({
       this.options = options;
     }
     show = () => {
-      checkBeforeShow?.();
+      if (delivery) return delivery(this);
+      this.emit("show");
+      checkAfterShow?.();
       notesShown.push(this);
     };
     close = () => this.emit("close");
@@ -556,7 +558,124 @@ test("reminders with identical words each notify once by id", async () => {
   main.focused = true;
 });
 
-test("reminder history is on disk before show, survives reload and separates A to B to A", async () => {
+type NativeNotice = (typeof notesShown)[number];
+let delivery: ((notice: NativeNotice) => void) | undefined;
+function historyFromRestart(id: string, due: number) {
+  const fresh = mkdtempSync(join(root, "restart-"));
+  const file = join(dir, "reminders.json");
+  if (existsSync(file)) copyFileSync(file, join(fresh, "reminders.json"));
+  return reminderHistory(fresh)(readStore(dir).serverUrl!, "one", id, due);
+}
+
+for (const fault of ["failed event", "exception", "close without show", "service away then restart", "two looks at once", "failure after show"]) {
+  test(`notification delivery / ${fault}`, async () => {
+    const main = windows[0]!;
+    main.webContents.emit("did-finish-load");
+    await settle();
+    const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+    main.focused = false;
+    const tries: NativeNotice[] = [];
+    const due = Date.now() - 5000;
+    const look = () => handlers.get("tempo:notify")(event, "Task reminder", "Read", fault, "Open task", firstId, due);
+    delivery = notice => {
+      tries.push(notice);
+      if (tries.length > 1) return void notice.emit("show");
+      if (fault === "failed event") notice.emit("failed", {}, "Unavailable");
+      if (fault === "exception") throw Error("Unavailable");
+      if (fault === "close without show") notice.close();
+      if (fault === "failure after show") {
+        notice.emit("show");
+        notice.emit("failed", {}, "Unavailable");
+      }
+    };
+    try {
+      look();
+      expect(tries).toHaveLength(1);
+      if (fault === "two looks at once") {
+        expect(look()).toBe(false);
+        expect(tries).toHaveLength(1);
+      }
+      expect(historyFromRestart(fault, due)).toBe(true);
+      if (fault === "two looks at once" || fault === "service away then restart") tries[0]!.emit("show");
+      else expect(look()).toBe(true);
+      expect(look()).toBe(false);
+      expect(historyFromRestart(fault, due)).toBe(false);
+    } finally {
+      main.focused = true;
+      delivery = undefined;
+    }
+  });
+}
+
+test("notification delivery / service away then back, late show before and after retry", async () => {
+  const main = windows[0]!;
+  main.webContents.emit("did-finish-load");
+  await settle();
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  const due = Date.now() - 5000;
+  const tries: NativeNotice[] = [];
+  const closed = new Set<NativeNotice>();
+  delivery = notice => {
+    tries.push(notice);
+    notice.on("close", () => closed.add(notice));
+  };
+  main.focused = false;
+  const look = (id: string) => handlers.get("tempo:notify")(event, "Task reminder", "Read", id, "Open task", firstId, due);
+  try {
+    for (const id of ["silent", "late", "race"]) {
+      expect(look(id)).toBe(true);
+      expect(look(id)).toBe(false);
+    }
+    await new Promise(resolve => setTimeout(resolve, 3200));
+    expect(tries).toHaveLength(3);
+    expect(look("silent")).toBe(true);
+    expect(closed.has(tries[0]!)).toBe(true);
+    tries[3]!.emit("show");
+    expect(look("silent")).toBe(false);
+    tries[1]!.emit("show");
+    expect(look("late")).toBe(false);
+    expect(look("race")).toBe(true);
+    tries[2]!.emit("show");
+    expect(closed.has(tries[4]!)).toBe(true);
+    expect(look("race")).toBe(false);
+    for (const id of ["silent", "late", "race"]) expect(historyFromRestart(id, due)).toBe(false);
+    expect(tries).toHaveLength(5);
+  } finally {
+    main.focused = true;
+    delivery = undefined;
+  }
+});
+
+test("only a current inbox list can protect or retire the delivered occurrence", async () => {
+  const main = windows[0]!;
+  main.webContents.emit("did-finish-load");
+  await settle();
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  const due = Date.now() - 5000;
+  const id = "still-waiting";
+  main.focused = false;
+  try {
+    const { version } = handlers.get("tempo:window-away")(event, "inbox");
+    const list = handlers.get("tempo:waiting");
+    list(event, [[id, due]], version);
+    expect(handlers.get("tempo:notify")(event, "Task reminder", "Read", id, "Open task", firstId, due, version)).toBe(true);
+    const afterMonth = () => {
+      const fresh = mkdtempSync(join(root, "later-"));
+      copyFileSync(join(dir, "reminders.json"), join(fresh, "reminders.json"));
+      return reminderHistory(fresh, () => Date.now() + 31 * 86400000)(readStore(dir).serverUrl!, "one", id, due);
+    };
+    expect(afterMonth()).toBe(false);
+    list(event, [], version + 1);
+    list(event, ["bad row"], version);
+    expect(afterMonth()).toBe(false);
+    list(event, [], version);
+    expect(afterMonth()).toBe(true);
+  } finally {
+    main.focused = true;
+  }
+});
+
+test("reminder history is on disk synchronously on show, survives reload and separates A to B to A", async () => {
   const main = windows[0]!;
   const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
   const notify = (id: string, due: number, text = "A reminder is waiting") =>
@@ -571,7 +690,7 @@ test("reminder history is on disk before show, survives reload and separates A t
     await refresh("one");
     expect(notify("folded", due)).toBe(false);
     main.focused = false;
-    checkBeforeShow = () => {
+    checkAfterShow = () => {
       const saved = readFileSync(join(dir, "reminders.json"), "utf8");
       expect(saved).not.toContain("folded");
       expect(saved).not.toContain("reminder");
@@ -591,7 +710,7 @@ test("reminder history is on disk before show, survives reload and separates A t
     await refresh("one");
     expect(notify("folded", due)).toBe(false);
   } finally {
-    checkBeforeShow = undefined;
+    checkAfterShow = undefined;
     main.focused = true;
     await refresh("one");
   }
