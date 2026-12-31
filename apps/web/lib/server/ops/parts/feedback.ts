@@ -60,9 +60,9 @@ function spoken(raw: string) {
     visit(JSON.parse(raw));
   } catch {
     // The closing quote may be missing: the text can run past the limit.
-    for (const [, text] of raw.matchAll(/"(?:words|answer)"\s*:\s*"([^"\\]*(?:\\[^][^"\\]*)*)/g))
+    for (const [, text] of raw.matchAll(/"(?:words|answer)"\s*:\s*"([^"\\]*(?:\\[\s\S][^"\\]*)*)/g))
       found.push(
-        text.replace(/\\(?:u([0-9a-f]{4})|([^]))/gi, (_, code, letter) =>
+        text.replace(/\\(?:u([0-9a-f]{4})|([\s\S]))/gi, (_, code, letter) =>
           code ? String.fromCharCode(parseInt(code, 16)) : /[nrtbf]/.test(letter) ? " " : letter
         )
       );
