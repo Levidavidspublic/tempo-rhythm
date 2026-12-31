@@ -5,6 +5,7 @@ const writing = 'textarea, input:not([type]), input:is([type=text],[type=search]
 
 const controls = 'a[href], button, input:not([type=hidden]), select, textarea, summary, label, [role=button], [role=option], [role=combobox], [role=listbox], [contenteditable=true], [contenteditable=plaintext-only]';
 const helpText = '[role=alert], .coach-contacts, .writing-phones';
+const sentences = '.coach-contacts p, .writing-phones > p, [role=alert] p, p[role=alert]';
 const readingText = 'h1, h2, h3, p, small, output, legend';
 
 // Nothing here holds a field that has gone, or what stood in it: fields are
@@ -26,12 +27,21 @@ function closeFor(field?: HTMLElement) {
   if (field) closedText.set(field, meantWriting(field));
 }
 export function dismissWriting(warned: readonly (string | undefined)[]) {
-  const field = alive(visited);
-  const text = field ? words(field).trim() : "";
-  // A warning can be about a title or several lines. It closes a field only
-  // when that field holds the words itself.
-  const own = !!text && warned.some(w => w && (w.trim() === text || w.split("\n").some(line => line.trim() === text)));
-  closeFor(own ? field : undefined);
+  const holds = (field: HTMLElement) => {
+    const text = words(field).trim();
+    // A warning can be about a title or several lines. It closes a field only
+    // when that field holds the words itself.
+    return !!text && warned.some(w => w && (w.trim() === text || w.split("\n").some(line => line.trim() === text)));
+  };
+  let field = alive(visited);
+  if (!field || !holds(field)) {
+    // After a reload the words can stand in a field nobody has visited yet.
+    // With the same words in two fields, nothing tells which one is meant.
+    const draft = warned[0]?.trim();
+    const same = draft ? Array.from(document.querySelectorAll<HTMLElement>(writing)).filter(el => words(el).trim() === draft) : [];
+    field = same.length === 1 ? same[0] : undefined;
+  }
+  closeFor(field);
   document.dispatchEvent(new Event("tempo:help-closed"));
 }
 
@@ -182,6 +192,16 @@ function freePlace(taken: Box[], view: Box, field: Box, width: number, height: n
   return best;
 }
 
+/** The place that hides the least of the help, then of its buttons, and its numbers last of all. */
+function leastHelp(spots: { left: number; top: number }[], help: Box[], buttons: Box[], phones: Box[], width: number, height: number) {
+  const hidden = (spot: { left: number; top: number }, boxes: Box[]) => boxes.reduce((sum, box) => {
+    const part = cut(box, { ...spot, right: spot.left + width, bottom: spot.top + height });
+    return sum + Math.max(0, part.right - part.left) * Math.max(0, part.bottom - part.top);
+  }, 0);
+  const cost = (spot: { left: number; top: number }) => hidden(spot, phones) * 1e10 + hidden(spot, buttons) * 1e5 + hidden(spot, help);
+  return spots.reduce((best, spot) => cost(spot) < cost(best) ? spot : best);
+}
+
 function scroller(field: HTMLElement) {
   for (let el = field.parentElement; el && el !== document.body; el = el.parentElement)
     if (/auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
@@ -195,6 +215,9 @@ export function WritingContacts() {
   const [needed, show] = useState(false);
   const [closable, setClosable] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
+  // The card and view in which its numbers already stood in sight. It outlives
+  // the field: a press on Close moves the focus and must not move the card.
+  const met = useRef<{ sentence: Element; view: string }>(undefined);
   useLayoutEffect(() => {
     const follow = () => {
       const active = document.activeElement;
@@ -247,6 +270,11 @@ export function WritingContacts() {
     let padded: HTMLElement | undefined;
     // Whether words of danger stood here during this visit to the field.
     let warnedHere = false;
+    // Leaving and coming back at once keeps this field, but is a new visit.
+    const again = () => {
+      warnedHere = false;
+      fit();
+    };
     const release = () => {
       padded?.style.removeProperty("padding-bottom");
       padded = undefined;
@@ -257,26 +285,36 @@ export function WritingContacts() {
       node.hidePopover?.();
       node.hidden = true;
     };
+    let frame = 0;
+    const nextFrame = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
     const fit = () => {
       if (!field.isConnected) return setField(null);
+      // A sheet that slides in brings its own numbers into view without an event.
+      if (host.getAnimations().some(move => move.playState === "running")) nextFrame();
       const left = viewport?.offsetLeft ?? 0;
       const top = viewport?.offsetTop ?? 0;
       const view = { left, top, right: left + (viewport?.width ?? innerWidth), bottom: top + (viewport?.height ?? innerHeight) };
       // Leave the full sentence in charge when both of its targets are usable.
-      const visible = (el: Element) => {
+      const visible = (el: HTMLElement) => {
         const r = el.getBoundingClientRect();
-        return r.width >= 44 && r.height >= 44 && r.left >= view.left && r.right <= view.right &&
+        // Its own size: a sheet grows a little while it opens.
+        return el.offsetWidth >= 44 && el.offsetHeight >= 44 && r.left >= view.left && r.right <= view.right &&
           r.top >= view.top && r.bottom <= view.bottom && [2, r.width / 2, r.width - 2].every(x =>
             [2, r.height / 2, r.height - 2].every(y =>
               el.contains(document.elementFromPoint(r.left + x, r.top + y))));
       };
       // These links must not count as something that covers the sentence.
       node.style.visibility = "hidden";
-      const available = Array.from(host.querySelectorAll('.coach-contacts p, .writing-phones > p, [role=alert] p, p[role=alert]')).some(p => {
-        const emergency = p.querySelector('a[href="tel:101"]');
-        const support = p.querySelector('a[href="tel:1201"]');
-        return emergency && support && visible(emergency) && visible(support);
-      });
+      const full = Array.from(host.querySelectorAll<HTMLElement>(sentences)).filter(p =>
+        !node.contains(p) && p.querySelector('a[href="tel:101"]') && p.querySelector('a[href="tel:1201"]'));
+      const usable = (p: HTMLElement) => [101, 1201].every(number => visible(p.querySelector<HTMLElement>(`a[href="tel:${number}"]`)!));
+      const available = full.some(usable);
+      const sentence = full.find(p => p.closest("[data-writing-help]"));
+      const now = [view.top, view.bottom, view.right].join();
+      if (sentence && usable(sentence)) met.current = { sentence, view: now };
       node.style.visibility = "";
       // After a warning, stay only while its words stand and nobody closed it.
       let over = false;
@@ -321,16 +359,37 @@ export function WritingContacts() {
         const spots = [part.bottom - height, part.top, view.top].map(y => ({
           left: at, top: Math.max(view.top, Math.min(y, view.bottom - height)),
         }));
-        place = spots.find(spot => !help.some(b => overlap(b, {
+        const onHelp = (spot: { left: number; top: number }) => help.some(b => overlap(b, {
           ...spot, right: spot.left + width, bottom: spot.top + height,
-        }))) ?? spots[0];
+        }));
+        place = spots.find(spot => !onHelp(spot));
+        if (!place) {
+          // The card fills the view. Show its own numbers instead, once for this
+          // view, so that nobody who scrolls on in the card is pulled back.
+          if (sentence && (met.current?.sentence !== sentence || met.current.view !== now) && !node.contains(document.activeElement)) {
+            met.current = { sentence, view: now };
+            const pane = scroller(sentence);
+            (pane === document.body ? document.scrollingElement ?? pane : pane).scrollTop += sentence.getBoundingClientRect().top - view.top - 4;
+            node.style.visibility = "hidden";
+            const shown = usable(sentence);
+            node.style.visibility = "";
+            if (shown) return hide();
+          }
+          const phones = seen(root, '[role=alert] a[href^="tel:"], .coach-contacts a[href^="tel:"]', view, node);
+          const buttons = seen(root, "button, [role=button]", view, node);
+          const edges = [view.top, view.bottom - height, ...[...phones, ...buttons].flatMap(b => [b.bottom + 1, b.top - height - 1])]
+            .filter(y => y >= view.top && y + height <= view.bottom);
+          place = leastHelp([...spots, ...edges.flatMap(y => [{ left: at, top: y }, { left: view.left, top: y }, { left: view.right - width, top: y }])],
+            seen(root, helpText, view, node), buttons, phones, width, height);
+        }
       }
       node.style.left = place.left + "px";
       node.style.top = place.top + "px";
     };
     const observer = new MutationObserver(fit);
     observer.observe(document.body, { childList: true, subtree: true });
-    const resize = new ResizeObserver(fit);
+    // Placing the links can change what is observed. Do it in the next frame.
+    const resize = new ResizeObserver(nextFrame);
     resize.observe(field);
     resize.observe(node);
     fit();
@@ -340,10 +399,12 @@ export function WritingContacts() {
     viewport?.addEventListener("scroll", fit);
     document.addEventListener("scroll", fit, true);
     document.addEventListener("input", fit);
+    field.addEventListener("focus", again);
     document.addEventListener("tempo:help-closed", fit);
     document.addEventListener("tempo:help-needed", fit);
     return () => {
       clearInterval(timer);
+      cancelAnimationFrame(frame);
       release();
       observer.disconnect();
       resize.disconnect();
@@ -351,6 +412,7 @@ export function WritingContacts() {
       viewport?.removeEventListener("scroll", fit);
       document.removeEventListener("scroll", fit, true);
       document.removeEventListener("input", fit);
+      field.removeEventListener("focus", again);
       document.removeEventListener("tempo:help-closed", fit);
       document.removeEventListener("tempo:help-needed", fit);
     };
@@ -366,7 +428,7 @@ export function WritingContacts() {
   };
   return createPortal(
     <div ref={bar} popover="manual" data-writing-contacts="" dir="ltr" lang="en"
-      style={{ position: "fixed", inset: "auto", margin: 0, padding: 2, zIndex: 1000,
+      style={{ position: "fixed", inset: "auto", width: "max-content", whiteSpace: "nowrap", margin: 0, padding: 2, zIndex: 1000,
         background: "Canvas", color: "CanvasText", border: "1px solid", borderRadius: 8, pointerEvents: "auto" }}>
       {needed && ["101", "1201"].map((number, i) => <a key={number} href={"tel:" + number}
         aria-label={number + (i ? " emotional support in Israel" : " emergency in Israel")}

@@ -393,6 +393,203 @@ for (const colorScheme of ["light", "dark"] as const) for (const zoom of [100, 2
     });
   });
 
+// What stands on top of what, and whether each number takes a tap somewhere.
+const helpLayers = (page: Page) => page.evaluate(() => {
+  type Box = { left: number; top: number; right: number; bottom: number };
+  const cut = (a: Box, b: Box) => ({
+    left: Math.max(a.left, b.left), top: Math.max(a.top, b.top),
+    right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom),
+  });
+  const some = (box: Box) => box.right - box.left > 0.5 && box.bottom - box.top > 0.5;
+  const shown = (el: Element) => {
+    const view = visualViewport!;
+    let box: Box = cut(el.getBoundingClientRect(), {
+      left: 0, top: view.offsetTop, right: innerWidth, bottom: view.offsetTop + view.height,
+    });
+    for (let up = el.parentElement; up && up !== document.body; up = up.parentElement)
+      if (getComputedStyle(up).overflowY !== "visible") box = cut(box, up.getBoundingClientRect());
+    return box;
+  };
+  const bar = document.querySelector<HTMLElement>("[data-writing-contacts]");
+  const links = Array.from(bar?.querySelectorAll("a") ?? []);
+  const layer = bar && links.length && bar.checkVisibility() ? bar.getBoundingClientRect() : undefined;
+  const help = Array.from(document.querySelectorAll("[role=alert], .coach-contacts, .writing-phones, [role=alert] a[href^='tel:']"))
+    .filter(el => !bar?.contains(el) && el.checkVisibility());
+  return {
+    onHelp: layer ? help.filter(el => some(cut(layer, shown(el)))).map(el => el.className || el.textContent) : [],
+    rows: layer ? new Set(links.map(a => Math.round(a.getBoundingClientRect().top))).size : 1,
+    missing: ["101", "1201"].filter(number => !Array.from(document.querySelectorAll(`a[href="tel:${number}"]`)).some(a => {
+      const r = a.getBoundingClientRect();
+      const view = visualViewport!;
+      return r.width >= 44 && r.height >= 44 && r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height &&
+        a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })),
+  };
+});
+const clear = { onHelp: [], rows: 1, missing: [] };
+
+async function listenForLoops(page: Page) {
+  await page.evaluate(() => {
+    const loops: string[] = [];
+    Object.assign(window, { loops });
+    addEventListener("error", event => { if (event.message.includes("ResizeObserver")) loops.push(event.message); });
+  });
+}
+const loops = (page: Page) => page.evaluate(() => (window as unknown as { loops: string[] }).loops);
+const keyboard = (page: Page, height: number, offset: number) => page.evaluate(([height, offset]) => {
+  Object.defineProperties(visualViewport!, {
+    height: { value: height, configurable: true }, offsetTop: { value: offset, configurable: true },
+  });
+  visualViewport!.dispatchEvent(new Event("resize"));
+}, [height, offset]);
+
+for (const colorScheme of ["light", "dark"] as const)
+  test.describe(`Numbers and help card · 390 ${colorScheme} 200`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme });
+    for (const path of ["coach", "brain-dump"] as const) for (const text of danger.slice(0, 2)) for (const entry of ["typed", "pasted"])
+      test(`${path} · ${entry} · ${text}`, async ({ page }) => {
+        await open(page, path);
+        await listenForLoops(page);
+        await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+        const field = page.locator(screens[path]);
+        for (const [height, offset] of [[294, 108], [294, 0], [220, 0]]) {
+          const label = [height, offset].join("/");
+          await field.focus();
+          await keyboard(page, height, offset);
+          await expect.poll(() => helpLayers(page), label + " empty").toEqual(clear);
+          if (entry === "typed") await field.pressSequentially(text);
+          else await field.fill(text);
+          await expect(page.locator("[data-writing-help]"), label).toHaveCount(1);
+          await expect.poll(() => helpLayers(page), label).toEqual(clear);
+          // It must stay so, not only pass through.
+          await page.waitForTimeout(600);
+          expect(await helpLayers(page), label + " later").toEqual(clear);
+          // The card opened again at each size, not only resized.
+          await keyboard(page, 844, 0);
+          await expect.poll(() => helpLayers(page), label + " tall").toEqual(clear);
+          await keyboard(page, height, offset);
+          await expect.poll(() => helpLayers(page), label + " again").toEqual(clear);
+          // Somebody who scrolls on in the card still has both numbers.
+          await page.locator("[data-writing-help]").evaluate(card => {
+            for (let el: Element | null = card; el; el = el.parentElement) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop += 300;
+          });
+          await expect.poll(async () => (await helpLayers(page)).missing, label + " scrolled").toEqual([]);
+          await keyboard(page, 844, 0);
+          await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+          await field.fill("");
+          await field.blur();
+        }
+        expect(await loops(page)).toEqual([]);
+      });
+
+    for (const [height, offset] of [[500, 80], [294, 108], [220, 0]])
+      test(`coach · one press on Close is enough at ${height}/${offset}`, async ({ page }) => {
+        await open(page, "coach");
+        await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+        const field = page.locator(screens.coach);
+        await field.focus();
+        await keyboard(page, height, offset);
+        await field.fill(danger[0]);
+        const close = page.getByRole("alert").getByRole("button", { name: "Close", exact: true });
+        await expect(close).toHaveCount(1);
+        await expect.poll(() => helpLayers(page)).toEqual(clear);
+        await close.evaluate(el => {
+          const view = visualViewport!;
+          for (let up = el.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) {
+            const r = el.getBoundingClientRect();
+            up.scrollTop += r.top + r.height / 2 - view.offsetTop - view.height / 2;
+          }
+        });
+        await page.waitForTimeout(600);
+        expect((await helpLayers(page)).missing).toEqual([]);
+        const at = await close.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          return { x, y, free: el.contains(document.elementFromPoint(x, y)) };
+        });
+        expect(at.free).toBe(true);
+        // A slow finger: the page has time to move under it.
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await page.waitForTimeout(400);
+        await page.mouse.up();
+        await expect(close).toHaveCount(0);
+        await expect(field).toHaveValue(danger[0]);
+        await expect.poll(() => numbersInSight(page)).toEqual([0, 0]);
+      });
+
+    for (const path of ["coach", "brain-dump"] as const)
+      test(`${path} · the numbers are back after leaving and returning at once`, async ({ page }) => {
+        await open(page, path);
+        const field = page.locator(screens[path]);
+        await field.pressSequentially(danger[0]);
+        await expect(page.locator("[data-writing-help]")).toHaveCount(1);
+        await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+        await field.fill("");
+        await expect.poll(() => numbersInSight(page)).toEqual([0, 0]);
+        await field.evaluate((el: HTMLElement) => { el.blur(); el.focus(); });
+        await expect.poll(() => numbersInSight(page)).toEqual([1, 1]);
+      });
+
+    for (const path of ["coach", "brain-dump"] as const)
+      test(`${path} · Close after a reload counts for the restored words`, async ({ page }) => {
+        const text = danger[0];
+        await open(page, path);
+        const field = page.locator(screens[path]);
+        await field.fill(text);
+        await expect(page.locator("[data-writing-help]")).toHaveCount(1);
+        await page.waitForTimeout(600);
+        await page.reload();
+        await mount(page);
+        await expect(field).toHaveValue(text);
+        await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+        await field.focus();
+        await page.waitForTimeout(600);
+        expect(await numbersInSight(page)).toEqual([0, 0]);
+        // The second field holds the same words before anybody visits it.
+        await page.evaluate(text => {
+          const second = document.createElement("textarea");
+          second.id = "second";
+          second.value = text;
+          second.style.cssText = "position:fixed;top:0;left:0;z-index:9";
+          document.body.append(second);
+        }, text);
+        await page.locator("#second").focus();
+        await expect.poll(() => numbersInSight(page)).toEqual([1, 1]);
+        // Left behind, words nobody closed keep the numbers, with a Close of their own in the same row.
+        const layer = page.locator("[data-writing-contacts]");
+        await page.locator("#second").evaluate((el: HTMLElement) => el.blur());
+        await expect.poll(() => numbersInSight(page)).toEqual([1, 1]);
+        const close = layer.getByRole("button", { name: "Close", exact: true });
+        await expect(close).toBeVisible();
+        expect(await layer.evaluate(bar => {
+          const middle = (el: Element) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+          const all = Array.from(bar.querySelectorAll("a, button")).map(middle);
+          return Math.max(...all) - Math.min(...all);
+        })).toBeLessThan(20);
+        await close.click();
+        await expect.poll(() => numbersInSight(page)).toEqual([0, 0]);
+      });
+  });
+
+test.describe("Numbers and help card · a sheet that opens", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("a task sheet shows each number once while it still grows", async ({ page }) => {
+    await open(page, "tasks");
+    await page.locator("input[name=task]").fill("Read the outline");
+    await page.getByRole("button", { name: "Add task", exact: true }).click();
+    await page.addStyleTag({ content: "[role=dialog] { animation-delay: -60ms !important; animation-play-state: paused !important; }" });
+    await page.getByRole("button", { name: "Read the outline", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Task details" });
+    await sheet.locator('textarea[name="description"]').fill(danger[0]);
+    const card = sheet.getByRole("alert");
+    for (const number of ["101", "1201"])
+      await card.getByRole("link", { name: number, exact: true }).click({ trial: true });
+    expect(await sheet.evaluate(el => el.getAnimations().length)).toBe(1);
+    await expect(page.locator("[data-writing-contacts] a:visible")).toHaveCount(0);
+  });
+});
+
 for (const width of [320, 390, 1280]) {
   test.describe(`Task actions at ${width}`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: true });

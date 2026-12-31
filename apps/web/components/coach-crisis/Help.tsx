@@ -118,6 +118,22 @@ function useAlertHost(typing?: boolean) {
       setHost(null);
     };
   }, [typing]);
+  // The card is never taller than what the keyboard leaves. Its numbers stand
+  // first, the rest scrolls.
+  useLayoutEffect(() => {
+    if (!host) return;
+    const node = section.current!;
+    const view = window.visualViewport;
+    const cap = () => {
+      const height = view?.height ?? innerHeight;
+      const tall = node.scrollHeight > height;
+      node.style.maxHeight = tall ? height + "px" : "";
+      node.style.overflowY = tall ? "auto" : "";
+    };
+    cap();
+    view?.addEventListener("resize", cap);
+    return () => view?.removeEventListener("resize", cap);
+  });
   return { section, host };
 }
 
