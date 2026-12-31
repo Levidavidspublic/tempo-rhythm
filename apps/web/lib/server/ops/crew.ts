@@ -8,7 +8,7 @@ import {
 import { crisis, conversationRoute } from "../../ai/crisis";
 import { doseReply } from "../../ai/dose";
 import type { Rpc, Input } from "./connect";
-import { DEPTH, GAP, repeatTooSoon } from "./crew-limits";
+import { DEPTH, GAP, stoppedWords } from "./crew-limits";
 import { stopOpenJobs } from "./flow/stop-all";
 
 export function enabled() {
@@ -117,19 +117,22 @@ export async function control(
   if (!a) return { status: 400 };
   const advice = help(a);
   if (advice) return { status: 422, help: advice };
-  if (a.op === "offer" && a.daily) {
-    const board = await db("crew", { u, h: null, op: "list", a: {} });
-    if (repeatTooSoon(board.projects, a.project)) return { status: 409, help: GAP };
-  }
-  if (a.op === "stopAll") await stopOpenJobs(db, u);
   const token = a.op === "register" ? generateToken() : undefined;
+  const command = a.op === "offer" ? { ...a, project: a.project.trim() } : a;
   const out = await db("crew", {
     u,
     h: null,
     op: a.op,
-    a: token ? { ...a, digest: await digest(token) } : a,
+    a: token ? { ...command, digest: await digest(token) } : command,
   });
-  if (a.op === "stopAll") await stopOpenJobs(db, u);
+  if (a.op === "offer" && out.status === 409 && out.gap) return { status: 409, help: GAP };
+  if (a.op === "stopAll") {
+    const crewFailed = typeof out.status === "number" && out.status >= 400 && out.status !== 403;
+    const stopped = await stopOpenJobs(db, u);
+    const jobs = typeof stopped.jobs === "number" ? stopped.jobs : 0;
+    if (crewFailed) return out;
+    return { ...out, jobs, message: stoppedWords(jobs) };
+  }
   return token && out.id ? { ...out, token } : out;
 }
 const headers = {
@@ -194,15 +197,7 @@ export async function exchange(
     });
     if (typeof out.status === "number") {
       // A handoff that is refused while the parent is still working hit the depth limit.
-      if (out.status === 409 && a.op === "offer" && "id" in a && a.id) {
-        const parent = await db("crew", {
-          u: null,
-          h: hashed,
-          op: "get",
-          a: { id: a.id },
-        });
-        if (parent.state === "working") return error(409, DEPTH);
-      }
+      if (out.status === 409 && out.depth) return error(409, DEPTH);
       return error(
         out.status,
         "Task unavailable",

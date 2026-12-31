@@ -116,9 +116,9 @@ async function proposals({ page, beta, flow, rows, user }: AreaWalk) {
     .toEqual([{ status: "rejected", saved_id: null }]);
   console.log(page.viewportSize()?.width, "stale approval blocked, no task saved");
   try {
-    const alert = tab.locator("#flow-error");
-    await expect(alert).toBeVisible();
-    expect(await alert.innerText(), "Explain the rejection in the other tab").toMatch(/reject|declin|already said no|turned down/i);
+    const said = card(tab, refused).locator("output");
+    await expect(said).toBeVisible();
+    expect(await said.innerText(), "Explain the rejection in the other tab").toMatch(/reject|declin|already said no|turned down/i);
   } finally {
     await tab.close();
   }

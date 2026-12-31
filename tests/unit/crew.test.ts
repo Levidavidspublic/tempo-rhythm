@@ -98,9 +98,8 @@ test("a second daily offer inside the gap is refused in words", async () => {
       daily: true,
     },
     async (_name, args) => {
-      if (args.op === "list")
-        return { projects: [{ brief: { project: "Garden" }, next_run: new Date(Date.now() + 3600000).toISOString() }] };
-      throw Error("must not offer");
+      if (args.op === "offer") return { status: 409, gap: true };
+      throw Error("must not list before the database checks the gap");
     },
   );
   expect(out.status).toBe(409);

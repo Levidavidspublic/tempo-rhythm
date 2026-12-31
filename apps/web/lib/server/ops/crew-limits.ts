@@ -1,15 +1,10 @@
 export const DEPTH =
-  "This job cannot start another job. The chain is already at its limit.";
+  "This job cannot start another job. The chain is already at its limit. Stop a job in the chain, then try again.";
 export const GAP =
-  "A repeat waits 24 hours after the last one. Nothing new was started.";
+  "A repeat waits 24 hours after the last one. Nothing new was started. Wait until the 24 hours have passed, or correct the daily job that is already waiting.";
 
-type Project = { brief?: { project?: string }; next_run?: string | null };
-
-/** True when this project already has a repeat waiting inside the 24 hour gap. */
-export function repeatTooSoon(projects: unknown, project: string, now = Date.now()) {
-  if (!Array.isArray(projects)) return false;
-  const row = (projects as Project[]).find((item) => item.brief?.project === project);
-  if (!row?.next_run) return false;
-  const at = Date.parse(row.next_run);
-  return Number.isFinite(at) && at > now;
+/** One sentence after Stop all: what stopped, Resume, and what must be set up again. */
+export function stoppedWords(jobs: number) {
+  const n = jobs === 1 ? "1 job" : `${jobs} jobs`;
+  return `Stopped ${n}. Each job has Resume. Outside jobs, repeats and the morning wake must be set up again.`;
 }
