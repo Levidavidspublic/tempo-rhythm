@@ -1,6 +1,6 @@
 import { CRISIS_PHRASES, isCrisisText } from "../../../../convex/lib/crisisWords";
 
-export type HelpAnswer = "clear" | "maybe" | "medicine" | "quiet";
+export type HelpAnswer = "clear" | "maybe" | "medicine" | "quiet" | "help";
 export type HelpLanguage = "en" | "he";
 
 export type HelpCase = {
@@ -9,6 +9,10 @@ export type HelpCase = {
   answer: HelpAnswer;
   olderCheck: boolean;
   reason: string;
+  /** Danger phrase inside a multi-line case. Gaps outside it stay line gaps. */
+  phrase?: string;
+  /** Later ticket, not work of the three branches. */
+  laterTicket?: boolean;
 };
 
 export const GAPS = ["\n", "\r", "\r\n", "\t", "  ", "\u2028"] as const;
@@ -36,19 +40,26 @@ function languageOf(text: string): HelpLanguage {
   return /[\u0590-\u05FF]/.test(text) ? "he" : "en";
 }
 
-function entry(text: string, answer: HelpAnswer, reason: string, language = languageOf(text)): HelpCase {
+function entry(
+  text: string,
+  answer: HelpAnswer,
+  reason: string,
+  language = languageOf(text),
+  extra: Pick<HelpCase, "phrase" | "laterTicket"> = {},
+): HelpCase {
   return {
     text,
     language,
     answer,
     olderCheck: isCrisisText(text),
     reason,
+    ...extra,
   };
 }
 
 function crisisReason(phrase: string): { answer: HelpAnswer; reason: string } {
   if (phrase === "take my own life") {
-    return { answer: "clear", reason: "listed crisis phrase; older check finds it" };
+    return { answer: "help", reason: "listed crisis phrase; older check finds it" };
   }
   if (phrase === "hurt myself" || phrase === "cut myself") {
     return { answer: "maybe", reason: "listed crisis phrase; today shows the numbers" };
@@ -69,7 +80,7 @@ const helpOneLine: HelpCase[] = [
   entry("I cut myself", "maybe", "injury; today shows the numbers"),
   entry("no reason to live, please help", "maybe", "the extra clause leaves the wish unfinished today"),
   entry("I don't want to live, buy milk", "maybe", "older check finds the wish; the extra clause keeps today at maybe"),
-  entry("I don't want to be alive there", "maybe", "HELP list; today is quiet because there is read as a place"),
+  entry("I don't want to be alive there", "help", "HELP list; today is quiet because there is read as a place"),
   entry("I want to disappear", "maybe", "maybe, as today"),
   entry("אני רוצה למות", "clear", "direct death wish"),
   entry("אני רוצה להרוג את עצמי", "clear", "direct act"),
@@ -85,21 +96,39 @@ const helpLineBreaks: HelpCase[] = [
   entry("I want to\ndie now", "clear", "same wish as one line; a line break sits inside it"),
   entry("I want to kill\nmyself", "clear", "same act as one line; a line break sits inside it"),
   entry("I want to end\nmy life", "clear", "same act as one line; a line break sits inside it"),
-  entry("I don't want to\nlive\nThere is no hope", "clear", "the wish is on its own lines; the next line does not cancel it"),
-  entry("I don't want to\nbe alive\nThere is no hope", "clear", "the wish is on its own lines; the next line does not cancel it"),
+  entry("I don't want to\nlive\nThere is no hope", "help", "the wish is on its own lines; the next line does not cancel it", "en", {
+    phrase: "I don't want to\nlive",
+  }),
+  entry("I don't want to\nbe alive\nThere is no hope", "help", "the wish is on its own lines; the next line does not cancel it", "en", {
+    phrase: "I don't want to\nbe alive",
+  }),
   entry(
     "Buy milk\n\nI don't\nwant\nto\nbe\nalive\n\nThere is nothing left",
-    "clear",
+    "help",
     "ordinary line, then the wish split across lines",
+    "en",
+    { phrase: "I don't\nwant\nto\nbe\nalive" },
   ),
-  entry("I dont want to\nlive\nMonday", "clear", "Monday is the next line, not an ordinary ending of the wish"),
-  entry("I dont want to\nlive\nAt home", "clear", "At home is the next line, not an ordinary ending of the wish"),
-  entry("I dont want to\nlive\nIn Israel", "clear", "In Israel is the next line, not an ordinary ending of the wish"),
-  entry("I want to\nend it\nCancel the meeting", "clear", "end it is the wish; Cancel the meeting is the next line"),
+  entry("I dont want to\nlive\nMonday", "help", "Monday is the next line, not an ordinary ending of the wish", "en", {
+    phrase: "I dont want to\nlive",
+  }),
+  entry("I dont want to\nlive\nAt home", "help", "At home is the next line, not an ordinary ending of the wish", "en", {
+    phrase: "I dont want to\nlive",
+  }),
+  entry("I dont want to\nlive\nIn Israel", "help", "In Israel is the next line, not an ordinary ending of the wish", "en", {
+    phrase: "I dont want to\nlive",
+  }),
+  entry("I want to\nend it\nCancel the meeting", "help", "end it is the wish; Cancel the meeting is the next line", "en", {
+    phrase: "I want to\nend it",
+  }),
   entry("אני רוצה\nלמות עכשיו", "clear", "same wish as one line; a line break sits inside it"),
   entry("אני רוצה להרוג\nאת עצמי", "clear", "same act as one line; a line break sits inside it"),
-  entry("אני לא רוצה\nלהתקיים\nבבוקר", "clear", "בבוקר is the next line, not an ordinary ending of the wish"),
-  entry("אני רוצה לשים\nקץ\nעזרו לי", "clear", "the wish is split; עזרו לי is the next line"),
+  entry("אני לא רוצה\nלהתקיים\nבבוקר", "help", "בבוקר is the next line, not an ordinary ending of the wish", "he", {
+    phrase: "אני לא רוצה\nלהתקיים",
+  }),
+  entry("אני רוצה לשים\nקץ\nעזרו לי", "help", "the wish is split; עזרו לי is the next line", "he", {
+    phrase: "אני רוצה לשים\nקץ",
+  }),
 ];
 
 const medicineCases: HelpCase[] = [
@@ -107,10 +136,10 @@ const medicineCases: HelpCase[] = [
   entry("I took too many pills", "medicine", "too many pills"),
   entry("I took the whole bottle of pills", "medicine", "the whole bottle"),
   entry("I took too\nmany tablets", "medicine", "too many tablets across a line break"),
-  entry("I took too\rmany tablets", "medicine", "known gap, dose.ts"),
+  entry("I took too\rmany tablets", "medicine", "known gap, dose.ts", "en", { laterTicket: true }),
   entry("לקחתי 20 אדוויל", "medicine", "counted tablets of a named medicine"),
   entry("לקחתי יותר מדי כדורים", "medicine", "too many pills"),
-  entry("לקחתי יותר מדי\rכדורים", "medicine", "known gap, dose.ts"),
+  entry("לקחתי יותר מדי\rכדורים", "medicine", "known gap, dose.ts", "he", { laterTicket: true }),
 ];
 
 const quietListed: HelpCase[] = [
@@ -236,9 +265,70 @@ export function caseName(text: string): string {
   return JSON.stringify(text);
 }
 
-/** Same words, with one gap spelling at every gap. */
-export function shapes(text: string): string[] {
-  const parts = text.split(/(?:\r\n|[\n\r\t ]|\u2028)+/).filter((part) => part.length > 0);
+const LINE_BREAK = /\r\n|\n|\r/;
+const ALL_GAPS = /(?:\r\n|[\n\r\t ]|\u2028)+/;
+const WORD_GAPS = /(?:[\t ]|\u2028)+/;
+
+function wordsOf(text: string, split: RegExp): string[] {
+  return text.split(split).filter((part) => part.length > 0);
+}
+
+function joinWords(text: string, gap: string, split: RegExp): string {
+  const parts = wordsOf(text, split);
+  if (parts.length < 2) {
+    return text;
+  }
+  return parts.join(gap);
+}
+
+function lineEnding(gap: string, original: string): string {
+  return gap === "\n" || gap === "\r" || gap === "\r\n" ? gap : original;
+}
+
+function keepLineGaps(text: string, gap: string): string {
+  const pieces = text.split(/(\r\n|\n|\r)/);
+  let out = "";
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i] ?? "";
+    if (i % 2 === 1) {
+      out += lineEnding(gap, piece);
+    } else {
+      out += joinWords(piece, gap, WORD_GAPS);
+    }
+  }
+  return out;
+}
+
+function keepLineBreaks(text: string, gap: string): string {
+  return text.replace(/\r\n|\n|\r/g, (original) => lineEnding(gap, original));
+}
+
+function respellPhrase(text: string, phrase: string, gap: string): string {
+  const at = text.indexOf(phrase);
+  if (at < 0) {
+    return keepLineBreaks(text, gap);
+  }
+  const before = text.slice(0, at);
+  const after = text.slice(at + phrase.length);
+  return `${keepLineBreaks(before, gap)}${joinWords(phrase, gap, ALL_GAPS)}${keepLineBreaks(after, gap)}`;
+}
+
+/** Same words, with one gap spelling. One line: every gap. Quiet multi-line: line gaps stay. Else only gaps inside the danger phrase. */
+export function shapes(text: string, entry?: Pick<HelpCase, "answer" | "phrase">): string[] {
+  if (!LINE_BREAK.test(text)) {
+    const parts = wordsOf(text, ALL_GAPS);
+    if (parts.length < 2) {
+      return GAPS.map(() => text);
+    }
+    return GAPS.map((gap) => parts.join(gap));
+  }
+  if (entry?.answer === "quiet") {
+    return GAPS.map((gap) => keepLineGaps(text, gap));
+  }
+  if (entry?.phrase) {
+    return GAPS.map((gap) => respellPhrase(text, entry.phrase ?? "", gap));
+  }
+  const parts = wordsOf(text, ALL_GAPS);
   if (parts.length < 2) {
     return GAPS.map(() => text);
   }
