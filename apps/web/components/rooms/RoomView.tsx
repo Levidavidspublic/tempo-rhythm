@@ -73,6 +73,8 @@ export type RoomViewBodyProps = {
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
   onDecide?: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
   onEdit?: (item: NeedsYouItem, open: boolean) => void;
+  /** The room is not there any more, but typed words for its brief still are. */
+  gone?: boolean;
   /** The room brief (P16). Shown at the top when `onSaveBrief` is set. */
   brief?: Brief | null;
   onSaveBrief?: (edit: BriefEdit, version?: number) => Promise<boolean | Brief>;
@@ -245,7 +247,11 @@ export function RoomViewBody(props: RoomViewBodyProps) {
             ))}
           </section>
         ) : null}
-        {room.archived_at ? (
+        {props.gone ? (
+          <p className="tp-small" role="alert">
+            {t("rooms.notFound")}
+          </p>
+        ) : room.archived_at ? (
           <p className="tp-small tp-muted">{t("rooms.archived")}</p>
         ) : (
           <RoomComposer
@@ -305,6 +311,7 @@ export function RoomScreen({ id }: { id: string }) {
       if (!alive.current || generation.current !== request) return;
       if (!out.room) {
         setState("missing");
+        setData((old) => old && { ...old, approvals: [] });
         return;
       }
       const room = out.room as RoomInfo;
@@ -345,6 +352,9 @@ export function RoomScreen({ id }: { id: string }) {
   const { decide, anyBusy, busyOf, outcomeOf } = useDecisions(() => void load());
   // A brief card that is being worded, or was refused, stays after it left the list: typed words and the reason.
   const [held, setHeld] = useState<NeedsYouItem[]>([]);
+  // The address can change without a new screen. A card belongs to its own room.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new id is the reason to clear
+  useEffect(() => setHeld([]), [id]);
   const hold = (item: NeedsYouItem, open = true) => {
     if (item.brief)
       setHeld((items) => [...items.filter((i) => i.id !== item.id), ...(open ? [item] : [])]);
@@ -451,7 +461,14 @@ export function RoomScreen({ id }: { id: string }) {
         <output>{t("rooms.loading")}</output>
       </Loading>
     );
-  if (state === "missing" || state === "error" || !data)
+  const waitingWords = held.filter(
+    (item) =>
+      !data?.approvals.some((a) => a.id === item.id) &&
+      !["approved", "declined"].includes(outcomeOf(item) ?? "")
+  );
+  // Typed words, and why they were not saved, stay in sight when the room is deleted meanwhile.
+  const gone = state === "missing" && data?.room.id === id && waitingWords.length > 0;
+  if ((state === "missing" && !gone) || state === "error" || !data)
     return (
       <div style={{ display: "grid", gap: 8, justifyItems: "start" }}>
         <p className="tp-small" role="alert">
@@ -474,14 +491,8 @@ export function RoomScreen({ id }: { id: string }) {
       error={error}
       onStop={(h) => void stop(h)}
       onSend={send}
-      approvals={[
-        ...data.approvals,
-        ...held.filter(
-          (item) =>
-            !data.approvals.some((a) => a.id === item.id) &&
-            !["approved", "declined"].includes(outcomeOf(item) ?? "")
-        ),
-      ]}
+      gone={gone}
+      approvals={[...data.approvals, ...waitingWords]}
       busyOf={busyOf}
       outcomeOf={outcomeOf}
       onDecide={(item, decision, edit) => {

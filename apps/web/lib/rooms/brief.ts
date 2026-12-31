@@ -242,14 +242,16 @@ export function suggestionDraft(s: BriefSuggestion): Partial<BriefDraft> {
 
 /**
  * Applies a suggestion the person said yes to, or their edit of it, to the newest brief.
- * What the person changed meanwhile stays as it is; `kept` says that this happened.
+ * What the person changed meanwhile stays as it is; `kept` says that this happened, `empty` that
+ * the edit left nothing to save. A question is taken out only word for word as the card showed it.
  */
 export function applySuggestion(
   brief: Brief,
   s: BriefSuggestion,
   edit?: BriefEdit
-): { brief: Brief; changed: boolean; kept: boolean } {
-  // An edit can only fill the parts that were suggested. An emptied part is left out.
+): { brief: Brief; changed: boolean; kept: boolean; empty: boolean } {
+  // An edit can only fill the parts that were suggested. An emptied part is left out,
+  // and a question is taken out only when the edit names it.
   const wanted = edit
     ? {
         purpose: (s.purpose && clip(edit.purpose ?? "", BRIEF_LIMITS.purpose)) || undefined,
@@ -258,14 +260,20 @@ export function applySuggestion(
           : {},
         decisions_add: s.decisions_add.length ? (edit.decisions ?? []) : [],
         questions_add: s.questions_add.length ? (edit.open_questions ?? []) : [],
-        questions_done: s.questions_done,
+        questions_done: s.questions_done.filter((q) => edit.questions_done?.includes(q)),
       }
     : s;
+  const { questions_done: done, ...adds } = wanted;
   const dutyOf = (b: Brief, handle: string) => b.roles.find((r) => r.handle === handle)?.duty;
   const roles = Object.fromEntries(
-    Object.entries(wanted.roles).filter(([handle]) => dutyOf(brief, handle) === s.previous[handle])
+    Object.entries(adds.roles).filter(([handle]) => dutyOf(brief, handle) === s.previous[handle])
   );
-  const { brief: next, changed } = applyAutoPatch(brief, { ...wanted, roles });
+  const goes = (q: BriefItem) => q.by === "auto" && done.includes(q.text);
+  const out = brief.open_questions.filter(goes);
+  const { brief: next, changed } = applyAutoPatch(
+    { ...brief, open_questions: brief.open_questions.filter((q) => !goes(q)) },
+    { ...adds, roles }
+  );
   // Words the person changed on the card are their own from now on.
   const own = (old: BriefItem[], items: BriefItem[], suggested: string[]) =>
     items.map((item) =>
@@ -281,13 +289,20 @@ export function applySuggestion(
   const missing = (items: BriefItem[], texts: string[]) =>
     texts.some((text) => clip(text, 1) && !items.some((item) => sameText(item.text, text)));
   const kept =
-    (!!wanted.purpose && !sameText(next.purpose ?? "", wanted.purpose)) ||
-    missing(next.decisions, wanted.decisions_add) ||
-    missing(next.open_questions, wanted.questions_add) ||
-    Object.entries(wanted.roles).some(
+    (!!adds.purpose && !sameText(next.purpose ?? "", adds.purpose)) ||
+    missing(next.decisions, adds.decisions_add) ||
+    missing(next.open_questions, adds.questions_add) ||
+    out.length < done.length ||
+    Object.entries(adds.roles).some(
       ([handle, duty]) => dutyOf(next, handle) !== clip(duty, BRIEF_LIMITS.duty)
     );
-  return { brief: next, changed, kept };
+  const empty = !(
+    adds.purpose ||
+    done.length ||
+    Object.keys(adds.roles).length ||
+    [...adds.decisions_add, ...adds.questions_add].some((text) => clip(text, 1))
+  );
+  return { brief: next, changed: changed || out.length > 0, kept, empty };
 }
 
 // ---------- the person's edit ----------
@@ -297,6 +312,8 @@ export type BriefEdit = {
   roles?: { handle: string; duty: string }[];
   decisions?: string[];
   open_questions?: string[];
+  /** Only on a card: the suggested removals the person left in. */
+  questions_done?: string[];
 };
 
 /** Reads an edit sent by the screen. Null when its shape is wrong. */
@@ -323,6 +340,10 @@ export function editFromInput(a: Record<string, unknown>): BriefEdit | null {
     if (!texts(a.open_questions, BRIEF_LIMITS.questions)) return null;
     edit.open_questions = a.open_questions as string[];
   }
+  if (a.questions_done != null) {
+    if (!texts(a.questions_done, BRIEF_LIMITS.questions)) return null;
+    edit.questions_done = a.questions_done as string[];
+  }
   if (a.roles != null) {
     if (!Array.isArray(a.roles) || a.roles.length > BRIEF_LIMITS.roles) return null;
     const roles: { handle: string; duty: string }[] = [];
@@ -332,6 +353,8 @@ export function editFromInput(a: Record<string, unknown>): BriefEdit | null {
       if (!isBriefHandle(x.handle.replace(/^@/, "")) || clip(x.duty, 10_000).length > BRIEF_LIMITS.duty) return null;
       roles.push({ handle: x.handle.replace(/^@/, ""), duty: x.duty });
     }
+    // Two duties for one agent: refused, because only one of them could be kept.
+    if (new Set(roles.map((r) => r.handle)).size < roles.length) return null;
     edit.roles = roles;
   }
   return edit;
@@ -402,13 +425,16 @@ const nonEmptyLines = (s: string) =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-/** The form's text as an edit, or the first role line that cannot be read (1-based). */
-export function draftToEdit(d: BriefDraft): { edit: BriefEdit } | { badRoleLine: number } {
+/** The form's text as an edit, or the first role line that cannot be read or names an agent again (1-based). */
+export function draftToEdit(
+  d: BriefDraft
+): { edit: BriefEdit } | { badRoleLine: number; twice?: true } {
   const roles: { handle: string; duty: string }[] = [];
   const roleLines = nonEmptyLines(d.roles);
   for (let i = 0; i < roleLines.length; i++) {
     const m = ROLE_LINE.exec(roleLines[i]);
     if (!m || !isBriefHandle(m[1])) return { badRoleLine: i + 1 };
+    if (roles.some((r) => r.handle === m[1])) return { badRoleLine: i + 1, twice: true };
     roles.push({ handle: m[1], duty: m[2].trim() });
   }
   return {

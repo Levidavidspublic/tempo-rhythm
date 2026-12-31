@@ -21,8 +21,10 @@ import { BriefCard } from "./BriefCard";
 
 export type Decision = "approved" | "declined";
 /** What a card shows after its request: done (approved / declined), already decided, or an error.
- *  Brief cards also: "kept" (saved, but lines changed meanwhile stay) and "closed" (no right to this room any more). */
-export type CardOutcome = Decision | "already" | "error" | "stale" | "kept" | "closed";
+ *  A brief card has some of its own (BriefCard.tsx). */
+export type CardOutcome = Decision | "already" | "error" | "stale" | BriefOutcome;
+/** Saved, but lines changed meanwhile stay; nothing to write; no right to this room any more; nothing saved, still waiting. */
+type BriefOutcome = "kept" | "same" | "closed" | "unsaved" | "empty" | "help";
 
 type T = (key: MessageKey) => string;
 
@@ -57,7 +59,7 @@ export function cardWhere(t: T, item: NeedsYouItem): string {
     : fill(t("needs.inRoom"), { room: item.where.title || t("needs.unnamedRoom") });
 }
 
-const OUTCOME_WORD: Record<Exclude<CardOutcome, "kept" | "closed">, MessageKey> = {
+const OUTCOME_WORD: Partial<Record<CardOutcome, MessageKey>> = {
   approved: "needs.approved",
   declined: "needs.declined",
   already: "needs.already",
@@ -80,7 +82,8 @@ export type ApprovalCardProps = {
 
 export function isSettled(outcome?: CardOutcome | null) {
   return (
-    outcome === "approved" || outcome === "declined" || outcome === "already" || outcome === "kept"
+    outcome === "approved" || outcome === "declined" || outcome === "already" ||
+    outcome === "kept" || outcome === "same"
   );
 }
 
@@ -147,6 +150,7 @@ function RequestCard({
   onDecide,
 }: ApprovalCardProps) {
   const { t } = useLocale();
+  const outcomeWord = outcome && OUTCOME_WORD[outcome];
   const titleId = `needs-${item.kind}-${item.id}`;
   const settled = isSettled(outcome);
   const preview = changeWords(item.text);
@@ -221,20 +225,28 @@ function RequestCard({
           </Button>
         </div>
       )}
-      {outcome && outcome !== "kept" && outcome !== "closed" ? (
+      {outcome && outcomeWord ? (
         <p
           className="tp-xs"
           role={outcome === "error" ? "alert" : "status"}
           data-outcome={outcome}
           style={{ margin: 0 }}
         >
-          {t(OUTCOME_WORD[outcome])}
+          {t(outcomeWord)}
         </p>
       ) : null}
     </article>
   );
   return primary && !settled ? <Card asChild>{card}</Card> : card;
 }
+
+const BRIEF_REFUSALS: Record<string, CardOutcome | undefined> = {
+  stale: "stale",
+  no_room: "closed",
+  not_saved: "unsaved",
+  empty: "empty",
+  help: "help",
+};
 
 /** Sends one decision per card and keeps each card's busy word and outcome. */
 export function useDecisions(onSettled: () => void) {
@@ -267,17 +279,16 @@ export function useDecisions(onSettled: () => void) {
           decision,
           edit,
         });
-        const refused =
-          out.error === "already_decided"
-            ? "already"
-            : item.brief && out.error === "stale"
-              ? "stale"
-              : item.brief && out.error === "no_room"
-                ? "closed"
-                : "error";
+        const refused = item.brief && BRIEF_REFUSALS[String(out.error)];
+        const done = out.kept === true ? "kept" : out.same === true ? "same" : decision;
         setOutcome((o) => ({
           ...o,
-          [key]: out.ok !== true ? refused : out.kept === true ? "kept" : decision,
+          [key]:
+            out.ok === true
+              ? done
+              : out.error === "already_decided"
+                ? "already"
+                : refused || "error",
         }));
       } catch (e) {
         const closed = item.brief && e instanceof Error && e.message === "403";

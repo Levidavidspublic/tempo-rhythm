@@ -7,13 +7,13 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
-import { conversationDose, conversationRoute } from "../../ai/crisis";
+import { concern, conversationDose, conversationRoute } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
 import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
 import { userEndpointResolver } from "../../ai/byok";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
-import { applySuggestion, type BriefEdit, editFromInput, suggestionOf } from "../../rooms/brief";
+import { type BriefEdit, editFromInput } from "../../rooms/brief";
 import {
   type ApprovalRow,
   mergeNeedsYou,
@@ -33,7 +33,7 @@ import {
   verifySignature,
   webhookAdapter,
 } from "./room-adapters/webhook";
-import { acceptBrief, autoPatchBrief, type BriefChat, getBrief, type RoundMessage, saveUserBrief } from "./room-brief";
+import { acceptBrief, autoPatchBrief, type BriefAnswer, type BriefChat, type RoundMessage, saveUserBrief } from "./room-brief";
 import {
   type AgentKind,
   APPROVAL_REASONS,
@@ -748,12 +748,14 @@ export type JobsPort = {
 export type Decision = "approved" | "declined";
 
 export type DecideResult =
-  | { ok: false; error: "already_decided" | "no_room" | "no_jobs" | "stale" }
+  | { ok: false; error: "no_jobs" | Exclude<BriefAnswer, "saved" | "kept" | "same"> }
   | {
       ok: true;
       decision: Decision;
       /** A brief card: some lines changed meanwhile and stay as the person left them. */
       kept?: true;
+      /** A brief card: all of it was in the brief already, so nothing was written. */
+      same?: true;
       results: TargetOutcome[];
       followUps: PostResult[];
       job?: { state: string; result: string | null } | null;
@@ -771,21 +773,20 @@ export async function decideApproval(
   deps: EngineDeps
 ): Promise<DecideResult> {
   if (input.decision === "approved") {
-    const refused = await briefRefused(u, input.id, input.edit, deps.db);
-    if (refused) return { ok: false, error: refused };
+    const brief = await acceptBrief(u, input.id, deps.db, input.edit);
+    if (brief === "saved" || brief === "kept" || brief === "same")
+      return {
+        ok: true, decision: "approved", results: [], followUps: [],
+        ...(brief === "kept" && { kept: true }), ...(brief === "same" && { same: true }),
+      };
+    if (brief) return { ok: false, error: brief };
   }
   const out = await roomCall(u, "decide", { id: input.id, decision: input.decision }, deps.db);
   const ap = out.approval as RoomApproval | null;
   if (out.ok !== true || !ap || ap.payload?.change) return { ok: false, error: "already_decided" };
   const p = (ap.payload ?? {}) as Input;
-  if (ap.reason === "plan" && p.briefSuggestion) {
-    const answer: DecideResult = { ok: true, decision: input.decision, results: [], followUps: [] };
-    if (input.decision === "declined") return answer;
-    const suggestion = suggestionOf(p.briefSuggestion);
-    const saved = suggestion && (await acceptBrief(u, ap.room_id, suggestion, deps.db, input.edit));
-    if (!saved || saved === "stale") return { ok: false, error: "stale" };
-    return saved === "kept" ? { ...answer, kept: true } : answer;
-  }
+  if (ap.reason === "plan" && p.briefSuggestion)
+    return { ok: true, decision: input.decision, results: [], followUps: [] };
   const to = typeof p.to === "string" ? p.to : null;
   const from = typeof p.from === "string" ? p.from : null;
   // The agent the card is about: the one that would act, else the agent that asked.
@@ -926,20 +927,6 @@ export async function decideApproval(
   return done([result], followUps);
 }
 
-/** Why a yes to a brief card cannot count, asked before the card is used up, so that it still waits. */
-async function briefRefused(u: string, id: string, edit: BriefEdit | undefined, db: Rpc) {
-  const { approvals } = await roomCall(u, "approvals", {}, db);
-  const card = (Array.isArray(approvals) ? (approvals as RoomApproval[]) : []).find((a) => a.id === id);
-  const suggestion = card?.reason === "plan" ? suggestionOf(card.payload?.briefSuggestion) : null;
-  if (!card || !suggestion) return edit ? "already_decided" : null;
-  const { room } = await roomCall(u, "get", { room: card.room_id }, db);
-  if (room === null || (room as Input | undefined)?.archived_at) return "no_room";
-  const brief = await getBrief(u, card.room_id, db);
-  if (!brief) return "no_room";
-  const next = applySuggestion(brief, suggestion, edit);
-  return next.kept && !next.changed ? "stale" : null;
-}
-
 /** One Needs-you list across rooms: pending room cards plus Executor jobs in "needs you". */
 export async function needsYouList(
   u: string,
@@ -1043,6 +1030,20 @@ export function roomOptions(env: Record<string, string | undefined> = process.en
 
 // ---------- HTTP: /api/rooms and /api/rooms/agent-reply ----------
 
+/** The fixed help line when the words in this input speak of danger, as the message boxes read it. */
+function helpLine(input: unknown): string | null {
+  const words: string[] = [];
+  const read = (v: unknown) => {
+    if (typeof v === "string") {
+      if (!isUuid(v)) words.push(v);
+    }
+    else if (v && typeof v === "object") Object.values(v).forEach(read);
+  };
+  read(input);
+  const text = words.join("\n");
+  return concern(text) === "clear" ? LINES.emergency[/\p{Script=Hebrew}/u.test(text) ? 1 : 0] : null;
+}
+
 const PASS_THROUGH = new Set([
   "create",
   "list",
@@ -1115,6 +1116,11 @@ export function liveDeps(
  *  `needs_you`, `decide` and `decide_job` are the Needs-you cards (P15). */
 export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<Input> {
   const op = a.op;
+  // Words for a brief are read whole before anything is refused or saved. The screens show the numbers as well.
+  if (op === "brief_save" || op === "decide" || op === "decide_job") {
+    const help = helpLine(a);
+    if (help) return { ok: false, error: "help", help };
+  }
   if (typeof op !== "string") throw new RoomInputError("bad_op");
   if (["u", "user", "user_id", "userId", "owner"].some((k) => k in a))
     throw new RoomInputError("owner_in_input");
@@ -1201,9 +1207,20 @@ export async function roomsRoute(
   try {
     const u = await identity(request);
     if (!u) return json({}, 403);
-    const raw = await readBodyLimited(request, 64 * 1024);
+    // Far more than is taken, so that a long paste is read for danger before it is refused.
+    const raw = await readBodyLimited(request, 2 * 1024 * 1024);
     if (!raw) return json({}, 413);
-    const a = JSON.parse(raw);
+    const long = Buffer.byteLength(raw) > 64 * 1024;
+    let a: Input;
+    try {
+      a = JSON.parse(raw);
+    } catch {
+      return json({}, long ? 413 : 503);
+    }
+    if (long) {
+      const help = helpLine(a);
+      return json(help ? { ok: false, error: "help", help } : {}, help ? 200 : 413);
+    }
     if (!a || typeof a !== "object" || Array.isArray(a)) return json({}, 400);
     return json(await roomsOp(u, a, adapters ? { db, adapters: adapters(u) } : liveDeps(u, db)));
   } catch (e) {

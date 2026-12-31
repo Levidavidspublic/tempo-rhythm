@@ -6,6 +6,7 @@ import { Button } from "@/components/flow/ui";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { type ReactNode, useId, useState } from "react";
+import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type Brief,
@@ -14,6 +15,7 @@ import {
   type BriefItem,
   briefToDraft,
   draftToEdit,
+  editFromInput,
   rebaseBrief,
 } from "@/lib/rooms/brief";
 
@@ -24,6 +26,7 @@ export type RoomBriefViewProps = {
   conflicts?: Partial<BriefDraft>;
   saving?: boolean;
   error?: string | null;
+  help?: ReactNode;
   onEdit?: () => void;
   onDraft?: (d: BriefDraft) => void;
   onCancel?: () => void;
@@ -66,6 +69,30 @@ export const rowsFor = (text: string, min: number) =>
     )
   );
 
+/** The two numbers while words of danger stand in a form for the brief. They come before every refusal and save. */
+export function useBriefHelp(typed: string) {
+  const gate = useHelpGate();
+  const [closed, setClosed] = useState<string | null>(null);
+  const warning = gate.read(typed);
+  return {
+    panel: warning && closed !== typed && (
+      <Help
+        typing
+        hint={warning.hint}
+        close={() => {
+          gate.close(warning);
+          setClosed(typed);
+        }}
+      />
+    ),
+    /** True when nothing may be sent now. The numbers are in sight again. */
+    stop: () => {
+      if (warning) setClosed(null);
+      return !!warning;
+    },
+  };
+}
+
 export function RoomBriefView(props: RoomBriefViewProps) {
   const { t } = useLocale();
   const id = useId();
@@ -79,7 +106,6 @@ export function RoomBriefView(props: RoomBriefViewProps) {
         id={`${id}-${key}`}
         dir="auto"
         rows={rowsFor(draft?.[key] ?? "", rows)}
-        maxLength={key === "purpose" ? 2000 : 8000}
         aria-describedby={
           [
             hint && `${id}-${key}-hint`,
@@ -144,12 +170,14 @@ export function RoomBriefView(props: RoomBriefViewProps) {
 
       {draft ? (
         <form
+          className="brief-words"
           style={{ display: "grid", gap: "var(--tp-space-3, 12px)", minWidth: 0 }}
           onSubmit={(e) => {
             e.preventDefault();
             props.onSave?.();
           }}
         >
+          {props.help}
           {field("purpose", t("brief.purpose"), null, 2)}
           {field("roles", t("brief.roles"), t("brief.rolesHint"), 3)}
           {field("decisions", t("brief.decisions"), t("brief.linesHint"), 3)}
@@ -241,13 +269,18 @@ export function RoomBrief({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const help = useBriefHelp(Object.values(draft ?? {}).join("\n"));
+
   const save = async () => {
-    if (!draft || saving) return;
+    if (!draft || saving || help.stop()) return;
     const parsed = draftToEdit(draft);
     if ("badRoleLine" in parsed) {
-      setError(t("brief.badRole").replace("{n}", String(parsed.badRoleLine)));
+      setError(
+        t(parsed.twice ? "brief.twiceRole" : "brief.badRole").replace("{n}", String(parsed.badRoleLine))
+      );
       return;
     }
+    if (!editFromInput(parsed.edit)) return setError(t("needs.brief.tooLong"));
     setSaving(true);
     setError(null);
     const result = await onSave(parsed.edit, base?.version).catch(() => false);
@@ -271,6 +304,7 @@ export function RoomBrief({
       conflicts={conflicts}
       saving={saving}
       error={error}
+      help={help.panel}
       onEdit={() => {
         setError(null);
         setBase(brief);

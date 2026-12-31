@@ -102,8 +102,15 @@ export const en = {
   "needs.brief.edit": "Edit",
   "needs.brief.reject": "Reject",
   "needs.brief.saveEdit": "Save and accept",
-  "needs.brief.leaveOut": "Empty a box to leave that part out.",
-  "needs.brief.tooLong": "One line is too long. Use up to 280 letters, or 160 for who does what.",
+  "needs.brief.leaveOut": "Empty a box or untick a line to leave it out.",
+  "needs.brief.tooLong":
+    "Too long. A purpose can have 2,000 letters, one line 280, and who does what 160.",
+  "needs.brief.takeOut": "Take out: {text}",
+  "needs.brief.same": "This is in the brief already. Nothing was changed.",
+  "needs.brief.unsaved": "Nothing was saved. The card still waits. Try again.",
+  "needs.brief.empty": "Nothing is left to save. Reject the card if you don't want it.",
+  "needs.brief.help": "Nothing was saved. Help is available.",
+  "needs.brief.close": "Close",
   "needs.brief.saved": "Saved.",
   "needs.brief.kept": "Saved. What changed in the brief meanwhile stays as it is.",
   "needs.brief.notSaved": "Not saved. The brief stays as it was.",
@@ -133,6 +140,7 @@ export const en = {
   "brief.rolesHint": "One line each, like @coach: keeps me on track.",
   "brief.linesHint": "One per line.",
   "brief.badRole": "Line {n} needs a name and a job, like @coach: keeps me on track.",
+  "brief.twiceRole": "Line {n} names an agent a second time. Put both on one line.",
   "brief.saveError": "The brief wasn't saved. Try again.",
 } as const;
 

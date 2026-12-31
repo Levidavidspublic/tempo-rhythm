@@ -42,6 +42,7 @@ export const ROOM_OPS = [
   "brief_get",
   "brief_put",
   "approval_add",
+  "approval",
   "approvals",
   "decide",
   "archive",
@@ -145,6 +146,8 @@ export function checkRoomInput(op: RoomOp, a: Input): string | null {
       return a.archived == null || typeof a.archived === "boolean" ? null : "bad_archived";
     case "approvals":
       return a.room == null || isUuid(a.room) ? null : "bad_room";
+    case "approval":
+      return isUuid(a.id) ? null : "bad_id";
     case "decide":
       if (!isUuid(a.id)) return "bad_id";
       return a.decision === "approved" || a.decision === "declined" ? null : "bad_decision";

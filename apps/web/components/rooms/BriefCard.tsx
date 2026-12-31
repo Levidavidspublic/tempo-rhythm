@@ -3,11 +3,12 @@
 // Edit and Reject as every other suggestion (components/flow/ProposalCard.tsx). Nothing is saved before Accept.
 import { Button } from "@/components/flow/ui";
 import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import Link from "next/link";
 import { useId, useState } from "react";
-import { Help, useHelpGate } from "@/components/coach-crisis/Help";
+import { HelpLines } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type BriefDraft,
@@ -19,7 +20,7 @@ import {
 } from "@/lib/rooms/brief";
 import type { MessageKey } from "@/lib/i18n";
 import { type ApprovalCardProps, type CardOutcome, cardWhere, isSettled } from "./ApprovalCard";
-import { rowsFor } from "./RoomBrief";
+import { rowsFor, useBriefHelp } from "./RoomBrief";
 
 const OUTCOME_WORD: Record<CardOutcome, MessageKey> = {
   approved: "needs.brief.saved",
@@ -28,6 +29,10 @@ const OUTCOME_WORD: Record<CardOutcome, MessageKey> = {
   already: "needs.already",
   stale: "needs.brief.stale",
   closed: "needs.brief.closed",
+  same: "needs.brief.same",
+  unsaved: "needs.brief.unsaved",
+  empty: "needs.brief.empty",
+  help: "needs.brief.help",
   error: "needs.error",
 };
 
@@ -50,32 +55,37 @@ export function BriefCard({
 }: ApprovalCardProps & { suggestion: BriefSuggestion }) {
   const { t } = useLocale();
   const id = useId();
-  const gate = useHelpGate();
-  const [help, setHelp] = useState(false);
   const [draft, setDraft] = useState<Partial<BriefDraft> | null>(null);
+  // The suggested removals the person leaves in. An emptied box for questions takes none out.
+  const [takeOut, setTakeOut] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const settled = isSettled(outcome);
-  // Typed words stay in sight until they are saved, also when the answer came from another device.
-  const typing = draft !== null && (!settled || outcome === "already");
+  // Typed words stay in sight until all of them are saved, also when the answer came from another device.
+  const typing = draft !== null && (!settled || outcome === "already" || outcome === "kept");
   const { before, after } = suggestionWords(suggestion);
-  const typed = Object.values(draft ?? {}).join("\n");
-  const warning = draft && gate.read(typed);
+  const help = useBriefHelp(Object.values(draft ?? {}).join("\n"));
 
   const edit = (next: Partial<BriefDraft> | null) => {
     setDraft(next);
     setError(null);
-    setHelp(false);
-    gate.reset();
+  };
+  const type = (key: keyof BriefDraft, text: string) => {
+    edit({ ...draft, [key]: text });
+    if (key === "questions" && !text.trim()) setTakeOut([]);
   };
   const save = () => {
     // Help comes before every refusal.
-    if (warning) return setHelp(true);
+    if (help.stop()) return;
     const parsed = draftToEdit({ purpose: "", roles: "", decisions: "", questions: "", ...draft });
     if ("badRoleLine" in parsed)
-      return setError(t("brief.badRole").replace("{n}", String(parsed.badRoleLine)));
+      return setError(
+        t(parsed.twice ? "brief.twiceRole" : "brief.badRole").replace("{n}", String(parsed.badRoleLine))
+      );
     if (!editFromInput(parsed.edit)) return setError(t("needs.brief.tooLong"));
+    if (!takeOut.length && !Object.values(draft ?? {}).some((text) => text.trim()))
+      return setError(t("needs.brief.empty"));
     setError(null);
-    onDecide(item, "approved", parsed.edit);
+    onDecide(item, "approved", { ...parsed.edit, questions_done: takeOut });
   };
   const words = (label: MessageKey, lines: string[]) => (
     <div>
@@ -116,21 +126,13 @@ export function BriefCard({
       {typing && draft && (
         <form
           id={`${id}-form`}
-          className="grid gap-3"
+          className="brief-words grid gap-3"
           onSubmit={(event) => {
             event.preventDefault();
             save();
           }}
         >
-          {help && warning && (
-            <Help
-              hint={warning.hint}
-              close={() => {
-                gate.close(warning);
-                setHelp(false);
-              }}
-            />
-          )}
+          {help.panel}
           {PARTS.filter(([key]) => draft[key] !== undefined).map(([key, label, hint]) => (
             <div className="tp-field" key={key}>
               <Label className="tp-label" htmlFor={`${id}-${key}`}>
@@ -143,7 +145,7 @@ export function BriefCard({
                 aria-describedby={`${hint ? `${id}-${key}-hint ` : ""}${id}-leave`}
                 value={draft[key]}
                 disabled={busy !== null}
-                onChange={(event) => edit({ ...draft, [key]: event.target.value })}
+                onChange={(event) => type(key, event.target.value)}
               />
               {hint && (
                 <span id={`${id}-${key}-hint`} className="tp-help">
@@ -151,6 +153,18 @@ export function BriefCard({
                 </span>
               )}
             </div>
+          ))}
+          {suggestion.questions_done.map((text) => (
+            <Label key={text} className="min-h-11">
+              <Checkbox
+                checked={takeOut.includes(text)}
+                disabled={busy !== null}
+                onCheckedChange={(on) =>
+                  setTakeOut((all) => [...all.filter((q) => q !== text), ...(on === true ? [text] : [])])
+                }
+              />
+              <span dir="auto">{t("needs.brief.takeOut").replace("{text}", () => text)}</span>
+            </Label>
           ))}
           <p id={`${id}-leave`} className="tp-help" style={{ margin: 0 }}>
             {t("needs.brief.leaveOut")}
@@ -170,6 +184,12 @@ export function BriefCard({
       >
         {t(outcome ? OUTCOME_WORD[outcome] : "needs.brief.waiting")}
       </p>
+      {outcome === "help" && <HelpLines />}
+      {settled && typing && (
+        <Button type="button" data-action="close" onClick={() => { edit(null); onEdit?.(item, false); }}>
+          {t("needs.brief.close")}
+        </Button>
+      )}
       {!settled && (
         <div className="line">
           <Button
@@ -188,6 +208,7 @@ export function BriefCard({
             disabled={busy !== null}
             onClick={() => {
               edit(typing ? null : suggestionDraft(suggestion));
+              setTakeOut(suggestion.questions_done);
               onEdit?.(item, !typing);
             }}
           >

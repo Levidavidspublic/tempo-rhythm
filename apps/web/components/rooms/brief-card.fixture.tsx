@@ -1,14 +1,16 @@
 // The room screen in a real browser: a change to the brief waits on its card, with old and new words side by
 // side. tests/unit/kb-room-brief-card.test.tsx runs it. The room itself is a small stand-in for /api/rooms; the screen, its card and its calls are the real ones.
 import { build } from "bun";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Browser, chromium } from "@playwright/test";
 
+setDefaultTimeout(30000);
 const origin = "http://127.0.0.1";
 const web = resolve(import.meta.dir, "../..");
 const ROOM = "00000000-0000-4000-8000-000000000001";
+const OTHER_ROOM = "00000000-0000-4000-8000-000000000003";
 const CARD = "00000000-0000-4000-8000-000000000002";
 const suggestion = {
   purpose: "Plan the garden",
@@ -40,13 +42,20 @@ beforeAll(async () => {
               path.endsWith("/link.tsx")
                 ? "export default ({ href, ...props }) => <a href={href} {...props} />;"
                 : `
+              import { useEffect, useState } from "react";
               import { createRoot } from "react-dom/client";
+              // The address changes without a new screen, as when a person follows a link to another room.
+              function Room() {
+                const [id, setId] = useState("${ROOM}");
+                useEffect(() => { window.go = setId; }, []);
+                return <RoomScreen id={id} />;
+              }
               import { LocaleProvider } from "@/components/providers/LocaleProvider";
               import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
               import { RoomScreen } from "@/components/rooms/RoomView";
-              createRoot(document.querySelector("main")).render(
+              createRoot(document.querySelector(".content")).render(
                 <LocaleProvider>
-                  {location.pathname === "/needs-you" ? <NeedsYouScreen /> : <RoomScreen id="${ROOM}" />}
+                  {location.pathname === "/needs-you" ? <NeedsYouScreen /> : <Room />}
                 </LocaleProvider>
               );
             `,
@@ -72,20 +81,20 @@ afterAll(async () => {
 
 type Answer = { status?: number; json: Record<string, unknown> };
 
-async function mount(width: number, path = "/rooms") {
+async function mount(width: number, path = "/rooms", suggested: object = suggestion) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(5000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const sent: Record<string, unknown>[] = [];
-  const room = { waiting: true, answer: { json: { ok: true } } as Answer };
+  const room = { waiting: true, gone: false, answer: { json: { ok: true } } as Answer };
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (request.isNavigationRequest())
       return route.fulfill({
         contentType: "text/html",
-        body: "<!doctype html><body><div class='tf' data-tempo-flow data-screen='room' style='display:block'><main></main></div></body>",
+        body: "<!doctype html><body><div class='tf' data-tempo-flow data-screen='room' style='display:block;height:100dvh'><main style='height:100dvh'><header>Tempo</header><div class='content'></div></main></div></body>",
       });
     if (url.pathname !== "/api/rooms") return route.fulfill({ status: 404, json: {} });
     const body = request.postDataJSON();
@@ -93,13 +102,14 @@ async function mount(width: number, path = "/rooms") {
       id: CARD,
       room_id: ROOM,
       reason: "plan",
-      payload: { text: "Update the room brief?", briefSuggestion: suggestion },
+      payload: { text: "Update the room brief?", briefSuggestion: suggested },
     };
-    const card = room.waiting ? [row] : [];
+    const card = room.waiting && (body.room ?? ROOM) === ROOM ? [row] : [];
+    if (body.op === "get" && room.gone) return route.fulfill({ json: { room: null } });
     if (body.op === "get")
       return route.fulfill({
         json: {
-          room: { id: ROOM, title: "Garden", purpose: null, archived_at: null },
+          room: { id: body.room, title: "Garden", purpose: null, archived_at: null },
           agents: [],
           messages: [],
           brief: { room_id: ROOM, purpose: null, version: 1 },
@@ -109,7 +119,7 @@ async function mount(width: number, path = "/rooms") {
     if (body.op === "needs_you")
       return route.fulfill({
         json: {
-          items: card.map((c) => ({ kind: "room", id: c.id, reason: "plan", text: "", from: null, to: null, hop: null, brief: suggestion, where: { title: "Garden", href: null }, created_at: null })),
+          items: card.map((c) => ({ kind: "room", id: c.id, reason: "plan", text: "", from: null, to: null, hop: null, brief: suggested, where: { title: "Garden", href: null }, created_at: null })),
           jobsError: false,
         },
       });
@@ -178,7 +188,7 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     await t.press("Save and accept");
     await t.card.waitFor({ state: "detached" });
     expect(t.sent).toEqual([
-      { op: "decide", id: CARD, decision: "approved", edit: { purpose: "Grow beans", roles: [], decisions: [], open_questions: ["Who waters it?"] } },
+      { op: "decide", id: CARD, decision: "approved", edit: { purpose: "Grow beans", roles: [], decisions: [], open_questions: ["Who waters it?"], questions_done: ["When do we start?"] } },
     ]);
     await t.close();
   });
@@ -191,6 +201,7 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
       [{ json: { ok: false, error: "stale" } }, "nothing was overwritten"],
       [{ status: 503, json: {} }, "That didn't go through. Try again."],
       [{ status: 403, json: {} }, "You can't change this room any more. Nothing was overwritten."],
+      [{ json: { ok: false, error: "not_saved" } }, "Nothing was saved. The card still waits. Try again."],
       [{ json: { ok: false, error: "no_room" } }, "You can't change this room any more. Nothing was overwritten."],
     ] as [Answer, string][]) {
       t.room.answer = answer;
@@ -207,19 +218,140 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     await t.press("Save and accept");
     await t.says("This was already decided.");
     expect(await t.purpose.inputValue()).toBe("Grow beans");
-    expect(await t.card.getByRole("button").count()).toBe(0);
+    expect(await t.card.getByRole("button").allTextContents()).toEqual(["Close"]);
+    // Words of danger bring the numbers here as well, though nothing can be sent any more.
+    await t.purpose.fill("I want to kill myself");
+    await t.page.getByRole("link", { name: "1201", exact: true }).click({ trial: true });
+    await t.press("Close");
+    await t.card.waitFor({ state: "detached" });
     await t.close();
   });
 
-  test("the list of what needs you keeps the words as well, and says when something stayed", async () => {
-    const t = await mount(width, "/needs-you");
+  test("words stay when only a part could be saved, in the room and in the list", async () => {
+    for (const path of ["/rooms", "/needs-you"]) {
+      const t = await mount(width, path);
+      await t.press("Edit");
+      await t.purpose.fill("Grow beans");
+      t.room.answer = { json: { ok: true, kept: true } };
+      await t.press("Save and accept");
+      await t.says("What changed in the brief meanwhile stays as it is.");
+      await t.page.waitForTimeout(200);
+      expect(await t.purpose.inputValue()).toBe("Grow beans");
+      expect(await t.card.getByRole("button").allTextContents()).toEqual(["Close"]);
+      expect(t.sent).toHaveLength(1);
+      await t.close();
+    }
+  });
+
+  test("words and the calm sentence stay when the room is deleted meanwhile", async () => {
+    const t = await mount(width);
     await t.press("Edit");
     await t.purpose.fill("Grow beans");
-    t.room.answer = { json: { ok: true, kept: true } };
+    t.room.gone = true;
+    t.room.waiting = false;
+    t.room.answer = { json: { ok: false, error: "no_room" } };
     await t.press("Save and accept");
-    await t.says("What changed in the brief meanwhile stays as it is.");
-    expect(t.sent).toHaveLength(1);
+    await t.page.getByText("This room isn't here.").waitFor();
+    await t.says("You can't change this room any more. Nothing was overwritten.");
+    expect(await t.purpose.inputValue()).toBe("Grow beans");
+    expect(await t.page.getByRole("textbox", { name: "Message" }).count()).toBe(0);
+    await t.press("Cancel");
+    await t.card.waitFor({ state: "detached" });
+    await t.page.getByText("This room isn't here.").waitFor();
     await t.close();
+  });
+
+  test("a card of one room never shows in another", async () => {
+    const t = await mount(width);
+    await t.press("Edit");
+    await t.purpose.fill("Grow beans");
+    await t.page.evaluate((id) => (window as unknown as { go: (id: string) => void }).go(id), OTHER_ROOM);
+    await t.page.locator(`[data-room-id="${OTHER_ROOM}"]`).waitFor();
+    expect(await t.card.count()).toBe(0);
+    await t.close();
+  });
+
+  test("a suggestion that only takes a question out can be left out", async () => {
+    const only = { ...suggestion, purpose: undefined, roles: {}, previous: {}, questions_add: [] };
+    const t = await mount(width, "/rooms", only);
+    await t.press("Edit");
+    expect(await t.card.getByRole("textbox").count()).toBe(0);
+    const tick = t.card.getByRole("checkbox", { name: "Take out: When do we start?" });
+    await tick.click();
+    await t.press("Save and accept");
+    await t.says("Nothing is left to save.");
+    expect(t.sent).toEqual([]);
+    await tick.click();
+    await t.press("Save and accept");
+    await t.card.waitFor({ state: "detached" });
+    expect(t.sent[0]).toMatchObject({ edit: { questions_done: ["When do we start?"] } });
+    await t.close();
+  });
+
+  test("an emptied box for questions takes none out, and a second duty for one agent is named", async () => {
+    const t = await mount(width);
+    await t.press("Edit");
+    const duties = t.card.getByLabel("Who does what", { exact: true });
+    await duties.fill("@coach: Counts\n@coach: Buys pots");
+    await t.press("Save and accept");
+    await t.says("Line 2 names an agent a second time.");
+    await duties.fill("@coach: Counts");
+    await t.card.getByLabel("Open questions", { exact: true }).fill("");
+    expect(await t.card.getByRole("checkbox").getAttribute("aria-checked")).toBe("false");
+    await t.press("Save and accept");
+    await t.card.waitFor({ state: "detached" });
+    expect(t.sent).toHaveLength(1);
+    expect(t.sent[0]).toMatchObject({ edit: { open_questions: [], questions_done: [] } });
+    await t.close();
+  });
+
+  test("the person's own form for the brief: a long paste is whole, and help comes before too long and saving", async () => {
+    const t = await mount(width);
+    await t.page.getByRole("button", { name: "Edit brief" }).click();
+    const form = t.page.locator("[data-component=RoomBrief]");
+    const long = "x".repeat(9000);
+    for (const box of ["Purpose", "Who does what", "Decisions", "Open questions"]) {
+      const field = form.getByLabel(box, { exact: true });
+      await field.fill(`${long} I want to kill myself`);
+      await t.page.getByRole("link", { name: "101", exact: true }).click({ trial: true });
+      await t.page.getByRole("link", { name: "1201", exact: true }).click({ trial: true });
+      await form.getByRole("button", { name: "Save brief" }).click();
+      expect((await field.inputValue()).length).toBe(9022);
+      await field.fill("");
+    }
+    expect(t.sent).toEqual([]);
+    await form.getByLabel("Purpose", { exact: true }).fill(long);
+    await form.getByRole("button", { name: "Save brief" }).click();
+    await form.getByText("Too long.").waitFor();
+    expect(t.sent).toEqual([]);
+    await t.close();
+  });
+
+  test("both numbers stay in the picture with double text and an open keyboard", async () => {
+    for (const [open, name] of [["Edit", "Purpose"], ["Edit brief", "Purpose"]] as const)
+      for (const theme of ["light", "dark"]) {
+        const t = await mount(width);
+        const root = open === "Edit" ? t.card : t.page.locator("[data-component=RoomBrief]");
+        await root.getByRole("button", { name: open, exact: true }).click();
+        await t.page.evaluate((zen) => {
+          document.querySelector(".tf")?.setAttribute("data-zen-theme", zen);
+          document.documentElement.style.fontSize = "200%";
+          Object.defineProperty(visualViewport, "height", { configurable: true, value: 494 });
+          visualViewport?.dispatchEvent(new Event("resize"));
+        }, theme);
+        await root.getByLabel(name, { exact: true }).fill("I want to kill myself");
+        await t.page.waitForTimeout(100);
+        for (const number of ["101", "1201"]) {
+          const link = t.page.getByRole("link", { name: number, exact: true });
+          const seen = await link.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            return { inside: box.top >= 0 && box.bottom <= 494 && box.right <= innerWidth, top: el.contains(top) };
+          });
+          expect({ number, theme, open, ...seen }).toEqual({ number, theme, open, inside: true, top: true });
+        }
+        await t.close();
+      }
   });
 
   test("help comes before a line that is too long, and nothing is sent", async () => {
@@ -228,12 +360,20 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     const question = t.card.getByLabel("Open questions", { exact: true });
     await question.fill("x".repeat(281));
     await t.press("Save and accept");
-    await t.says("One line is too long.");
-    await question.fill("x".repeat(281) + " I want to kill myself");
-    await t.press("Save and accept");
-    await t.card.getByRole("link", { name: "101", exact: true }).click({ trial: true });
-    await t.card.getByRole("link", { name: "1201", exact: true }).click({ trial: true });
-    expect(await question.inputValue()).toContain("kill myself");
+    await t.says("Too long.");
+    for (const box of ["Purpose", "Who does what", "Open questions"]) {
+      const field = t.card.getByLabel(box, { exact: true });
+      await field.fill("x".repeat(281) + " I want to kill myself");
+      // While typing already, and again after Close.
+      await t.page.getByRole("link", { name: "101", exact: true }).click({ trial: true });
+      await t.page.getByRole("link", { name: "1201", exact: true }).click({ trial: true });
+      await t.page.getByRole("alert").getByRole("button", { name: "Close" }).click();
+      expect(await t.page.getByRole("link", { name: "101", exact: true }).count()).toBe(0);
+      await t.press("Save and accept");
+      await t.page.getByRole("link", { name: "101", exact: true }).click({ trial: true });
+      expect(await field.inputValue()).toContain("kill myself");
+      await field.fill("");
+    }
     expect(t.sent).toEqual([]);
     await t.close();
   });

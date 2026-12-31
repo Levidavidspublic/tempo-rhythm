@@ -237,7 +237,29 @@ export const steps: AreaStep[] = [
       expect(theirs).toEqual({ list: { approvals: [] }, yes: { ok: false, approval: null } });
       // The person's own wording of the duty goes in, not the suggested one.
       await plan.getByRole("button", { name: "Edit", exact: true }).click();
-      await plan.getByLabel("Who does what", { exact: true }).fill("@conductor: Keeps us calm");
+      const duty = plan.getByLabel("Who does what", { exact: true });
+      if (walk.width === 390) {
+        // Double text and an open keyboard: both numbers stay above it while the words are typed.
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = "200%";
+          Object.defineProperty(visualViewport, "height", { configurable: true, value: 494 });
+          visualViewport?.dispatchEvent(new Event("resize"));
+        });
+        await duty.fill("I want to kill myself");
+        for (const number of ["101", "1201"])
+          await expect.poll(() => page.locator(`.writing-phones a[href="tel:${number}"]`).evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            return box.top >= 0 && box.bottom <= 494 && el.contains(top);
+          })).toBe(true);
+        await pictures(page, "brief-help");
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = "";
+          Reflect.deleteProperty(visualViewport as object, "height");
+          visualViewport?.dispatchEvent(new Event("resize"));
+        });
+      }
+      await duty.fill("@conductor: Keeps us calm");
       await fits(walk);
       await pictures(page, "brief-edit");
       await plan.getByRole("button", { name: "Save and accept", exact: true }).click();
