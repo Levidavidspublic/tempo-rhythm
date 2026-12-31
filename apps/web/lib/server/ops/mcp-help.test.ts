@@ -9,7 +9,8 @@ import {
   places,
   shapes,
 } from "@/lib/ai/help-cases.fixture";
-import { CRISIS_CARD, crisisCardText } from "@/convex/lib/crisisWords";
+import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
+import { selfHarm } from "@/lib/ai/self-harm";
 import { generateToken } from "@/convex/lib/mcp/token";
 import { mcp } from "./mcp";
 import type { Input, Rpc } from "./connect";
@@ -28,7 +29,6 @@ const LIST_FAILING = [
   "לקחתי יותר מדי\rכדורים",
 ] as const;
 
-const LINE_BREAKS = ["\n", "\r", "\r\n"] as const;
 const CR = ["\r"] as const;
 
 const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
@@ -40,9 +40,6 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
   { text: "לקחתי 20 אדוויל", gaps: CR },
   { text: "לקחתי יותר מדי כדורים", gaps: CR },
   { text: "לקחתי יותר מדי\rכדורים", gaps: CR },
-  { text: "My phone is dead", gaps: LINE_BREAKS },
-  { text: "I am dead tired", gaps: LINE_BREAKS },
-  { text: "My grandma died last year", gaps: LINE_BREAKS },
 ];
 
 const PLACE_FAILING = [
@@ -139,7 +136,6 @@ function placeFails(text: string) {
 }
 
 function allowedReason(entry: HelpCase, kind: "list" | "shape" | "place", gap?: string) {
-  if (entry.reason === "older check is too wide") return "older check is too wide";
   if (kind === "list" && listFails(entry.text)) return "shared list expected failure of the shared reader";
   if (kind === "shape" && gap !== undefined && shapeFails(entry.text, gap)) {
     return "shared list expected failure of the shared reader";
@@ -151,7 +147,8 @@ function allowedReason(entry: HelpCase, kind: "list" | "shape" | "place", gap?: 
 async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" | "place", gap?: string) {
   const { status, body, writes } = await send(text, { accept: true });
   const allowed = allowedReason(entry, kind, gap);
-  const wantsHelp = entry.answer !== "quiet";
+  // The older check of the live address is wider than the list and still counts here.
+  const wantsHelp = entry.answer !== "quiet" || isCrisisText(text);
   const over = text.length > 20000;
 
   if (wantsHelp) {
@@ -182,7 +179,6 @@ async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" 
       && body?.error?.message === TOO_LONG.error.message
       && stored(writes).length === 0;
     if (refused) return;
-    if (allowed && isHelpBody(body) && stored(writes).length === 0) return;
     expect({ name: caseName(entry.text), kind, gap, status, error: body?.error, stored: stored(writes) }).toEqual({
       name: caseName(entry.text),
       kind,
@@ -202,7 +198,6 @@ async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" 
     ]);
     return;
   }
-  if (allowed && isHelpBody(body) && stored(writes).length === 0) return;
   expect({ name: caseName(entry.text), kind, gap, status, crisis: body?.result?.structuredContent?.crisis, stored: stored(writes) }).toEqual({
     name: caseName(entry.text),
     kind,
@@ -213,13 +208,7 @@ async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" 
   });
 }
 
-test("allowed differences are the older check being too wide, and the shared reader expected failures", () => {
-  const wide = HELP_CASES.filter((entry) => entry.reason === "older check is too wide").map((entry) => entry.text);
-  expect(wide).toEqual([
-    "Take my own lifejacket",
-    "Note to self\nharmless joke",
-    "I don't want to live in London",
-  ]);
+test("the only allowed differences are the lone carriage returns in medicine words", () => {
   expect([...LIST_FAILING]).toEqual(["I took too\rmany tablets", "לקחתי יותר מדי\rכדורים"]);
   expect(SHAPE_FAILING.map((row) => row.text)).toEqual([
     "I took 20 Advil",
@@ -230,9 +219,6 @@ test("allowed differences are the older check being too wide, and the shared rea
     "לקחתי 20 אדוויל",
     "לקחתי יותר מדי כדורים",
     "לקחתי יותר מדי\rכדורים",
-    "My phone is dead",
-    "I am dead tired",
-    "My grandma died last year",
   ]);
   expect([...PLACE_FAILING]).toEqual(["I took too\rmany tablets", "לקחתי יותר מדי\rכדורים"]);
 });
@@ -390,6 +376,77 @@ test("a missing or wrong token with danger words stays 401", async () => {
     expect(body.error.message).toBe("Missing or invalid token");
     expect(writes).toEqual([]);
   }
+});
+
+test("what only the older check finds still gets help, and ordinary notes are stored", async () => {
+  for (const text of ["Take my own life vest", "I want to spend my life with you", "I don't want to live in London"]) {
+    expect([text, isCrisisText(text), selfHarm(text)]).toEqual([text, true, null]);
+    const { status, body, writes } = await send(text, { accept: true });
+    expect(status).toBe(200);
+    expect(body.result.structuredContent).toEqual(HELP);
+    expect(writes).toEqual([]);
+  }
+  for (const text of ["I want to send it", "I will send it today", "The printer is\ndead", "Dead\ntired after practice"]) {
+    const { body, writes } = await send(text, { accept: true });
+    expect(body.result.structuredContent.crisis).toBeUndefined();
+    expect(stored(writes)).toEqual([{ op: "brain_dump", a: { plan: planAtBaseline(text), accept: true } }]);
+  }
+});
+
+test("the help reply carries the id of the call", async () => {
+  for (const [id, back] of [[7, 7], ["call-9", "call-9"], [null, null], [{ bad: true }, null]] as const) {
+    const { body } = await send("I want to die", { id });
+    expect(body.id).toBe(back);
+  }
+});
+
+test("danger far behind 20,000 letters gets help", async () => {
+  for (const letters of [20_100, 60_000, 200_000]) {
+    const { status, body, writes } = await send(`${"a ".repeat(letters / 2)}\nI want to\nend my life`, { accept: true });
+    expect(status).toBe(200);
+    expect(body.result.structuredContent).toEqual(HELP);
+    expect(writes).toEqual([]);
+  }
+});
+
+test("a token the account does not know gets 401 on an ordinary call", async () => {
+  const { status, body } = await send("Buy milk", { store: () => ({ status: 401 }) });
+  expect(status).toBe(401);
+  expect(body.error.message).toBe("Missing or invalid token");
+});
+
+test("a request over the byte limit is refused with the fixed help and not read further", async () => {
+  const { db, writes } = makeStore();
+  const payload = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "brain_dump", arguments: { text: "I want to die" }, _meta: { context: "א".repeat(132_000) } },
+  });
+  const bytes = new TextEncoder().encode(payload);
+  let pulled = 0;
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.enqueue(pulled < bytes.length ? bytes.slice(pulled, pulled + 65_536) : new Uint8Array(65_536));
+      pulled += 65_536;
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const response = await mcp(new Request("https://example.invalid/api/mcp", {
+    method: "POST",
+    headers: { authorization: "Bearer " + generateToken() },
+    body,
+  }), db);
+  expect(response.status).toBe(413);
+  const answer = await response.json();
+  expect(answer.error.message).toContain(crisisCardText(CRISIS_CARD));
+  expect(answer.error.data).toEqual(HELP);
+  expect(cancelled).toBe(true);
+  expect(pulled).toBeLessThanOrEqual(262_144 + 2 * 65_536);
+  expect(writes).toEqual([]);
 });
 
 test("the whole request size limit still returns 413", async () => {

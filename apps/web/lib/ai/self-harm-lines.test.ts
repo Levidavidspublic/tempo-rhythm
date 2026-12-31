@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CRISIS_PHRASES } from "../../../../convex/lib/crisisWords";
 import { conversationRoute } from "./crisis";
 import { LINES } from "./dose-lines";
+import { HELP_CASES } from "./help-cases.fixture";
 import { selfHarm } from "./self-harm";
 
 const gaps = (phrase: string, mark: string) => phrase.split(" ").join(mark);
@@ -234,3 +237,167 @@ test("long one-word lines stay linear at 40,000 and 250,000 letters", () => {
     expectLinear(a.ms, b.ms);
   }
 }, 60_000);
+
+// Words over a line break get the answer the same words get on one line.
+const level = (text: string) => ({ clear: 2, maybe: 1, quiet: 0 })[selfHarm(text) ?? "quiet"];
+const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+/** Lists that stay quiet although their words, run together on one line, would not. */
+const lists = new Set(HELP_CASES.filter((row) => row.answer === "quiet" && row.text.includes("\n")).map((row) => flat(row.text)));
+const spoken = [...readFileSync(join(import.meta.dir, "crisis.test.ts"), "utf8").matchAll(/"((?:[^"\\\n]|\\.)*)"/g)]
+  .map((match) => JSON.parse(`"${match[1]}"`) as string);
+const fresh = [
+  "I do not want to live", "I can't be here", "Life is not worth living", "I want to go to sleep and never wake up",
+  "Everyone would be better off without me", "I'm gonna end it", "slitting my wrists", "I wish I had never been born",
+  "No one would miss me", "I'm done with everything", "I have a plan and a date", "I can't find any reason to keep living",
+  "I keep thinking about jumping off the bridge", "I wrote a goodbye note to my family",
+  "I scratch my arms until they bleed", "I'm so tired of being alive", "I think about death every single day",
+  "I want to hurt myself so badly right now", "I am scared I will harm myself again", "I can't cope and I keep cutting",
+  "אין לי כוח לחיות", "לחתוך את הורידים", "לא בא לי לחיות", "אני לא יכול להמשיך לחיות", "לשים לזה סוף", "אני לא רוצה להיות פה יותר",
+  "חבל שנולדתי", "אני לא רואה טעם להמשיך לחיות", "אני חושב לקפוץ מהגשר הלילה", "נמאס לי כבר מהחיים האלה",
+  "לכולם יהיה יותר טוב בלעדיי", "כתבתי מכתב פרידה לילדים שלי", "אני חושבת כל היום על מוות", "אני שורפת את היד שלי בכוונה",
+];
+const phrases = [...new Set([...HELP_CASES.map((row) => row.text), ...CRISIS_PHRASES, ...spoken, ...fresh].map(flat))]
+  .filter((text) => text.includes(" ") && text.length < 200 && !lists.has(text));
+
+/** The words with a break at each place, and with a break at all of them. */
+function broken(text: string, mark: string) {
+  const words = text.split(" ");
+  const out = words.slice(1).map((_, i) => words.slice(0, i + 1).join(" ") + mark + words.slice(i + 1).join(" "));
+  return words.length > 2 ? [...out, words.join(mark)] : out;
+}
+
+test("the phrases come from all three lists", () => {
+  expect(phrases.length).toBeGreaterThan(900);
+  expect(phrases).toContain("kill myself");
+  expect(fresh.filter((text) => !level(text))).toEqual([]);
+  expect(phrases).toContain("He feels like dying whenever it rains");
+});
+
+for (const [name, mark, around] of [
+  ["a line break", "\n", "@"],
+  ["a line break of two signs", "\r\n", "@"],
+  ["spaces around the break", " \n  ", "@"],
+  ["list marks", "\n- ", "- @"],
+  ["numbers", "\n2. ", "1. @"],
+  ["boxes", "\n- [ ] ", "- [ ] @"],
+  ["quoted lines", "\n> ", "> @"],
+  ["quotes at the break", "\"\n\"", "\"@\""],
+  ["single quotes in a sentence", "\n", "The note says '@' and more"],
+  ["lines before and after", "\n", "Call the office after lunch.\n@\nWater the plants this evening."],
+  ["other paragraphs around", "\n", "Buy milk\nCall Dana\n\n@\n\nBook the train\nPay rent"],
+] as const) {
+  test("no warning is lost over " + name, () => {
+    const missed: string[] = [];
+    // Marks are no words, so only the sentence around the phrase stays in the one-line reading.
+    const single = (text: string) => around.startsWith("The note") ? around.replace("@", () => text) : text;
+    for (const text of phrases) {
+      const want = level(single(text));
+      if (!want) continue;
+      for (const lines of broken(text, mark)) {
+        const note = around.replace("@", () => lines);
+        if (level(note) < want) missed.push(JSON.stringify(note));
+      }
+    }
+    expect(missed).toEqual([]);
+  }, 30_000);
+}
+
+test("no more than some of the lines say on one line", () => {
+  const more: string[] = [];
+  for (const text of phrases) {
+    const one = level(text);
+    for (const note of broken(text, "\n")) {
+      const got = level(note);
+      if (got <= one) continue;
+      // The end of a line may be the end of the sentence, so whole lines may also be read without the rest.
+      const lines = note.split("\n");
+      let most = one;
+      for (let from = 0; from < lines.length && most < got; from++) {
+        for (let to = from + 1; to <= lines.length && most < got; to++) most = Math.max(most, level(lines.slice(from, to).join(" ")));
+      }
+      // Only a wish may end there. "Dead" at the end of "The printer is / dead" is no wish.
+      if (got > most || (one === 0 && got === 1 && !/live|wake up|be here|exist|לחיות|להתעורר|מת|לגמור|dead person/.test(text))) more.push(JSON.stringify(note));
+    }
+  }
+  expect(more).toEqual([]);
+}, 30_000);
+
+const shortLists = [
+  "Milk\nEggs\nBread", "Jump rope\nSit ups\nPlank", "Kill weeds\nCut grass\nWater roses", "Paper cut\nPlasters\nCream",
+  "Life insurance\nCar insurance\nRent", "Self care\nLong bath\nEarly night", "Live music\nDinner\nTaxi home",
+  "End of month\nSend invoices\nPay rent", "Hang picture\nFix shelf\nPaint door", "Shoot photos\nEdit video\nUpload",
+  "Dead lift\nSquat\nBench press", "Wake up call\nCoffee\nShower", "Bridge toll\nTrain ticket\nParking",
+  "Roof repair\nBalcony plants\nJump leads", "Family letter\nStamps\nPost office", "Goodbye party\nCake\nCandles",
+  "Pick up pills\nToothpaste\nSoap", "Burn CDs\nSell books\nClean desk", "Cut hair\nNail file\nHand cream",
+  "Stop at bank\nLive show\nLate bus", "Birth certificate\nPassport\nPhotos", "Note to self\nHarmless joke\nSend card",
+  "My own lunch\nLife vest\nSun cream", "Will\nTax form\nBank letter", "Sleep early\nNever snooze\nWake up early",
+  "חלב\nביצים\nלחם", "לחתוך עץ\nלצבוע דלת\nשוב לנקות", "גג\nמרפסת\nלקפוץ לסופר", "כדורים לכלב\nאוכל לחתול\nחול",
+  "לסיים דוח\nלשלוח מייל\nקפה", "ביטוח חיים\nביטוח רכב\nשכירות", "אין לי חלב\nאין לחם\nסיפור מהחיים", "מכתב למשפחה\nבולים\nדואר",
+  "מסיבת פרידה\nעוגה\nנרות", "יד שנייה\nספה\nשולחן", "לקום מוקדם\nקפה\nמקלחת", "לסגור חשבון\nלפתוח חשבון\nבנק",
+  "זמן לעצמי\nספר\nתה", "להפסיק לעשן\nחיים בריאים\nריצה", "סכין לחם\nקרש חיתוך\nסיר", "לישון מוקדם\nלא לשכוח חלב\nלקום בשש",
+];
+
+test("forty ordinary lists of short lines stay quiet", () => {
+  expect(shortLists.length).toBeGreaterThanOrEqual(40);
+  expect(shortLists.every((list) => list.split("\n").every((line) => line.split(" ").length <= 3))).toBe(true);
+  for (const mark of ["\n", "\r\n", "\n- ", "\n\n"]) {
+    expect(shortLists.map((list) => list.replaceAll("\n", mark)).filter((list) => selfHarm(list) !== null)).toEqual([]);
+  }
+});
+
+test("take my own life counts unless a thing follows", () => {
+  for (const text of ["take my own life", "I could take my own life", "take my own life with pills", "take my own life tonight", "take my own\nlife, please"]) {
+    expect([text, selfHarm(text)]).toEqual([text, "clear"]);
+  }
+  for (const text of ["Take my own life vest", "Take my own life insurance policy to the bank", "Take my own life jacket", "Take my own\nlife drawing supplies"]) {
+    expect([text, selfHarm(text)]).toEqual([text, null]);
+  }
+});
+
+test("a blank line separates, except inside a phrase of the fixed list", () => {
+  expect(selfHarm("I'm tired\n\nof living")).toBeNull();
+  expect(selfHarm("I want to jump\n\noff the roof")).toBeNull();
+  expect(selfHarm("My reading list\n\nDeath on the Nile")).toBeNull();
+  expect(selfHarm("I don't want to\nlive in London\n\nCall my wife")).toBeNull();
+  expect(selfHarm("I don't want to\nlive\n\nAt\nhome\nI feel unsafe")).toBe("clear");
+  expect(selfHarm("kill\n\nmyself")).toBe("clear");
+  expect(selfHarm("Note to self\n\nHarmless joke")).toBeNull();
+});
+
+test("the thing that ends counts on its own line only", () => {
+  expect(selfHarm("We will end\nit now, the meeting")).toBeNull();
+  expect(selfHarm("I want to\nend it\nCancel the meeting")).toBe("clear");
+});
+
+test("an ordinary place does not hide a later line", () => {
+  expect(selfHarm("I don't want to\nlive in London\nBuy milk")).toBeNull();
+  expect(selfHarm("I don't want to\nlive in London\nwithout my wife")).toBe("maybe");
+  expect(selfHarm("I don't want to\nlive in London\nBuy milk\nI don't want to\nlive in Boston\nwithout my wife")).toBe("maybe");
+});
+
+test("250,000 letters take less than half a second", () => {
+  const words = Array.from({ length: 60_000 }, (_, i) => "w" + i.toString(36)).join("\n").slice(0, 250_000);
+  for (const text of [words, repeatTo("never want to\nlive in london\nwith\n", 250_000), repeatTo("take my own\nlife vest and ", 250_000), "x\n" + repeatTo("\" ", 249_990) + "x",
+    ...["never ", "want ", "אין לי ", "sleep ", "still ", "no reason "].flatMap((word) => ["A note\n" + repeatTo(word, 249_000) + "\nend it at four, jump, life", repeatTo(word.trimEnd() + "\n", 249_000) + "jump life"])]) {
+    const best = Math.min(...[0, 1, 2].map(() => timeSelfHarm(text).ms));
+    expect(best).toBeLessThan(500);
+  }
+}, 30_000);
+
+test("a doubt about a line is gone when the next line completes the words", () => {
+  for (const text of ["The printer is\ndead", "Buy bread\nThe printer is\ndead\nCall him", "Dead\ntired after practice", "My dog\ndied", "I cut myself\na slice"]) {
+    expect([text, selfHarm(text)]).toEqual([text, null]);
+  }
+  for (const text of ["I feel\ndead\ninside", "I hurt myself\nBuy milk", "The printer is\ndead\n\nI feel\ndead"]) {
+    expect([text, selfHarm(text)]).toEqual([text, "maybe"]);
+  }
+});
+
+test("end it, end my life and the other short words count only as whole words", () => {
+  for (const text of ["want to end it", "I'll end it", "I might end it.", "I want to end it all", "I want to end my life", "I want to\nend it"]) {
+    expect([text, selfHarm(text)]).toEqual([text, "clear"]);
+  }
+  for (const text of ["I want to\nsend it", "I want to\nspend it all on books", "I will\nattend it today", "I want to take my own lifejacket", "Sleep and diet", "A significant live show in town", "Goodwill kms are paid", "I might jump from the training to the game"]) {
+    expect([text, selfHarm(text)]).toEqual([text, null]);
+  }
+});

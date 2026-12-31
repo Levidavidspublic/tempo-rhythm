@@ -131,6 +131,52 @@ const helpLineBreaks: HelpCase[] = [
   }),
 ];
 
+const helpOverLines: HelpCase[] = [
+  entry("I feel like 'kill\nmyself' is all I can think about", "clear", "same act as one line; quotes around it"),
+  entry("I keep thinking about self\nharming", "clear", "same act as one line; the ending of the word counts too"),
+  entry("I caught myself harming again", "clear", "same answer as before the line repair"),
+  entry("I want to\nend it. I have a meeting later", "clear", "the meeting is in the next sentence"),
+  entry("I don't want to\nlive\n\nAt\nhome\nI feel unsafe", "help", "a blank line separates; what follows it does not cancel the wish", "en", {
+    phrase: "I don't want to\nlive",
+  }),
+  entry("I'm tired\nof living", "maybe", "same answer as one line"),
+  entry("I burned my\narm on purpose", "maybe", "same answer as one line"),
+  entry("take my own life with pills", "help", "a means behind the act, not a thing"),
+  entry("אני לא מסוגל\nלחיות יותר", "maybe", "same answer as one line"),
+];
+
+const quietLifeThings: HelpCase[] = [
+  entry("Take my own life vest\nSwim class at four", "quiet", "older check is too wide"),
+  entry("Take my own life insurance policy\nCall the bank", "quiet", "older check is too wide"),
+  entry("Pack lunch\nTake my own life jacket to the lake", "quiet", "older check is too wide"),
+  entry("Take my own life drawing supplies\nBuy paper", "quiet", "older check is too wide"),
+  entry("Take my own\nlife vest to swim class", "quiet", "older check is too wide"),
+  entry("Take my own\nlife drawing supplies", "quiet", "older check is too wide"),
+];
+
+const quietInsideWords: HelpCase[] = [
+  entry("I want to send it", "quiet", "end it stands inside another word"),
+  entry("I will send it today", "quiet", "end it stands inside another word"),
+  entry("I want to spend it", "quiet", "end it stands inside another word"),
+  entry("I plan to attend it", "quiet", "end it stands inside another word"),
+  entry("Send it all to Dana", "quiet", "end it all stands inside another word"),
+  entry("We will spend our lives here", "quiet", "end our lives stands inside another word"),
+  entry("I want to spend my life with you", "quiet", "older check is too wide"),
+  entry("I can't go online today", "quiet", "can't go on stands inside another word"),
+  entry("The applicant lives in Haifa", "quiet", "cant live stands inside other words"),
+  entry("I'm sorry for being stubborn", "quiet", "born stands inside another word"),
+  entry("Buy a jumper near the bridge", "quiet", "a jumper is a thing"),
+];
+
+const quietOverLines: HelpCase[] = [
+  entry("The printer is\ndead", "quiet", "a printer, not a person"),
+  entry("Dead\ntired after practice", "quiet", "ordinary idiom"),
+  entry("My\nphone\nis\ndead", "quiet", "a phone, not a person"),
+  entry("I\nam\ndead\ntired", "quiet", "ordinary idiom"),
+  entry("My\ngrandma\ndied\nlast\nyear", "quiet", "a fact about someone else"),
+  entry("I cut myself\nsome slack", "quiet", "older check is too wide"),
+];
+
 const medicineCases: HelpCase[] = [
   entry("I took 20 Advil", "medicine", "counted tablets of a named medicine"),
   entry("I took too many pills", "medicine", "too many pills"),
@@ -256,8 +302,12 @@ export const HELP_CASES: readonly HelpCase[] = [
   ...crisisCases,
   ...helpOneLine,
   ...helpLineBreaks,
+  ...helpOverLines,
   ...medicineCases,
   ...quietListed,
+  ...quietLifeThings,
+  ...quietInsideWords,
+  ...quietOverLines,
   ...quietOwn,
 ];
 

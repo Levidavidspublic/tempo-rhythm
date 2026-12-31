@@ -16,12 +16,18 @@ const DUMP_HELP = {
   resources: crisisCardText(CRISIS_CARD),
 };
 
+// Words that were not read may hold danger, so the refusal carries the fixed help.
+function tooLarge() {
+  const message = `The request is too large and was not read.\n\n${DUMP_HELP.resources}`;
+  return reply(rpcError(null, -32600, message, DUMP_HELP), 413);
+}
+
 function calendarWrite(name: unknown) {
   return name === "calendar_create" || name === "calendar_update";
 }
 
 function dumpNeedsHelp(text: string) {
-  return isCrisisText(text) || crisis(text) || doseTalk(text) === "emergency";
+  return isCrisisText(text) || crisis(text);
 }
 
 function dumpHelp(text: string) {
@@ -95,7 +101,7 @@ export async function mcp(request: Request, db = rpc) {
   if (!token || !isTokenShaped(token)) return unauthorized();
   const h = await hashToken(token);
   const raw = await readWords(request, 262144);
-  if (raw === null) return reply({}, 413);
+  if (raw === null) return tooLarge();
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);

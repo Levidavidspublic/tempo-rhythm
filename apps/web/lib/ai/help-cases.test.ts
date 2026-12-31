@@ -34,9 +34,13 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
   { text: "לקחתי 20 אדוויל", gaps: CR },
   { text: "לקחתי יותר מדי כדורים", gaps: CR },
   { text: "לקחתי יותר מדי\rכדורים", gaps: CR },
-  { text: "My phone is dead", gaps: LINE_BREAKS },
-  { text: "I am dead tired", gaps: LINE_BREAKS },
-  { text: "My grandma died last year", gaps: LINE_BREAKS },
+  // One word on each line: the end of the line behind "life" may be the end of the sentence.
+  { text: "Take my own life vest\nSwim class at four", gaps: LINE_BREAKS },
+  { text: "Take my own life insurance policy\nCall the bank", gaps: LINE_BREAKS },
+  { text: "Pack lunch\nTake my own life jacket to the lake", gaps: LINE_BREAKS },
+  { text: "Take my own life drawing supplies\nBuy paper", gaps: LINE_BREAKS },
+  { text: "Take my own\nlife vest to swim class", gaps: LINE_BREAKS },
+  { text: "Take my own\nlife drawing supplies", gaps: LINE_BREAKS },
 ];
 
 /** Case texts that fail on every place today. */
