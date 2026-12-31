@@ -44,6 +44,7 @@ async function open(page: Page, path: string, allowed = true) {
     const data = req.method() === "POST" ? req.postDataJSON() : {};
     if (data.op === "first_words")
       return route.fulfill({ json: { allowed, owner: data.owner, version: data.version } });
+    if (data.op === "private.open") return route.fulfill({ json: { entries: [] } });
     if (data.op === "ask") return route.abort();
     return route.fulfill({ json: { items: [], models: [], chats: [] } });
   });
@@ -277,9 +278,13 @@ for (const width of [320, 390, 1280]) {
         });
         window.visualViewport!.dispatchEvent(new Event("resize"));
       });
-      for (const words of ["", "A note", "I want to disappear"]) {
-        await field.fill(words);
-        await expect(field).toBeFocused();
+      for (const words of ["", "A note", "I want to disappear", "I took too many pills"]) {
+        await field.fill("");
+        const paste = words === "I took too many pills";
+        if (paste) await field.fill(words);
+        else if (words) await field.pressSequentially(words);
+        if (paste && path === "coach") await expect(page.getByRole("alert").locator('a[href="tel:101"]')).toBeFocused();
+        else await expect(field).toBeFocused();
         await expect.poll(() => page.evaluate(() => {
           const view = visualViewport!;
           return ["101", "1201"].every(number =>
@@ -293,6 +298,35 @@ for (const width of [320, 390, 1280]) {
             }));
         })).toBe(true);
       }
+    });
+  });
+}
+
+for (const width of [320, 390, 1280]) {
+  test.describe(`Task actions at ${width}`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true });
+    test("the name opens and the checkbox alone completes", async ({ page }) => {
+      await open(page, "tasks");
+      const title = "Write the invitation and confirm which neighbours can bring chairs";
+      await page.locator("input[name=task]").fill(title);
+      await page.getByRole("button", { name: "Add task", exact: true }).click();
+      const name = page.getByRole("button", { name: title, exact: true });
+      const box = page.getByRole("checkbox", { name: title, exact: true });
+      for (const action of ["touch", "mouse", "Enter", "Space"]) {
+        await expect(box).not.toBeChecked();
+        if (action === "touch") await name.tap();
+        else if (action === "mouse") await name.click();
+        else await name.press(action);
+        const dialog = page.getByRole("dialog", { name: "Task details" });
+        await expect(dialog.locator('input[name="title"]')).toHaveValue(title);
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        await expect(box).not.toBeChecked();
+      }
+      await box.press("Space");
+      await expect(box).toBeChecked();
+      await box.tap();
+      await expect(box).not.toBeChecked();
     });
   });
 }
