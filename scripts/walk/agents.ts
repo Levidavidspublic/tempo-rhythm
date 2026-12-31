@@ -114,6 +114,7 @@ async function screen(origin: string, endpoint: (path: string) => string) {
   try {
     const page = await browser.newPage({ viewport: { width: 360, height: 740 } });
     page.setDefaultTimeout(5000);
+    page.on("pageerror", error => console.error(error.name, error.message.slice(0,100)));
     await page.context().addCookies([{ name: "owner", value: "one", url: origin }]);
     await page.route("**/*", route => {
       const req = route.request();
@@ -124,7 +125,7 @@ async function screen(origin: string, endpoint: (path: string) => string) {
     await page.goto(origin + "/");
     await page.addScriptTag({ type: "module", content: await built.outputs[0].text() });
     async function add(path: string, kind: string) {
-      await page.getByLabel("Type", { exact: true }).selectOption(kind);
+      await page.locator('select[name="protocol"]').selectOption(kind);
       await page.getByLabel("Full HTTPS endpoint").fill(endpoint(path));
       await page.getByLabel("End date").fill(new Date(Date.now() + 86400000).toISOString().slice(0, 10));
       await page.getByRole("button", { name: "Connect", exact: true }).click();
@@ -134,7 +135,7 @@ async function screen(origin: string, endpoint: (path: string) => string) {
     }
     const pane = await add("mcp", "mcp");
     await pane.getByText("List tools").click();
-    await pane.getByLabel("Tool", { exact: true }).selectOption("count");
+    await pane.getByRole("combobox").selectOption("count");
     await pane.getByRole("textbox").fill(JSON.stringify({ text: "seven  " }));
     await pane.getByText("Run tool").click();
     await pane.getByText("7", { exact: true }).waitFor();
