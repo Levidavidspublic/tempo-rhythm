@@ -294,7 +294,7 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
   }
 }
 
-function refused(code: string) {
+function refused(code = "unclear") {
   return { code, error: "The key did not pass the check. Check the key and model or choose another account." };
 }
 
