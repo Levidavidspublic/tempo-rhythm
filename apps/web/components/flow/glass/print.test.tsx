@@ -171,10 +171,14 @@ async function measurePhones() {
     rmSync(out, { recursive: true, force: true });
   }
 }
-let phones: ReturnType<typeof measurePhones> | undefined;
+let measured: ReturnType<typeof measurePhones> | undefined;
+function phones() {
+  measured ??= measurePhones();
+  return measured;
+}
 
 test("the phone bar's words stay apart at double text size", async () => {
-  for (const seen of await (phones ??= measurePhones())) {
+  for (const seen of await phones()) {
     expect(seen.words, seen.label).toBe(4);
     expect(seen.gap, seen.label).toBeGreaterThanOrEqual(3);
     expect(seen.font, seen.label).toBeGreaterThanOrEqual(16);
@@ -182,7 +186,7 @@ test("the phone bar's words stay apart at double text size", async () => {
 }, 60000);
 
 test("Calendar's New stays whole inside a phone at double text size", async () => {
-  for (const seen of await (phones ??= measurePhones())) {
+  for (const seen of await phones()) {
     expect(seen.fits, seen.label).toBe(true);
     expect(seen.date, seen.label).toBe(true);
     expect(seen.sideways, seen.label).toBe(false);
