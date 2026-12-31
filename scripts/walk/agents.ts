@@ -208,7 +208,7 @@ async function walk() {
   };
   const post = (body: Input, path = "owner", person = "one") => fetch(new URL(
     path === "ways" ? "/api/ways" : "/api/agent-link/" + path, server.url), {
-      method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1", cookie: "owner=" + person },
+      method: "POST", signal: AbortSignal.timeout(5000), headers: { "content-type": "application/json", "x-tempo-session": "1", cookie: "owner=" + person },
       body: JSON.stringify(body),
     });
   const owner = async (body: Input, person?: string) => {
@@ -302,7 +302,7 @@ async function walk() {
     const visitor = client(other.token);
     for (const name of ["read", "read_pages", "inbox"]) {
       const value = (await visitor.callTool(name, {})).result.structuredContent as Input;
-      assert.deepEqual(Object.values(value), [[]]);
+      assert.deepEqual(value, name === "read" ? { tasks: [], job: null } : name === "inbox" ? { letters: [] } : { pages: [] });
     }
     assert.equal((await post({ op: "stop", id: account.id }, "owner", "two")).status, 404);
     await db`update public.agent_links set expires=now() where id=${other.id}`;
@@ -331,6 +331,7 @@ async function walk() {
     assert.deepEqual(await remote(ask), reply);
     assert.equal(visits.length, count + 1);
     for (const path of ["refused", "broken", "large", "slow", "endless", "redirect"]) {
+      console.log("Checking", path);
       const start = Date.now();
       const response = await remote({ ...ask, requestId: uuid(), id: await link(path) });
       assert.match(response.message, /^No answer came back/, path);

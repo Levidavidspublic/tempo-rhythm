@@ -56,11 +56,12 @@ function transport({ ip, url, send }: Awaited<ReturnType<typeof target>>, signal
     }
     if (!await active() || signal.aborted) throw Error("stopped");
     return new Promise<Response>((resolve, reject) => {
-      const req = send({
+      const options = {
         host: ip, port: url.port || 443, servername: url.hostname.replace(/\.+$/, ""),
         method: "POST", path: url.pathname, headers: Object.fromEntries(headers),
         signal, agent: false,
-      }, res => {
+      };
+      const req = send(options, res => {
         const status = res.statusCode ?? 0;
         if (status < 200 || status >= 300 || Number(res.headers["content-length"]) > MCP_CLIENT_LIMITS.maxResponseBytes) {
           res.destroy();
@@ -74,10 +75,28 @@ function transport({ ip, url, send }: Awaited<ReturnType<typeof target>>, signal
         if (empty) res.destroy();
         resolve(new Response(empty ? null : Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>, { status, headers: out }));
       });
+      const stop = () => req.destroy(Error("deadline"));
+      signal.addEventListener("abort", stop, { once: true });
+      req.once("close", () => signal.removeEventListener("abort", stop));
       req.on("error", reject);
       req.end(body);
     });
   };
+}
+
+// A response stream can stay open even after its socket has been aborted.
+async function bounded<T>(signal: AbortSignal, work: Promise<T>) {
+  signal.throwIfAborted();
+  let stop: () => void;
+  const limit = new Promise<never>((_, reject) => {
+    stop = () => reject(Error("deadline"));
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    return await Promise.race([work, limit]);
+  } finally {
+    signal.removeEventListener("abort", stop!);
+  }
 }
 
 function content(parts: { text: string }[]) {
@@ -114,11 +133,11 @@ export async function bridge(u: string, input: Input, db: Rpc, local?: Local): P
       if (claim.status) return { message: "Check the previous request before sending again." };
       if (typeof claim.answer === "string") return { requestId: a.requestId, answer: claim.answer };
       if (claim.address !== address) return ended;
-      const response = await send(address, {
+      const response = await bounded(signal, send(address, {
         headers: { "A2A-Version": "1.0", "idempotency-key": a.requestId, accept: "application/json" },
         body: JSON.stringify({ message: { role: "ROLE_USER", messageId: a.requestId, parts: [{ text: a.words }] } }),
-      });
-      const raw = await readCappedText(response, MCP_CLIENT_LIMITS.maxResponseBytes);
+      }));
+      const raw = await bounded(signal, readCappedText(response, MCP_CLIENT_LIMITS.maxResponseBytes));
       const reply = message.parse(JSON.parse(raw ?? ""));
       const result = await store("finish", { id: a.id, requestId: a.requestId, answer: content(reply.message.parts) });
       return typeof result.answer === "string" ? { requestId: a.requestId, answer: result.answer } : ended;
@@ -126,10 +145,10 @@ export async function bridge(u: string, input: Input, db: Rpc, local?: Local): P
     // This connection is unauthenticated. No incoming headers or access tokens are forwarded.
     const client = openMcpSession(send, { url: address, accessToken: "", timeoutMs: limit });
     try {
-      const tools = await client.listTools();
+      const tools = await bounded(signal, client.listTools());
       if (a.op === "tools") return { tools };
       if (a.op !== "call" || !tools.some(t => t.name === a.name)) return invalid;
-      const reply = await client.callTool(a.name, a.arguments);
+      const reply = await bounded(signal, client.callTool(a.name, a.arguments));
       if (reply.isError) return failed;
       const parts = z.array(textPart.extend({ type: z.literal("text") })).parse(reply.result.content);
       return { answer: content(parts) };
