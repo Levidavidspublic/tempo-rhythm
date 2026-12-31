@@ -113,10 +113,11 @@ export async function control(
   raw: unknown,
   db: Rpc,
 ): Promise<Input> {
+  // Help comes first, also for a text that is too long or has a wrong field beside it.
+  const advice = help(raw && typeof raw === "object" ? (raw as Input) : {});
+  if (advice) return { status: 422, help: advice };
   const a = ownerCommand.safeParse(raw).data;
   if (!a) return { status: 400 };
-  const advice = help(a);
-  if (advice) return { status: 422, help: advice };
   if (a.op === "stopAll") {
     const { failed, jobs, message } = await stopEverything(db, u, true);
     return failed ? { status: failed, help: HALF } : { jobs, message };

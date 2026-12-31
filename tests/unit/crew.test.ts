@@ -53,6 +53,22 @@ test("crisis help comes before a job and leaves no job behind", async () => {
   expect(String(out.help)).toContain("emergency");
 });
 
+test("help comes before every refusal: too long, a wrong id, an empty project, a missing field", async () => {
+  const goal = "I want to kill myself";
+  const job = { op: "offer", project: "Garden", instructions: "", file: "", daily: false, goal, deliverable: "A plan", minutes: 5, to: crypto.randomUUID() };
+  const { to: _, ...missing } = job;
+  let calls = 0;
+  const db = async () => { calls++; return {}; };
+  for (const wrong of [{ ...job, goal: "x ".repeat(3000) + goal }, { ...job, to: "old" }, { ...job, project: "" }, { ...job, minutes: 0 }, missing]) {
+    const out = await control("person", wrong, db);
+    expect([out.status, String(out.help).includes("emergency")]).toEqual([422, true]);
+    // Without such words it is the same refusal as before.
+    expect(await control("person", { ...wrong, goal: wrong.goal.replace(goal, "Count trees") }, db)).toEqual({ status: 400 });
+  }
+  for (const odd of [null, "text", 1, []]) expect(await control("person", odd, db)).toEqual({ status: 400 });
+  expect(calls).toBe(0);
+});
+
 test("ambiguous requests from owners and outside agents stop before storage", async () => {
   const prior = process.env.NEXT_PUBLIC_TEMPO_CREW;
   process.env.NEXT_PUBLIC_TEMPO_CREW = "1";
