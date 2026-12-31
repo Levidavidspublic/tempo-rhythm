@@ -189,6 +189,60 @@ describe("public visitor pages", () => {
         expect(pro).toBeGreaterThan(basic);
         expect(max).toBeGreaterThan(pro);
         expect(html).toContain("Coming later");
+
+        // Each plan carries its own text, word for word.
+        const section = html.slice(plans, html.indexOf("</section>", plans));
+        const cards = [...section.matchAll(/<article\b[^>]*>(.*?)<\/article>/gs)].map(([, card]) => [
+          card?.match(/<h2>(.*?)<\/h2>/)?.[1],
+          card?.match(/<p>(.*?)<\/p>/)?.[1],
+        ]);
+        expect(cards).toEqual([
+          ["Approved testers", "Free during the beta. No card needed."],
+          ["Basic, $20 a month", "The planner and coach, with AI included."],
+          [
+            "Pro, $50 a month",
+            "Everything in Basic. You can also connect your own AI agents and let them work with your plan.",
+          ],
+          ["Max, $100 a month", "Everything in Pro, and the bigger features we build next. Coming later."],
+        ]);
+
+        // The plans lead to the waitlist only, and nothing on the page leads to a payment.
+        const hrefs = (part: string) => [...part.matchAll(/href="([^"]*)"/g)].map((match) => match[1]);
+        expect(hrefs(section)).toEqual(["/"]);
+        expect(html.match(/<a href="\/">Join the waitlist<\/a>/g)).toHaveLength(2);
+        expect(new Set(hrefs(html))).toEqual(
+          new Set([
+            "#main",
+            "#pricing-questions",
+            "/",
+            "/about",
+            "/about/amit",
+            "/contact",
+            "/pricing",
+            "/privacy",
+            "/sign-in",
+            "/terms",
+            "https://github.com/Levidavidspublic/tempo-rhythm",
+          ])
+        );
+
+        // The hero comes first, with the owner's heading and text.
+        const headings = [...html.matchAll(/<h1\b[^>]*>(.*?)<\/h1>/gs)].map((match) => match[1]?.trim());
+        expect(headings).toEqual(["Clear prices."]);
+        const hero = html.slice(html.indexOf("<h1"), plans);
+        expect(hero).toContain(
+          ">Tempo Flow is in private beta. Approved testers use it for free. When it opens to everyone, there are three plans.</p>"
+        );
+        expect(html.slice(0, html.indexOf("<h1"))).not.toContain("<article");
+
+        // The header and the footer both mark Pricing as the present page.
+        for (const part of ["header", "footer"]) {
+          const start = html.indexOf(`<${part}`);
+          const chrome = html.slice(start, html.indexOf(`</${part}>`, start));
+          const marked = [...chrome.matchAll(/<a\b[^>]*aria-current="page"[^>]*>/g)].map(([tag]) => tag);
+          expect(marked).toHaveLength(1);
+          expect(marked[0]).toContain('href="/pricing"');
+        }
       }
     }
   });

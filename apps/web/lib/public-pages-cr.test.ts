@@ -15,7 +15,9 @@ import PrivacyPage, { metadata as privacyMetadata } from "../app/privacy/page";
 import TermsPage, { metadata as termsMetadata } from "../app/terms/page";
 import { Compare } from "../components/coming-soon/sections/Compare";
 import { Demo } from "../components/coming-soon/sections/Demo";
+import { Header } from "../components/coming-soon/sections/Header";
 import { Hero } from "../components/coming-soon/sections/Hero";
+import { MarketingChrome } from "../components/marketing-pages/MarketingChrome";
 import { LocaleProvider } from "../components/providers/LocaleProvider";
 import { aboutAmitWords } from "./about-amit-words";
 import { aboutWords } from "./about-words";
@@ -187,6 +189,33 @@ describe("public pages cr", () => {
     expect(labels("https://github.com/Levidavidspublic/tempo-rhythm")).toEqual(["Open source on GitHub"]);
   });
 
+  test("the Contact link follows the catalog when its word changes", () => {
+    const word = MESSAGES.en["mk.contact"];
+    MESSAGES.en["mk.contact"] = "Write to us";
+    try {
+      const links = [...renderPage(AboutPage).matchAll(/<a\b[^>]*href="\/contact"[^>]*>([^<]*)<\/a>/g)];
+      expect(links.map((match) => match[1])).toEqual(["Write to us", "Write to us"]);
+    } finally {
+      MESSAGES.en["mk.contact"] = word;
+    }
+  });
+
+  test("the shared header and footer both mark Pricing when it is the present page", () => {
+    const html = renderPage(() =>
+      createElement(MarketingChrome, {
+        current: "pricing",
+        mainClassName: "",
+        offline: { title: "", body: "", className: "" },
+        children: null,
+      })
+    );
+    expect(currentLinks(html)).toHaveLength(2);
+    for (const part of ["header", "footer"]) {
+      const start = html.indexOf(`<${part}`);
+      expect(hasCurrent(html.slice(start, html.indexOf(`</${part}>`, start)), "/pricing")).toBe(true);
+    }
+  });
+
   test("header and footer both mark the present page, and each page has one heading", () => {
     for (const [Page, heading] of [[AboutPage, "About"], [AmitPage, "About me"]] as const) {
       const html = renderPage(Page);
@@ -207,6 +236,7 @@ describe("public pages cr", () => {
     ];
     const address = "https://tempoflow.dev/share-picture.png";
     for (const [path, metadata] of pages) {
+      expect(metadata.alternates?.canonical).toBe(`https://tempoflow.dev${path}`);
       const picture = { url: address, type: "image/png", width: 512, height: 512, alt: "Tempo Flow" };
       expect(metadata.openGraph).toMatchObject({ url: `https://tempoflow.dev${path}`, title: metadata.title, images: [picture] });
       expect(metadata.twitter).toMatchObject({ card: "summary", title: metadata.title, images: [picture] });
@@ -224,11 +254,44 @@ describe("public pages cr", () => {
       expect(response.headers.get("x-middleware-next")).toBe("1");
       expect(decideLaunchRequest(pathname, method, false)).toEqual({ action: "next" });
     }
-    expect(decideComingSoon(pathname)).toEqual({ action: "next" });
+    expect(decideComingSoon(pathname, "GET")).toEqual({ action: "next" });
     for (const other of ["/share-picture.png/x", "/SHARE-PICTURE.PNG", "/other.png"]) {
       const response = await betaProxy(new NextRequest(`https://tempoflow.dev${other}`), async () => null);
       expect(response.headers.get("x-middleware-next")).not.toBe("1");
     }
+  });
+
+  test("only public pages share the texts and picture; every other address keeps the plain root words", () => {
+    // The root layout loads next/font, which only runs inside a Next build, so its source is read here.
+    const layout = readFileSync(`${import.meta.dir}/../app/layout.tsx`, "utf8");
+    const start = layout.indexOf("export const metadata");
+    const root = layout.slice(start, layout.indexOf("};", start));
+    expect(root).toContain(
+      'description: "An overwhelm-first AI daily planner for ADHD, autistic, and neurodivergent brains."'
+    );
+    expect(root).not.toMatch(/openGraph|twitter|images|frontWords|sharePicture/);
+  });
+
+  test("the start page header is only pinned on wide screens", () => {
+    const html = renderToStaticMarkup(createElement(Header, { nav: null }));
+    expect(html).toMatch(/^<header class="tf-navin"/);
+    expect(html).not.toMatch(/position:\s*(?:sticky|fixed)/);
+    const css = readFileSync(`${import.meta.dir}/../components/coming-soon/sections/launch.css`, "utf8");
+    expect(css).toMatch(/\.tf-page \.tf-navin \{\s*position: sticky;/);
+    expect(css).toMatch(
+      /@media \(max-width: 767px\) \{\s*\.tf-launch \.tf-navin \{\s*position: relative;\s*top: auto;/
+    );
+  });
+
+  test("the start page opens with the owner's heading and text", () => {
+    const html = renderToStaticMarkup(createElement(Hero, { waitlist: null })).replaceAll("&#x27;", "'");
+    const headings = [...html.matchAll(/<h1\b[^>]*>(.*?)<\/h1>/gs)];
+    expect(headings).toHaveLength(1);
+    expect(headings[0]?.[1]).toStartWith("Find your rhythm.");
+    expect(headings[0]?.[1]).toContain("Get things done. Don't burn out.");
+    expect(html).toContain(
+      ">An executive function aid for adults with ADHD, autism or learning disabilities. Most AI agents do the job for you. Tempo helps you do it.</p>"
+    );
   });
 
   test("the coming nudge row no longer marks Tempo's cell as a finished feature", () => {
