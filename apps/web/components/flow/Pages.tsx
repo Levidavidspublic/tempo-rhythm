@@ -22,6 +22,7 @@ import { fail, type Period, type Row, reason, uuid, validId } from "@/lib/insfor
 import { isoMonday, shift, validDay, week } from "@/lib/insforge/flow/dates";
 import { emptyPage, independent, mergeTaskChanges, toggleBlock, uniqueTaskIds } from "@/lib/insforge/flow/markdown";
 import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
+import { dropOld, enteredUnder, IN_DOUBT, leftSince } from "@/lib/self/discard";
 import { templatePageDraft } from "@/lib/template-pages";
 import {
   Area,
@@ -49,8 +50,11 @@ type PageDraft = {
   inline: string;
   base: { title: string; body: string; schedule?: string };
   fields?: Record<string, string>;
+  /** The sign-out note it was written under. See lib/self/discard.ts. */
+  session?: string;
 };
 export type SessionDrafts = {
+  readonly session?: string;
   kept?: boolean;
   flush(): void;
   clear(): void;
@@ -96,10 +100,15 @@ function isCapture(value: CaptureDraft) {
 export function openDrafts(owner: string | null): SessionDrafts {
   const store = owner ? tabSessionStore() : null;
   let previous = "";
+  let under = IN_DOUBT;
   const drafts: SessionDrafts = {
+    get session() {
+      if (owner && under === IN_DOUBT) under = enteredUnder(owner);
+      return (owner && under) || undefined;
+    },
     pages: new Map(),
     flush() {
-      if (!store) return;
+      if (!store || (owner && leftSince(owner, drafts.session))) return;
       try {
         if (!drafts.focus && !drafts.capture && !drafts.pages.size) {
           store.removeItem(draftKey);
@@ -108,7 +117,7 @@ export function openDrafts(owner: string | null): SessionDrafts {
         }
         const data = JSON.stringify({ focus: drafts.focus, capture: drafts.capture, pages: [...drafts.pages] });
         if (previous === data && drafts.kept) return;
-        store.setItem(draftKey, JSON.stringify({ owner, savedAt: Date.now(), data }));
+        store.setItem(draftKey, JSON.stringify({ owner, session: drafts.session, savedAt: Date.now(), data }));
         previous = data;
         drafts.kept = true;
       } catch {
@@ -123,7 +132,8 @@ export function openDrafts(owner: string | null): SessionDrafts {
       drafts.flush();
     },
   };
-  if (!store) return drafts;
+  if (!store || !owner) return drafts;
+  dropOld(owner);
   try {
     const raw = store.getItem(draftKey);
     if (!raw) return drafts;
@@ -190,7 +200,7 @@ export function usePlannerText(
   // drafts retain their tab lifetime.
   const device = !mock && /^(task|step|goal):(.+)$/.test(scope) && scope !== "goal:new"
     ? "tempo:planner:" + uid + ":" + key : "";
-  const [edit, set] = useState(() => readPageDraft(drafts, key, device));
+  const [edit, set] = useState(() => readPageDraft(drafts, key, device, uid));
   const lastWrite = useRef(edit && JSON.stringify(edit));
   const [restored, show] = useState(Boolean(edit));
   const schedule = JSON.stringify(defaults);
@@ -203,10 +213,10 @@ export function usePlannerText(
   function write(nextTitle: string, nextBody: string, nextFields = fields) {
     const changed = Object.keys(defaults).some((key) => nextFields[key] !== defaults[key]);
     const next = nextTitle !== title || nextBody !== body || changed
-      ? { title: nextTitle, body: nextBody, base: { title, body, schedule }, inline: "", fields: nextFields }
+      ? { title: nextTitle, body: nextBody, base: { title, body, schedule }, inline: "", fields: nextFields, session: drafts?.session }
       : undefined;
     if (next && !mock) rememberOpenDraft(uid, key);
-    if (device) {
+    if (device && !leftSince(uid, drafts?.session)) {
       try {
         if (next) {
           lastWrite.current = JSON.stringify(next);
@@ -424,14 +434,14 @@ function hasInlineTask(body: string) {
   return parseTempoBlocks(body).some(p => p.kind === "valid" && p.block.type === "task");
 }
 
-function readPageDraft(drafts: SessionDrafts | null, scope: string, storageKey: string): PageDraft | undefined {
+function readPageDraft(drafts: SessionDrafts | null, scope: string, storageKey: string, owner: string): PageDraft | undefined {
   const tab = drafts?.pages.get(scope);
   if (tab || !storageKey) return tab;
   try {
     const restored = JSON.parse(localStorage.getItem(storageKey) ?? "null");
     if (typeof restored?.body === "string" && typeof restored.title === "string" &&
       typeof restored.inline === "string" && typeof restored.base?.body === "string" &&
-      typeof restored.base.title === "string") return restored;
+      typeof restored.base.title === "string" && !leftSince(owner, restored.session)) return restored;
   } catch { /* Device storage may be unavailable. */ }
 }
 
@@ -454,7 +464,7 @@ export function RemovedDrafts({ kind }: { kind: "task" | "goal" }) {
     const [form, type, id] = scope.split(":");
     if (form !== "form" || (type !== kind && !(kind === "task" && type === "step")) ||
         !id || id === "new" || existing.has(id)) return null;
-    const draft = readPageDraft(drafts, scope, mock ? "" : prefix + scope);
+    const draft = readPageDraft(drafts, scope, mock ? "" : prefix + scope, uid);
     return draft && <section key={scope}>
       <p>This {kind} is unavailable. You can copy your draft from this device.</p>
       <Area label="Your draft" aria-label="Your draft" readOnly value={[draft.title, draft.body].filter(Boolean).join("\n\n")}
@@ -505,7 +515,7 @@ export function pageDrafts(drafts: SessionDrafts | null, uid: string) {
   return [...scopes].flatMap(scope => {
     const tab = drafts?.pages.get(scope);
     const key = prefix + scope;
-    const device = readPageDraft(null, scope, key);
+    const device = readPageDraft(null, scope, key, uid);
     // Another tab may have saved a different ending under the same key.
     const copies = JSON.stringify(tab) === JSON.stringify(device) ? [tab] : [tab, device];
     const view = scope.startsWith("daily:") ? "Day view" : scope.startsWith("weekly:") ? "Week view" : "Page view";
@@ -522,7 +532,7 @@ export function pageDrafts(drafts: SessionDrafts | null, uid: string) {
         check: () => checkDraft(uid, target),
         forget() {
           const saved = JSON.stringify(draft);
-          if (device && JSON.stringify(readPageDraft(null, scope, key)) === saved) localStorage.removeItem(key);
+          if (device && JSON.stringify(readPageDraft(null, scope, key, uid)) === saved) localStorage.removeItem(key);
           if (JSON.stringify(drafts?.pages.get(scope)) === saved) {
             drafts?.pages.delete(scope);
             drafts?.flush();
@@ -661,10 +671,10 @@ export function MarkdownEditor({
   const [scope] = useState(() => {
     if (!period) return "page:" + note?._id;
     const key = period + ":" + date;
-    const existing = readPageDraft(drafts, key, mock ? "" : "tempo:page:" + uid + ":" + key);
+    const existing = readPageDraft(drafts, key, mock ? "" : "tempo:page:" + uid + ":" + key, uid);
     // Never use the storage slot of an older page for its replacement.
     if (!note && (separate || existing?.pageId || readPageDraft(drafts, key + ":new",
-      mock ? "" : "tempo:page:" + uid + ":" + key + ":new")?.fresh)) return key + ":new";
+      mock ? "" : "tempo:page:" + uid + ":" + key + ":new", uid)?.fresh)) return key + ":new";
     return note && (separate || !existing || (existing.pageId && existing.pageId !== note._id))
       ? key + ":" + note._id : key;
   });
@@ -673,7 +683,7 @@ export function MarkdownEditor({
   }, [mock, scope, uid]);
   const storageKey = mock ? "" : "tempo:page:" + uid + ":" + scope;
   const [initial] = useState(() => {
-    const stored = readPageDraft(drafts, scope, storageKey);
+    const stored = readPageDraft(drafts, scope, storageKey, uid);
     const draft = stored?.pageId && stored.pageId !== note?._id ? undefined : stored;
     const base = { title: note?.title ?? date ?? "", body: note?.body ?? "" };
     const merged = draft && reconcile(draft.base, draft, base);
@@ -719,11 +729,11 @@ export function MarkdownEditor({
   const lastWrite = useRef<string | null>(initial.draft ? JSON.stringify(initial.draft) : null);
   useLayoutEffect(() => {
     const draft = title !== saved.title || body !== saved.body || inline
-      ? { title, body, inline, base: conflict ?? saved, pageId: note?._id, periodKey, fresh: !note?._id || undefined } : undefined;
+      ? { title, body, inline, base: conflict ?? saved, pageId: note?._id, periodKey, fresh: !note?._id || undefined, session: drafts?.session } : undefined;
     if (draft) drafts?.pages.set(scope, draft);
     else drafts?.pages.delete(scope);
     drafts?.flush();
-    if (!storageKey) return;
+    if (!storageKey || leftSince(uid, drafts?.session)) return;
     try {
       if (draft) {
         const data = JSON.stringify(draft);
@@ -735,7 +745,7 @@ export function MarkdownEditor({
       }
       warnStorage(false);
     } catch { warnStorage(!!draft); }
-  }, [drafts, scope, storageKey, title, body, inline, saved, conflict, note?._id, periodKey]);
+  }, [drafts, scope, storageKey, uid, title, body, inline, saved, conflict, note?._id, periodKey]);
   const [kept, setKept] = useState(false);
   // Read the result after the editor's layout effect flushed this revision.
   useLayoutEffect(() => {

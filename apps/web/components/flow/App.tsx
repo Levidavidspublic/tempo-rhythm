@@ -172,8 +172,10 @@ function AccountWorkspace({ appearance, session, path: pathname, mock, exit, inv
     stopRef.current?.();
     // Keep the first account’s theme for the next sign-in if this device had no choice.
     if (!Appearance && !mock && !readDisplay().theme) saveDisplay({ theme: display.theme });
+    // Private words live in memory only and go at once.
     clearPrivateDraft(drafts);
-    drafts.clear();
+    // The live shell clears the drafts once the sign-out is confirmed, so a failed one keeps them.
+    if (mock) drafts.clear();
     letGo();
     exit();
   };

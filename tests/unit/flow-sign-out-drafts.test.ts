@@ -1,5 +1,11 @@
-import { expect, test } from "bun:test";
-import { discardWork } from "../../apps/web/lib/self/discard";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
+import { resolve } from "node:path";
+import { VERSION } from "../../apps/web/lib/first-words";
+import { practice } from "../../apps/web/lib/insforge/flow/practice";
+import { discardAll, discardWork } from "../../apps/web/lib/self/discard";
+import { fixtureScript } from "./fixture-script";
+import { launchChrome } from "./launch-chrome";
 
 function storage(items: Record<string, string>) {
   return {
@@ -59,3 +65,539 @@ test("sign-out removes offline, appearance and account data only for the departi
     expect(tab).toEqual({ "tempo:flow:tab:v1": JSON.stringify({ owner: "fern2" }) });
   }
 });
+
+/** One draft of each kind that this browser keeps. */
+const draftsOf = (id: string) => ({
+  [`tempo:page:${id}:page:1`]: "page",
+  [`tempo:page:${id}:daily:2027-01-02`]: "daily note",
+  [`tempo:page:${id}:weekly:2026-12-28`]: "weekly page",
+  [`tempo:planner:${id}:form:task:1`]: "task",
+  [`tempo:planner:${id}:form:step:1`]: "step",
+  [`tempo:planner:${id}:form:goal:1`]: "goal",
+  [`tempo:removed-event:${id}:2027-01-02:1`]: "event",
+});
+
+test("a confirmed sign-out clears every kind of draft of this person and nothing else", () => {
+  const others = {
+    ...draftsOf("moss2"), ...draftsOf("mos"), ...draftsOf("a:moss"), ...draftsOf("lily"),
+    "tempo:page:moss": "no id with a colon", "tempo-theme": "dark", "tempo-calendar-view:moss": "Week",
+  };
+  // No note of the sign-out: a full storage may have refused it.
+  const local = { ...draftsOf("moss"), ...others };
+  discardAll("moss", { localStorage: storage(local), sessionStorage: storage({}) });
+  expect(local).toEqual(others);
+});
+
+test("a draft that will not go, or a blocked tab storage, does not keep the others", () => {
+  const local = draftsOf("sage");
+  const stuck = "tempo:page:sage:page:1";
+  discardAll("sage", {
+    localStorage: { ...storage(local), get length() { return Object.keys(local).length; },
+      removeItem(key) { if (key === stuck) throw Error("stuck"); Reflect.deleteProperty(local, key); } },
+    get sessionStorage(): Storage { throw Error("unavailable"); },
+  });
+  expect(Object.keys(local)).toEqual([stuck]);
+});
+
+// The real workspace and the real sign-out in Chrome. Only the server is played.
+const origin = "http://127.0.0.1";
+let script: string;
+/** What a tab shows when it is opened without a connection, taken from the worker itself. */
+let reader: string;
+let browser: Browser;
+beforeAll(async () => {
+  const web = resolve(import.meta.dir, "../../apps/web");
+  // A process of its own: a second bundle in one Bun process can fail.
+  const bundle = Bun.spawnSync([process.execPath, "-e", `
+    const bundle = await Bun.build({
+      entrypoints: ["./components/flow/Auth.tsx"],
+      target: "browser",
+      minify: true,
+      define: { global: "globalThis", "process.env": '{"NODE_ENV":"production"}' },
+      loader: { ".css": "text" },
+      plugins: [{
+        name: "sign-out",
+        setup(build) {
+          build.onLoad({ filter: /flow\\/Auth\\.tsx$/ }, async ({ path }) => ({
+            loader: "tsx",
+            contents: await Bun.file(path).text() + \`
+              import { createRoot } from "react-dom/client";
+              import { LocaleProvider } from "../providers/LocaleProvider";
+              import { ThemeProvider } from "../providers/ThemeProvider";
+              createRoot(document.body).render(<LocaleProvider><ThemeProvider>
+                <LiveFlow path={location.pathname} />
+              </ThemeProvider></LocaleProvider>);
+            \`,
+          }));
+          build.onLoad({ filter: /flow\\/adapter\\.ts$/ }, () => ({
+            loader: "js",
+            contents: \`
+              const client = new Proxy({}, { get: (_, key) => (...args) => invoke(key, args) });
+              export const browserAdapter = () => ({
+                restore: async () => {
+                  const account = await session();
+                  return account ? { status: "approved", client, account } : { status: "signed-out" };
+                },
+                verify: async () => !!(await session()),
+                subscribe() {},
+                signOut: () => signOut(),
+              });
+            \`,
+          }));
+        },
+      }],
+    });
+    if (!bundle.success) throw new Error(bundle.logs.join("\\n"));
+    process.stdout.write(await bundle.outputs[0].text());
+  `], { cwd: web });
+  if (!bundle.success) throw new Error(bundle.stderr.toString());
+  script = bundle.stdout.toString();
+  const worker = await Bun.file(web + "/public/sw.js").text();
+  reader = await new Function("self", worker + "; return offlineReader()")({ addEventListener() {} }).text();
+  browser = await launchChrome({ args: ["--no-sandbox"] });
+}, 60000);
+afterAll(async () => { await browser?.close(); });
+
+/** One person with a page and a goal, in a browser that can have several tabs. */
+async function person() {
+  const { client, account } = practice();
+  const uid = account.user.id;
+  await client.updateProfile(uid, { onboardedAt: 1 });
+  const id = await client.create(uid, "notes", { id: crypto.randomUUID(), title: "Saved title", body: "Saved", pageType: "plain" });
+  const goal = await client.create(uid, "goals", { title: "Grow ferns", progressPercent: 0, status: "active" });
+  const server = { signedIn: true, answers: true, offline: false, reply: Promise.resolve() };
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  context.setDefaultTimeout(10000);
+  await context.route("**/*", (route) =>
+    route.request().isNavigationRequest()
+      ? route.fulfill({ contentType: "text/html", body: server.offline ? reader : "<!doctype html><body></body>" })
+      : route.abort());
+  await context.route("**/api/flow/coach", (route) => {
+    const { op, owner } = route.request().postDataJSON();
+    return op === "first_words" ? route.fulfill({ json: { owner, version: VERSION, allowed: true } }) : route.abort();
+  });
+  await context.exposeFunction("invoke", (name: keyof typeof client, args: unknown[]) =>
+    Reflect.apply(client[name], client, args));
+  await context.exposeFunction("session", () => (server.signedIn ? client.account() : null));
+  await context.exposeFunction("signOut", () => {
+    if (!server.answers) throw Error("no answer");
+    server.signedIn = false;
+    return server.reply;
+  });
+  const open = async (path: string, page?: Page, before?: () => void) => {
+    page ??= await context.newPage();
+    if (before) await page.addInitScript(before);
+    await page.goto(origin + path);
+    await fixtureScript(page, script);
+    return page;
+  };
+  const title = (page: Page) => page.getByLabel("Title", { exact: true });
+  /** An unsaved title in one tab and an unsaved goal in the other. */
+  const typed = async (before?: () => void) => {
+    const page = await open(`/notes/${id}`);
+    page.on("dialog", (dialog) => dialog.accept());
+    await title(page).fill("Quiet words");
+    const other = await open(`/goals/${goal}`, undefined, before);
+    await other.locator("textarea[name=description]").fill("Quiet words");
+    expect(await kept(other, uid)).toEqual(["page", "planner"]);
+    return { page, other };
+  };
+  return { uid, id, goal, client, server, context, open, title, typed };
+}
+/** Which drafts of this person are in this browser. */
+const kept = (page: Page, uid: string) =>
+  page.evaluate((uid) => Object.keys(localStorage)
+    .filter((key) => /^tempo:(page|planner):/.test(key) && key.split(":")[2] === uid)
+    .map((key) => key.split(":")[1]).sort(), uid);
+const words = (context: BrowserContext) =>
+  Promise.all(context.pages().map((page) => page.evaluate(() =>
+    (JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).includes("Quiet words"))));
+const exit = (page: Page) => page.locator("header .exit").click();
+
+/** A tab that hears of a sign-out late, or never: neither the message nor the storage event reaches the app. */
+const asleep = () => {
+  window.BroadcastChannel = class extends BroadcastChannel {
+    set onmessage(hear: (event: MessageEvent) => void) {
+      super.onmessage = (event) => { Object.assign(window, { wake: () => hear(event) }); };
+    }
+  };
+  window.addEventListener("storage", (event) => event.stopImmediatePropagation(), true);
+};
+const wake = (page: Page) => page.evaluate(() => Reflect.get(window, "wake")());
+const description = (page: Page) => page.locator("textarea[name=description]");
+const stored = (page: Page) => page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+const leave = async (page: Page) => {
+  await exit(page);
+  await page.waitForURL(origin + "/sign-in");
+};
+
+test("Leave and discard clears the drafts of both tabs, and the next sign-in starts from the saved page", async () => {
+  const { uid, id, server, context, open, title, typed } = await person();
+  const { page, other } = await typed();
+  const neighbour = `tempo:page:${uid}2:page:${id}`;
+  await page.evaluate((key) => localStorage.setItem(key, "Not theirs"), neighbour);
+  await leave(page);
+  await other.getByText("We couldn’t verify access.").waitFor();
+  expect(await kept(page, uid)).toEqual([]);
+  expect(await words(context)).toEqual([false, false]);
+  expect(await page.evaluate((key) => localStorage.getItem(key), neighbour)).toBe("Not theirs");
+  server.signedIn = true;
+  await open(`/notes/${id}`, page);
+  expect(await title(page).inputValue()).toBe("Saved title");
+  // Words of the new sign-in are kept as before.
+  await title(page).fill("New words");
+  await open(`/notes/${id}`, page);
+  expect(await title(page).inputValue()).toBe("New words");
+  await context.close();
+}, 60000);
+
+test("a full storage does not stop the clearing", async () => {
+  const { uid, context, typed } = await person();
+  const { page, other } = await typed();
+  await other.close();
+  // Filled to the last letter, so that not even the short note of the sign-out fits.
+  expect(await page.evaluate(() => {
+    for (let size = 4_000_000; size >= 1; size = Math.floor(size / 2))
+      for (let n = 0; ; n++) try { localStorage.setItem(`fill:${size}:${n}`, "x".repeat(size)); } catch { break; }
+    // And it stays full after the drafts are gone.
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key.startsWith("tempo:flow:sign-out:")) set.call(this, key, "x".repeat(6_000_000));
+      set.call(this, key, value);
+    };
+    try { localStorage.setItem("one more key", "1"); return "room"; } catch (error) { return (error as Error).name; }
+  })).toBe("QuotaExceededError");
+  await leave(page);
+  expect(await page.evaluate((uid) => localStorage.getItem("tempo:flow:sign-out:" + uid), uid)).toBeNull();
+  expect(await kept(page, uid)).toEqual([]);
+  expect(await words(context)).toEqual([false]);
+  await context.close();
+}, 60000);
+
+test("a tab that slept through the sign-out writes nothing back", async () => {
+  const { uid, id, goal, server, context, open, title, typed } = await person();
+  const { page, other } = await typed(asleep);
+  const editor = await open(`/notes/${id}`, undefined, asleep);
+  await title(editor).waitFor();
+  await leave(page);
+  // Still on the screen there, and typed in once more.
+  await description(other).fill("Quiet words again");
+  await title(editor).fill("Quiet words again");
+  expect(await kept(page, uid)).toEqual([]);
+  await other.close();
+  await editor.close();
+  server.signedIn = true;
+  await open(`/goals/${goal}`, page);
+  await description(page).waitFor();
+  expect(await description(page).inputValue()).toBe("");
+  expect(await words(context)).toEqual([false]);
+  await context.close();
+}, 60000);
+
+test("the same person signs in again at once while an old tab is still open", async () => {
+  const { id, goal, server, context, open, title, typed } = await person();
+  const { page, other } = await typed(asleep);
+  await leave(page);
+  server.signedIn = true;
+  // New words, in the page and in the very goal the old tab still shows.
+  await open(`/goals/${goal}`, page);
+  await description(page).fill("New words for the goal");
+  await description(other).fill("Quiet words again");
+  expect(await stored(page)).toContain("New words for the goal");
+  expect(await stored(page)).not.toContain("Quiet words");
+  // The old tab hears of it only now. It closes the old screen, and the new words stay.
+  await wake(other);
+  await other.getByText("We couldn’t verify access.").waitFor();
+  expect(await words(context)).toEqual([false, false]);
+  expect(await stored(page)).toContain("New words for the goal");
+  await other.getByRole("button", { name: "Retry" }).click();
+  await description(other).waitFor();
+  expect(await description(other).inputValue()).toBe("New words for the goal");
+  // From here on it is a tab like every other, also when the old message comes once more.
+  await wake(other);
+  await description(other).fill("Newer words for the goal");
+  await open(`/goals/${goal}`, other);
+  expect(await description(other).inputValue()).toBe("Newer words for the goal");
+  await open(`/notes/${id}`, page);
+  expect(await title(page).inputValue()).toBe("Saved title");
+  await context.close();
+}, 60000);
+
+test("a sleeping tab that wakes by itself closes the old screen without a message", async () => {
+  const { server, context, typed } = await person();
+  const { page, other } = await typed(asleep);
+  await leave(page);
+  server.signedIn = true;
+  await other.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  // Let in again at once, with the saved words and without the old ones.
+  await other.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("textarea[name=description]")?.value === "");
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+test("a sleeping tab that nobody touches closes the old screen at its next check", async () => {
+  const { server, context, typed } = await person();
+  const { page, other } = await typed(asleep);
+  await other.clock.install();
+  // Its checks start anew on this clock.
+  await other.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await description(other).fill("Quiet words again");
+  await leave(page);
+  server.signedIn = true;
+  await other.clock.fastForward(31_000);
+  await other.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("textarea[name=description]")?.value === "");
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+test("a tab that was elsewhere does not bring its words back", async () => {
+  const { goal, server, context, open, typed } = await person();
+  const { page, other } = await typed();
+  await other.goto(origin + "/about");
+  await leave(page);
+  server.signedIn = true;
+  await open("/goals", page);
+  await open(`/goals/${goal}`, other);
+  await description(other).waitFor();
+  expect(await description(other).inputValue()).toBe("");
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+test("the page without a connection shows only words from after the last sign-out", async () => {
+  const { goal, server, context, open, typed } = await person();
+  const { page, other } = await typed();
+  const draft = other.locator("#draft");
+  server.offline = true;
+  await other.reload();
+  expect(await draft.inputValue()).toBe("Grow ferns\n\nQuiet words");
+  server.offline = false;
+  await leave(page);
+  // At once, and gone from the tab.
+  await other.waitForFunction(() => !(document.querySelector("#draft") as HTMLTextAreaElement).value);
+  expect(await words(context)).toEqual([false, false]);
+  server.signedIn = true;
+  await open(`/goals/${goal}`, other);
+  await description(other).fill("New words");
+  server.offline = true;
+  await other.reload();
+  expect(await draft.inputValue()).toBe("Grow ferns\n\nNew words");
+  await context.close();
+}, 60000);
+
+test("the page without a connection clears old words also when it opens after the sign-out", async () => {
+  const { server, context, typed } = await person();
+  const { page, other } = await typed();
+  const back = other.url();
+  await other.goto(origin + "/about");
+  await leave(page);
+  server.offline = true;
+  await other.goto(back);
+  expect(await other.locator("#draft").inputValue()).toBe("");
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+test("the weekly page is cleared for the person who leaves and stays for another", async () => {
+  const { uid, server, context, open } = await person();
+  const page = await open("/week");
+  page.on("dialog", (dialog) => dialog.accept());
+  const body = page.getByLabel("Edit the whole page");
+  await page.getByText("Markdown source", { exact: true }).click();
+  await body.fill("Quiet words");
+  const key = await page.evaluate((uid) => Object.keys(localStorage).find((key) => key.startsWith(`tempo:page:${uid}:weekly:`))!, uid);
+  expect(key).toBeDefined();
+  const neighbour = key.replace(uid, crypto.randomUUID());
+  await page.evaluate(([key, neighbour]) => localStorage.setItem(neighbour, localStorage.getItem(key)!), [key, neighbour]);
+  await leave(page);
+  expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBeNull();
+  expect(await page.evaluate((key) => localStorage.getItem(key), neighbour)).toContain("Quiet words");
+  server.signedIn = true;
+  await open("/week", page);
+  await page.getByText("Markdown source", { exact: true }).click();
+  expect(await body.inputValue()).not.toContain("Quiet words");
+  await context.close();
+}, 60000);
+
+test("a failed sign-out keeps the drafts until it works, also those only this tab has", async () => {
+  const { uid, id, server, context, open, title, typed } = await person();
+  const { page, other } = await typed();
+  // No other tab helps.
+  await other.close();
+  await page.evaluate(() => sessionStorage.setItem("tempo:tasks:draft", "Quiet task"));
+  server.answers = false;
+  await exit(page);
+  await page.getByText("Sign-out could not be confirmed.").waitFor();
+  expect(await kept(page, uid)).toEqual(["page", "planner"]);
+  expect(await page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toContain("Quiet words");
+  expect(await page.evaluate(() => sessionStorage.getItem("tempo:tasks:draft"))).toBe("Quiet task");
+  await open(`/notes/${id}`, page);
+  expect(await title(page).inputValue()).toBe("Quiet words");
+  await exit(page);
+  await page.getByText("Sign-out could not be confirmed.").waitFor();
+  server.answers = true;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await page.waitForURL(origin + "/sign-in");
+  expect(await kept(page, uid)).toEqual([]);
+  expect(await stored(page)).not.toContain("Quiet");
+  await context.close();
+}, 60000);
+
+test("a session that ran out and a closed tab keep the drafts, also after an earlier sign-out", async () => {
+  const { uid, id, server, context, open, title, typed } = await person();
+  const first = await open("/goals");
+  await leave(first);
+  await first.close();
+  server.signedIn = true;
+  const { page, other } = await typed();
+  await other.close();
+  server.signedIn = false;
+  await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await page.getByText("Your session ended", { exact: false }).waitFor();
+  await page.close();
+  server.signedIn = true;
+  const again = await open(`/notes/${id}`);
+  await title(again).waitFor();
+  expect(await title(again).inputValue()).toBe("Quiet words");
+  expect(await kept(again, uid)).toEqual(["page", "planner"]);
+  await context.close();
+}, 60000);
+
+/** Not one letter fits any more, and nothing of a person is in it. */
+const fill = (page: Page) => page.evaluate(() => {
+  for (let size = 4_000_000; size >= 1; size = Math.floor(size / 2))
+    for (let n = 0; ; n++) try { localStorage.setItem(`fill:${size}:${n}`, "x".repeat(size)); } catch { break; }
+});
+const newGoal = (page: Page) => page.getByLabel("Goal", { exact: true });
+const mark = (page: Page, uid: string) => page.evaluate((uid) => localStorage.getItem("tempo:flow:sign-out:" + uid), uid);
+
+test("the late answer of an older sign-out leaves the words of the next sign-in alone", async () => {
+  const { uid, goal, server, context, open, typed } = await person();
+  const { page, other } = await typed(asleep);
+  other.on("dialog", (dialog) => dialog.accept());
+  const answer = Promise.withResolvers<void>();
+  server.reply = answer.promise;
+  await exit(other);
+  await description(other).waitFor({ state: "detached" });
+  server.reply = Promise.resolve();
+  await leave(page);
+  server.signedIn = true;
+  await open(`/goals/${goal}`, page);
+  await description(page).fill("New words");
+  const before = await mark(page, uid);
+  answer.resolve();
+  await other.waitForURL(origin + "/sign-in");
+  expect(await mark(page, uid)).toBe(before);
+  expect(await kept(page, uid)).toEqual(["planner"]);
+  expect(await page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toContain("New words");
+  expect(await words(context)).toEqual([false, false]);
+  await open(`/goals/${goal}`, page);
+  expect(await description(page).inputValue()).toBe("New words");
+  await context.close();
+}, 60000);
+
+test("two sign-outs at the same reading of the clock are two", async () => {
+  const { uid, server, context, open } = await person();
+  await context.addInitScript(() => { Date.now = () => 1_800_000_000_000; });
+  const page = await open("/goals");
+  await leave(page);
+  const first = await mark(page, uid);
+  server.signedIn = true;
+  const other = await open("/goals");
+  await newGoal(other).fill("Quiet words");
+  await other.goto(origin + "/about");
+  await open("/goals", page);
+  await leave(page);
+  const second = await mark(page, uid);
+  expect(second).not.toBe(first);
+  expect(second?.length).toBe(first!.length);
+  server.signedIn = true;
+  await open("/goals", other);
+  expect(await newGoal(other).inputValue()).toBe("");
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+test("a note that cannot be read at sign-in costs no words, and a sign-out still clears them", async () => {
+  const { uid, goal, server, context, open } = await person();
+  const page = await open("/goals");
+  await leave(page);
+  server.signedIn = true;
+  /** The first page of a tab cannot read the note until it is let. */
+  const blind = () => {
+    if (sessionStorage.getItem("was blind")) return;
+    sessionStorage.setItem("was blind", "1");
+    const read = Storage.prototype.getItem;
+    Object.assign(window, { blind: true });
+    Storage.prototype.getItem = function (key) {
+      if (Reflect.get(window, "blind") && key.startsWith("tempo:flow:sign-out:")) throw new Error("Blocked");
+      return read.call(this, key);
+    };
+  };
+  // One draft that only the tab has, and one on the device.
+  const tab = await open("/goals", undefined, blind);
+  await newGoal(tab).fill("Quiet words");
+  const device = await open(`/goals/${goal}`, undefined, blind);
+  await description(device).fill("Quiet words");
+  await open("/goals", tab);
+  expect(await newGoal(tab).inputValue()).toBe("Quiet words");
+  await open(`/goals/${goal}`, device);
+  expect(await description(device).inputValue()).toBe("Quiet words");
+  expect(await kept(page, uid)).toEqual(["planner"]);
+  // The look works again while the page is open. Then it is a sign-in like every other, also for a tab that is elsewhere.
+  const third = await open("/goals", undefined, blind);
+  await newGoal(third).fill("Quiet");
+  await third.evaluate(() => { Object.assign(window, { blind: false }); });
+  await newGoal(third).fill("Quiet words");
+  await third.goto(origin + "/about");
+  await open("/goals", page);
+  await leave(page);
+  await tab.getByText("We couldn’t verify access.").waitFor();
+  await device.getByText("We couldn’t verify access.").waitFor();
+  server.signedIn = true;
+  await open("/goals", third);
+  expect(await newGoal(third).inputValue()).toBe("");
+  expect(await words(context)).toEqual([false, false, false, false]);
+  await context.close();
+}, 60000);
+
+test("a late message that no note belongs to takes the old words and leaves the new ones", async () => {
+  const { uid, server, context, open } = await person();
+  const page = await open("/goals");
+  await fill(page);
+  const other = await open("/goals", undefined, asleep);
+  await newGoal(other).fill("Quiet words");
+  await leave(page);
+  expect(await mark(page, uid)).toBeNull();
+  // Nobody is signed in again: the tab closes and its words go.
+  await wake(other);
+  await other.getByText("We couldn’t verify access.").waitFor();
+  expect(await words(context)).toEqual([false, false]);
+  server.signedIn = true;
+  await open("/goals", page);
+  await open("/goals", other);
+  await newGoal(other).waitFor();
+  await leave(page);
+  server.signedIn = true;
+  // This time the person is back before the message comes.
+  await other.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await newGoal(other).fill("New words");
+  await wake(other);
+  await newGoal(other).waitFor();
+  expect(await newGoal(other).inputValue()).toBe("New words");
+  await open("/goals", other);
+  expect(await newGoal(other).inputValue()).toBe("New words");
+  await context.close();
+}, 60000);
+
+test("a tab of an earlier version, which sends no mark, still closes the others at once", async () => {
+  const { context, open } = await person();
+  const page = await open("/goals");
+  const other = await open("/goals");
+  await newGoal(page).fill("Quiet words");
+  await other.evaluate((id) => new BroadcastChannel("tempo:flow:sign-out").postMessage(id),
+    await page.evaluate(() => JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1")!).owner));
+  await page.getByText("We couldn’t verify access.").waitFor();
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
