@@ -9,6 +9,7 @@ declare
 begin
   insert into auth.users(id,email,email_verified) values(u,'forest@example.invalid',true),(b,'lakeview@example.invalid',true);
   update public.account_gate set approval_status='approved' where user_id=u;
+  update public.profiles set onboarded_at=1 where user_id=u;
   perform set_config('request.jwt.claim.sub',u::text,true);
   insert into public.notes(id,user_id,title,body,created_at,updated_at) values(k,u,'Spruce','Birch',1,1);
   insert into public.imported_history values(u,k,'[{"before":"Pine"}]');
@@ -17,6 +18,8 @@ begin
   assert h#>>'{words,body}'='Birch';
   assert public.flow_private(b,'move',a)->>'error'='missing';
   assert public.flow_private(u,'move',a)#>>'{entry,body}'='Cedar';
+  assert public.flow_private(u,'draft',a)->>'ordinary'='false';
+  assert public.flow_private(b,'draft',a)->>'ordinary'='true';
   assert public.flow_pages(u,'versions','{}',edit_history=>true)->'items'='[]'::jsonb;
   assert public.flow_pages(u,'restore_version',h,edit_history=>true)->>'error'='missing';
   assert public.flow_pages(b,'restore_version',h,edit_history=>true)->>'error'='missing';
@@ -29,6 +32,7 @@ begin
     and versions#>>'{0,words,body}'='Birch' and imported#>>'{0,before}'='Pine');
   assert public.flow_private(u,'erase',a||'{"rev":2,"yes":true}')->>'erased'='true';
   assert not exists(select from private_pages.history where id=k);
+  assert public.flow_private(u,'draft',a)->>'ordinary'='false';
   assert not exists(select from public.edit_versions where item=k);
 end $$;
 rollback;
