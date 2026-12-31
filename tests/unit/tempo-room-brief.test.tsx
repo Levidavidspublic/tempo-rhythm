@@ -414,6 +414,8 @@ describe("purpose and open questions wait for a yes", () => {
   test("a card from before this change still works", async () => {
     const w = world();
     w.cards.push({ id: "00000000-0000-4000-8000-000000000998", room_id: ROOM, reason: "plan", status: "pending", payload: { text: "Update the room brief?\nDecision: Bring tea", briefSuggestion: { decisions_add: ["Bring tea"], roles: {}, previous: {} } } });
+    const item = itemFromApproval(w.cards[0] as never);
+    expect(html(createElement(ApprovalCard, { item, onDecide: () => {} }))).toContain("Decision: Bring tea");
     expect(await w.decide("approved")).toMatchObject({ ok: true });
     expect(w.brief().decisions).toEqual([{ text: "Bring tea", by: "auto" }]);
   });

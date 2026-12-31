@@ -230,6 +230,11 @@ export const steps: AreaStep[] = [
         (await rows`select decisions,roles,open_questions from room_briefs where user_id=${user.id} and room_id=${roomId}`)[0];
       expect(await readBrief()).toEqual({ decisions: [], roles: [], open_questions: [] });
       await captureRoom(walk);
+      // Nobody else can see the card or say yes to it.
+      const [theirs] = await rows`select room(${walk.other.id},'approvals',jsonb_build_object('room',${roomId}::text)) as list,
+        room(${walk.other.id},'decide',jsonb_build_object('id',id,'decision','approved')) as yes
+        from room_approvals where user_id=${user.id} and room_id=${roomId} and payload ? 'briefSuggestion'`;
+      expect(theirs).toEqual({ list: { approvals: [] }, yes: { ok: false, approval: null } });
       // The person's own wording of the question goes in, not the suggested one.
       await plan.getByRole("button", { name: "Edit", exact: true }).click();
       await plan.getByLabel("Open questions", { exact: true }).fill("Who tests it on an old phone?");
