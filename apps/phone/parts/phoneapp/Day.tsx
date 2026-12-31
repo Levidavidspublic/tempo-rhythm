@@ -2,7 +2,7 @@ import { useRoom } from "./room";
 import { Row } from "../../controls";
 import { pendingSave } from "../../pending";
 import {
-	Fragment,
+	type ReactNode,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -32,7 +32,7 @@ import {
 	workspace,
 } from "./daily";
 import { listen, type reminders, uuid } from "./device";
-import { Button, Field, Print, useStyles, Words } from "./Paper";
+import { Button, Field, useStyles, Words } from "./Paper";
 import { Help } from "./Help";
 import { Clock } from "./Focus";
 
@@ -148,11 +148,6 @@ export function Day({
 	const [step, setStep] = useState(0);
 	const [undo, setUndo] = useState<{ page: Page; run: Undo }>();
 	const [unavailable, setUnavailable] = useState<{ id: string; tap: number }>();
-	const reason = useRef<Text>(null);
-	const measurement = useRef(0);
-	const stopReveal = useCallback(() => {
-		measurement.current++;
-	}, []);
 	const [message, setMessage] = useState("");
 	const [error, setError] = useState("");
 	const lock = useRef(false);
@@ -170,52 +165,6 @@ export function Day({
 	const [editing, setEditing] = useState(false);
 	const room = useRoom(safeTop);
 	const [moreHelp, indicate] = useState("");
-	// Each tap mounts a fresh label. Only that commit may reveal it, and a
-	// scroll while native measurements are pending gives control back to the user.
-	useLayoutEffect(() => {
-		if (!unavailable) return;
-		const label = reason.current;
-		const list = scroll.current;
-		if (!label || !list) return;
-		if (Platform.OS === "web") {
-			const viewport = list.getNativeScrollRef() as unknown as HTMLElement;
-			const view = viewport.getBoundingClientRect();
-			const box = (label as unknown as HTMLElement).getBoundingClientRect();
-			if (box.top < view.top)
-				viewport.scrollTop += Math.floor(box.top - view.top);
-			else if (box.bottom > view.bottom)
-				viewport.scrollTop += Math.ceil(box.bottom - view.bottom);
-			return;
-		}
-		const request = ++measurement.current;
-		const current = () =>
-			request === measurement.current &&
-			label === reason.current &&
-			list === scroll.current;
-		list.getNativeScrollRef()?.measureInWindow((_, top, _width, height) => {
-			if (!current() || !height) return;
-			label.measureInWindow((_x, y, _w, size) => {
-				if (!current() || !size) return;
-				const above = y < top;
-				if (!above && y + size <= top + height) return;
-				// SDK 54 exposes the content view on ScrollView in addition to the viewport.
-				const content = (
-					list as ScrollView & { getInnerViewRef(): View | null }
-				).getInnerViewRef();
-				if (!content) return;
-				label.measureLayout(content, (_left, offset) => {
-					if (!current()) return;
-					list.scrollTo({
-						y: Math.max(
-							0,
-							above ? offset - height / 2 : offset + size + 8 - height,
-						),
-						animated: false,
-					});
-				});
-			});
-		});
-	}, [unavailable]);
 	function go(next: Page) {
 		setEditing(false);
 		dismiss(false);
@@ -257,6 +206,7 @@ export function Day({
 		if (lock.current || (session.state().busy && data)) return;
 		lock.current = true;
 		setBusy(true);
+		setUnavailable(undefined);
 		setError("");
 		setMessage("");
 		try {
@@ -495,14 +445,14 @@ export function Day({
 					{selected === task._id && (
 						<Words>{task.description ?? task.title}</Words>
 					)}
-					{page === "Tasks" && task.status !== "done" && (
+					{page === "Tasks" && (
 						<>
 							<Button
 								label={"Remind me · " + task.title}
-								disabled={busy}
+								disabled={busy || task.status === "done"}
 								press={() => setReminding(task._id)}
 							/>
-							{reminding === task._id && (
+							{task.status !== "done" && reminding === task._id && (
 								<>
 									{times}
 									{valid && beyondReminderWindow(valid, Date.now()) ? (
@@ -639,6 +589,109 @@ export function Day({
 		)
 			top();
 	}, [compact, top, draft, pinned?.line, pinned?.urgent]);
+	const taskPage = page === "Today" || page === "Tasks";
+	const reason = !data && unavailable ? offlineReason : "";
+	const failure = compose.error || error;
+	const status = busy ? "One moment…" : reason || failure || message;
+	const feedback = (
+		<>
+			{taskPage ? (
+				<>
+					{status ? (
+						<StatusText
+							key={reason ? unavailable?.tap : status}
+							text={status}
+							failed={!!failure && !reason && !busy}
+						/>
+					) : null}
+					{failure && !busy ? (
+						<Button
+							label={compose.error ? "Reload Today" : "Reload"}
+							press={compose.error ? session.refresh : () => run(reload)}
+						/>
+					) : null}
+					{compose.reminderWarning ? (
+						<StatusText text={compose.reminderWarning} />
+					) : null}
+					{page === "Tasks" && reachError ? (
+						<StatusText text={reachError} failed />
+					) : null}
+				</>
+			) : (
+				<>
+					{busy && (
+						<Text style={s.text} accessibilityLiveRegion="polite">
+							One moment…
+						</Text>
+					)}
+					{compose.reminderWarning && (
+						<Text accessibilityRole="alert" style={s.text}>
+							{compose.reminderWarning}
+						</Text>
+					)}
+					{!!compose.error && (
+						<>
+							<Text accessibilityRole="alert" style={s.text}>
+								{compose.error}
+							</Text>
+							<Button
+								label="Reload Today"
+								disabled={busy}
+								press={session.refresh}
+							/>
+						</>
+					)}
+					{reachError && page === "Reminders" ? (
+						<Words>{reachError}</Words>
+					) : null}
+					{!!error && (
+						<>
+							<Text accessibilityRole="alert" style={s.text}>
+								{error}
+							</Text>
+							<Button
+								label="Reload"
+								press={() => run(reload)}
+								disabled={busy}
+							/>
+						</>
+					)}
+					{!!message && (
+						<Text style={s.text} accessibilityLiveRegion="polite">
+							{message}
+						</Text>
+					)}
+				</>
+			)}
+			{undo?.page === page && (
+				<Button
+					label="Undo last change"
+					disabled={busy}
+					press={() =>
+						run(async () => {
+							await undo.run();
+							setUndo(undefined);
+							setMessage("Undone.");
+							await reload();
+						})
+					}
+				/>
+			)}
+			{writing.pending && (
+				<View style={s.line}>
+					<Words>Still on this phone</Words>
+					<Text selectable style={s.text}>
+						{writing.pending.words}
+					</Text>
+					<Button
+						label="Retry save"
+						disabled={busy}
+						press={() => run(() => deliver(writing.pending!))}
+					/>
+				</View>
+			)}
+		</>
+	);
 	const content = (
 		<View
 			testID="phone-room"
@@ -655,21 +708,22 @@ export function Day({
 			)}
 			<ScrollView
 				ref={scroll}
-				onScrollBeginDrag={stopReveal}
-				onScroll={stopReveal}
-				scrollEventThrottle={16}
 				keyboardShouldPersistTaps="handled"
 				style={{
 					flexBasis: 0,
 					flexGrow: 1,
-					minHeight: 48,
-					...(Platform.OS === "web" &&
-						page === "Today" &&
-						!data && { overflowAnchor: "none" }),
+					minHeight: taskPage && help === undefined ? 112 : 48,
 				}}
 				contentContainerStyle={[
 					s.frame,
 					s.stack,
+					taskPage &&
+						help === undefined && {
+							paddingBottom: 8,
+							paddingHorizontal: 10,
+							paddingTop: 4,
+							gap: 16,
+						},
 					compact && { paddingTop: 0, paddingHorizontal: 8 },
 				]}
 			>
@@ -677,11 +731,23 @@ export function Day({
 					<Help hint={help?.hint} he={/[א-ת]/.test(draft)} close={close} />
 				) : (
 					<>
-						{page === "Today" && <Print />}
-						{!compact && (
-							<Text accessibilityRole="header" style={s.title}>
-								{page}
-							</Text>
+						{page === "Today" ? (
+							<View style={s.row}>
+								<Text accessibilityRole="header" style={s.title}>
+									{page}
+								</Text>
+								<Button
+									label="Refresh day"
+									disabled={busy}
+									press={() => run(reload)}
+								/>
+							</View>
+						) : (
+							!compact && (
+								<Text accessibilityRole="header" style={s.title}>
+									{page}
+								</Text>
+							)
 						)}
 						{(page === "Capture" || page === "Coach") && (
 							<Compose
@@ -699,75 +765,7 @@ export function Day({
 							<Button label="Close" press={() => dismiss(true)} />
 						)}
 						{pinned && header}
-						{busy && (
-							<Text style={s.text} accessibilityLiveRegion="polite">
-								One moment…
-							</Text>
-						)}
-						{compose.reminderWarning && (
-							<Text accessibilityRole="alert" style={s.text}>
-								{compose.reminderWarning}
-							</Text>
-						)}
-						{!!compose.error && (
-							<>
-								<Text accessibilityRole="alert" style={s.text}>
-									{compose.error}
-								</Text>
-								<Button
-									label="Reload Today"
-									disabled={busy}
-									press={session.refresh}
-								/>
-							</>
-						)}
-						{reachError && (page === "Tasks" || page === "Reminders") ? (
-							<Words>{reachError}</Words>
-						) : null}
-						{!!error && (
-							<>
-								<Text accessibilityRole="alert" style={s.text}>
-									{error}
-								</Text>
-								<Button
-									label="Reload"
-									press={() => run(reload)}
-									disabled={busy}
-								/>
-							</>
-						)}
-						{!!message && (
-							<Text style={s.text} accessibilityLiveRegion="polite">
-								{message}
-							</Text>
-						)}
-						{undo?.page === page && (
-							<Button
-								label="Undo last change"
-								disabled={busy}
-								press={() =>
-									run(async () => {
-										await undo.run();
-										setUndo(undefined);
-										setMessage("Undone.");
-										await reload();
-									})
-								}
-							/>
-						)}
-						{writing.pending && (
-							<View style={s.line}>
-								<Words>Still on this phone</Words>
-								<Text selectable style={s.text}>
-									{writing.pending.words}
-								</Text>
-								<Button
-									label="Retry save"
-									disabled={busy}
-									press={() => run(() => deliver(writing.pending!))}
-								/>
-							</View>
-						)}
+						{!taskPage && feedback}
 						{page === "More" &&
 							more.map((label) => (
 								<View key={label} style={s.line}>
@@ -785,37 +783,22 @@ export function Day({
 								</Words>
 								{!data &&
 									now.map((item) => (
-										<Fragment key={item.id}>
-											<Row
-												task={item}
-												cached
-												disabled={busy}
-												open={() => {
-													setUnavailable((last) => ({
-														id: item.id,
-														tap: (last?.tap ?? 0) + 1,
-													}));
-													if (Platform.OS === "ios")
-														AccessibilityInfo.announceForAccessibility(
-															offlineReason,
-														);
-												}}
-												press={() => session.tick(item.id)}
-											/>
-											{unavailable?.id === item.id && (
-												<Text
-													ref={reason}
-													key={unavailable.tap}
-													accessibilityRole={
-														Platform.OS === "web" ? "alert" : undefined
-													}
-													style={s.text}
-													accessibilityLiveRegion="polite"
-												>
-													{offlineReason}
-												</Text>
-											)}
-										</Fragment>
+										<Row
+											key={item.id}
+											task={item}
+											cached
+											disabled={busy}
+											open={() =>
+												setUnavailable((last) => ({
+													id: item.id,
+													tap: (last?.tap ?? 0) + 1,
+												}))
+											}
+											press={() => {
+												setUnavailable(undefined);
+												return session.tick(item.id, true);
+											}}
+										/>
 									))}
 								{data &&
 									taskList(
@@ -823,8 +806,8 @@ export function Day({
 											(t) => data.tasks.find((row) => row._id === t.id) ?? [],
 										),
 									)}
-								<Button label="Add a task" lit press={() => go("Tasks")} />
 								<View style={s.row}>
+									<Button label="Add a task" lit press={() => go("Tasks")} />
 									<Button
 										label={timer ? "Return to focus" : "Focus"}
 										press={() => go("Focus")}
@@ -832,13 +815,6 @@ export function Day({
 									<Button label="Calm" press={() => go("Calm")} />
 									<Button label="Calendar" press={() => go("Calendar")} />
 								</View>
-								{!error && (
-									<Button
-										label="Refresh day"
-										disabled={busy}
-										press={() => run(reload)}
-									/>
-								)}
 							</>
 						)}
 						{page === "Tasks" && (
@@ -1140,6 +1116,9 @@ export function Day({
 				)}
 				{pinned && navigation}
 			</ScrollView>
+			{taskPage && help === undefined && (
+				<TaskStatus key={page}>{feedback}</TaskStatus>
+			)}
 			{!pinned && navigation}
 		</View>
 	);
@@ -1152,5 +1131,47 @@ export function Day({
 		>
 			{content}
 		</View>
+	);
+}
+
+// Reserve the largest status shown on this page. The list can get shorter
+// from the bottom, but clearing a message cannot pull its last row down.
+function TaskStatus({ children }: { children: ReactNode }) {
+	const [height, reserve] = useState(0);
+	const s = useStyles();
+	return (
+		<ScrollView
+			testID="task-status"
+			style={{ flexGrow: 0, flexShrink: 1 }}
+			keyboardShouldPersistTaps="handled"
+		>
+			<View
+				style={[s.frame, { paddingHorizontal: 8, minHeight: height }]}
+				onLayout={(event) => {
+					const next = Math.ceil(event.nativeEvent.layout.height);
+					reserve((old) => Math.max(old, next));
+				}}
+			>
+				{children}
+			</View>
+		</ScrollView>
+	);
+}
+
+function StatusText({ text, failed }: { text: string; failed?: boolean }) {
+	const s = useStyles();
+	useEffect(() => {
+		if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(text);
+	}, [text]);
+	return (
+		<Text
+			style={s.text}
+			accessibilityRole={Platform.OS === "web" && failed ? "alert" : undefined}
+			accessibilityLiveRegion={
+				Platform.OS === "web" && failed ? undefined : "polite"
+			}
+		>
+			{text}
+		</Text>
 	);
 }

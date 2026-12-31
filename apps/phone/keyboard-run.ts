@@ -1,3 +1,4 @@
+import { taskPositions } from "./task-positions";
 import { offlineList, offlineReturn } from "./offline-list-run";
 import { tight } from "./tight-run";
 import { roomGate } from "./room-run";
@@ -204,6 +205,8 @@ export async function keyboardGate(
 		await page.evaluate((s) => Reflect.get(window, "start")(s), s);
 		await button("Coach").waitFor();
 	}
+	if (gate.startsWith("offline-rows"))
+		return taskPositions(page, variant, gate);
 	if (gate === "offline-steady") return offlineReturn(page, variant, true);
 	if (gate === "offline-return") return offlineReturn(page, variant);
 	if (gate === "offline-list") return offlineList(page, variant);

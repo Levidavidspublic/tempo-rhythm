@@ -34,9 +34,26 @@ window.start=async (scenario)=>{
   return fetch("/reply",init);
  },"UTC");
  const taskId=crypto.randomUUID(); if(scenario==="tasks")await client.create(account.user.id,"tasks",{id:taskId,title:"Water fern",description:"By the window",priority:"medium",status:"todo"});
- const today=async()=>scenario==="cached"&&window.cachedTasks?window.cachedTasks:scenario==="tasks"||scenario==="cached"?[{id:taskId,title:"Water fern",done:false}]:[];
+ const matrix=scenario==="rows"||scenario==="partial";
+ if(matrix){
+   window.writes=[];
+   const rows=window.cachedTasks;
+   for(const t of rows)await client.create(account.user.id,"tasks",{id:t.id,title:t.title,status:"todo",priority:"medium"});
+   const update=client.update.bind(client);
+   client.update=async(uid,table,id,patch)=>{
+     const first=!window.writes.length;
+     window.writes.push(id);
+     if(first)await new Promise(resolve=>window.completeTick=resolve);
+     if(first&&window.outcome==="failed")throw Error("Offline");
+     const result=await update(uid,table,id,patch);
+     rows.find(t=>t.id===id).done=patch.status==="done";
+     if(first&&window.outcome==="uncertain")throw Error("No reply");
+     return result;
+   };
+ }
+ const today=async()=>matrix?window.cachedTasks.slice():scenario==="cached"&&window.cachedTasks?window.cachedTasks:scenario==="tasks"||scenario==="cached"?[{id:taskId,title:"Water fern",done:false}]:[];
  const session=createSession({resume:async()=>true,today,flow,
-  tick:async id=>{window.cachedTasks=window.cachedTasks.filter(row=>row.id!==id)}
+  tick:async (id,done)=>{if(matrix)return client.update(account.user.id,"tasks",id,{status:done?"done":"todo"}); window.cachedTasks=window.cachedTasks.filter(row=>row.id!==id)}
  });
  window.syncTasks=()=>session.refresh();
  await session.resume();
@@ -44,7 +61,7 @@ window.start=async (scenario)=>{
   const state=useSyncExternalStore(session.subscribe,session.state);
   window.snapshot=state;
   return <Day safeTop={window.safeTop} initialTasks={state.tasks} session={session} current={current}
-   alarms={{supported:false,list:async()=>[]}} renew={fn=>scenario==="cached"?Promise.reject(new Error("Offline")):fn()} today={today}
+   alarms={{supported:false,list:async()=>[]}} renew={fn=>scenario==="cached"||scenario==="partial"?Promise.reject(new Error("Offline")):fn()} today={today}
    storage={{read:()=>({}),patch:()=>{}}} flow={flow}/>;
  }
  window.called=false;
@@ -77,25 +94,12 @@ async function bundle(browser: boolean) {
 						build.onLoad({ filter: /.*/, namespace: "native-day" }, () => ({
 							loader: "js",
 							contents: `
- import {Platform as host,ScrollView as WebScrollView} from "react-native";
- import {createElement,useLayoutEffect} from "react";
- export {Text,View} from "react-native";
+ import {Platform as host} from "react-native";
+ export {Text,View,ScrollView} from "react-native";
  export const AppState={currentState:"active",addEventListener(_,fn){
   window.lifecycle=state=>{AppState.currentState=state;fn(state)};
   return {remove(){delete window.lifecycle}};
  }};
- // Deliver scroll positions only while Day is subscribed. RN Web otherwise
- // replays a delayed scroll-end callback even after leaving Today.
- export function ScrollView({ref,onScroll,...props}){
- useLayoutEffect(()=>{
- const node=ref.current;
- if(!onScroll)return;
- const move=()=>onScroll({nativeEvent:{contentOffset:{y:node.scrollTop}}});
- node.addEventListener("scroll",move);
- return ()=>node.removeEventListener("scroll",move);
- },[ref,onScroll]);
- return createElement(WebScrollView,{...props,ref});
- }
  export const Platform={...host,OS:${JSON.stringify(process.argv[2])}};
  export const AccessibilityInfo={announceForAccessibility:words=>{window.announced=words}};
  window.dayPlatform=Platform.OS;

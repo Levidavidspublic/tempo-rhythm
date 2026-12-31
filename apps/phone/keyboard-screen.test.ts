@@ -18,12 +18,16 @@ for (const gate of [
 	"offline-list",
 	"offline-return",
 	"offline-steady",
+	...["partial", "today", "tasks"].flatMap((screen) =>
+		["middle", "end"].map((place) => "offline-rows-" + place + "-" + screen),
+	),
 	"opening",
 	"heading",
 	"growing",
 	"tight",
 ])
-	for (const variant of gate === "offline-steady"
+	for (const variant of gate.startsWith("offline-rows") ||
+	gate === "offline-steady"
 		? ["android", "ios", "browser"]
 		: gate === "offline-list"
 			? ["native", "browser", "android", "ios"]

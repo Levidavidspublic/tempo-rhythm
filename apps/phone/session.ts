@@ -667,14 +667,18 @@ export function createSession(
 			if (state.screen === "today" || state.screen === "retry")
 				return run(reload, "Try again.");
 		},
-		tick(id: string) {
+		tick(id: string, inList = false) {
 			const row = state.tasks.find((task) => task.id === id);
 			if (state.screen !== "today" || !row) return;
 			return run(async () => {
 				try {
 					await phone.tick(id, !row.done);
+					if (inList) {
+						update({ tasks: await phone.today() });
+						return;
+					}
 				} catch (error) {
-					update({ screen: "retry", tasks: [] });
+					if (!inList) update({ screen: "retry", tasks: [] });
 					throw error;
 				}
 				await load();

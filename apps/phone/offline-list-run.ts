@@ -171,6 +171,7 @@ export async function offlineReturn(
 		);
 		await expect(titles).toHaveCount(count);
 		await expect(titles.first()).toBeEnabled();
+		await expect(button("Reload")).toBeEnabled();
 		await titles.first().evaluate((node) => {
 			let list = node.parentElement;
 			while (
@@ -198,12 +199,23 @@ export async function offlineReturn(
 	}
 	async function visible(context: string) {
 		await expect(message, context).toBeVisible();
+		await expect(message, context).toBeInViewport({ ratio: 1 });
 		await expect
 			.poll(
 				() =>
 					message.evaluate((node) => {
-						const view = Reflect.get(window, "list").getBoundingClientRect(),
+						const view = node
+								.closest('[data-testid="task-status"]')!
+								.getBoundingClientRect(),
 							box = node.getBoundingClientRect();
+						if (
+							view.bottom > innerHeight ||
+							view.top < 0 ||
+							!node.contains(
+								document.elementFromPoint(box.left + 4, box.bottom - 2),
+							)
+						)
+							return Infinity;
 						return Math.max(0, view.top - box.top, box.bottom - view.bottom);
 					}),
 				{ message: context + " hidden points" },
@@ -224,14 +236,18 @@ export async function offlineReturn(
 			}
 		});
 		if (!point) throw Error(context + " no task visible");
-		await page.touchscreen.tap(point.x, point.y);
-		await visible(context);
-		const title = await titles.nth(point.index).getAttribute("aria-label");
-		expect(
-			await message.evaluate(
-				(node) => node.previousElementSibling?.textContent,
+		const target = titles.nth(point.index);
+		await target.evaluate((node) =>
+			node.addEventListener(
+				"click",
+				() => node.setAttribute("data-opened", "yes"),
+				{ once: true },
 			),
-		).toContain(title?.slice(5));
+		);
+		await page.touchscreen.tap(point.x, point.y);
+		await expect(target).toHaveAttribute("data-opened", "yes");
+		await target.evaluate((node) => node.removeAttribute("data-opened"));
+		await visible(context);
 		await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
 		if (variant === "ios")
 			expect(await page.evaluate(() => Reflect.get(window, "announced"))).toBe(
@@ -247,29 +263,26 @@ export async function offlineReturn(
 				return Reflect.get(window, "list").scrollTop;
 			});
 		if (variant !== "browser") {
-			// Hold the native viewport reply until after the user has scrolled.
-			// A late callback must never take the list back to the first row.
+			// No pending native measurement may follow the person down the list.
 			await page.setViewportSize({ width: 360, height: 640 });
 			await start(30);
 			await page.evaluate(() => {
 				const list = Reflect.get(window, "list");
-				const measure = list.measureInWindow;
-				list.measureInWindow = (callback: (...args: number[]) => void) => {
-					list.measureInWindow = measure;
-					measure.call(list, (...args: number[]) => {
-						Reflect.set(window, "finishMeasure", () => callback(...args));
-					});
-				};
+				list.measureInWindow = () => Reflect.set(window, "measured", true);
 			});
 			await titles.first().tap();
-			await page.waitForFunction(() => Reflect.has(window, "finishMeasure"));
+			await visible("before wheel");
+			await expect(button("Reload")).toBeEnabled();
 			await page.mouse.move(160, 340);
 			await page.mouse.wheel(0, 990);
 			await page.waitForFunction(
 				() => Reflect.get(window, "list").scrollTop > 800,
 			);
 			const before = await settle();
-			await page.evaluate(() => Reflect.get(window, "finishMeasure")());
+			expect(await page.evaluate(() => Reflect.has(window, "measured"))).toBe(
+				false,
+			);
+			await visible("after wheel");
 			expect(await settle(), "late native measurement").toBe(before);
 		}
 		for (const [width, height] of [
@@ -305,13 +318,16 @@ export async function offlineReturn(
 					const offset = await settle();
 					expect(offset, context).toBeGreaterThan(0);
 					expect(
-						await message.evaluate(
-							(node) =>
-								node.getBoundingClientRect().bottom <=
-								Reflect.get(window, "list").getBoundingClientRect().top,
-						),
-						context + " reason offscreen",
+						await titles
+							.first()
+							.evaluate(
+								(node) =>
+									node.getBoundingClientRect().bottom <=
+									Reflect.get(window, "list").getBoundingClientRect().top,
+							),
+						context + " first task offscreen",
 					).toBe(true);
+					await visible(context + " after scrolling away");
 					async function still(event: string) {
 						expect(await settle(), context + " " + event).toBe(offset);
 					}
