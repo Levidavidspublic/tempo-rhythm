@@ -84,7 +84,7 @@ export function ProjectsArea({ tasks }: { tasks: Task[] }) {
   const project = projects.find((p) => p._id === id);
   if (!project) return <Missing back="projects" />;
   const linked = tasks.filter((task) => matches(task, project));
-  return <OneProject project={project} tasks={linked} hold={hold} start={screen === "board" ? "board" : undefined} />;
+  return <OneProject key={project._id} project={project} tasks={linked} hold={hold} start={screen === "board" ? "board" : undefined} />;
 }
 
 function ProjectList({
@@ -343,7 +343,7 @@ function OneProject({
             </div>
           ))}
           <QuickAdd project={project} reload={hold.reload} />
-          <MarkdownEditor note={project} />
+          <MarkdownEditor key={project._id} note={project} />
         </TabsContent>
         <TabsContent value="board">
           {!tasks.filter((task) => task.status !== "cancelled").length && (
