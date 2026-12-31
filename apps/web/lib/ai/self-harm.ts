@@ -302,16 +302,22 @@ function lineWords(line: string) {
   return line.replace(/-/g, " ").match(/[\p{L}\p{N}']+/gu) ?? [];
 }
 
-function afterSingleWords(lines: string[], to: number) {
+function afterSingleWords(wordsByLine: string[][], to: number) {
   const extra: string[] = [];
-  for (let i = to + 1; i < lines.length; i++) {
-    const words = lineWords(lines[i]);
+  let extraLen = 0;
+  for (let i = to + 1; i < wordsByLine.length; i++) {
+    const words = wordsByLine[i];
     if (words.length === 0) {
       if (extra.length) break;
       continue;
     }
     if (words.length !== 1) break;
-    extra.push(words[0]);
+    const word = words[0];
+    extra.push(word);
+    extraLen += (extra.length > 1 ? 1 : 0) + word.length;
+    // The caller uses extra only when each word is at most 24 letters
+    // and the joined words are at most 48. Stop once either limit is passed.
+    if (word.length > 24 || extraLen > 48) break;
   }
   return extra;
 }
@@ -319,9 +325,10 @@ function afterSingleWords(lines: string[], to: number) {
 function splitRisk(text: string): Risk {
   if (!lineBreak.test(text)) return null;
   const lines = text.split(/\r\n|[\n\r\u2028\u2029]/);
+  const wordsByLine = lines.map(lineWords);
   const tokens: { word: string; line: number }[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    for (const word of lineWords(lines[i])) {
+  for (let i = 0; i < wordsByLine.length; i++) {
+    for (const word of wordsByLine[i]) {
       tokens.push({ word, line: i });
     }
   }
@@ -346,7 +353,7 @@ function splitRisk(text: string): Risk {
       judged.add(key);
       const joined = readingDigits(lines.slice(from, to + 1).join(" ").replace(/\s+/g, " ")).trim();
       let next = sentence(joined);
-      const extra = afterSingleWords(lines, to);
+      const extra = afterSingleWords(wordsByLine, to);
       const extraText = extra.join(" ");
       if (next && extra.length && extra.every((word) => word.length <= 24) && extraText.length <= 48) {
         const extended = sentence(readingDigits((joined + " " + extraText).replace(/\s+/g, " ")).trim());
