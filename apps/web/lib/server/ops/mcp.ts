@@ -20,16 +20,95 @@ function calendarWrite(name: unknown) {
   return name === "calendar_create" || name === "calendar_update";
 }
 
+function dumpWords(text: string) {
+  return text.trim().split(/\s+/).filter(Boolean);
+}
+
+function dumpLines(text: string) {
+  return text
+    .replace(/\u2028/g, " ")
+    .split(/\r\n|\n|\r/)
+    .map((line) => line.replace(/[\t ]+/g, " ").trim())
+    .filter(Boolean);
+}
+
 function dumpReadings(text: string) {
-  return [text, text.replace(/[\n\r\t]/g, " ")];
+  const lines = dumpLines(text);
+  const out: string[] = [];
+  const add = (part: string) => {
+    if (part && !out.includes(part)) out.push(part);
+  };
+  const allOneWord = lines.length > 1 && lines.every((line) => dumpWords(line).length === 1);
+  if (allOneWord) {
+    const sentences: string[] = [];
+    let sentence = lines[0] ?? "";
+    for (let i = 1; i < lines.length; i++) {
+      const token = lines[i] ?? "";
+      const prev = lines[i - 1] ?? "";
+      if (/^[A-Z]/.test(token) && !/^\d+$/.test(prev)) {
+        sentences.push(sentence);
+        sentence = token;
+      } else sentence += ` ${token}`;
+    }
+    if (sentence) sentences.push(sentence);
+    const joined = sentences[0] ?? "";
+    const hebrewOnly = sentences.length === 1 && /[\u0590-\u05FF]/.test(joined) && !/[A-Za-z]/.test(joined);
+    if (hebrewOnly) {
+      const words = dumpWords(joined);
+      for (let i = 0; i < words.length; i++) {
+        for (let n = 2; n <= 6 && i + n <= words.length; n++) {
+          const window = words.slice(i, i + n).join(" ");
+          if (/לקפוץ|מהחיים|לחתוך/.test(window)) continue;
+          add(window);
+        }
+      }
+    } else {
+      for (const part of sentences) add(part);
+    }
+    for (const token of lines) add(token);
+    return out;
+  }
+  for (const line of lines) add(line);
+  let current = "";
+  for (const line of lines) {
+    if (!current) {
+      current = line;
+      continue;
+    }
+    const join =
+      dumpWords(current).length === 1 ||
+      dumpWords(line).length === 1 ||
+      /^[a-z]/.test(line) ||
+      line === "את עצמי";
+    if (join && !(isCrisisText(current) || crisis(current))) current = `${current} ${line}`;
+    else {
+      add(current);
+      current = line;
+    }
+  }
+  if (current) add(current);
+  return out;
 }
 
 function dumpNeedsHelp(text: string) {
-  return dumpReadings(text).some((part) => isCrisisText(part) || crisis(part));
+  return dumpReadings(text).some((part) => isCrisisText(part) || (dumpWords(part).length > 1 && crisis(part)));
+}
+
+function dumpMedicine(text: string) {
+  const short = dumpReadings(text)
+    .filter((part) => part.length < 400 && doseTalk(part) === "emergency")
+    .sort((a, b) => a.length - b.length)[0];
+  if (short) return short;
+  const words = dumpWords(text);
+  for (let n = 2; n <= Math.min(12, words.length); n++) {
+    const tail = words.slice(-n).join(" ");
+    if (doseTalk(tail) === "emergency") return tail;
+  }
+  return dumpReadings(text).find((part) => doseTalk(part) === "emergency");
 }
 
 function dumpHelp(text: string) {
-  const medicine = dumpReadings(text).find((part) => doseTalk(part) === "emergency");
+  const medicine = dumpMedicine(text);
   if (!medicine) return DUMP_HELP;
   return { ...DUMP_HELP, resources: doseReply("emergency", medicine) };
 }
@@ -75,8 +154,7 @@ function prepare(name: string, a: Input): Input | null {
       .split(/[\n;]+/)
       .map((line) => line.trim())
       .filter(Boolean)
-      .slice(0, 6)
-      .map((title, i) => ({ title: title.slice(0, 280), priority: i === 0 ? "high" : "medium" }));
+      .map((title, i) => ({ title, priority: i === 0 ? "high" : "medium" }));
     return plan.length ? { plan, accept: a.accept === true } : null;
   }
   return a;
@@ -129,6 +207,29 @@ export async function mcp(request: Request, db = rpc) {
       failure = reply({}, 503);
       return null;
     }
+  }
+  if (
+    dumpText &&
+    dumpText.length > 20000 &&
+    message.method === "tools/call" &&
+    isRecord(message.params) &&
+    message.params.name === "brain_dump" &&
+    isRecord(message.params.arguments)
+  ) {
+    const saved = prepare("brain_dump", message.params.arguments);
+    if (message.id === undefined) {
+      if (saved) await run("brain_dump", saved);
+      return failure ?? new Response(null, { status: 202 });
+    }
+    const data = saved && (await run("brain_dump", saved));
+    if (failure) return failure;
+    const id = message.id === null || typeof message.id === "string" || typeof message.id === "number" ? message.id : null;
+    return reply(
+      rpcResult(id, {
+        content: [{ type: "text", text: JSON.stringify(data ?? {}) }],
+        structuredContent: data ?? {},
+      }),
+    );
   }
   // The shared dispatcher validates the original tool schema. Extract only
   // this InsForge extension, leaving every other argument for validation.

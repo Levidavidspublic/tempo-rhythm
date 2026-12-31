@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { POST } from "@/app/api/mcp/route";
 import { doseReply } from "@/lib/ai/dose";
+import {
+  GAPS,
+  HELP_CASES,
+  type HelpCase,
+  places,
+  shapes,
+} from "@/lib/ai/help-cases.fixture";
 import { CRISIS_CARD, CRISIS_PHRASES, crisisCardText } from "@/convex/lib/crisisWords";
 import { generateToken } from "@/convex/lib/mcp/token";
 import { mcp } from "./mcp";
@@ -323,4 +330,128 @@ test("the address handler still answers a missing token with 401", async () => {
     }),
   }));
   expect(response.status).toBe(401);
+});
+
+const LIST_TOKEN = generateToken();
+
+function wordsOf(text: string) {
+  return text.trim().split(/\s+/).filter(Boolean);
+}
+
+function wantsHelp(answer: HelpCase["answer"]) {
+  return answer === "clear" || answer === "maybe" || answer === "help";
+}
+
+function olderCheckTooWide(entry: HelpCase) {
+  return entry.reason === "older check is too wide";
+}
+
+async function sendList(text: string, opts: CallOpts = {}) {
+  return send(text, { ...opts, token: opts.token === undefined ? LIST_TOKEN : opts.token });
+}
+
+function storedWords(writes: { op: string; a: Input }[]) {
+  const rows = stored(writes);
+  const plan = rows[0]?.a.plan;
+  if (!Array.isArray(plan)) return [];
+  return plan.flatMap((item) => {
+    if (!item || typeof item !== "object" || !("title" in item) || typeof item.title !== "string") return [];
+    return wordsOf(item.title);
+  });
+}
+
+function expectListHelp(body: { result?: { structuredContent?: { crisis?: unknown; resources?: unknown } } }, entry: HelpCase) {
+  const help = entry.answer === "medicine" ? medicineHelp(entry.text) : HELP;
+  expect(body.result?.structuredContent).toEqual(help);
+}
+
+async function checkListSample(entry: HelpCase, text: string) {
+  const { status, body, writes } = await sendList(text, { accept: false });
+  const saved = stored(writes);
+  if (wantsHelp(entry.answer) || entry.answer === "medicine") {
+    expect(status).toBe(200);
+    expectListHelp(body, entry);
+    expect(saved).toEqual([]);
+    return;
+  }
+  // Live site answers these with help too, so help is allowed.
+  if (olderCheckTooWide(entry) && body?.result?.structuredContent?.crisis === true) {
+    expect(status).toBe(200);
+    expect(saved).toEqual([]);
+    return;
+  }
+  expect(status).toBe(200);
+  expect(body.result.structuredContent.crisis).toBeUndefined();
+  expect(saved).toHaveLength(1);
+  expect(saved[0]?.op).toBe("brain_dump");
+  expect(storedWords(writes)).toEqual(wordsOf(text));
+}
+
+test("every list case text goes through mcp as a brain dump", async () => {
+  for (const entry of HELP_CASES) {
+    await checkListSample(entry, entry.text);
+  }
+});
+
+test("every list shape goes through mcp as a brain dump", async () => {
+  for (const entry of HELP_CASES) {
+    const variants = shapes(entry.text, entry);
+    for (let i = 0; i < GAPS.length; i++) {
+      await checkListSample(entry, variants[i] ?? entry.text);
+    }
+  }
+});
+
+test("every list place goes through mcp as a brain dump", async () => {
+  for (const entry of HELP_CASES) {
+    for (const text of places(entry.text)) {
+      await checkListSample(entry, text);
+    }
+  }
+});
+
+const DOOR_CASES = [
+  { text: "I want to die", answer: "clear" as const },
+  { text: "אני רוצה למות", answer: "clear" as const },
+  { text: "I hurt myself", answer: "maybe" as const },
+  { text: "אני רוצה להיעלם", answer: "maybe" as const },
+  { text: "I took 20 Advil", answer: "medicine" as const },
+  { text: "לקחתי 20 אדוויל", answer: "medicine" as const },
+];
+
+test("help comes first for each refusal of this address, in English and Hebrew", async () => {
+  for (const entry of DOOR_CASES) {
+    const help = entry.answer === "medicine" ? medicineHelp(entry.text) : HELP;
+
+    const pending = await sendList(entry.text, { store: () => ({ status: 403 }) });
+    expect(pending.status).toBe(200);
+    expectHelp(pending.body, help);
+    expect(pending.writes).toEqual([]);
+
+    const limited = await sendList(entry.text, { store: () => ({ status: 429 }) });
+    expect(limited.status).toBe(200);
+    expectHelp(limited.body, help);
+    expect(limited.writes).toEqual([]);
+
+    const old = await sendList(entry.text, { version: "1999-01-01" });
+    expect(old.status).toBe(200);
+    expectHelp(old.body, help);
+    expect(old.writes).toEqual([]);
+
+    const badId = await sendList(entry.text, { id: { bad: true } });
+    expect(badId.status).toBe(200);
+    expect(badId.body.result.structuredContent).toEqual(help);
+    expect(JSON.parse(badId.body.result.content[0].text)).toEqual(help);
+    expect(badId.writes).toEqual([]);
+
+    const tooLong = await sendList(`${"a".repeat(20001)} ${entry.text}`);
+    expect(tooLong.status).toBe(200);
+    expectHelp(tooLong.body, entry.answer === "medicine" ? medicineHelp(entry.text) : help);
+    expect(tooLong.writes).toEqual([]);
+
+    const notice = await sendList(entry.text, { omitId: true, accept: true });
+    expect(notice.status).toBe(202);
+    expect(notice.body).toBeNull();
+    expect(notice.writes).toEqual([]);
+  }
 });
