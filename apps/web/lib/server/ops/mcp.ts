@@ -20,18 +20,13 @@ function calendarWrite(name: unknown) {
   return name === "calendar_create" || name === "calendar_update";
 }
 
-function dumpReadings(text: string) {
-  return [text, text.replace(/[\n\r\t]/g, " ")];
-}
-
 function dumpNeedsHelp(text: string) {
-  return dumpReadings(text).some((part) => isCrisisText(part) || crisis(part));
+  return isCrisisText(text) || crisis(text) || doseTalk(text) === "emergency";
 }
 
 function dumpHelp(text: string) {
-  const medicine = dumpReadings(text).find((part) => doseTalk(part) === "emergency");
-  if (!medicine) return DUMP_HELP;
-  return { ...DUMP_HELP, resources: doseReply("emergency", medicine) };
+  if (doseTalk(text) !== "emergency") return DUMP_HELP;
+  return { ...DUMP_HELP, resources: doseReply("emergency", text) };
 }
 
 function dumpTextOf(value: unknown) {
