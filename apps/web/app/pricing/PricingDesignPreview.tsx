@@ -1340,7 +1340,9 @@ function PricingFooter() {
         {w.emergency}
       </p>
       <nav className="pricingRule107" aria-label={w.footerNav}>
-        <a href="/pricing">{w.pricing}</a>
+        <a href="/pricing" aria-current="page">
+          {w.pricing}
+        </a>
         <a href="#pricing-questions">{w.faq}</a>
         <a href="/about">{w.about}</a>
         <a href="/about/amit">{w.aboutMe}</a>

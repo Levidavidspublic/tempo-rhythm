@@ -37,7 +37,6 @@ export const pricingWords = {
   isTherapy: "Is Tempo therapy?",
   isTherapyAnswer: "No. Tempo is a coach for planning and doing. It is not a therapist or counselor.",
   closingTitle: "Your brain deserves better than another to-do list.",
-  closingLede: "Already invited? Sign in with your approved email.",
   invitedTesterSignIn: "Invited tester sign-in",
   metronomeRest: "Tempo metronome — On a break — arm at rest, tea in hand",
   footerBrand: "Tempo Flow · Find your rhythm.",

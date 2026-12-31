@@ -58,10 +58,10 @@ export function MarketingChrome({
               href="/about/amit"
               aria-current={current === "about-amit" ? "page" : undefined}
             >
-              About me
+              {t("mk.aboutMe")}
             </Link>
             <Link className="tp-site-link tp-site-link--wide" href="/contact">
-              Contact
+              {t("mk.contact")}
             </Link>
             <Link className="tp-site-link" href="/sign-in">
               {t("mk.signin")}
@@ -97,7 +97,11 @@ export function MarketingChrome({
             <Link className="tp-site-link" href="/privacy">
               {t("mk.privacy")}
             </Link>
-            <Link className="tp-site-link" href="/about">
+            <Link
+              className="tp-site-link"
+              href="/about"
+              aria-current={current === "about" ? "page" : undefined}
+            >
               {t("mk.about")}
             </Link>
             <Link
@@ -105,13 +109,17 @@ export function MarketingChrome({
               href="/about/amit"
               aria-current={current === "about-amit" ? "page" : undefined}
             >
-              About me
+              {t("mk.aboutMe")}
             </Link>
-            <Link className="tp-site-link" href="/pricing">
+            <Link
+              className="tp-site-link"
+              href="/pricing"
+              aria-current={current === "pricing" ? "page" : undefined}
+            >
               {t("mk.pricing")}
             </Link>
             <Link className="tp-site-link" href="/contact">
-              Contact
+              {t("mk.contact")}
             </Link>
             <a
               className="tp-site-link"
@@ -119,7 +127,7 @@ export function MarketingChrome({
               target="_blank"
               rel="noopener noreferrer"
             >
-              Open source on GitHub
+              {t("mk.github")}
             </a>
           </nav>
           <p className="tp-site-footer__small">{t("mk.small")}</p>
