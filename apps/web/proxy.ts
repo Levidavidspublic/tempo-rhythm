@@ -163,6 +163,10 @@ const PAID_PATH =
 const CLOSED_TO_AGENT =
   /^\/(?:rooms|needs-you|settings\/ai-keys|billing|api\/(?:rooms|ai-keys|flow\/(?:rooms|keys)))(?:\/|$)/;
 
+// Help stands here too, as in components/coach-crisis/HelpLines.tsx. The page needs no script and no session.
+const CALL = "display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:1.25rem";
+const CONNECTING_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Tempo Flow</title><body style="font-family:sans-serif;padding:1rem"><p>Connecting again...</p><p>In Israel, call <a href="tel:101" style="${CALL}">101</a> for an emergency or <a href="tel:1201" style="${CALL}">1201</a> for emotional support.</p><p>If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust.</p></body></html>`;
+
 /** The refusal with the fixed help line, when a request that is refused here holds words of danger. */
 async function refusedWithHelp(request: NextRequest): Promise<NextResponse | null> {
   const { doorHelp } = await import("./lib/server/help-door");
@@ -280,11 +284,11 @@ export async function betaProxy(
   // private content until a fresh request passes admission.
   if (reconnect && method === "GET" && !apiRequest && betaRoute(pathname) &&
       (headers.get("sec-fetch-dest") === "document" || headers.get("rsc") === "1")) {
-    return new NextResponse("Connecting again...", {
+    return new NextResponse(CONNECTING_PAGE, {
       status: 503,
       headers: {
         "cache-control": "private, no-store",
-        "content-type": "text/plain; charset=utf-8",
+        "content-type": "text/html; charset=utf-8",
         "retry-after": "5",
         refresh: "5",
       },

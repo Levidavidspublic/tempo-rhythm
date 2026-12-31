@@ -21,7 +21,9 @@ test("a missing account gate retries the document privately and rechecks approva
   expect(waiting.headers.has("location")).toBe(false);
   expect(waiting.headers.has("x-middleware-next")).toBe(false);
   expect(waiting.cookies.getAll()).toHaveLength(0);
-  expect(await waiting.text()).toBe("Connecting again...");
+  const page = await waiting.text();
+  for (const words of ["Connecting again...", 'href="tel:101"', 'href="tel:1201"', "Reach out to someone you trust."])
+    expect(page).toContain(words);
 
   for (const approval_status of ["revoked", "approved"]) {
     const response = await betaProxy(reload(), async () => ({
