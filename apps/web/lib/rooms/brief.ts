@@ -203,8 +203,8 @@ export function applyAutoPatch(
 export type BriefSuggestion = Required<Omit<BriefPatch, "purpose">> & {
   purpose?: string;
   previous: Record<string, string>;
-  /** Lines of a card that was saved in part which the person worded, not Tempo. */
-  mine?: string[];
+  /** On a card that was saved in part: what the person worded, not Tempo. Lines, and the agents of duties. */
+  mine?: { decisions: string[]; questions: string[]; roles: string[] };
 };
 
 const kept = z.array(z.string().min(1)).default([]);
@@ -215,7 +215,7 @@ const SuggestionSchema = z.object({
   decisions_add: kept,
   questions_add: kept,
   questions_done: kept,
-  mine: z.array(z.string()).optional(),
+  mine: z.object({ decisions: kept, questions: kept, roles: kept }).optional(),
 });
 
 /** Reads a saved suggestion, letter for letter. Cards from before purpose and questions waited here have fewer keys. */
@@ -282,16 +282,24 @@ export function exactBrief(raw: Record<string, unknown>): ExactBrief {
  * Applies a suggestion the person said yes to, or their edit of it, to the newest brief. Done, unchanged and
  * who wrote it are decided on the exact words. `fields` holds only what changes. `rest` is what could not be
  * saved, because the person changed that line meanwhile or the list is full. `empty`: the edit left nothing.
+ * `foreign`: the edit holds words for a part that this card does not ask about, so none of it may count.
  */
 export function applySuggestion(
   raw: Record<string, unknown>,
   s: BriefSuggestion,
   edit?: BriefEdit
-): { fields: Partial<Record<"purpose" | "roles" | "decisions" | "open_questions", unknown>>; rest: BriefSuggestion | null; empty: boolean } {
+): { fields: Partial<Record<"purpose" | "roles" | "decisions" | "open_questions", unknown>>; rest: BriefSuggestion | null; empty: boolean; foreign: boolean } {
   const b = exactBrief(raw);
   const texts = (lines: string[] = []) => lines.map((line) => line.trim()).filter(Boolean);
   // An edit can only fill the parts that were suggested. An emptied part is left out,
   // and a question is taken out only when the edit names it.
+  const foreign =
+    !!edit &&
+    ((!s.purpose && !!edit.purpose?.trim()) ||
+      (!Object.keys(s.roles).length && !!edit.roles?.some((r) => r.duty.trim())) ||
+      (!s.decisions_add.length && texts(edit.decisions).length > 0) ||
+      (!s.questions_add.length && texts(edit.open_questions).length > 0) ||
+      !!edit.questions_done?.some((q) => !s.questions_done.includes(q)));
   const purpose = (edit ? s.purpose && edit.purpose : s.purpose)?.trim();
   const duties = edit
     ? Object.keys(s.roles).length ? (edit.roles ?? []).map((r) => [r.handle, r.duty.trim()]) : []
@@ -302,37 +310,41 @@ export function applySuggestion(
 
   const fields: ReturnType<typeof applySuggestion>["fields"] = {};
   const rest: BriefSuggestion = { roles: {}, previous: {}, decisions_add: [], questions_add: [], questions_done: [] };
-  const mine: string[] = [];
-  const author = (text: string, suggested: boolean): BriefBy =>
-    suggested && !s.mine?.includes(text) ? "auto" : "user";
-  const left = (text: string, by: BriefBy) => {
-    if (by === "user") mine.push(text);
-    return text;
-  };
+  const mine: NonNullable<BriefSuggestion["mine"]> = { decisions: [], questions: [], roles: [] };
 
   if (purpose && purpose !== b.purpose) {
     if (b.purpose.trim()) rest.purpose = purpose;
     else fields.purpose = purpose;
   }
-  const add = (old: ExactBrief["decisions"], lines: string[], suggested: string[], max: number, wait: string[]) => {
+  const add = (
+    old: ExactBrief["decisions"],
+    lines: string[],
+    suggested: string[],
+    max: number,
+    wait: string[],
+    part: "decisions" | "questions"
+  ) => {
     const out = [...old];
     for (const text of lines) {
       if (out.some((item) => item.text === text)) continue;
-      const line = { text, by: author(text, suggested.includes(text)) };
+      const auto = suggested.includes(text) && !s.mine?.[part].includes(text);
+      const line = { text, by: auto ? ("auto" as const) : ("user" as const) };
       // The same line in other letters is the person's to choose. Both would read as one.
-      if (out.length >= max || out.some((item) => sameText(item.text, text))) wait.push(left(text, line.by));
-      else out.push({ ...line, row: line });
+      if (out.length >= max || out.some((item) => sameText(item.text, text))) {
+        wait.push(text);
+        if (!auto) mine[part].push(text);
+      } else out.push({ ...line, row: line });
     }
     return out;
   };
   const rows = (items: { row: unknown }[]) => items.map((item) => item.row);
-  const nextDecisions = add(b.decisions, decisions, s.decisions_add, BRIEF_LIMITS.decisions, rest.decisions_add);
+  const nextDecisions = add(b.decisions, decisions, s.decisions_add, BRIEF_LIMITS.decisions, rest.decisions_add, "decisions");
   if (nextDecisions.length > b.decisions.length) fields.decisions = rows(nextDecisions);
 
   const goes = (q: BriefItem) => q.by === "auto" && done.includes(q.text);
   const stays = b.open_questions.filter((q) => !goes(q));
   rest.questions_done = done.filter((text) => !b.open_questions.some((q) => goes(q) && q.text === text));
-  const nextQuestions = add(stays, questions, s.questions_add, BRIEF_LIMITS.questions, rest.questions_add);
+  const nextQuestions = add(stays, questions, s.questions_add, BRIEF_LIMITS.questions, rest.questions_add, "questions");
   if (stays.length < b.open_questions.length || nextQuestions.length > stays.length)
     fields.open_questions = rows(nextQuestions);
 
@@ -343,9 +355,11 @@ export function applySuggestion(
     const old = nextRoles[at];
     const before = Object.hasOwn(s.previous, handle) ? s.previous[handle] : undefined;
     if (!duty || old?.duty === duty) continue;
-    const line = { handle, duty, by: author(duty, s.roles[handle] === duty) };
+    const auto = s.roles[handle] === duty && !s.mine?.roles.includes(handle);
+    const line = { handle, duty, by: auto ? ("auto" as const) : ("user" as const) };
     if (old?.duty !== before || old?.by === "user" || (!old && nextRoles.length >= BRIEF_LIMITS.roles)) {
-      rest.roles[handle] = left(duty, line.by);
+      rest.roles[handle] = duty;
+      if (!auto) mine.roles.push(handle);
       if (before !== undefined) rest.previous[handle] = before;
       continue;
     }
@@ -354,10 +368,10 @@ export function applySuggestion(
   }
   if (dutiesChanged) fields.roles = rows(nextRoles);
 
-  if (mine.length) rest.mine = mine;
+  if (Object.values(mine).some((lines) => lines.length)) rest.mine = mine;
   const waits = suggestionWords(rest).after.length > 0;
   const empty = !(purpose || done.length || decisions.length || questions.length || duties.some(([, duty]) => duty));
-  return { fields, rest: waits ? rest : null, empty };
+  return { fields, rest: waits ? rest : null, empty, foreign };
 }
 
 // ---------- the person's edit ----------

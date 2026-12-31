@@ -208,6 +208,14 @@ if (socket) {
       const [waits] = await db`select status,payload from room_approvals where id=${open[0].id}`;
       verify(parts.filter((x) => x.ok).length === 1 && half.purpose === "North\nSouth" && half.open_questions.length === 2 &&
         waits.status === "pending" && waits.payload.briefSuggestion.questions_add.join() === "US", "a part is saved once, the rest waits, line breaks stay");
+      // The other server still shows the first card. Neither its yes nor its no counts, though the clash is gone.
+      await db`update room_briefs set open_questions='[]' where room_id=${garden}`;
+      const older = await Promise.all((["approved", "declined"] as const).map((decision, i) =>
+        decideApproval(u, { id: open[0].id, decision, revision: 1 }, { db: on(i ? second : db), adapters: {} })));
+      const [still] = await db`select a.status,b.open_questions from room_approvals a join room_briefs b on b.room_id=a.room_id where a.id=${open[0].id}`;
+      const now = await decideApproval(u, { id: open[0].id, decision: "approved", revision: 2 }, { db: on(second), adapters: {} });
+      verify(older.every((x) => !x.ok && x.error === "changed") && still.status === "pending" && still.open_questions.length === 0 && now.ok,
+        "a yes or a no to an older version of the card does not count");
       await db`update room_approvals set status='declined' where room_id=${garden} and status='pending'`;
     } finally {
       await second.close();

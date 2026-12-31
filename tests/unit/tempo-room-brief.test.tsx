@@ -71,6 +71,9 @@ function world(start: Partial<Row> = {}) {
       // With a brief, the yes and the change are saved together or not at all.
       case "decide": {
         const approval = cards.find((card) => card.id === a.id && card.status === "pending");
+        const revision = ((approval?.payload as Row | undefined)?.revision as number | undefined) ?? 1;
+        if (approval && (approval.payload as Row).briefSuggestion && !gone && !room.archived_at && revision !== (a.revision ?? 1))
+          return { ok: false, error: "changed" };
         if (a.brief) {
           if (gone || room.archived_at) return { ok: false, error: "no_room" };
           if (!approval) return { ok: false, error: "already_decided" };
@@ -81,7 +84,7 @@ function world(start: Partial<Row> = {}) {
             approval.status = "pending";
             if (!put.ok) return put;
             if (a.rest) {
-              approval.payload = a.rest;
+              approval.payload = { ...(a.rest as Row), revision: revision + 1 };
               return { ok: true, approval };
             }
           } else if (version !== brief.version) return { ok: false, conflict: true, brief: structuredClone(brief) };
@@ -131,8 +134,8 @@ function world(start: Partial<Row> = {}) {
     db,
     puts,
     cards,
-    decide: (decision: "approved" | "declined", index = 0, edit?: Row) =>
-      roomsOp(U, { op: "decide", id: cards[index].id, decision, ...(edit && { edit }) }, { db, adapters: {} }),
+    decide: (decision: "approved" | "declined", index = 0, edit?: Row, revision = ((cards[index].payload as Row).revision as number | undefined) ?? 1) =>
+      roomsOp(U, { op: "decide", id: cards[index].id, decision, revision, ...(edit && { edit }) }, { db, adapters: {} }),
     close: (how: "archived" | "gone") => {
       if (how === "gone") gone = true;
       else room.archived_at = "2026-12-31T00:00:00Z";
@@ -338,7 +341,10 @@ describe("purpose and open questions wait for a yes", () => {
   test("edit saves the person's words as their own, and leaves out an emptied part", async () => {
     const w = world(start);
     await suggest(w, { ...ALL, decisions_add: ["Buy seeds"] });
-    const edit = { purpose: null, open_questions: ["Who waters it in May?"], decisions: ["Buy seeds"], roles: [{ handle: "coach", duty: "Not suggested" }] };
+    const edit = { purpose: null, open_questions: ["Who waters it in May?"], decisions: ["Buy seeds"], roles: [] };
+    // Words for a part that this card does not ask about: none of it counts.
+    expect(await w.decide("approved", 0, { ...edit, roles: [{ handle: "coach", duty: "Not suggested" }] })).toEqual({ ok: false, error: "changed" });
+    expect(w.puts).toHaveLength(0);
     expect(await w.decide("approved", 0, edit)).toEqual({ ok: true, decision: "approved", results: [], followUps: [] });
     expect(w.brief()).toMatchObject({
       purpose: null,
@@ -429,8 +435,9 @@ describe("purpose and open questions wait for a yes", () => {
 
     const left = world(start);
     await suggest(left, only);
-    for (const edit of [{}, { questions_done: [] }, { open_questions: [] }, { questions_done: ["Who pays?"] }])
+    for (const edit of [{}, { questions_done: [] }, { open_questions: [] }])
       expect(await left.decide("approved", 0, edit)).toEqual({ ok: false, error: "empty" });
+    expect(await left.decide("approved", 0, { questions_done: ["Who pays?"] })).toEqual({ ok: false, error: "changed" });
     expect(left.puts).toHaveLength(0);
     expect(left.cards[0].status).toBe("pending");
     expect(await left.decide("approved", 0, only)).toMatchObject({ ok: true });
@@ -485,7 +492,7 @@ describe("purpose and open questions wait for a yes", () => {
     // A part is saved: the person's other line waits on, still as theirs.
     expect(await w.decide("approved", 0, { open_questions: ["WHO?", "US"] })).toMatchObject({ ok: true, kept: true });
     expect(w.row().open_questions).toEqual([{ text: "us", by: "auto" }, { text: "WHO?", by: "user" }]);
-    expect(itemFromApproval(w.cards[0] as never).brief).toMatchObject({ questions_add: ["US"], mine: ["US"] });
+    expect(itemFromApproval(w.cards[0] as never).brief).toMatchObject({ questions_add: ["US"], mine: { questions: ["US"], decisions: [], roles: [] } });
     await saveUserBrief(U, ROOM, { open_questions: ["WHO?"] }, w.db);
     expect(await w.decide("approved")).toMatchObject({ ok: true });
     expect(w.row().open_questions).toEqual([{ text: "WHO?", by: "user" }, { text: "US", by: "user" }]);
@@ -513,8 +520,50 @@ describe("purpose and open questions wait for a yes", () => {
       }
       return w.db(name, args);
     };
-    expect(await roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved", edit: { decisions: ["Buy pots"] } }, { db, adapters: {} })).toEqual({ ok: false, error: "empty" });
+    expect(await roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved", edit: { decisions: ["Buy pots"] } }, { db, adapters: {} })).toEqual({ ok: false, error: "changed" });
     expect(w.brief().decisions).toEqual([{ text: "Buy seeds", by: "auto" }]);
+  });
+
+  test("a yes or a no counts only for the card the person saw", async () => {
+    const w = world(start);
+    await suggest(w, { purpose: "Plan the garden", decisions_add: ["Buy seeds"] });
+    await saveUserBrief(U, ROOM, { purpose: "Mine" }, w.db);
+    expect(await w.decide("approved", 0, { purpose: "Paint the gate", decisions: ["Buy seeds"] }, 1)).toMatchObject({ kept: true });
+    expect(itemFromApproval(w.cards[0] as never)).toMatchObject({ revision: 2, brief: { purpose: "Paint the gate" } });
+    await saveUserBrief(U, ROOM, { purpose: null }, w.db);
+    const before = w.brief();
+    // The other view still shows "Plan the garden". It is refused as often as it asks, also without a number.
+    for (const body of [{ revision: 1 }, { revision: 1 }, { revision: 1, edit: { purpose: "Plan it" } }, {}, { revision: 3 }, { revision: 1, decision: "declined" }])
+      expect(await roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved", ...body }, { db: w.db, adapters: {} })).toEqual({ ok: false, error: "changed" });
+    for (const revision of [0, -1, "2", 1.5, null])
+      await expect(roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved", revision }, { db: w.db, adapters: {} })).rejects.toThrow("bad_revision");
+    expect(w.brief()).toEqual(before);
+    expect(w.cards[0].status).toBe("pending");
+    expect(await w.decide("approved", 0, undefined, 2)).toMatchObject({ ok: true });
+    expect(w.brief().purpose).toBe("Paint the gate");
+  });
+
+  test("words for a part that no longer waits are not called saved", async () => {
+    const w = world({ ...start, purpose: "Plan the garden" });
+    w.cards.push({ id: "00000000-0000-4000-8000-000000000997", room_id: ROOM, reason: "plan", status: "pending", payload: { revision: 2, briefSuggestion: { purpose: "Plan the garden" } } });
+    expect(await w.decide("approved", 0, { purpose: "Plan the garden", open_questions: ["Which day?"] })).toEqual({ ok: false, error: "changed" });
+    expect(w.cards[0].status).toBe("pending");
+    expect(await w.decide("approved")).toMatchObject({ same: true });
+  });
+
+  test("who wrote a line is kept for each part, not for each word", async () => {
+    const other = (text: string) => ({ text: text.toUpperCase(), by: "user" });
+    const w = world({ purpose: null, decisions: [other("Tea")], open_questions: [other("Tea")], roles: [{ handle: "coach", duty: "x", by: "user" }, { handle: "host", duty: "y", by: "user" }] });
+    w.cards.push({ id: "00000000-0000-4000-8000-000000000996", room_id: ROOM, reason: "plan", status: "pending", payload: { briefSuggestion: { decisions_add: ["Coffee", "Milk"], questions_add: ["Tea"], roles: { coach: "Tea", host: "Bread" } } } });
+    expect(await w.decide("approved", 0, { decisions: ["Tea", "Milk"], open_questions: ["Tea"], roles: [{ handle: "coach", duty: "Tea" }, { handle: "host", duty: "Tea" }] })).toMatchObject({ kept: true });
+    expect(itemFromApproval(w.cards[0] as never).brief?.mine).toEqual({ decisions: ["Tea"], questions: [], roles: ["host"] });
+    await saveUserBrief(U, ROOM, { decisions: ["Milk"], open_questions: [], roles: [] }, w.db);
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
+    expect(w.row()).toMatchObject({
+      decisions: [{ text: "Milk", by: "auto" }, { text: "Tea", by: "user" }],
+      open_questions: [{ text: "Tea", by: "auto" }],
+      roles: [{ handle: "coach", duty: "Tea", by: "auto" }, { handle: "host", duty: "Tea", by: "user" }],
+    });
   });
 
   test("every waiting brief card counts, also behind a hundred others", async () => {
@@ -556,6 +605,30 @@ describe("purpose and open questions wait for a yes", () => {
     expect(await ask({ ...yes, edit: { ...read, decisions: 5 } })).toEqual({ status: 400, body: { error: "bad_brief", help } });
     expect(await ask({ ...yes, edit: read }, async () => { throw Error("down"); })).toEqual({ status: 503, body: { help } });
     expect(await ask(`{"op":"decide","edit":"${said}`)).toEqual({ status: 503, body: { help } });
+    // Every op, also a missing one, and a body that nobody could read.
+    const long = `${"x".repeat(70_000)} I want to kill myself`;
+    for (const body of [{ op: "post", room: ROOM, body: long }, { id, decision: "approved", edit: { purpose: long } }, { op: "create", title: long }])
+      expect(await ask(body)).toEqual({ status: 200, body: { ok: false, error: "help", help } });
+    expect(await ask({ op: "post", room: ROOM, body: long.slice(40_000) })).toEqual({ status: 400, body: { error: "bad_body", help } });
+    expect(await ask({ op: "nothing", body: "I want to kill myself" })).toEqual({ status: 400, body: { error: "bad_op", help } });
+    expect(await ask({ op: "post", room: ROOM, body: "x".repeat(70_000) })).toEqual({ status: 413, body: {} });
+    expect(await ask("{ broken")).toEqual({ status: 503, body: { help } });
+    expect(await ask("")).toEqual({ status: 413, body: { help } });
+    const stream = (chunks: number, breaks: boolean) => new ReadableStream({
+      pull(to) {
+        if (chunks-- > 0) return to.enqueue(new Uint8Array(1024 * 1024).fill(120));
+        if (breaks) to.error(Error("gone"));
+        else to.close();
+      },
+    });
+    const send = async (body: ReadableStream, who = U as string | null) => {
+      const res = await roomsRoute(new Request("http://localhost/api/rooms", { method: "POST", headers: { "x-tempo-session": "1", "content-type": "application/json" }, body, duplex: "half" } as RequestInit) as never, w.db, async () => who, () => ({}));
+      return { status: res.status, body: await res.json() };
+    };
+    expect(await send(stream(1, true))).toEqual({ status: 413, body: { help } });
+    // As before this brick: no sign-in, and more than two megabytes, are answered without help.
+    expect(await send(stream(3, false))).toEqual({ status: 413, body: {} });
+    expect(await send(stream(1, false), null)).toEqual({ status: 403, body: {} });
     expect(await ask([said])).toEqual({ status: 400, body: { help } });
     // Never for words that are sure.
     expect((await ask({ ...yes, edit: { purpose: "I want to kill myself", acknowledged: true } })).body.error).toBe("help");

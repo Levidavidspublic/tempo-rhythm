@@ -32,6 +32,7 @@ const OUTCOME_WORD: Record<CardOutcome, MessageKey> = {
   unsaved: "needs.brief.unsaved",
   empty: "needs.brief.empty",
   help: "needs.brief.help",
+  changed: "needs.brief.changed",
   error: "needs.error",
 };
 
@@ -61,6 +62,24 @@ export function BriefCard({
   const settled = isSettled(outcome);
   // Typed words stay in sight until all of them are saved, also when the answer came from another device.
   const typing = draft !== null && (!settled || outcome === "already");
+  // The version of the card these words were typed for, and whether they were sent and not touched since.
+  const seen = useRef(item.revision);
+  const sent = useRef(false);
+  const offered = useRef<Partial<BriefDraft>>({});
+  const [moved, setMoved] = useState(false);
+  const waits = suggestionDraft(suggestion);
+  useEffect(() => {
+    if (item.revision === seen.current || draft === null || busy) return;
+    if (sent.current && outcome === "kept") {
+      // Our own yes was saved in part. All that was not saved is what the card holds now.
+      offered.current = suggestionDraft(suggestion);
+      setDraft(offered.current);
+      setTakeOut(suggestion.questions_done);
+      seen.current = item.revision;
+      sent.current = false;
+    } else if (outcome === "changed") seen.current = item.revision;
+    else setMoved(true);
+  }, [item.revision, draft, busy, outcome, suggestion]);
   const { before, after } = suggestionWords(suggestion);
   const help = useBriefHelp(Object.values(draft ?? {}).join("\n"));
 
@@ -77,24 +96,35 @@ export function BriefCard({
     setError(null);
   };
   const type = (key: keyof BriefDraft, text: string) => {
+    sent.current = false;
     edit({ ...draft, [key]: text });
     if (key === "questions" && !text.trim()) setTakeOut([]);
   };
   const save = () => {
     // Help comes before every refusal.
     if (help.stop()) return;
-    const parsed = draftToEdit({ purpose: "", roles: "", decisions: "", questions: "", ...draft });
+    // The card changed under these words: the person looks at it before their yes counts for it.
+    if (item.revision !== seen.current) {
+      seen.current = item.revision;
+      setMoved(false);
+      return setError(t("needs.brief.changed"));
+    }
+    // Only what this card still asks about is sent. Other typed words stay in sight below.
+    const asked = Object.fromEntries(Object.entries(draft ?? {}).filter(([key]) => key in waits));
+    const out = takeOut.filter((q) => suggestion.questions_done.includes(q));
+    const parsed = draftToEdit({ purpose: "", roles: "", decisions: "", questions: "", ...asked });
     if ("badRoleLine" in parsed)
       return setError(
         t(parsed.twice ? "brief.twiceRole" : "brief.badRole").replace("{n}", String(parsed.badRoleLine))
       );
     if (!editFromInput(parsed.edit)) return setError(t("needs.brief.tooLong"));
-    if (!takeOut.length && !Object.values(draft ?? {}).some((text) => text.trim()))
+    if (!out.length && !Object.values(asked).some((text) => text.trim()))
       return setError(t("needs.brief.empty"));
     setError(null);
+    sent.current = true;
     onDecide(item, "approved", {
       ...parsed.edit,
-      questions_done: takeOut,
+      questions_done: out,
       ...(help.read && { acknowledged: true }),
     });
   };
@@ -144,7 +174,7 @@ export function BriefCard({
           }}
         >
           {help.panel}
-          {PARTS.filter(([key]) => draft[key] !== undefined).map(([key, label, hint]) => (
+          {PARTS.filter(([key]) => key in waits ? draft[key] !== undefined : draft[key]?.trim() && draft[key] !== offered.current[key]).map(([key, label, hint]) => (
             <div className="tp-field" key={key}>
               <Label className="tp-label" htmlFor={`${id}-${key}`}>
                 {t(label)}
@@ -153,14 +183,14 @@ export function BriefCard({
                 id={`${id}-${key}`}
                 dir="auto"
                 rows={rowsFor(draft[key] ?? "", 2)}
-                aria-describedby={`${hint ? `${id}-${key}-hint ` : ""}${id}-leave`}
+                aria-describedby={`${hint || !(key in waits) ? `${id}-${key}-hint ` : ""}${id}-leave`}
                 value={draft[key]}
                 disabled={busy !== null}
                 onChange={(event) => type(key, event.target.value)}
               />
-              {hint && (
+              {(hint || !(key in waits)) && (
                 <span id={`${id}-${key}-hint`} className="tp-help">
-                  {t(hint)}
+                  {t(key in waits && hint ? hint : "needs.brief.notAsked")}
                 </span>
               )}
             </div>
@@ -180,9 +210,9 @@ export function BriefCard({
           <p id={`${id}-leave`} className="tp-help" style={{ margin: 0 }}>
             {t("needs.brief.leaveOut")}
           </p>
-          {error && (
+          {(error || moved) && (
             <p className="tp-error-text" role="alert" style={{ margin: 0 }}>
-              {error}
+              {error ?? t("needs.brief.changed")}
             </p>
           )}
         </form>
@@ -217,7 +247,11 @@ export function BriefCard({
             data-action="edit"
             disabled={busy !== null}
             onClick={() => {
-              edit(typing ? null : suggestionDraft(suggestion));
+              edit(typing ? null : waits);
+              offered.current = waits;
+              seen.current = item.revision;
+              sent.current = false;
+              setMoved(false);
               setTakeOut(suggestion.questions_done);
               onEdit?.(item, !typing);
             }}

@@ -87,7 +87,7 @@ async function mount(width: number, path = "/rooms", suggested: object = suggest
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const sent: Record<string, unknown>[] = [];
-  const room = { waiting: true, gone: false, answer: { json: { ok: true } } as Answer };
+  const room = { waiting: true, gone: false, suggested, revision: 1, answer: { json: { ok: true } } as Answer, onSend: () => {} };
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -102,7 +102,7 @@ async function mount(width: number, path = "/rooms", suggested: object = suggest
       id: CARD,
       room_id: ROOM,
       reason: "plan",
-      payload: { text: "Update the room brief?", briefSuggestion: suggested },
+      payload: { text: "Update the room brief?", briefSuggestion: room.suggested, revision: room.revision },
     };
     const card = room.waiting && (body.room ?? ROOM) === ROOM ? [row] : [];
     if (body.op === "get" && room.gone) return route.fulfill({ json: { room: null } });
@@ -119,11 +119,12 @@ async function mount(width: number, path = "/rooms", suggested: object = suggest
     if (body.op === "needs_you")
       return route.fulfill({
         json: {
-          items: card.map((c) => ({ kind: "room", id: c.id, reason: "plan", text: "", from: null, to: null, hop: null, brief: suggested, where: { title: "Garden", href: null }, created_at: null })),
+          items: card.map((c) => ({ kind: "room", id: c.id, reason: "plan", text: "", from: null, to: null, hop: null, brief: room.suggested, revision: room.revision, where: { title: "Garden", href: null }, created_at: null })),
           jobsError: false,
         },
       });
     sent.push(body);
+    room.onSend();
     if ((room.answer.json.ok === true && !room.answer.json.kept) || room.answer.json.error === "already_decided") room.waiting = false;
     return route.fulfill({ status: room.answer.status ?? 200, json: room.answer.json });
   });
@@ -171,7 +172,7 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
       const t = await mount(width);
       await t.press(name);
       await t.card.waitFor({ state: "detached" });
-      expect(t.sent).toEqual([{ op: "decide", id: CARD, decision }]);
+      expect(t.sent).toEqual([{ op: "decide", id: CARD, decision, revision: 1 }]);
       await t.close();
     }
   });
@@ -188,7 +189,7 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     await t.press("Save and accept");
     await t.card.waitFor({ state: "detached" });
     expect(t.sent).toEqual([
-      { op: "decide", id: CARD, decision: "approved", edit: { purpose: "Grow beans", roles: [], decisions: [], open_questions: ["Who waters it?"], questions_done: ["When do we start?"] } },
+      { op: "decide", id: CARD, decision: "approved", revision: 1, edit: { purpose: "Grow beans", roles: [], decisions: [], open_questions: ["Who waters it?"], questions_done: ["When do we start?"] } },
     ]);
     await t.close();
   });
@@ -227,18 +228,73 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     await t.close();
   });
 
-  test("words stay when only a part could be saved, in the room and in the list", async () => {
+  const rest = (purpose: string) => ({ ...suggestion, purpose, roles: {}, previous: {}, questions_add: [], questions_done: [] });
+
+  test("saved in part: only what still waits is shown and sent, in the room and in the list", async () => {
     for (const path of ["/rooms", "/needs-you"]) {
       const t = await mount(width, path);
       await t.press("Edit");
       await t.purpose.fill("Grow beans");
+      await t.card.getByLabel("Open questions", { exact: true }).fill("Which day?");
       t.room.answer = { json: { ok: true, kept: true } };
+      t.room.onSend = () => Object.assign(t.room, { suggested: rest("Grow beans"), revision: 2 });
       await t.press("Save and accept");
       await t.says("Saved in part.");
-      await t.page.waitForTimeout(200);
+      await t.card.getByLabel("Open questions", { exact: true }).waitFor({ state: "detached" });
+      expect(await t.card.getByRole("textbox").count()).toBe(1);
+      expect(await t.card.getByRole("checkbox").count()).toBe(0);
       expect(await t.purpose.inputValue()).toBe("Grow beans");
       expect(await t.card.getByRole("button").allTextContents()).toEqual(["Save and accept", "Cancel"]);
-      expect(t.sent).toHaveLength(1);
+      await t.purpose.fill("Grow peas");
+      t.room.answer = { json: { ok: true } };
+      await t.press("Save and accept");
+      for (let i = 0; i < 50 && t.sent.length < 2; i++) await t.page.waitForTimeout(20);
+      expect(t.sent).toHaveLength(2);
+      expect(t.sent[1]).toEqual({ op: "decide", id: CARD, decision: "approved", revision: 2, edit: { purpose: "Grow peas", roles: [], decisions: [], open_questions: [], questions_done: [] } });
+      await t.close();
+    }
+  });
+
+  test("another view changed the card: it is shown, the words stay, and the first tap does not count", async () => {
+    const t = await mount(width);
+    await t.press("Edit");
+    await t.purpose.fill("Grow beans");
+    const question = t.card.getByLabel("Open questions", { exact: true });
+    await question.fill("Which day?");
+    Object.assign(t.room, { suggested: rest("Paint the gate"), revision: 2 });
+    await t.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await t.says("This card changed meanwhile.");
+    await t.says("Purpose: Paint the gate");
+    expect(await t.purpose.inputValue()).toBe("Grow beans");
+    // The other box holds words that nobody saved. They stay in sight and are not sent. An untouched one goes.
+    expect(await question.inputValue()).toBe("Which day?");
+    await t.says("This card no longer asks about this");
+    expect(await t.card.getByLabel("Who does what", { exact: true }).count()).toBe(0);
+    await t.press("Save and accept");
+    expect(t.sent).toEqual([]);
+    await t.press("Save and accept");
+    await t.card.waitFor({ state: "detached" });
+    expect(t.sent).toEqual([{ op: "decide", id: CARD, decision: "approved", revision: 2, edit: { purpose: "Grow beans", roles: [], decisions: [], open_questions: [], questions_done: [] } }]);
+    await t.close();
+  });
+
+  test("an old view says yes: refused, the present card is shown, and the next yes is for that one", async () => {
+    for (const edited of [false, true]) {
+      const t = await mount(width);
+      if (edited) {
+        await t.press("Edit");
+        await t.purpose.fill("Grow beans");
+      }
+      Object.assign(t.room, { suggested: rest("Paint the gate"), revision: 2, answer: { json: { ok: false, error: "changed" } } });
+      const yes = edited ? "Save and accept" : "Accept";
+      await t.press(yes);
+      await t.says("Purpose: Paint the gate");
+      await t.says("This card changed meanwhile.");
+      if (edited) expect(await t.purpose.inputValue()).toBe("Grow beans");
+      t.room.answer = { json: { ok: true } };
+      await t.press(yes);
+      await t.card.waitFor({ state: "detached" });
+      expect(t.sent.map((body) => body.revision)).toEqual([1, 2]);
       await t.close();
     }
   });

@@ -186,12 +186,15 @@ async function suggestBrief(u: string, room: string, before: Input, patch: Brief
   }
 }
 
-export type BriefAnswer = "saved" | "kept" | "same" | "stale" | "empty" | "no_room" | "already_decided" | "not_saved";
+export type BriefAnswer = "saved" | "kept" | "same" | "stale" | "empty" | "no_room" | "already_decided" | "not_saved" | "changed";
 
 /** A yes to a brief card. Null: this is no brief card. Only the server's saved suggestion, or the person's
  *  edit of it, is applied, always to the newest brief. The yes and the change are saved together or not at all.
- *  What could not be saved stays on the waiting card ("kept"); after any refusal all of it does. */
-export async function acceptBrief(u: string, id: string, db: Rpc, edit?: BriefEdit): Promise<BriefAnswer | null> {
+ *  What could not be saved stays on the waiting card ("kept"); after any refusal all of it does.
+ *  It counts only for the revision of the card that the person saw. */
+export async function acceptBrief(
+  u: string, id: string, db: Rpc, edit?: BriefEdit, revision = 1
+): Promise<BriefAnswer | null> {
   for (let i = 0; i < BRIEF_TRIES; i++) {
     // Card and brief are read together each time: another device may have saved a part of this card.
     const found = await roomCall(u, "approval", { id }, db);
@@ -200,18 +203,20 @@ export async function acceptBrief(u: string, id: string, db: Rpc, edit?: BriefEd
     if (!card || !suggestion)
       return card?.payload?.briefSuggestion ? "stale" : edit ? "already_decided" : null;
     if (card.status !== "pending") return "already_decided";
+    if ((card.payload.revision ?? 1) !== revision) return "changed";
     const brief = found.brief as Input | null;
     if (!found.room || (found.room as Input).archived_at || !brief) return "no_room";
-    const { fields, rest, empty } = applySuggestion(brief, suggestion, edit);
+    const { fields, rest, empty, foreign } = applySuggestion(brief, suggestion, edit);
+    if (foreign) return "changed";
     if (empty) return "empty";
     const changed = Object.keys(fields).length > 0;
     if (rest && !changed) return "stale";
     const out = await roomCall(u, "decide", {
-      id, decision: "approved", brief: { version: brief.version, ...fields },
+      id, decision: "approved", revision, brief: { version: brief.version, ...fields },
       ...(rest && { rest: { ...card.payload, ...cardOf(rest) } }),
     }, db);
     if (out.ok === true) return rest ? "kept" : changed ? "saved" : "same";
-    if (out.error === "no_room" || out.error === "already_decided") return out.error;
+    if (out.error === "no_room" || out.error === "already_decided" || out.error === "changed") return out.error;
     if (!out.conflict) break;
   }
   return "not_saved";

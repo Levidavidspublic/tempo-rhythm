@@ -24,7 +24,7 @@ export type Decision = "approved" | "declined";
  *  A brief card has some of its own (BriefCard.tsx). */
 export type CardOutcome = Decision | "already" | "error" | "stale" | BriefOutcome;
 /** A part is saved and the rest still waits; nothing to write; no right to this room any more; nothing saved, still waiting. */
-type BriefOutcome = "kept" | "same" | "closed" | "unsaved" | "empty" | "help";
+type BriefOutcome = "kept" | "same" | "closed" | "unsaved" | "empty" | "help" | "changed";
 
 type T = (key: MessageKey) => string;
 
@@ -246,6 +246,7 @@ const BRIEF_REFUSALS: Record<string, CardOutcome | undefined> = {
   not_saved: "unsaved",
   empty: "empty",
   help: "help",
+  changed: "changed",
 };
 
 /** Sends one decision per card and keeps each card's busy word and outcome. */
@@ -278,6 +279,7 @@ export function useDecisions(onSettled: () => void) {
           id: item.id,
           decision,
           edit,
+          revision: item.revision,
         });
         const refused = item.brief && BRIEF_REFUSALS[String(out.error)];
         const done = out.kept === true ? "kept" : out.same === true ? "same" : decision;
