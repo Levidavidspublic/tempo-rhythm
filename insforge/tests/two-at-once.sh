@@ -29,8 +29,8 @@ done
 [[ $(sql -c "select count(*) from public.messages where coach_turn='$turn'") == 1 ]]
 echo "Passed one question on two connections, 20 rounds"
 key=$(sql -c "insert into public.account_preferences(user_id,tier) values('$u',50);
-  insert into public.ai_keys(user_id,provider,label,base_url,model_list,secret_ciphertext,secret_hint)
-    values('$u','google','Sample','https://example.invalid','[]','invented-ciphertext','end1') returning id")
+  insert into public.ai_keys(id,user_id,provider,label,base_url,model_list,secret_ciphertext,secret_hint)
+    values(gen_random_uuid(),'$u','google','Sample','https://example.invalid','["practice"]','invented-ciphertext','end1') returning id")
 sql -c "insert into public.account_profiles(user_id,id,name,word,colour,daily,monthly,paused,empty,version)
   values('$u','$key','Work','Tree','Pine',10,100,false,'ask',1)"
 hold() {
