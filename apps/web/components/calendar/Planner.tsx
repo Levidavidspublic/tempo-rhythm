@@ -415,6 +415,11 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   // A second drag can begin before the first acknowledgement has painted.
   // Rebase only gestures on our own acknowledged version, never a sheet edit.
   const previous = useRef<{ before: Item; after: Item } | undefined>(undefined);
+  function checkQuiet(at: number, length: number) {
+    if (bands(quiet.settings.rules, at, at + length * minute).length &&
+      !window.confirm("This overlaps a quiet time. Save anyway?"))
+      throw new ScheduleNotice("The time is unchanged.");
+  }
   function move(
     item: Item,
     at: number,
@@ -433,9 +438,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           item = last.after;
         }
         const input = moveInput(item, at, length);
-        if (!restoring && bands(quiet.settings.rules, at, at + length * minute).length &&
-          !window.confirm("This overlaps a quiet time. Save anyway?"))
-          throw new ScheduleNotice("The time is unchanged.");
+        if (!restoring) checkQuiet(at, length);
         if (!mock) {
           if (item.localDate) {
             const sourceZone = zone(item.localDate);
@@ -451,6 +454,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               );
           }
           const { item: after } = await callToday<{ item: Item }>("move", input, chosen => {
+            if (!restoring && at !== chosen) checkQuiet(chosen, length);
             at = chosen;
           }).catch(
             async (error) => {
@@ -566,9 +570,8 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               ". That time falls on a different day there. Choose another time."
           );
         const { startMinute } = local;
+        checkQuiet(at, length);
         if (d.task && !mock) {
-          if (bands(quiet.settings.rules, at, at + length * minute).length &&
-            !window.confirm("This overlaps a quiet time. Save anyway?")) return;
           const blocks = await client.list(uid, "time_blocks");
           if (
             blocks.some(
@@ -590,6 +593,9 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             taskId: d.task._id,
             startMinute,
             durationMinutes: length,
+          }, chosen => {
+            if (at !== chosen) checkQuiet(chosen, length);
+            at = chosen;
           });
           if (block.startsAtMs !== at) {
             throw new ScheduleNotice("Saved at a different time: " + clock.when(block.startsAtMs!));
