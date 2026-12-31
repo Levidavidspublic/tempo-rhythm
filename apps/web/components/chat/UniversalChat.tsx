@@ -9,7 +9,8 @@
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
-import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, lazy, type ComponentProps, type ReactNode, Suspense, useCallback, useImperativeHandle, useLayoutEffect, type Ref, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { ThreadDrafts } from "./JoinedTools";
 import { PartAnswer } from "../parts/answers/Door";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -47,6 +48,59 @@ import {
   useStopReadingOnLeave,
 } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
+
+const accounts = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+const modes = process.env.NEXT_PUBLIC_TEMPO_PART_MODES === "1";
+const Usage = modes || accounts
+  ? lazy(() => import("./JoinedTools").then(module => ({ default: module.Usage })))
+  : null;
+
+// ReplyHelp renders the fixed suffix. Keep the same words exactly once
+// when the warning came from the question alone.
+export function AnswerTools({ turn, children, ...props }: ComponentProps<NonNullable<typeof PartAnswer>>) {
+  if (!PartAnswer) return null;
+  if (turn.content === MEDICINE_LINES) return <AnswerText text={MEDICINE_LINES} />;
+  const suffix = "\n" + MEDICINE_LINES;
+  const appended = turn.content.endsWith(suffix);
+  if (appended && props.blocked) return <><AnswerText text={turn.content} /><ReplyHelp text={turn.content} /></>;
+  const body = appended ? turn.content.slice(0, -suffix.length) : turn.content;
+  return (
+    <PartAnswer {...props} turn={appended ? { ...turn, content: body } : turn}>
+      {appended && medicineWords(body) === body && <AnswerText text={MEDICINE_LINES} />}
+      {children}
+    </PartAnswer>
+  );
+}
+
+export function AnswerUsage({ turn }: { turn: Turn }) {
+  return Usage && turn.role === "assistant" && turn.meta
+    ? <Suspense fallback={null}><Usage meta={turn.meta} /></Suspense>
+    : null;
+}
+
+type Review = (earlier: string[]) => Promise<boolean>;
+type ReviewProps = {
+  input: string;
+  turns: Turn[];
+  chatId: string | null;
+  review: Ref<Review>;
+};
+
+const Sorter = process.env.NEXT_PUBLIC_TEMPO_PART_ROUTER === "1"
+  ? lazy(async () => {
+      const { useSorter } = await import("../parts/router/Sorter");
+      function ReviewMessage({ input, turns, chatId, review }: ReviewProps) {
+        const { check, panel } = useSorter(input, turns, chatId, false);
+        useImperativeHandle(review, () => async earlier => {
+          let approved = false;
+          await check(earlier, () => { approved = true; });
+          return approved;
+        }, [check]);
+        return panel;
+      }
+      return { default: ReviewMessage };
+    })
+  : null;
 
 const DeviceDictation = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
   ? lazy(() => import("../coach/voice/DeviceDictation").then(
@@ -253,6 +307,9 @@ export type UniversalChatViewProps = {
   cards?: ReactNode;
   /** Shown instead of the composer's Send, for a message that must not go to an AI. */
   help?: ReactNode;
+  review?: ReactNode;
+  recovery?: ReactNode;
+  onStop?: () => void;
 };
 
 /** What one answer asks the person to decide. `proposals` is null when the cards could not be made. */
@@ -335,13 +392,13 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             <p className="tp-xs tp-muted">{turn.role === "user" ? t("uc.you") : t("uc.tempo")}</p>
             {PartAnswer && turn.role === "assistant" ? (
                 <Suspense fallback={<><AnswerText text={turn.content} sources={turn.sources}/><ReplyHelp text={turn.content}/>{turn.modelFailed && <HelpDoor failure />}{turn.meta && <AnswerLabel meta={turn.meta} />}</>}>
-                  <PartAnswer turn={turn} blocked={!!props.help} draft={input}
+                  <AnswerTools turn={turn} blocked={!!props.help} draft={input}
                     question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
                     retry={text => props.onInput(text, true)}>
                     <CalendarNote line={turn.calendarLine} />
                     {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
                     {turn.modelFailed && <HelpDoor failure />}{turn.meta && <AnswerLabel meta={turn.meta} />}
-                  </PartAnswer>
+                  </AnswerTools>
                 </Suspense>
               ) : <><p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
               {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
@@ -364,6 +421,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
                 <ReadAloudButton id={turn.id} text={answerWords(turn.content, turn.sources)} />
               </div>
             ) : null}</>}
+            {!props.help && <AnswerUsage turn={turn} />}
           </div>
         ))}
         {busy ? (
@@ -372,8 +430,10 @@ export function UniversalChatView(props: UniversalChatViewProps) {
           </output>
         ) : null}
       </div>
+      {props.recovery}
       {props.cards}
       {props.help}
+      {props.review}
       <form
         className="tp-composer"
         data-component="Composer"
@@ -400,7 +460,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                props.onSend();
+                if (!Sorter || !event.repeat) props.onSend();
               }
             }}
           />
@@ -439,14 +499,19 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               onModel={props.onModel}
               onIntensity={props.onIntensity}
             />
-            <button
+            {props.onStop ? (
+              <button key="stop" type="button" className="tp-btn" onClick={event => {
+                event.preventDefault();
+                props.onStop?.();
+              }}>Stop</button>
+            ) : <button
               className="tp-btn tp-btn--primary tp-btn--sm"
               type="submit"
               style={{ marginInlineStart: "auto" }}
               disabled={busy || !input.trim() || !!props.help}
             >
               {t("uc.send")}
-            </button>
+            </button>}
           </div>
         </div>
         {error && props.ownFailed && <button type="button" onClick={() => props.onSend(true)}>Use Tempo this time</button>}
@@ -507,11 +572,27 @@ export function toTurns(raw: unknown): Turn[] {
   const extras = new Map<string, Record<string, unknown>>();
   if (Array.isArray(raw)) {
     for (const row of raw) {
-      if (row && typeof row === "object" && typeof (row as Record<string, unknown>).id === "string")
-        extras.set(String((row as Record<string, unknown>).id), row as Record<string, unknown>);
+      if (!row || typeof row !== "object" || typeof row.id !== "string") continue;
+      const before = PartAnswer && extras.get(row.id);
+      if (before && row.role === "assistant") {
+        // A replay can carry just the text. Keep the saved details by id.
+        extras.set(row.id, {
+          ...before, ...row,
+          vote: row.vote ?? before.vote,
+          sources: parseChips(row.sources).length ? row.sources : before.sources,
+          receipt: row.receipt ?? before.receipt,
+        });
+      } else extras.set(row.id, row);
     }
   }
-  return parseSavedTurns(raw).map((turn) => {
+  const seen = new Set<string>();
+  const saved = parseSavedTurns(raw);
+  const unique = PartAnswer ? saved.filter(turn => {
+    if (seen.has(turn.id)) return false;
+    seen.add(turn.id);
+    return true;
+  }) : saved;
+  return unique.map((turn) => {
     const extra = turn.role === "assistant" ? extras.get(turn.id) : undefined;
     const sources = parseChips(extra?.sources);
     const key = extra?.key as AnswerMeta["key"];
@@ -522,7 +603,10 @@ export function toTurns(raw: unknown): Turn[] {
       content: turn.content,
       meta:
         turn.role === "assistant" && isIntensity(turn.intensity)
-          ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok, ...(named && { key }), ...(typeof extra?.provider === "string" && { provider: extra.provider }) }
+          ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok, ...(named && { key }),
+              ...(accounts && extra?.receipt ? { receipt: extra.receipt as AnswerMeta["receipt"] } : {}),
+              ...(modes && typeof extra?.actualModel === "string" && { actualModel: extra.actualModel }),
+              ...(modes && typeof extra?.costUsd === "number" && { costUsd: extra.costUsd }), ...(typeof extra?.provider === "string" && { provider: extra.provider }) }
           : undefined,
       ...(PartAnswer && (extra?.vote === 1 || extra?.vote === -1) ? { vote: extra.vote as 1 | -1 } : {}),
       ...(sources.length ? { sources } : {}),
@@ -549,7 +633,22 @@ export type UniversalChatProps = {
   help?: (text: string, clear: () => void) => ReactNode;
 };
 
-export function UniversalChat({ embedded, cards, help, coach }: UniversalChatProps = {}) {
+const ChatScope = PartAnswer
+  ? lazy(() => import("./JoinedTools").then(module => ({ default: module.ChatScope })))
+  : null;
+
+export function UniversalChat(props: UniversalChatProps = {}) {
+  if (!ChatScope) return <Conversation {...props} />;
+  return (
+    <Suspense fallback={<output>Opening chat…</output>}>
+      <ChatScope prefix={props.coach?.storageKey}>
+        {drafts => <Conversation {...props} drafts={drafts} />}
+      </ChatScope>
+    </Suspense>
+  );
+}
+
+function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatProps & { drafts?: ThreadDrafts }) {
   const { t } = useLocale();
   const [opened, setOpened] = useState<string | null>(null);
   const [made, setMade] = useState<MadeCards[]>([]);
@@ -560,17 +659,22 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
   const [intensity, setIntensity] = useState<Intensity>("fast");
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [local, setLocal] = useState("");
+  const [local, setLocal] = useState(() => drafts?.read(null)?.body ?? "");
   const input = coach?.text ?? local;
   const setInput = coach?.write ?? setLocal;
+  const latestInput = useRef(input);
+  useLayoutEffect(() => { latestInput.current = input; }, [input]);
   const practice = !!coach?.mock;
   const [announcement, announce] = useState("");
   const [failureCode, setFailureCode] = useState("");
   const [limited, setLimited] = useState(false);
   const [phase, setPhase] = useState("");
+  // A preview never becomes an assistant turn or model history.
+  const previews = useRef(new Map<string | null, string>());
+  const [partial, setPartial] = useState<string>();
   const session = useContext(CoachSession);
   const managed = !!session;
-  const pendingTurn = useRef<{ id: string; text: string; chatId: string | null } | null>(null);
+  const pendingTurn = useRef<{ id: string; text: string; chatId: string | null } | null>(drafts?.pending(null) ?? null);
   const request = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -587,6 +691,34 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [notice, setNotice] = useState<string | null>(null);
   // P06: saved chats.
   const [chatId, setChatId] = useState<string | null>(null);
+  // A phrase can end differently ("I took the whole box to the car"). Keep the
+  // caret in the composer during typing, then focus the phone on Send.
+  const [typing, setTyping] = useState(false);
+  const [dismissed, dismiss] = useState<string>();
+  const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
+  const gate = useHelpGate();
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    if (!drafts) return;
+    if (first.current) {
+      first.current = false;
+      if (coach && drafts.wasInThread && input !== local) {
+        setInput(local);
+        return;
+      }
+    }
+    drafts.save(chatId, input, pendingTurn.current);
+  }, [drafts, chatId, input, coach, local, setInput]);
+  const restore = useCallback((id: string | null) => {
+    if (!drafts || id === chatId) return;
+    pendingTurn.current = drafts.pending(id);
+    setPartial(previews.current.get(id));
+    setInput(drafts.read(id)?.body ?? "");
+    setFailureCode("");
+    gate.reset();
+    setTyping(false);
+    dismiss(undefined);
+  }, [drafts, chatId, setInput, gate]);
   const [chats, setChats] = useState<ChatThreadSummary[]>([]);
   const [archived, setArchived] = useState<ChatThreadSummary[]>([]);
   const [query, setQuery] = useState("");
@@ -736,6 +868,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         if (chat && typeof chat === "object") {
           stopSpeaking();
           reset();
+          restore(id);
           setChatId(id);
           const saved = toTurns(chat.turns);
           setLimited(saved.length === 200);
@@ -754,7 +887,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         setBusy(false);
       }
     },
-    [busy, loadChats, query, t, reset]
+    [busy, loadChats, query, t, reset, restore]
   );
 
   const setArchivedState = useCallback(
@@ -774,6 +907,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     if (busy) return;
     stopSpeaking();
     reset();
+    restore(null);
     setChatId(null);
     setTurns([]);
     setOpened(null);
@@ -781,14 +915,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setUploads([]);
     setError(null);
     setNotice(null);
-  }, [busy, reset]);
+  }, [busy, reset, restore]);
 
-  // A phrase can end differently ("I took the whole box to the car"). Keep the
-  // caret in the composer during typing, then focus the phone on Send.
-  const [typing, setTyping] = useState(false);
-  const [dismissed, dismiss] = useState<string>();
-  const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
-  const gate = useHelpGate();
   const worried = gate.read(input, earlier);
   const helping = worried && dismissed !== input
     ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput(""); }} />
@@ -799,9 +927,17 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     gate.reset(); dismiss(undefined);
     return true;
   }
+  const review = useRef<Review | null>(null);
+  const sorter = Sorter && !worried && !helping && !practice && !busy && !uploading ? (
+    <Suspense fallback={<output>Checking what help to show…</output>}>
+      <Sorter input={input} turns={turns} chatId={chatId} review={review} />
+    </Suspense>
+  ) : null;
   const send = async (voice?: AbortSignal, tempoOnce = false) => {
     const text = input.trim();
     if (stopForHelp() || !text || busy || helping || practice || uploading || request.current) return;
+    if (Sorter && !await review.current?.(earlier)) return;
+    if (Sorter && (voice?.aborted || request.current)) return;
     const controller = new AbortController();
     request.current = controller;
     session?.pending(stop);
@@ -812,18 +948,30 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setPhase("Waiting for Coach…");
     const previous = turns.at(-1);
     const retry = previous?.role === "user" && previous.content === text;
-    if (!retry || pendingTurn.current?.text !== text || pendingTurn.current.chatId !== chatId)
+    if ((!retry && !drafts) || pendingTurn.current?.text !== text || pendingTurn.current.chatId !== chatId)
       pendingTurn.current = { id: crypto.randomUUID(), text, chatId };
     const pending = pendingTurn.current;
+    drafts?.save(chatId, input, pending);
     const savedIn = (id: unknown) => {
       if (typeof id !== "string" || !id) return;
+      if (drafts && pending.chatId === null) {
+        drafts.moveNew();
+        const preview = previews.current.get(null);
+        if (preview !== undefined) previews.current.set(id, preview);
+        previews.current.delete(null);
+      }
       pending.chatId = id;
       setChatId(id);
     };
     const history = (retry ? turns.slice(0, -1) : turns)
       .slice(-20)
       .map(({ role, content }) => ({ role, content }));
-    if (!retry) setTurns((all) => [...all, { id: newId(), role: "user", content: text }]);
+    const questionId = retry ? previous.id : newId();
+    if (!retry) setTurns((all) => [...all, { id: questionId, role: "user", content: text }]);
+    if (drafts && !retry) {
+      previews.current.delete(chatId);
+      setPartial(undefined);
+    }
     setError(null);
     setBusy(true);
     try {
@@ -848,7 +996,12 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         frame => {
           if (request.current !== controller) return;
           savedIn(frame.chatId);
-          if (frame.preview) setPhase(frame.preview);
+          if (frame.preview) {
+            if (drafts) {
+              previews.current.set(pending.chatId, frame.preview);
+              setPartial(frame.preview);
+            } else setPhase(frame.preview);
+          }
         }
       );
       if (request.current !== controller) return;
@@ -857,17 +1010,26 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         setPhase("");
         pendingTurn.current = null;
         gate.reset();
-        if (!voice) setInput("");
+        previews.current.delete(pending.chatId);
+        setPartial(undefined);
+        if (!voice && (!drafts || latestInput.current === input)) setInput("");
         const sources = parseChips(out.sources);
         const reply = answerWords(out.text, sources);
         const words = medicineWords(reply, text);
         announce(reply);
         const meta = out.meta as AnswerMeta;
         const answerId = PartAnswer && typeof out.answerId === "string" ? out.answerId : newId();
+        const duplicate = PartAnswer && turns.some(turn => turn.id === answerId);
+        if (duplicate) {
+          if (!retry) setTurns(all => all.filter(turn => turn.id !== questionId));
+          session?.completed(true);
+          return words;
+        }
         setTurns((all) => [
           ...all,
           {
             id: answerId,
+            ...(PartAnswer && (out.vote === 1 || out.vote === -1) && { vote: out.vote as 1 | -1 }),
             role: "assistant",
             content: String(out.text),
             calendarLine: out.calendarLine as Turn["calendarLine"],
@@ -937,6 +1099,20 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setError(null);
     if (!busy) setPhase("");
   }
+  const lost = turns.at(-1);
+  const recovery = drafts && !helping && lost?.role === "user" ? (
+    <div style={{ overflowWrap: "anywhere" }}>
+      {partial && <p dir="auto" style={{ whiteSpace: "pre-wrap" }}>{partial}</p>}
+      {!busy && <output>Unfinished answer</output>}
+      {!busy && !input && <button type="button" className="tp-btn" style={{ minHeight: 44 }}
+        onClick={() => { if (coach) editDraft(lost.content, true); else setInput(lost.content); }}>
+        Restore question
+      </button>}
+      {!busy && !coach && input.trim() === lost.content && phase && !failureCode &&
+        <button type="button" className="tp-btn" style={{ minHeight: 44 }}
+          onClick={() => void send()}>Try again</button>}
+    </div>
+  ) : null;
   const dictate = coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried;
   if (coach)
     return (
@@ -966,6 +1142,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
             )}
           </>,
         }}
+        recovery={recovery}
+        review={sorter}
         askVoice={send}
         stopForHelp={stopForHelp}
         phase={phase}
@@ -1065,6 +1243,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           onUpload={(file) => void upload(file)}
           embedded={embedded}
           cards={cards?.({ opened, made })}
+          recovery={recovery}
+          onStop={drafts && busy && phase ? stop : undefined}
+          review={sorter}
           help={helping}
         />
       </div>

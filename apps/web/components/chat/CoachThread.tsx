@@ -18,7 +18,7 @@ import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 import { PartAnswer } from "../parts/answers/Door";
-import { CalendarNote, UploadChips, type UniversalChatViewProps } from "./UniversalChat";
+import { AnswerTools, AnswerUsage, CalendarNote, UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
 export function VoiceUnavailable() {
   return <output>Voice is unavailable. You can still type.</output>;
@@ -375,7 +375,7 @@ export function CoachThread({
                           turn.meta?.byok && (turn.meta.key?.label || "your key"),
                         ].filter(Boolean).join(" · ")}
                       </span></>}>
-                  <PartAnswer turn={turn} blocked={!!props.help || !!inlineHelp} draft={input}
+                  <AnswerTools turn={turn} blocked={!!props.help || !!inlineHelp} draft={input}
                     question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
                     retry={text => props.onInput(text, true)}>
                     {answerDetails(turn)}
@@ -388,7 +388,7 @@ export function CoachThread({
                           turn.meta?.byok && (turn.meta.key?.label || "your key"),
                         ].filter(Boolean).join(" · ")}
                       </span>
-                  </PartAnswer>
+                  </AnswerTools>
                 </Suspense>
               ) : <><p className="tp-msg__text" dir="auto">
                   {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
@@ -413,11 +413,15 @@ export function CoachThread({
                     </div>
                   </>
                 )}
-              </>}</MessageContent>
+              </>}
+                {!props.help && !inlineHelp && <AnswerUsage turn={turn} />}
+              </MessageContent>
             </Message>
           ))}
+          {props.recovery}
           {props.cards}
         </div>
+        {props.review}
         {props.uploading && <output>Adding a file…</output>}
         {props.notice && <p>{props.notice}</p>}
         <UploadChips uploads={props.uploads ?? []} />
