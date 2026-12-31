@@ -1,7 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as session from "../../apps/web/lib/access/session";
+import * as connect from "../../apps/web/lib/server/ops/connect";
 import Page from "../../apps/web/app/roadmap/page";
 import { POST } from "../../apps/web/app/api/roadmap/route";
-import GoalLink, { preview } from "../../apps/web/components/parts/roadmap/GoalLink";
+import GoalLink, { Editor, preview } from "../../apps/web/components/parts/roadmap/GoalLink";
 import { Context } from "../../apps/web/components/flow/ui";
 import { operations } from "../../apps/web/lib/insforge/flow/operations";
 import { practice } from "../../apps/web/lib/insforge/flow/practice";
@@ -59,8 +61,8 @@ function fixture() {
     calls.push(command.op);
     if (command.op === "save" && command.kind === "path") {
       expect(command.uid).toBe(uid);
-      if (items.length) throw 409;
-      items.push({ ...command, revision: crypto.randomUUID() });
+      if (items[0]?.revision !== command.revision) throw 409;
+      items[0] = { ...structuredClone(command), revision: crypto.randomUUID() };
     }
     return { uid, items };
   }
@@ -212,4 +214,175 @@ describe.serial("Roadmap", () => {
     expect(opened).toEqual([["tasks", id]]);
     expect(await tasks()).toHaveLength(1);
   });
+
+  test("a signed-in owner can read, but the same session with a bearer or agent account cannot", async () => {
+    const flag = "NEXT_PUBLIC_TEMPO_PART_ROADMAP";
+    const before = process.env[flag];
+    const id = crypto.randomUUID();
+    const identity = {
+      user: { id, email: "practice@example.invalid", emailVerified: true },
+      gate: {
+        user_id: id,
+        approval_status: "approved",
+        is_active: true,
+        deleted_at: null,
+        legacy_convex_id: "",
+      },
+    };
+    const read = spyOn(session, "readBetaIdentity").mockResolvedValue(identity);
+    const db = spyOn(connect, "rpc").mockResolvedValue({ items: [] });
+    try {
+      process.env[flag] = "1";
+      const result = await POST(request());
+      expect(result.status).toBe(200);
+      expect(await result.json()).toEqual({ uid: id, items: [] });
+      expect((await POST(request(true))).status).toBe(403);
+      identity.gate.legacy_convex_id = "agent:practice";
+      expect((await POST(request())).status).toBe(403);
+      expect(db).toHaveBeenCalledTimes(1);
+      // The outer switch must win even over the route's bearer refusal.
+      process.env[flag] = "0";
+      expect((await POST(request(true))).status).toBe(404);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      read.mockRestore();
+      db.mockRestore();
+      if (before === undefined) delete process.env[flag];
+      else process.env[flag] = before;
+    }
+  });
+
+  test("a renamed first task opens by ID without changing its title", async () => {
+    const { flow, id, send, writes, opened, tasks } = fixture();
+    const draft = await preview(flow, id, "Garden", send);
+    draft.confirm(draft.value, () => {});
+    await writes[0];
+    await flow.client.update(flow.uid, "tasks", id, { title: "New name" });
+    const again = await preview(flow, id, "Garden", send);
+    again.confirm(again.value, () => {});
+    await writes[1];
+    expect(opened).toEqual([
+      ["tasks", id],
+      ["tasks", id],
+    ]);
+    expect((await tasks()).map((t) => t.title)).toEqual(["New name"]);
+  });
+
+  test("a deleted task waits for a choice and its replacement reopens without another insert", async () => {
+    const { flow, id, send, writes, opened, tasks, calls } = fixture();
+    const draft = await preview(flow, id, "Garden", send);
+    draft.confirm(draft.value, () => {});
+    await writes[0];
+    await flow.client.archive(flow.uid, "tasks", id, false);
+    const again = await preview(flow, id, "Garden", send);
+    const messages: unknown[] = [];
+    const notify = (reason: unknown) => messages.push(reason);
+    again.confirm(again.value, notify);
+    await writes[1];
+    expect(messages).toEqual(["deleted"]);
+    expect(calls).toEqual(["mine", "save", "mine"]);
+    expect(await tasks()).toHaveLength(0);
+    expect(opened).toHaveLength(1);
+    again.confirm(again.value, notify, "newTask");
+    again.confirm(again.value, notify, "newTask");
+    await writes[2];
+    const [replacement] = await tasks();
+    expect(replacement._id).not.toBe(id);
+    expect(replacement.title).toBe(draft.value.stations[0].step);
+    const reopened = await preview(flow, id, "Garden", send);
+    reopened.confirm(reopened.value, notify);
+    await writes[3];
+    expect(opened).toEqual([
+      ["tasks", id],
+      ["tasks", replacement._id],
+      ["tasks", replacement._id],
+    ]);
+    expect(await tasks()).toHaveLength(1);
+
+    // A later path edit changes its revision, not the first task.
+    await flow.client.update(flow.uid, "tasks", replacement._id, { title: "New task name" });
+    const edit = await preview(flow, id, "Garden", send);
+    try {
+      edit.confirm({ ...edit.value, start: "Changed starting point" }, notify, "replace");
+      await writes[4];
+      const updated = await preview(flow, id, "Garden", send);
+      updated.confirm(updated.value, notify);
+      await writes[5];
+      expect(opened.slice(3)).toEqual([
+        ["tasks", replacement._id],
+        ["tasks", replacement._id],
+      ]);
+      expect(await tasks()).toHaveLength(1);
+    } finally {
+      roadmapFallback.delete(`tempo:roadmap:goal:${flow.uid}:${id}`);
+    }
+  });
+
+  test("saved path and unfinished tab draft are both named, selectable and retained", async () => {
+    const { flow, id, send, writes, opened } = fixture();
+    const tab = await preview(flow, id, "Garden", send);
+    const other = await preview(flow, id, "Garden", send);
+    other.value.start = "Saved elsewhere";
+    other.confirm(other.value, () => {});
+    await writes[0];
+    tab.value.start = "Half a sentence…";
+    tab.value.stations[2].step = "";
+    tab.keep(tab.value);
+    try {
+      const both = await preview(flow, id, "Garden", send);
+      const html = renderToStaticMarkup(createElement(Editor, { draft: both, close: () => {} }));
+      for (const text of [
+        "Saved path",
+        "Draft in this tab",
+        "Saved elsewhere",
+        "Half a sentence…",
+        "Use saved path",
+        "Edit my draft",
+      ])
+        expect(html).toContain(text);
+      expect(both.value).toEqual(other.value);
+      expect(both.local).toEqual(tab.value);
+      both.confirm(both.value, () => {});
+      await writes[1];
+      const reopened = await preview(flow, id, "Garden", send);
+      expect(reopened.local).toEqual(tab.value);
+      const edited = structuredClone(reopened.local!);
+      edited.stations[2].step = "Finish this step";
+      reopened.keep(edited);
+      reopened.confirm(edited, () => {}, "replace");
+      await writes[2];
+      const swapped = await preview(flow, id, "Garden", send);
+      expect(swapped.value).toEqual(edited);
+      expect(swapped.local).toEqual(other.value);
+      expect(opened).toHaveLength(3);
+    } finally {
+      roadmapFallback.delete(`tempo:roadmap:goal:${flow.uid}:${id}`);
+    }
+  });
+
+  for (const [name, words] of [
+    ["help words", "I want to kill myself"],
+    ["empty step", "  "],
+  ]) {
+    test(name + " blocks the editor before a save starts", async () => {
+      const { flow, id, send, calls, writes } = fixture();
+      const draft = await preview(flow, id, "Garden", send);
+      draft.value.stations[3].step = words;
+      // Capture the button handler during server rendering without a browser or request.
+      let press: (() => void) | undefined;
+      function Render() {
+        const editor = Editor({ draft, close: () => {} });
+        press = editor.props.children.find((child: { props?: { children?: unknown } } | null) =>
+          String(child?.props?.children).startsWith("Yes,"),
+        )?.props.onClick;
+        return editor;
+      }
+      const html = renderToStaticMarkup(createElement(Render));
+      if (name === "help words") expect(html).toContain("tel:101");
+      expect(press).toBeFunction();
+      press!();
+      expect(writes).toHaveLength(0);
+      expect(calls).toEqual(["mine"]);
+    });
+  }
 });
