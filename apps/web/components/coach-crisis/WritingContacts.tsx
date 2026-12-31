@@ -187,9 +187,10 @@ export function WritingContacts() {
       const top = viewport?.offsetTop ?? 0;
       const view = { left, top, right: left + (viewport?.width ?? innerWidth), bottom: top + (viewport?.height ?? innerHeight) };
       // Leave the full sentence in charge when both of its targets are usable.
-      const visible = (el: Element) => {
+      const visible = (el: HTMLElement) => {
         const r = el.getBoundingClientRect();
-        return r.width >= 44 && r.height >= 44 && r.left >= view.left && r.right <= view.right &&
+        // Its own size: a sheet grows a little while it opens.
+        return el.offsetWidth >= 44 && el.offsetHeight >= 44 && r.left >= view.left && r.right <= view.right &&
           r.top >= view.top && r.bottom <= view.bottom && [2, r.width / 2, r.width - 2].every(x =>
             [2, r.height / 2, r.height - 2].every(y =>
               el.contains(document.elementFromPoint(r.left + x, r.top + y))));
@@ -198,7 +199,7 @@ export function WritingContacts() {
       node.style.visibility = "hidden";
       const full = Array.from(host.querySelectorAll<HTMLElement>(sentences)).filter(p =>
         !node.contains(p) && p.querySelector('a[href="tel:101"]') && p.querySelector('a[href="tel:1201"]'));
-      const usable = () => full.some(p => [101, 1201].every(number => visible(p.querySelector(`a[href="tel:${number}"]`)!)));
+      const usable = () => full.some(p => [101, 1201].every(number => visible(p.querySelector<HTMLElement>(`a[href="tel:${number}"]`)!)));
       const available = usable();
       node.style.visibility = "";
       // After a warning, stay only while its words stand and nobody closed it.

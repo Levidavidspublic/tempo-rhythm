@@ -510,6 +510,24 @@ for (const colorScheme of ["light", "dark"] as const)
       });
   });
 
+test.describe("Numbers and help card · a sheet that opens", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("a task sheet shows each number once while it still grows", async ({ page }) => {
+    await open(page, "tasks");
+    await page.locator("input[name=task]").fill("Read the outline");
+    await page.getByRole("button", { name: "Add task", exact: true }).click();
+    await page.addStyleTag({ content: "[role=dialog] { animation-delay: -60ms !important; animation-play-state: paused !important; }" });
+    await page.getByRole("button", { name: "Read the outline", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Task details" });
+    await sheet.locator('textarea[name="description"]').fill(danger[0]);
+    const card = sheet.getByRole("alert");
+    for (const number of ["101", "1201"])
+      await card.getByRole("link", { name: number, exact: true }).click({ trial: true });
+    expect(await sheet.evaluate(el => el.getAnimations().length)).toBe(1);
+    await expect(page.locator("[data-writing-contacts] a:visible")).toHaveCount(0);
+  });
+});
+
 for (const width of [320, 390, 1280]) {
   test.describe(`Task actions at ${width}`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: true });
