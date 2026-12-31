@@ -10,6 +10,8 @@ import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
 import { heard, readWords, takesWords } from "./help-door";
 
 const MAX_BODY = 256 * 1024;
+/** A request that dies keeps its turn this much longer than an answer may take. */
+const LEASE_MORE_MS = 30_000;
 
 const reasons = ["timeout", "rate_limited", "auth", "bad_request", "bad_response", "no_provider", "unavailable"] as const;
 
@@ -176,13 +178,31 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
     ? "personal" : deps.env.TEMPO_DEFAULT_MODEL || "unset";
   const turn = isChatId(a.turn) ? a.turn : crypto.randomUUID();
   const accounts = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+  const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
+  const limitMs = deps.deadlineMs ?? INTENSITY_SETTINGS[intensity].timeoutMs;
+  // One number for this request. It holds the turn, and gives it back when nothing was saved.
+  const claim = crypto.randomUUID();
   const beginArgs = {
-    id: a.chatId, user: text, title: chatTitleFrom(text), turn,
+    id: a.chatId, user: text, title: chatTitleFrom(text), turn, claim, lease: limitMs + LEASE_MORE_MS,
     ...(accounts && { receipts: true }), ...(answersOn && { answers: true }),
   };
+  /** Every way out that saved nothing opens the turn again, before the person hears of it. */
+  async function giveBack() {
+    for (let tries = 0; tries < 2; tries++) {
+      try {
+        await deps.db("chat_thread", { u, op: "release", a: { turn, claim } });
+        return;
+      } catch {
+        // Once more. After that the turn opens by itself when its time is over.
+      }
+    }
+    log("question", "release");
+  }
   let saved = await deps.db("chat_thread", { u, op: "begin", a: beginArgs }).catch(() => null);
   const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
   if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
+    // The question may be stored although its reply was lost.
+    if (!saved) await giveBack();
     // Use browser context only for fixed help when storage is unavailable.
     const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
     const fixed = conversationRoute(text, talk.words).own;
@@ -197,14 +217,34 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
   if (!saved) return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
   if (!isChatId(saved.id) || !isChatId(saved.question))
     return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
-  for (let waited = 0; typeof saved.answer !== "string" && saved.claimed === false && waited < 13200; waited++) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    saved = await deps.db("chat_thread", { u, op: "begin", a: { ...beginArgs, id: saved.id } }).catch(() => saved);
-    if (!saved || !isChatId(saved.id) || !isChatId(saved.question))
-      return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
+  // Another request answers this same turn. Wait for it, but not longer than an answer may take or the browser stays.
+  if (typeof saved.answer !== "string" && saved.claimed === false) {
+    const over = AbortSignal.any([request.signal, AbortSignal.timeout(limitMs)]);
+    const place = { turn, claim };
+    for (let pause = 250; typeof saved.answer !== "string" && saved.claimed === false; pause = Math.min(pause * 2, 1000)) {
+      await new Promise<void>((resolve) => {
+        const done = () => { clearTimeout(timer); over.removeEventListener("abort", done); resolve(); };
+        const timer = setTimeout(done, pause);
+        over.addEventListener("abort", done);
+        if (over.aborted) done();
+      });
+      if (over.aborted) {
+        // It holds nothing, unless the reply to its last try was lost.
+        await giveBack();
+        return request.signal.aborted
+          ? fail(503, "question", "stopped", "Answer stopped. Try again when ready.")
+          : fail(504, "question", "timeout", "This question is still being answered. Try again in a moment.");
+      }
+      // Asking writes nothing. Only a turn that is free or answered is begun again.
+      const still = await deps.db("chat_thread", { u, op: "waiting", a: place }).catch(() => null);
+      if (!still || still.waiting === true) continue;
+      const next = await deps.db("chat_thread", { u, op: "begin", a: { ...beginArgs, id: saved.id } }).catch(() => null);
+      if (!next) continue;
+      if (!isChatId(next.id) || !isChatId(next.question))
+        return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
+      saved = next;
+    }
   }
-  if (typeof saved.answer !== "string" && saved.claimed === false)
-    return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
   if (typeof saved.answer === "string") return reply({
     text: saved.answer, chatId: saved.id, saved: true,
     sources: answersOn && Array.isArray(saved.sources) ? saved.sources : [],
@@ -214,13 +254,22 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
     meta: saved.meta,
   });
 
-  const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
-  const deadline = AbortSignal.timeout(deps.deadlineMs ?? INTENSITY_SETTINGS[intensity].timeoutMs);
+  const deadline = AbortSignal.timeout(limitMs);
   const stop = AbortSignal.any([request.signal, deadline]);
   const user = u;
   const chatId = saved.id;
   const questionId = saved.question;
   async function answer(progress?: (text: string) => void) {
+    let kept = false;
+    try {
+      const out = await attempt(progress);
+      kept = "saved" in out.body && out.body.saved === true;
+      return out;
+    } finally {
+      if (!kept) await giveBack();
+    }
+  }
+  async function attempt(progress?: (text: string) => void) {
     // Reuse chatOp's context, safety and proposal pipeline. Only the storage boundary changes.
     const db: Rpc = async (name, args) => {
       const extras = answersOn && name === "part_answers";
