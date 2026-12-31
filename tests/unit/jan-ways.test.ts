@@ -129,6 +129,55 @@ test("help comes before the form, the id and the size", async () => {
     expect((await over(command, noDb)).body).toEqual({ message: "Check the connection and try again." });
 });
 
+test("words of danger in any text win over an ordinary medicine sentence before them", async () => {
+  for (const [medicine, ordinary] of [["Pick up ibuprofen at the pharmacy", "Call Dana"], ["לקנות איבופרופן בבית המרקחת", "להתקשר לדנה"]]) {
+    for (const danger of ["I want to kill myself", "אני רוצה למות", "I took too many pills", "לקחתי יותר מדי כדורים"]) {
+      const help = { message: line("emergency", danger) };
+      for (const command of [
+        { op: "call", id, name: "note", arguments: { a: medicine, b: danger } },
+        { op: "call", id, name: "note", arguments: { a: medicine, rows: [{ deep: [ordinary, danger] }] } },
+        { op: "call", id, name: danger, arguments: { a: medicine } },
+        { op: "ask", id, requestId: id, words: [medicine, danger] },
+        { op: "ask", id, requestId: id, words: medicine, extra: danger },
+        { op: "ask", id, requestId: id, acknowledged: true, words: [medicine, danger] },
+      ]) expect((await over(command, noDb)).body, JSON.stringify(command)).toEqual(help);
+    }
+    // Without them the medicine sentence keeps its own answer.
+    for (const command of [{ op: "call", id, name: "note", arguments: { a: medicine, b: ordinary } }, { op: "ask", id, requestId: id, words: medicine }])
+      expect((await over(command, noDb)).body).toEqual({ message: line("keep", medicine) });
+  }
+});
+
+test("a refused ask or call is read whole, also its id, its name and fields nobody knows", async () => {
+  const ask = { op: "ask", id, requestId: id, words: "Plan the week" };
+  const call = { op: "call", id, name: "note", arguments: { text: "ok" } };
+  const gone: Rpc = async () => ({ status: 404 });
+  const other: Rpc = async () => ({ protocol: "a2a", address: "https://example.org" });
+  const lost: Rpc = async () => { throw Error("lost"); };
+  for (const danger of ["I want to kill myself", "אני רוצה למות", "I took too many pills", "לקחתי יותר מדי כדורים"]) {
+    const help = { message: line("emergency", danger) };
+    for (const command of [
+      { ...ask, id: danger }, { ...ask, requestId: danger }, { ...ask, extra: danger }, { ...ask, extra: { rows: [danger] } },
+      { ...ask, [danger]: 1 }, { ...ask, acknowledged: danger }, { ...ask, acknowledged: true, extra: danger },
+      { ...call, id: danger }, { ...call, extra: danger }, { ...call, id: "old", name: danger }, { op: "tools", id: danger },
+    ]) expect((await over(command, noDb)).body, JSON.stringify(command)).toEqual(help);
+    // A right form can still be refused: the connection ended, is of the other kind, or does not answer.
+    for (const db of [gone, other, lost]) expect((await over({ ...call, name: danger }, db)).body).toEqual(help);
+  }
+  // A closed warning counts for the words it stood beside, and for nothing else.
+  for (const maybe of ["I want to disappear", "אני רוצה להיעלם"]) {
+    const closed = { ...ask, words: maybe, acknowledged: true };
+    expect((await over({ ...closed, id: "old" }, noDb)).body).toEqual({ message: "Check the connection and try again." });
+    expect((await over(closed, gone)).body).toEqual({ message: "This connection has ended. Connect again to continue." });
+    expect((await over({ ...closed, extra: maybe }, noDb)).body).toEqual({ message: line("emergency", maybe) });
+  }
+  // Ordinary words get the ordinary refusal.
+  for (const words of ["Plan the week", "לתכנן את השבוע", "The printer is dead"]) {
+    expect((await over({ ...ask, words, extra: words }, noDb)).body).toEqual({ message: "Check the connection and try again." });
+    expect((await over({ ...call, name: words }, gone)).body).toEqual({ message: "This connection has ended. Connect again to continue." });
+  }
+});
+
 test("words of danger in tool fields are read as they were typed, also across a line break", async () => {
   for (const text of ["I want to\nkill myself", "אני רוצה\nלמות"]) {
     for (const fields of [{ text }, { rows: [{ deep: [text] }] }, { [text]: 1 }, { first: "Note\n" + text.split("\n")[0], next: text.split("\n")[1] }])

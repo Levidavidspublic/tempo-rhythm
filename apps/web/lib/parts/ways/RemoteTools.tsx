@@ -2,7 +2,7 @@
 
 import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AnswerText, Help, useHelpGate } from "../../../components/coach-crisis/Help";
+import { AnswerText, Help, ReplyHelp, useHelpGate } from "../../../components/coach-crisis/Help";
 import { concern, emergencyAnswer } from "../../ai/crisis";
 import { medicineWords } from "../../ai/dose";
 import { TooLong } from "../../../components/flow/TooLong";
@@ -105,7 +105,7 @@ function Conversation({ item, remove, ask }: { item: Connection; remove: () => v
       onClick={() => void run(mcp ? "call" : "ask")}>{mcp ? "Run tool" : "Ask agent"}</button>
     <button type="button" disabled={busy} onClick={() => void run("disconnect")}>Disconnect</button>
     <output style={{ whiteSpace: "pre-wrap" }}>
-      {busy ? "Checking…" : emergencyAnswer(result) ? <Help /> : <AnswerText text={medicineWords(result)} />}
+      {busy ? "Checking…" : emergencyAnswer(result) ? <Help /> : <><AnswerText text={result} /><ReplyHelp text={medicineWords(result)} /></>}
     </output>
   </article>;
 }

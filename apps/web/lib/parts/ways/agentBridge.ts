@@ -6,7 +6,7 @@ import { type FetchLike, readCappedText } from "@/convex/lib/connections/oauth";
 import { checkAddress, checkBaseUrl } from "../../ai/byok";
 import type { Input, Rpc } from "../../server/ops/connect";
 import type { Resolver } from "../../sources/fetch-link";
-import { crisis } from "../../ai/crisis";
+import { concern, crisis } from "../../ai/crisis";
 import { line } from "../../ai/dose";
 import { fieldWords } from "./fields";
 import { localAnswer } from "./permissions";
@@ -120,17 +120,27 @@ function ownAnswer(input: Input) {
   return null;
 }
 
-/** Any other refused command can still hold words of danger, for example in the address. */
+/**
+ * What is not sent can still hold words of danger, for example in the address, the name or a field nobody knows.
+ * A warning that the person closed counts for the words of the question only.
+ */
 function refuse(input: Input, answer: Input) {
-  const text = fieldWords(input).find(words => crisis(words));
+  const closed = input?.op === "ask" && input.acknowledged === true;
+  const text = closed
+    ? fieldWords(input).find(words => concern(words) === "clear") ?? fieldWords({ ...input, words: undefined }).find(words => crisis(words))
+    : fieldWords(input).find(words => crisis(words));
   return text ? { message: line("emergency", text) } : answer;
 }
 
+/** Every answer with a message is Tempo's own and not what was asked for. Help comes before all of them. */
 export async function bridge(u: string, input: Input, db: Rpc, local?: Local): Promise<Input> {
-  const own = ownAnswer(input);
-  if (own) return own;
+  const answer = ownAnswer(input) ?? await carry(u, input, db, local);
+  return answer.message ? refuse(input, answer) : answer;
+}
+
+async function carry(u: string, input: Input, db: Rpc, local?: Local): Promise<Input> {
   const parsed = command.safeParse(input);
-  if (!parsed.success) return input?.op === "ask" ? invalid : refuse(input, invalid);
+  if (!parsed.success) return invalid;
   const a = parsed.data;
   const store = (op: string, args: Input) => db("ways_remote", { u, op, a: args });
   try {
@@ -176,6 +186,6 @@ export async function bridge(u: string, input: Input, db: Rpc, local?: Local): P
       client.close();
     }
   } catch {
-    return a.op === "connect" ? refuse(a, { message: "Use a public HTTPS address and a future end date." }) : failed;
+    return a.op === "connect" ? { message: "Use a public HTTPS address and a future end date." } : failed;
   }
 }

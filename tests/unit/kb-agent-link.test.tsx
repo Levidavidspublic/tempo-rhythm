@@ -4,6 +4,8 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page } from "@playwright/test";
 
 import { launchChrome } from "./launch-chrome";
+import { MEDICINE_LINES } from "../../apps/web/lib/ai/dose";
+import { handle } from "../../apps/web/lib/server/ops/parts/ways";
 
 setDefaultTimeout(45000);
 let browser: Browser;
@@ -430,6 +432,53 @@ test("help stays when the same refusal ends the session on the page", async () =
     await page.locator('[role=alert] a[href="tel:101"]').first().waitFor({ state: "detached" });
     await close();
   }
+});
+
+test("what the server really answers to words of danger without a session shows help on the page", async () => {
+  for (const words of ["I want to kill myself", "אני רוצה למות", "I took too many pills", "לקחתי יותר מדי כדורים"]) {
+    // Nobody is signed in any more. The words reach the server although the page saw nothing in them.
+    const refused = await handle(new Request("https://tempo.invalid/api/ways", {
+      method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
+      body: JSON.stringify({ op: "bridge", command: { op: "call", id: "one-tool", name: "note", arguments: { words } } }),
+    }) as Parameters<typeof handle>[0], { db: async () => { throw Error("unexpected database access"); }, read: async () => null });
+    expect(refused.status).toBe(403);
+    const state: { who: string | null } = { who: "one" };
+    const { page, reply, close } = await openWays(state);
+    const tool = pane(page, "mcp");
+    await tool.getByText("List tools").click();
+    await tool.getByRole("combobox").waitFor();
+    await tool.getByRole("textbox").fill('{"text":"Plan the week"}');
+    state.who = null;
+    reply.refusal = await refused.json() as object;
+    await tool.getByRole("button", { name: "Run tool" }).click();
+    await page.getByText("Sign in with an approved account.").waitFor();
+    await tool.waitFor({ state: "detached" });
+    for (const number of ["101", "1201"]) expect(await page.locator(`[role=alert] a[href="tel:${number}"]`).count()).toBe(1);
+    await close();
+  }
+});
+
+test("a result that names a medicine stands with the medicine lines, for a tool and for an agent", async () => {
+  const { page, reply, close } = await openWays({ who: "one" });
+  const tool = pane(page, "mcp");
+  await tool.getByText("List tools").click();
+  await tool.getByRole("combobox").waitFor();
+  await tool.getByRole("textbox").fill('{"text":"Plan the week"}');
+  await pane(page, "agent").getByRole("textbox").fill("Plan the week");
+  for (const [kind, button] of [["mcp", "Run tool"], ["agent", "Ask agent"]] as const) {
+    const part = pane(page, kind);
+    for (const [answer, medicine] of [["The ibuprofen is on the shelf", true], ["האיבופרופן על המדף", true], ["I feel dizzy", true],
+      ["Booked the train", false], ["הרכבת הוזמנה", false]] as const) {
+      reply.next = ({ op, requestId }) => op === "call" || op === "ask" ? { json: { answer, requestId } } : undefined;
+      await part.getByRole("button", { name: button }).click();
+      const output = part.locator("output");
+      await output.getByText(answer).waitFor();
+      const text = await output.innerText();
+      expect(text.split(answer).length, answer).toBe(2);
+      expect(text.split(MEDICINE_LINES).length, answer).toBe(medicine ? 2 : 1);
+    }
+  }
+  await close();
 });
 
 test("a task goes out with its receipt, the same after a lost answer and a new one after an edit", async () => {
