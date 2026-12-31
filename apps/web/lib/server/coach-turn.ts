@@ -13,7 +13,7 @@ const reasons = ["timeout", "rate_limited", "auth", "bad_request", "bad_response
 
 // Adapt OpenAI-compatible SSE to the existing completion parser so usage, cutoffs,
 // final safety checks and storage still run through the same provider pipeline.
-async function completion(response: Response, asked: string, preview: (text: string) => void) {
+async function completion(response: Response, asked: string, preview?: (text: string) => void) {
   if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("text/event-stream"))
     return response;
   const reader = response.body.getReader();
@@ -61,7 +61,7 @@ async function completion(response: Response, asked: string, preview: (text: str
         content += delta;
         // Only plain, complete sentences. Hold markup, citations, markers,
         // structured output and long answers for the full parser.
-        if (content.length > 2000 || /[\[\]{}<>`~]/.test(content) || !/[.!?…\n]/.test(delta)) continue;
+        if (!preview || content.length > 2000 || /[\[\]{}<>`~]/.test(content) || !/[.!?…\n]/.test(delta)) continue;
         const words = wholeSentences(content);
         if (words && words !== shown && withoutMedicine(content, { asked }) && withoutMedicine(words, { asked })) {
           shown = words;
@@ -89,7 +89,7 @@ function interruptible(provider: ProviderDeps, stop: AbortSignal, asked: string,
       const response = await send(url, { ...init, signal,
         body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } }),
       });
-      return completion(response, asked, preview);
+      return completion(response, asked, process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" ? undefined : preview);
     };
   }
   return {
@@ -141,8 +141,9 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   model = a.model && a.model !== DEFAULT_MODEL_ID && a.model !== deps.env.TEMPO_DEFAULT_MODEL
     ? "personal" : deps.env.TEMPO_DEFAULT_MODEL || "unset";
   const turn = isChatId(a.turn) ? a.turn : crypto.randomUUID();
+  const accounts = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
   const saved = await deps.db("chat_thread", { u, op: "begin", a: {
-    id: a.chatId, user: text, title: chatTitleFrom(text), turn,
+    id: a.chatId, user: text, title: chatTitleFrom(text), turn, ...(accounts && { receipts: true }),
   } }).catch(() => null);
   const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
   if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
@@ -174,11 +175,14 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   async function answer(progress?: (text: string) => void) {
     // Reuse chatOp's context, safety and proposal pipeline. Only the storage boundary changes.
     const db: Rpc = async (name, args) => {
-      if (name === "chat_thread" && args.op === "save") {
+      const extras = accounts && name === "part_answers";
+      if ((name === "chat_thread" || extras) && args.op === "save") {
         const data = args.a as Input;
         stop.throwIfAborted();
-        progress?.(String(data.assistant));
-        return deps.db("chat_thread", { u, op: "finish", a: { ...data, id: chatId, turn } });
+        if (!accounts) progress?.(String(data.assistant));
+        return deps.db("chat_thread", { u, op: "finish", a: {
+          ...data, id: chatId, turn, ...(accounts && { receipts: true }), ...(extras && { extras: true }),
+        } });
       }
       // New chats have no prior history to open, but already have a searchable question.
       if (name === "source_context")

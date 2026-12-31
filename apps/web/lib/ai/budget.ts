@@ -2,7 +2,7 @@
 // Every op calls `chatWithBudget`, never `chat` directly:
 // Without a configured period, TEMPO_AI_DAILY_BUDGET_USD (default 5) still applies.
 // Personal keys have their own estimates and optional day and month ceilings.
-import { answerRequest, KeyFailure, sourceOf } from "./job-provider";
+import { answerRequest, jobAccess, KeyFailure, sourceOf } from "./job-provider";
 import { allowed, NoticeRequired } from "../server/first-words";
 import { agentSession } from "../access/visit";
 import { withoutMedicineIn } from "./dose";
@@ -57,7 +57,7 @@ export type Ledger = {
   readReceipt?: (u: string) => Promise<Record<string, unknown>>;
   spentToday(app: string): Promise<number>;
   /** `estimate` is for the fake model: check the agent account's own limit and record, in one step. */
-  record(row: UsageRow, extra?: { hold?: string | null; estimate?: number }): Promise<{ ok: boolean } | void>;
+  record(row: UsageRow, extra?: { hold?: string | null; estimate?: number; monthly?: true }): Promise<{ ok: boolean } | void>;
   /** Checks the site's limit (`cap`) and an agent account's own, and sets the money aside, in one step for both. */
   reserve?(userId: string, usd: number, site: Site): Promise<Room>;
   reserveOwn?(userId: string, app: string, provider: string, model: string, maximum?: number): Promise<Room>;
@@ -83,6 +83,21 @@ function priced(model: string, input: number, output: number) {
   return (input * Math.round(p.inPer1k * 1e6) + output * Math.round(p.outPer1k * 1e6)) / 1e9;
 }
 
+// The database resolves the current tier while holding the person's lock.
+async function planLimits(userId: string) {
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_PLANS !== "1") return {};
+  const { benefits } = await import("../server/ops/parts/plans");
+  return { plans: {
+    boss: userId === process.env.TEMPO_PLANS_OWNER_ID,
+    paid: process.env.TEMPO_PLANS_CHARGING === "sandbox",
+    essential: benefits("essential", process.env).monthlyAiCents,
+    voice: benefits("voice", process.env).monthlyAiCents,
+  } };
+}
+
+// Chat supplies its own gated ledger. Only direct RPC ledgers need the job checks here.
+const direct = new WeakMap<Ledger, Rpc>();
+
 /** The ledger backed by the `ai_budget` database function (service role only). */
 export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agentSession): Ledger {
   // The visit of an agent account that asks. It pays, also when another device is busy at the same moment.
@@ -90,14 +105,17 @@ export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agent
     const hash = await session();
     return hash ? { session: hash } : {};
   };
-  return {
+  const ledger: Ledger = {
     async spentToday(app) {
       const out = await db("ai_budget", { op: "spent_today", a: { app } });
       const usd = Number(out.usd);
       return Number.isFinite(usd) ? usd : 0;
     },
     async reserve(userId, usd, { app, cap, maximum, feature }) {
-      const out = await budgetRpc(db, "reserve", { user_id: userId, usd, app, cap, maximum, feature, ...(await visit()) });
+      const args = { user_id: userId, usd, app, cap, maximum, feature, ...(await visit()) };
+      const monthly = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" && feature !== "jobs" && feature !== "rooms";
+      const out = await budgetRpc(db, "reserve", monthly ? { ...args, meter: "monthly",
+        ...(await planLimits(userId)) } : args);
       const hold = typeof out.hold === "string" ? out.hold : null;
       return { ok: out.ok === true && hold !== null, hold, period: out.period === true };
     },
@@ -119,6 +137,7 @@ export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agent
         tokens_out: row.tokensOut,
         cost_usd: row.costUsd,
         own_estimate_usd: row.ownEstimateUsd,
+        ...(extra.monthly && { meter: "monthly" }),
         exact_usd: row.tokensIn > 0 ? priced(row.model, row.tokensIn, row.tokensOut) : undefined,
         byok: row.byok,
         price_known: row.priceKnown,
@@ -128,6 +147,9 @@ export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agent
       return { ok: out.ok !== false };
     },
   };
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" || process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS === "1")
+    direct.set(ledger, db);
+  return ledger;
 }
 
 export function dailyCapUsd(env: Record<string, string | undefined>): number {
@@ -177,11 +199,66 @@ function neverSent(error: unknown): boolean {
   return NEVER_SENT.has(String(code)) || NEVER_SENT.has(String(cause?.code));
 }
 
+function jobChecks(input: ChatInput, options: BudgetOptions) {
+  const db = direct.get(options.ledger);
+  const feature = options.feature;
+  if (!db || feature === "jobs" || feature === "rooms") return;
+  return async (own: Endpoint | null, maximum?: number) => {
+    try {
+      if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" &&
+        !await jobAccess(db, input.userId, own, maximum)) throw new BudgetError(true, !!own);
+      if (process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS !== "1") return;
+      const { authorize } = await import("../server/ops/parts/controls");
+      const { callers } = await import("../parts/controls/table");
+      const code = feature === undefined ? (input.once ? "COACH" : "WRITE")
+        : callers[`server/ops/flow/${feature}` as keyof typeof callers];
+      if (!code) throw new BudgetError(true);
+      // authorize checks consent and targets before reserving. Bind its versioned
+      // reservation to this attempt's actual maximum instead of the example cent.
+      const charge: Rpc = async (name, args) => {
+        if (args.op === "reserve") {
+          const cents = Math.max(1, Math.ceil((maximum ?? 0) * 100));
+          return db(name, { ...args, a: { ...(args.a as object), cents } });
+        }
+        const row = await db(name, args);
+        if (maximum === undefined && row.values && ["ALL", code].some(scope =>
+          ["DAY", "MONTH"].some(period => Object.hasOwn(row.values as object, `AI-${scope}-${period}`))))
+          throw new BudgetError(true);
+        return row;
+      };
+      const sources = new Set<string>();
+      if (code === "SCREEN") sources.add("files I add");
+      if (code === "WRITE" && !feature) sources.add("pages");
+      for (const m of input.messages) {
+        if (m.role === "assistant") sources.add("memory");
+        if (m.role !== "system") continue;
+        if (/^(<<<TASKS|Between the DAY|Between the MEMORY)|Projects the person already has/.test(m.content))
+          sources.add("tasks");
+        if (/^(Between the DAY|Checked calendar facts)/.test(m.content)) sources.add("calendar");
+        if (m.content.startsWith("<<<TODAY")) {
+          if (/^(Calendar |All day: |FREE )/m.test(m.content)) sources.add("calendar");
+          if (/^Planned /m.test(m.content)) sources.add("tasks");
+          if (/^Mood: /m.test(m.content)) sources.add("habits and goals");
+        }
+        if (m.content.startsWith("Between the MEMORY") && /^Page: /m.test(m.content)) sources.add("pages");
+        if (/^(<<<MEMORY|<<<SKILLS|Between the WORDS|Between the MEMORY)/.test(m.content)) sources.add("memory");
+      }
+      await authorize(charge, input.userId, code, {
+        input, sources: [...sources], remember: false,
+        action: ["PLAN", "DUMP", "WRITE"].includes(code) ? "propose" : "answer",
+      });
+    } catch {
+      throw new BudgetError(true, !!own);
+    }
+  };
+}
+
 /**
  * One question can be sent more than once: again after a timeout, or to the next provider. So the money is set aside
  * here, for each time, just before it goes out. A refused one is never sent.
  */
-function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: string, usd: number, feature: string, own: Endpoint | null) {
+function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: string, usd: number, feature: string, own: Endpoint | null,
+  check: ReturnType<typeof jobChecks>) {
   const cap = dailyCapUsd(deps.env);
   const state: { refused: unknown; hold: string | null; maximum?: number } = { refused: null, hold: null };
   async function free() {
@@ -206,6 +283,7 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
           Number.isSafeInteger(body.max_tokens) && body.max_tokens > 0
           ? priced(body.model, Buffer.byteLength(wire) + pictures * 3000, body.max_tokens) : undefined;
         state.maximum = maximum;
+        await check?.(own, own ? maximum : maximum ?? usd);
         // Offline ledgers may only collect rows. The RPC ledger always reserves.
         if (!own || ledger.reserveOwn) {
           const room = own
@@ -281,11 +359,14 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   };
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";
+  const check = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" || process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS === "1"
+    ? jobChecks(input, options) : undefined;
   if (isFakeMode(deps.env)) {
     input.signal?.throwIfAborted();
     // Nothing is spent, so the check and the row are one step, before the answer is made. The tokens are the estimate's,
     // and an agent account is charged the price of an unknown model, so its limit can be tried.
     const row = { userId: input.userId || null, app, provider: "fake", model: input.model ?? "fake" };
+    await check?.(null, 0.01);
     const recorded = await options.ledger.record(
       { ...row, tokensIn: promptTokens(input, model), tokensOut: 0, costUsd: 0, byok: false, priceKnown: true },
       { estimate: estimateUsd(input, "practice") }
@@ -296,7 +377,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   const own = pick ? pick.endpoint ?? null : deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
   if ((options.ownOnly && !own) || (own && !own.byok)) throw new ProviderError("no_provider");
   const most = estimateUsd(input, model);
-  const paid = payFirst(deps, options.ledger, input.userId, app, most, options.feature ?? "coach", own);
+  const paid = payFirst(deps, options.ledger, input.userId, app, most, options.feature ?? "coach", own, check);
   let out: ChatOutput;
   try {
     // The own key is resolved once, so the guard and the call agree on it.
@@ -317,6 +398,8 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   const uncounted = out.tokensIn + out.tokensOut === 0;
   const hold = paid.state.hold;
   const personal = uncounted ? paid.state.maximum : priced(out.model, out.tokensIn, out.tokensOut);
+  const monthly = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" && !out.byok &&
+    options.feature !== "jobs" && options.feature !== "rooms";
   const saved = await options.ledger.record(
     {
       userId: input.userId || null,
@@ -330,7 +413,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
       byok: out.byok,
       priceKnown: out.byok ? personal !== undefined : priceFor(out.model).known,
     },
-    hold ? { hold } : undefined
+    hold ? { hold, ...(monthly && { monthly: true as const }) } : undefined
   );
   if (mark) throw mark;
   if (out.byok && saved && !saved.ok) throw new BudgetError(false, true);

@@ -75,3 +75,20 @@ export function jobProvider(db: Rpc, env: ProviderDeps["env"], job: Job, once = 
     },
   };
 }
+
+/** Check the payer actually selected for this attempt. A missing personal choice never buys a site call. */
+export async function jobAccess(db: Rpc, userId: string, own: Endpoint | null, maximum?: number) {
+  const { chatAccess } = await import("../server/ops/parts/accounts");
+  if (own) {
+    const { metered } = await import("../parts/accounts/hosted");
+    if (!own.key || !metered(own.provider, own.apiKey)) return false;
+    if (own.key.version !== undefined) {
+      const { key } = await db("answer_settings", {
+        u: userId, op: "resolve", a: { id: own.key.id, version: own.key.version },
+      });
+      if (!key) return false;
+    }
+  }
+  const access = await chatAccess(db, userId, own?.key);
+  return !!access && (access.monthly === undefined || (maximum ?? 0) * 100 <= access.monthly);
+}

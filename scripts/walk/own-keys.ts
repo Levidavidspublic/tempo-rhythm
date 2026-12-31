@@ -13,7 +13,8 @@ const data = join(socket, "data");
 const fixtures = join(home, "fixtures");
 mkdirSync(socket, { recursive: true });
 mkdirSync(fixtures);
-for (const file of ["site-budget.sql", "keys-wave3.sql", "controls.sql", "20270102122800_accounts.sql"])
+for (const file of ["site-budget.sql", "keys-wave3.sql", "controls.sql", "20270102122800_accounts.sql",
+  "20270103123600_own-keys.sql", "20261231210000_coach-answers.sql", "who-answers.sql", "answers.sql", "plans.sql"])
   copyFileSync("insforge/tests/" + file, join(fixtures, file));
 
 const env = {
@@ -36,7 +37,27 @@ await ctl("-o", `-F -k ${socket} -h '' -p ${env.PGPORT}`, "-l", join(home, "post
 try {
   const result = await run("bash", "scripts/insforge-local/run.sh", "insforge/migrations", fixtures, socket);
   console.log(result.split("\n").at(-1));
+  const person = "00000000-0000-4000-8000-000000000001";
+  await sql(`insert into public.account_preferences(user_id,tier,included20) values('${person}',20,3)`);
+  const monthly = async (amount: number) => JSON.parse(await sql(
+    `select public.ai_budget('reserve',jsonb_build_object('user_id','${person}','meter','monthly',
+      'app','tempo','usd',${amount},'maximum',${amount},'cap',5))`));
+  async function lastCent() {
+    const pair = await Promise.all([monthly(0.01), monthly(0.01)]);
+    assert.equal(pair.filter(row => row.ok).length, 1);
+    const hold = pair.find(row => row.ok).hold;
+    assert.match(hold, /^[0-9a-f-]{36}$/);
+    assert.equal((await monthly(0.01)).ok, false);
+    await sql(`select public.ai_budget('release',jsonb_build_object('hold','${hold}'))`);
+  }
+  const first = await monthly(0.03);
+  assert.match(first.hold, /^[0-9a-f-]{36}$/);
+  await sql(`select public.ai_budget('record',jsonb_build_object('user_id','${person}','hold','${first.hold}',
+    'provider','practice','model','practice','cost_usd',0.02))`);
+  await lastCent();
   await sql("insert into public.ai_period(starts_at,ends_at,total_cents) values(now()-interval '1 hour',now()+interval '1 hour',100)");
+  await lastCent();
+  console.log("One of two concurrent monthly holds admitted under both daily and period site limits.");
   const reserve = async (usd: number) => JSON.parse(await sql(
     `select public.ai_budget('reserve',jsonb_build_object('app','tempo','maximum',${usd}))`));
   async function settle(hold: string, usd: number) {

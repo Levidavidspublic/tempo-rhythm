@@ -3,9 +3,10 @@ import type { NextRequest } from "next/server";
 import { acknowledgedAccounts, current, owner } from "./first-words-fixture";
 import { PRESETS } from "../../apps/web/lib/ai/byok";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
-import type { Ledger } from "../../apps/web/lib/ai/budget";
+import { chatWithBudget, rpcLedger, type Ledger } from "../../apps/web/lib/ai/budget";
 import { aiKeys, aiKeysRoute } from "../../apps/web/lib/server/ops/ai-keys";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
+import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { change } from "../../apps/web/lib/server/ops/parts/ways";
 import { providerRows } from "../../apps/web/lib/server/ops/flow/keys";
@@ -103,7 +104,7 @@ function setup() {
     keys({ op: "add", provider, label: provider + " work", key, models: [model], baseUrl: "https://example.invalid/v1" });
   const ask = (input: Input = {}, u = owner) => chatOp(u, { op: "ask", text: "Plan a picnic", ...input },
     { db, env, ledger, provider: { env, fetch, sleep: async () => {} } });
-  return { events, data, keys, add, rows, ask };
+  return { events, data, keys, add, rows, ask, db, env, ledger, fetch };
 }
 
 test("every preset checks before storing and returns only a short hint", async () => {
@@ -274,4 +275,178 @@ test("a disabled part stays out of the other part's request", async () => {
     expect(events).toContain(i === 0 ? "part_controls_op.reserve" : "part_accounts.read");
     process.env[flags[i]] = "1";
   }
+});
+
+const turn = crypto.randomUUID();
+const coachRequest = () => new Request("https://example.invalid/api/chat", {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-tempo-session": "1", accept: "application/x-ndjson" },
+  body: JSON.stringify({ op: "ask", turn, text: "Plan a picnic" }),
+}) as NextRequest;
+
+test("account progress agrees with the completed turn", async () => {
+  const { db, env, ledger } = setup();
+  let finished = false;
+  const response = await coachRoute(coachRequest(), {
+    env, ledger,
+    db: async (name, args) => {
+      if (name !== "chat_thread") return db(name, args);
+      if (args.op === "finish") finished = true;
+      return { id: other, question: turn };
+    },
+    provider: { env, sleep: async () => {}, fetch: async () => {
+      const chunks = ["Pack fruit. ", "Bring a blanket."].map((content, i) =>
+        "data: " + JSON.stringify({ choices: [{ delta: { content }, finish_reason: i ? "stop" : null }] }) + "\n\n");
+      return new Response(chunks.join("") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+    } },
+  }, async () => owner);
+  const frames = (await response.text()).trim().split("\n").map(line => JSON.parse(line));
+  const result = frames.at(-1).result;
+  expect(finished).toBe(true);
+  expect(result.text).toBe("Pack fruit. Bring a blanket.");
+  expect(frames.every(frame => !frame.preview || frame.preview === result.text)).toBe(true);
+});
+
+test("repeating a completed turn returns the saved receipt without another reservation", async () => {
+  const { db, env, ledger, events, fetch } = setup();
+  let stored: Input | undefined;
+  const deps = { env, ledger, provider: { env, fetch, sleep: async () => {} },
+    db: (async (name, args) => {
+      if (name !== "chat_thread") return db(name, args);
+      const data = args.a as Input;
+      if (args.op === "finish") stored = data;
+      return { id: other, question: turn, answer: stored?.assistant,
+        meta: data.receipts && { receipt: (stored?.answer_source as Input)?.receipt } };
+    }) satisfies Rpc };
+  const first = await coachRoute(coachRequest(), deps, async () => owner);
+  const result = JSON.parse((await first.text()).trim().split("\n").at(-1)!).result;
+  expect(result.saved).toBe(true);
+  expect(result.meta.receipt).toEqual({ account: "Tempo", model: builtin, calls: 1,
+    tokensIn: 10, tokensOut: 3, costUsd: 0.0000038 });
+  events.length = 0;
+  const repeat = await coachRoute(coachRequest(), deps, async () => owner);
+  expect((await repeat.json()).meta.receipt).toEqual(result.meta.receipt);
+  expect(events).toEqual([]);
+});
+
+function job() {
+  const { data, events, db, env, fetch } = setup();
+  const holds: Input[] = [];
+  const controls: Input[] = [];
+  const values: Input = {};
+  const ledger = rpcLedger(async (name, args) => {
+    if (name === "ai_budget") {
+      if (args.op === "reserve" || args.op === "reserve_own") holds.push({ ...args.a as Input, op: args.op });
+      return { ok: data.site || args.op === "reserve_own", hold: "practice" };
+    }
+    if (name === "part_controls_op" && args.op === "reserve") controls.push(args.a as Input);
+    const row = await db(name, args);
+    if (name === "part_controls_op" && args.op === "read") Object.assign(row.values as Input, values);
+    return row;
+  }, async () => null);
+  ledger.readReceipt = async u => current(u);
+  const deps = { env, fetch, sleep: async () => {} };
+  const run = (feature: string, text = "{}", personal = false) =>
+    chatWithBudget({ userId: owner, intensity: "fast", messages: [{ role: "user", content: text }] }, {
+      feature, ledger, deps: personal ? { ...deps, resolveUserEndpoint: async () => ({
+        byok: true, provider: "custom", baseUrl: "https://example.invalid", apiKey: practice(),
+        key: { id: other, label: "Work" },
+      }) } : deps,
+    });
+  return { data, events, holds, controls, run, values, deps };
+}
+
+test("other calls check their own feature and send monthly authority only for built-in holds", async () => {
+  const { holds, controls, run, values } = job();
+  for (const [feature, code] of Object.entries({ today: "PLAN", self: "PLAN", pages: "WRITE", capture: "DUMP", coach: "SMALL" })) {
+    await run(feature);
+    expect(controls.at(-1)).toMatchObject({ version: 1, feature: code, cents: 1 });
+    expect(holds.at(-1)).toMatchObject({ feature, meter: "monthly", user_id: owner });
+    expect(holds.at(-1)).not.toHaveProperty("plans");
+  }
+  values["AI-PLAN-ON"] = "off";
+  await expect(run("today")).rejects.toMatchObject({ code: "budget" });
+  await expect(run("guide")).rejects.toMatchObject({ code: "budget" });
+  expect(holds).toHaveLength(5);
+  await run("capture", "{}", true);
+  expect(holds.at(-1)?.op).toBe("reserve_own");
+  expect(holds.at(-1)).not.toHaveProperty("meter");
+});
+
+test("a refused plan, control or target never reaches the job transport", async () => {
+  const { data, events, holds, run, values } = job();
+  data.plan = 0;
+  await expect(run("today")).rejects.toMatchObject({ code: "budget" });
+  data.plan = 20;
+  data.stop = true;
+  await expect(run("capture")).rejects.toMatchObject({ code: "budget" });
+  data.stop = false;
+  values["AI-ALL-READ"] = "only what I write now";
+  await expect(run("pages", JSON.stringify({ page: "Existing page" }))).rejects.toMatchObject({ code: "budget" });
+  expect(holds).toEqual([]);
+  expect(events).not.toContain("send");
+});
+
+test("a retry rechecks the plan before another send", async () => {
+  const { run, data, deps, holds } = job();
+  let attempts = 0;
+  deps.fetch = async () => {
+    attempts++;
+    data.plan = 0;
+    return new Response("", { status: 429 });
+  };
+  await expect(run("today")).rejects.toMatchObject({ code: "budget" });
+  expect(attempts).toBe(1);
+  expect(holds).toHaveLength(1);
+});
+
+test("job switches are independent, default off and exclude agent work", async () => {
+  for (const [accounts, controls] of [["1", "true"], ["01", "1"], ["0", "0"]]) {
+    process.env[flags[0]] = accounts;
+    process.env[flags[1]] = controls;
+    const { run, holds, events } = job();
+    await run("today");
+    expect(events.includes("part_accounts.read")).toBe(accounts === "1");
+    expect(events.includes("part_controls_op.reserve")).toBe(controls === "1");
+    expect("meter" in holds[0]).toBe(accounts === "1");
+  }
+  for (const key of flags) process.env[key] = "1";
+  const { run, holds, events } = job();
+  for (const feature of ["jobs", "rooms"]) await run(feature);
+  expect(holds.some(row => "meter" in row)).toBe(false);
+  expect(events.some(event => event.startsWith("part_"))).toBe(false);
+});
+
+test("chat reload returns the owner's built-in receipt only with Accounts on", async () => {
+  const { env } = setup();
+  const receipt = { account: "Tempo", model: builtin, costUsd: null, tokensIn: null, tokensOut: null, calls: 1 };
+  const db: Rpc = async (name, args) => {
+    if (args.u !== owner) return {};
+    if (name === "chat_thread") return { chat: { id: other, messages: [
+      { id: turn, role: "assistant", content: "Pack fruit.", byok: false },
+    ] } };
+    if (name === "answer_settings") return { sources: { [turn]: { receipt } } };
+    return {};
+  };
+  const open = (u: string) => chatOp(u, { op: "open", id: other }, { db, env });
+  expect(await open(owner)).toMatchObject({ chat: { turns: [{ receipt }] } });
+  expect(await open(other)).toEqual({ chat: null });
+  process.env[flags[0]] = "0";
+  const closed = await open(owner);
+  expect("chat" in closed && closed.chat?.turns[0]).not.toHaveProperty("receipt");
+});
+
+test("paid tier selection is delegated to the reservation, never taken from the request", async () => {
+  const requests: Input[] = [];
+  const ledger = rpcLedger(async (_name, args) => {
+    requests.push(args.a as Input);
+    return { ok: true, hold: "practice" };
+  }, async () => null);
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = "1";
+  await ledger.reserve!(owner, 0.01, { app: "tempo", cap: 1 });
+  expect(requests[0].meter).toBe("monthly");
+  expect(Object.keys(requests[0].plans as Input).sort()).toEqual(["boss", "essential", "paid", "voice"]);
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = "true";
+  await ledger.reserve!(owner, 0.01, { app: "tempo", cap: 1 });
+  expect(requests[1]).not.toHaveProperty("plans");
 });
