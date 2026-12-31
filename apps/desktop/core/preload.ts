@@ -109,14 +109,43 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
   // The Workspace removes its tab record when its last draft clears.
   // Its unload guard deliberately excludes Coach because it survives a
   // reload in this tab. Quitting the desktop app also closes the tab.
+  // Only current draft text can acknowledge an edit. Ignore base values,
+  // schedules, selections, timer labels and other metadata.
+  type Slot = { id: string; pageBody: boolean; coach: boolean };
   function tabDrafts() {
     try {
       const flow = sessionStorage.getItem("tempo:flow:tab:v1");
       const task = sessionStorage.getItem("tempo:tasks:draft");
       const dump = sessionStorage.getItem("tempo:brain-dump:session");
-      const pages = flow ? JSON.parse(JSON.parse(flow).data).pages : [];
-      const coach = pages.some(([scope]: [string]) => scope.startsWith("tempo:coach:"));
-      return { flow, task, dump, coach, active: !!(flow || task || dump) };
+      const words = new Map<string, Slot | null>();
+      const present = new Set<string>();
+      function add(scope: string, key: string, text: unknown, base?: string) {
+        const id = JSON.stringify([scope, key]);
+        present.add(id);
+        if (typeof text !== "string" || !text || text === base) return;
+        // Identical text in separate records is ambiguous.
+        words.set(text, words.has(text) ? null : {
+          id,
+          pageBody: scope.startsWith("page:") && key === "body",
+          coach: scope.startsWith("tempo:coach:") && key === "body",
+        });
+      }
+      if (flow) {
+        const data = JSON.parse(JSON.parse(flow).data);
+        for (const [scope, page] of data.pages) {
+          add(scope, "title", page.title, page.base?.title);
+          add(scope, "body", page.body, page.base?.body);
+          add(scope, "inline", page.inline);
+        }
+        add("capture", "text", data.capture?.text);
+      }
+      if (task) {
+        const { draft } = JSON.parse(task);
+        add("task", "title", draft.title);
+        add("task", "checklistText", draft.checklistText);
+      }
+      if (dump) add("brain-dump", "draft", JSON.parse(dump).draft);
+      return { words, present, active: !!(flow || task || dump) };
     } catch {
       return undefined;
     }
@@ -124,11 +153,11 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
 
   const editors = 'textarea, input:not([type]), input[type="text"], [contenteditable="true"]';
   let baseline = new WeakMap<HTMLElement, string>();
-  const edits = new Map<HTMLElement, { text: string; guarded?: string }>();
+  type Edit = { text: string; slot?: string; practice?: boolean; sawRecord: boolean };
+  const edits = new Map<HTMLElement, Edit>();
   let dirty = false;
   let previous: ReturnType<typeof tabDrafts>;
   let blocked = false;
-  let changed: HTMLElement | undefined;
   function value(field: HTMLElement) {
     return "value" in field ? String(field.value) : field.textContent ?? "";
   }
@@ -140,54 +169,74 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     dirty = pending;
     void ipcRenderer.invoke("tempo:dirty", dirty);
   }
-  function inspect(field: HTMLElement, sent = false) {
-    // A control edited before its insertion was observed may already
-    // contain new words. Prefer its original DOM value in that case.
+  function inspect(field: HTMLElement) {
     if (!baseline.has(field)) {
       baseline.set(field, "defaultValue" in field ? String(field.defaultValue) : "");
     }
     const text = value(field);
-    if (sent && !text && !edits.has(field)) baseline.set(field, "");
     if (text === baseline.get(field)) {
       edits.delete(field);
-      if (changed === field) changed = undefined;
     } else if (edits.get(field)?.text !== text) {
-      changed = field;
-      edits.set(field, { text, guarded: edits.get(field)?.guarded });
+      // Every change, including dictation, needs fresh evidence.
+      edits.set(field, { text, sawRecord: !!previous?.active });
     }
+  }
+  function mirrors(fields: HTMLElement[]) {
+    const sheet = fields[0]?.closest?.(".page-sheet");
+    return sheet && fields.length === 2 && fields.every(field => field.closest(".page-sheet") === sheet) &&
+      fields.some(field => field.matches(".page-paper [contenteditable=true]")) &&
+      fields.some(field => field.matches(".page-source textarea"));
   }
   function checkEdits() {
     const stored = tabDrafts();
-    const sent = previous?.coach && stored?.coach === false;
-    for (const field of Array.from(document.querySelectorAll<HTMLElement>(editors))) inspect(field, sent);
+    const fields = Array.from(document.querySelectorAll<HTMLElement>(editors));
+    for (const field of fields) inspect(field);
     const veto = !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-    const pending = veto || stored?.active;
-    // An unrelated edit must not be acknowledged just because another
-    // field had an active draft. Follow writes and guard transitions.
-    const written = stored && (
-      (stored.flow && stored.flow !== previous?.flow) ||
-      (stored.task && stored.task !== previous?.task) ||
-      (stored.dump && stored.dump !== previous?.dump)
-    );
-    if (changed?.isConnected) {
-      const edit = edits.get(changed);
-      // In a practice workspace the guard is the only signal. Keep
-      // following the same field while that guard remains active.
-      if (edit && (written || (veto && (!blocked || edit.guarded !== undefined)))) {
-        edit.guarded = edit.text;
-        changed = undefined;
-      }
+    if (!stored) {
+      report(true);
+      return true;
     }
-    if (stored && !pending) {
-      for (const [field, edit] of edits) {
-        if (edit.guarded !== edit.text) continue;
+    const pending = veto || stored.active;
+    for (const [field, edit] of edits) {
+      const original = baseline.get(field);
+      // Sending a restored Coach message clears that exact draft and box.
+      if (edit.text === "" && original && previous?.words.get(original)?.coach &&
+          (location.pathname === "/coach" || location.pathname === "/chat") &&
+          !stored.words.has(original) && field.matches?.("textarea") &&
+          fields.filter(other => baseline.get(other) === original).length === 1) {
+        baseline.set(field, "");
+        edits.delete(field);
+        continue;
+      }
+      const slot = stored.words.get(edit.text);
+      const localStep = field.closest?.('[data-component="StepsCard"]');
+      if (stored.active) {
+        edit.sawRecord = true;
+        edit.practice = false;
+        // A replacement in the same slot revokes the old match.
+        if (edit.slot && stored.present.has(edit.slot) && slot?.id !== edit.slot) edit.slot = undefined;
+        if (field.isConnected && !localStep && slot && !previous?.words.has(edit.text)) {
+          const same = fields.filter(other => value(other) === edit.text);
+          if ((same.length === 1 && same[0] === field) || (slot.pageBody && mirrors(same))) {
+            edit.slot = slot.id;
+          }
+        }
+      }
+      // Practice Journal has no tab record. Keep its single-editor
+      // guard separate from any transition involving a stored draft.
+      if (veto && !edit.sawRecord && edits.size === 1 && field.isConnected && !localStep &&
+          (location.pathname === "/journal" || (location.pathname === "/tasks" && !edit.text))) {
+        edit.practice = true;
+      }
+      if (pending) continue;
+      if (edit.slot || (edit.practice && blocked)) {
         baseline.set(field, edit.text);
         edits.delete(field);
       }
     }
     blocked = veto;
-    if (stored) previous = stored;
-    report(!stored || !!pending || edits.size > 0);
+    previous = stored;
+    report(pending || edits.size > 0);
     return dirty;
   }
 
@@ -204,8 +253,9 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
         if (!(node instanceof HTMLElement)) continue;
         visit(node, field => {
           // A programmatic write can be followed immediately by unmount.
-          if (baseline.has(field) && !edits.has(field)) inspect(field);
-          if (field === changed) changed = undefined;
+          if (baseline.has(field) && (!edits.has(field) || value(field) !== baseline.get(field))) {
+            inspect(field);
+          }
         });
       }
     }
@@ -236,7 +286,6 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     edits.clear();
     baseline = new WeakMap();
     previous = undefined;
-    changed = undefined;
     blocked = false;
     report(false);
   });
