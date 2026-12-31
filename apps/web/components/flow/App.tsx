@@ -1,3 +1,5 @@
+import type { Looks } from "@/lib/parts/looks/model";
+import type { attributes } from "../parts/looks/Provider";
 import { displayChoices } from "./settingChoices";
 import { type Failure, reconciliationIds } from "@tempo/utils/src/tempo-backend";
 import { createPortal } from "react-dom";
@@ -48,7 +50,12 @@ const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project",
 const Find = lazy(() => import("./shell/Find"));
 const Feedback = process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1" ? lazy(() => import("../parts/feedback/Launcher")) : null;
 
+const Style = process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1" ? lazy(() => import("../parts/style/Style")) : null;
+const Modes = process.env.NEXT_PUBLIC_TEMPO_PART_MODES === "1" ? lazy(() => import("../parts/modes/Modes")) : null;
+const Appearance = process.env.NEXT_PUBLIC_TEMPO_PART_LOOKS === "1" ? lazy(() => import("../parts/looks/Provider")) : null;
+
 type Props = {
+  appearance?: { value: Looks; attrs: ReturnType<typeof attributes> };
   session: Extract<Session, { status: "approved" }>;
   mock: boolean;
   exit: () => void;
@@ -86,13 +93,28 @@ function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
 }
 
 export function Workspace(props: Props) {
+  const { account } = props.session;
+  if (!Appearance || account.access?.isAgent) return workspace(props);
+  // A new identity gets a fresh boundary, including while the account read is pending.
+  // Override the shared opening hint before the browser can paint it.
+  return (
+    <Suspense key={account.user.id} fallback={<output>Opening Tempo…</output>}>
+      <style>{`output[data-entry-frame] { color-scheme: light dark !important; }`}</style>
+      <Appearance uid={account.user.id} mock={props.mock}>
+        {(value, attrs) => workspace({ ...props, appearance: { value, attrs } })}
+      </Appearance>
+    </Suspense>
+  );
+}
+
+function workspace(props: Props) {
   if (process.env.NEXT_PUBLIC_DOMAINS === "on") {
     return <GraphWorkspace key={props.session.account.user.id} {...props} />;
   }
   return <AccountWorkspace key={props.session.account.user.id} {...props} />;
 }
 
-function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, domains, brief }: Props & {
+function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, Knowledge, domains, brief }: Props & {
   Knowledge?: GraphModule["Knowledge"];
   domains?: ReturnType<GraphModule["useDomains"]>;
   brief?: string;
@@ -123,7 +145,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
       !window.confirm("Leave and discard your unsaved changes?")) return;
     stopRef.current?.();
     // Keep the first account’s theme for the next sign-in if this device had no choice.
-    if (!mock && !readDisplay().theme) saveDisplay({ theme: display.theme });
+    if (!Appearance && !mock && !readDisplay().theme) saveDisplay({ theme: display.theme });
     clearPrivateDraft(drafts);
     drafts.clear();
     letGo();
@@ -159,7 +181,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
   };
   const [memoryReview, setMemoryReview] = useState<View["memoryReview"]>([]);
   const [draft, setDraft] = useState("");
-  const [choices, setChoices] = useState(() => mock ? {} : readDisplay());
+  const [choices, setChoices] = useState(() => mock || Appearance ? {} : readDisplay());
   const [plainMode, setPlainMode] = useState(false);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [now, setNow] = useState(Date.now);
@@ -395,7 +417,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
   }, [focusDraft, full, data, busy]);
   const pref = snapshot.rows.user_preferences?.[0];
   const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const display = displayChoices(pref ?? {}, displayPreferences(choices, pref));
+  const display = displayChoices(appearance?.value ?? pref ?? {}, displayPreferences(choices, pref));
   const theme = useZenTheme(display.theme);
   const { largeText, readingMode, reducedMotion } = display;
   const device: Device = { largeText, readingMode, reducedMotion, plainMode };
@@ -470,7 +492,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
     void load();
   };
   function syncDisplay(change: ReturnType<typeof readDisplay>) {
-    if (mock) return;
+    if (mock || Appearance) return;
     saveDisplay(change);
     const root = document.documentElement;
     if (change.largeText != null) applyTextSize(root, change.largeText ? "l" : "m");
@@ -532,7 +554,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
       }
       if (patch.theme) {
         setChoices((prev) => ({ ...prev, theme: patch.theme }));
-        if (!mock) saveDisplay({ theme: patch.theme });
+        if (!mock && !Appearance) saveDisplay({ theme: patch.theme });
       }
     },
     refreshAccount: async () => {
@@ -620,6 +642,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
           event.stopPropagation();
         }
       }}
+      {...appearance?.attrs}
       data-tempo-flow=""
       data-screen={screen}
       data-panel={panel}
@@ -654,6 +677,12 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
               go={go}
               exit={leave}
             />
+            {Modes && data && valid && !needsIntro && (
+              <Suspense fallback={null}>
+                <Modes view={view} coach={coach} more={more} find={() => open("find")}
+                  narrow={narrow} locked={busy || !!reloadNeeded} />
+              </Suspense>
+            )}
             <div
               key={path}
               className="content"
@@ -689,10 +718,10 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
                         <Directory choose={choose} />
                       ) : Knowledge && domains ? (
                         <Knowledge store={domains}>
-                          <Content screen={screen} />
+                          <Content screen={screen} {...(Style && { writingTools: <Style /> })} />
                         </Knowledge>
                       ) : (
-                        <Content screen={screen} />
+                        <Content screen={screen} {...(Style && { writingTools: <Style /> })} />
                       )}
                     </fieldset>
                   </Drafts.Provider>
