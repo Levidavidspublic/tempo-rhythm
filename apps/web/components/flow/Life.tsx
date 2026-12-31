@@ -11,7 +11,7 @@ import { shift } from "@/lib/insforge/flow/dates";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, elapsed, useFlow, value } from "./ui";
 
-import { Drafts, hasPageDraft, RemovedDrafts, usePlannerText } from "./Pages";
+import { DeviceWords, Drafts, hasPageDraft, pageDrafts, RemovedDrafts, usePlannerText } from "./Pages";
 import { Item, ItemGroup } from "@/components/ui/item";
 import { Card } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -584,12 +584,15 @@ export function hasPrivateDraft(scope: object) {
   return pending.has(scope);
 }
 
+type Recovery = ReturnType<typeof pageDrafts>[number] & { moved: string | null };
+
 function PrivatePlace() {
   const { day, uid, client, mock } = useFlow();
   const drafts = useContext(Drafts);
   const scope = drafts ?? client;
   const [open, show] = useState(false);
   const [entries, list] = useState<PrivateEntry[]>([]);
+  const [recoveries, offerDrafts] = useState<Recovery[]>([]);
   const [edit, set] = useState(() => pending.get(scope));
   const [dirty, mark] = useState(!!edit);
   const [busy, wait] = useState(false);
@@ -660,7 +663,27 @@ function PrivatePlace() {
     void task.finally(() => saving.delete(scope));
   }
 
+  function finishDraft(draft: Recovery, choice: "append" | "separate" | "discard") {
+    void work(async () => {
+      if (choice !== "discard") {
+        const current = entries.find(e => e.id === draft.moved);
+        if (choice === "append" && !current) throw Error("conflict");
+        const next = choice === "append" && current
+          ? { ...current, body: [current.body, draft.words].filter(Boolean).join("\n\n") }
+          : { id: uuid(), rev: 0, kind: "page", day, title: "Words from this device",
+              body: draft.words, tags: "", score: null };
+        const { entry } = await request("save", next);
+        if (entry.id !== next.id || entry.body !== next.body) throw Error("conflict");
+        list(old => [entry, ...old.filter(e => e.id !== entry.id)]);
+      }
+      draft.forget();
+      offerDrafts(old => old.filter(item => item !== draft));
+      say(choice === "discard" ? "Draft discarded." : "Saved.");
+    });
+  }
+
   function cover() {
+    offerDrafts([]);
     session.current++;
     show(false);
     ask(undefined);
@@ -749,7 +772,8 @@ function PrivatePlace() {
     .filter((e) => e.kind === "page" || e.day.startsWith(month))
     .sort((a, b) => b.day.localeCompare(a.day));
   const words = (e: PrivateEntry) => [e.title, e.body, e.tags].join("\n");
-  const text = open && (edit ? words(edit) : visible.map(words).find((value) => crisis(value)));
+  const text = open && (edit ? words(edit) :
+    recoveries.find(copy => crisis(copy.words))?.words ?? visible.map(words).find(value => crisis(value)));
   return (
     <>
       <div className="line">
@@ -768,8 +792,16 @@ function PrivatePlace() {
                 if (draft && (!draft.day || draft.day > day)) say("Choose today or an earlier date.");
                 else if (draft) say("Something is not saved yet.");
                 list([]);
+                const token = session.current;
                 const data = await request("open");
+                if (token !== session.current) return;
                 list(data.entries);
+                const copies = await Promise.all(pageDrafts(drafts, uid).map(async copy => {
+                  const status = await copy.check();
+                  return status.ordinary === false || status.removed === true ? [{ ...copy, moved: status.moved }] : [];
+                }));
+                if (token !== session.current) return;
+                offerDrafts(copies.flat());
                 // The write may have committed just before reload took its reply away.
                 const saved = draft && data.entries.find((e) => e.id === draft.id);
                 if (
@@ -934,6 +966,11 @@ function PrivatePlace() {
                   </>
                 ) : (
                   <>
+                    {recoveries.map(draft => (
+                      <DeviceWords inPrivate key={draft.key} draft={draft}
+                        entry={entries.find(e => e.id === draft.moved)}
+                        finish={choice => finishDraft(draft, choice)} />
+                    ))}
                     <Button className="primary" onClick={() => start("log")}>
                       New private log entry
                     </Button>

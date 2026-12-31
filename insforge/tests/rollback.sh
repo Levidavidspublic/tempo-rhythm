@@ -51,6 +51,7 @@ undo() {
     self-chain.sql) slug=self_2-chain.sql ;;
     self-check.sql) slug=self_3-check.sql ;;
     today-by-day.sql|coach-answers.sql|task-reminders.sql) slug=$name ;;
+    finished-time.sql|calendar-pairs.sql|work-hours.sql|repeat-events.sql|calendar-restore-agent.sql|reminder-move.sql) slug=$name ;;
     agent-links.sql|connected-accounts.sql|account-reconnect.sql|connect-retry.sql|account-retry.sql|personal-display.sql) slug=${name//-/_} ;;
     access-remove-address.sql) slug=access_remove_address.sql ;;
     dashboards.sql|two-edits.sql) ;;
@@ -80,12 +81,15 @@ sql -c "insert into auth.users(id,email) values ('$owner','tempo-owner@example.i
 fixtures
 sql -f insforge/tests/rollback/seed.sql
 sql -f insforge/tests/rollback/plan.sql
+# Both compatibility rehearsals undo tasks_due-day, which needs the pre-review validator.
+apply insforge/undo/task_review.sql
 sql -f insforge/tests/rollback/compat.sql
 # Roll back this partial rehearsal so the full cycle still has a pending approval.
 sql -c 'begin; set local role project_admin' -f insforge/undo/tasks_due-day.sql \
   -f insforge/tests/rollback/accept.sql -f insforge/migrations/*_tasks-due-day.sql \
   -f insforge/migrations/*_restore-days.sql \
   -c "do \$\$ begin assert exists(select from public.tasks where title='Return' and due_on='2027-01-04'); end \$\$;" -c rollback
+apply insforge/migrations/*_task-review.sql
 for ((i=${#part[@]}-1;i>=0;i--)); do undo "${part[i]}"; done
 echo "Undid ${#part[@]} migrations newest first"
 for f in "${part[@]}"; do apply "$f"; done

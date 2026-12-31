@@ -114,13 +114,9 @@ export function LiveFlow({ path }: { path: string }) {
   const [ended, setEnded] = useState(false);
   // Measure from the last successful verification. Neither focus nor a
   // manual retry can keep private work visible by restarting the timer.
-  const [verification, setVerification] = useState(0);
+  const shieldTimer = useRef<number | undefined>(undefined);
   const [shielded, setShielded] = useState(false);
-  useEffect(() => {
-    if (!verification) return;
-    const timer = window.setTimeout(() => setShielded(true), 55_000);
-    return () => window.clearTimeout(timer);
-  }, [verification]);
+  useEffect(() => () => window.clearTimeout(shieldTimer.current), []);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
@@ -220,7 +216,9 @@ export function LiveFlow({ path }: { path: string }) {
           setSession(next);
           void keepTicket(next.account.user.id);
         }
-        setVerification((n) => n + 1);
+        // Replace the deadline before the next render, even when both timers are due.
+        window.clearTimeout(shieldTimer.current);
+        shieldTimer.current = window.setTimeout(() => setShielded(true), 55_000);
         setShielded(false);
         setConnecting(false);
         pause = 500;

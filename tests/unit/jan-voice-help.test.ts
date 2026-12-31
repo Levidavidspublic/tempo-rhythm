@@ -1,10 +1,13 @@
 import { expect, spyOn, test } from "bun:test";
-import { playAnswer, stopSpeaking } from "../../apps/web/components/chat/ReadAloudButton";
+import { playAnswer, ReadAloudButton, stopSpeaking } from "../../apps/web/components/chat/ReadAloudButton";
+import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
 import { available } from "../../apps/web/lib/ai/answers";
 import { doseReply, MEDICINE_LINES } from "../../apps/web/lib/ai/dose";
 import { DOSE_EN, DOSE_HE, LINES, MORE } from "../../apps/web/lib/ai/dose-lines";
 import { aiKeys } from "../../apps/web/lib/server/ops/ai-keys";
 import type { Rpc } from "../../apps/web/lib/server/ops/connect";
+import { createElement } from "../../apps/web/node_modules/react";
+import { createRoot } from "../../apps/web/node_modules/react-dom/client";
 import { acknowledgedAccounts, owner } from "./first-words-fixture";
 
 acknowledgedAccounts();
@@ -84,4 +87,259 @@ test("fixed lines inside answers bypass even a saved Google voice on the server"
   // A missing saved voice still reaches resolution for an ordinary answer.
   expect(await read(ordinary)).toMatchObject({ code: "missing" });
   expect(calls).toEqual(["list", "resolve"]);
+});
+
+test("local reading is synchronous, language-specific and independent of consent", async () => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const flag = process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE;
+  const said: SpeechSynthesisUtterance[] = [];
+  let checks = 0;
+  const deny = async () => { checks++; return false; };
+  const english = { lang: "en-GB", localService: true };
+  const hebrew = { lang: "iw-IL", localService: true };
+  const voices = [
+    { lang: "he-IL", default: true, localService: false },
+    { lang: "en-US", default: true },
+    { lang: "fr-FR", localService: true }, english, hebrew,
+  ];
+  const synth = Object.assign(new EventTarget(), {
+    cancel() {},
+    getVoices: () => voices,
+    speak: (u: SpeechSynthesisUtterance) => said.push(u),
+  });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    SpeechSynthesisUtterance: class { constructor(public text: string) {} },
+    speechSynthesis: synth,
+  } });
+  try {
+    process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE = "1";
+    const fixedLines = [
+      ...Object.values(LINES).flat(), ...MEDICINE_LINES.split("\n"), ...MORE, DOSE_EN, DOSE_HE,
+      LINES.dose[0].slice(DOSE_EN.length).trim(), LINES.dose[1].slice(DOSE_HE.length).trim(),
+    ];
+    for (const line of fixedLines) for (const text of [line, `Before. ${line} After.`]) {
+      said.length = 0;
+      const pending = playAnswer("a", text, /[א-ת]/.test(line) ? "en" : "he", deny);
+      expect(said).toHaveLength(1);
+      expect(said[0].voice).toBe(/[א-ת]/.test(line) ? hebrew : english);
+      expect(said[0].text).toBe(text);
+      await pending;
+      expect(said).toHaveLength(1);
+      expect(checks).toBe(0);
+    }
+    said.length = 0;
+    await playAnswer("a", "The bus number is 101.", "en", deny);
+    expect(checks).toBe(1);
+    expect(said).toHaveLength(0);
+    const local = voices.pop();
+    if (!local) throw Error("Expected Hebrew voice");
+    const waiting = playAnswer("a", LINES.emergency[1], "en", deny);
+    voices.push(local);
+    synth.dispatchEvent(new Event("voiceschanged"));
+    synth.dispatchEvent(new Event("voiceschanged"));
+    await waiting;
+    expect(checks).toBe(1);
+    expect(said).toHaveLength(1);
+    expect(said[0].voice).toBe(hebrew);
+    said.length = 0;
+    voices.pop();
+    const delayed = playAnswer("a", LINES.emergency[1], "en", deny);
+    stopSpeaking();
+    voices.push(local);
+    synth.dispatchEvent(new Event("voiceschanged"));
+    await delayed;
+    expect(checks).toBe(1);
+    expect(said).toHaveLength(0);
+    voices.pop();
+    await playAnswer("a", LINES.emergency[1], "en", deny);
+    expect(checks).toBe(2);
+    expect(said).toHaveLength(0);
+    voices.push(local);
+    synth.dispatchEvent(new Event("voiceschanged"));
+    expect(said).toHaveLength(0);
+    for (const value of ["0", "true", ""]) {
+      process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE = value;
+      await playAnswer("a", LINES.emergency[0], "en", deny);
+    }
+    expect(checks).toBe(5);
+    expect(said).toHaveLength(0);
+  } finally {
+    stopSpeaking();
+    if (flag === undefined) Reflect.deleteProperty(process.env, "NEXT_PUBLIC_TEMPO_PART_HELP_VOICE");
+    else process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE = flag;
+    if (prior) Object.defineProperty(globalThis, "window", prior);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+type MiniNode = MiniEl | MiniText;
+class MiniEl {
+  nodeType = 1;
+  nodeName: string;
+  tagName: string;
+  childNodes: MiniNode[] = [];
+  parentNode: MiniEl | null = null;
+  attributes: Record<string, string> = {};
+  style: Record<string, string> = {};
+  ownerDocument: MiniDoc;
+  namespaceURI = "http://www.w3.org/1999/xhtml";
+  constructor(doc: MiniDoc, tag: string) {
+    this.ownerDocument = doc;
+    this.tagName = tag.toUpperCase();
+    this.nodeName = this.tagName;
+  }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get lastChild() { return this.childNodes.at(-1) ?? null; }
+  get nextSibling() {
+    const i = this.parentNode?.childNodes.indexOf(this) ?? -1;
+    return i >= 0 ? this.parentNode!.childNodes[i + 1] ?? null : null;
+  }
+  get textContent(): string { return this.childNodes.map(n => n.textContent).join(""); }
+  set textContent(value: string) {
+    this.childNodes = [];
+    if (value) this.appendChild(this.ownerDocument.createTextNode(value));
+  }
+  appendChild(child: MiniNode) { child.parentNode = this; this.childNodes.push(child); return child; }
+  removeChild(child: MiniNode) {
+    this.childNodes = this.childNodes.filter(n => n !== child);
+    child.parentNode = null;
+    return child;
+  }
+  insertBefore(child: MiniNode, before: MiniNode | null) {
+    child.parentNode = this;
+    const i = before ? this.childNodes.indexOf(before) : -1;
+    if (i < 0) this.childNodes.push(child);
+    else this.childNodes.splice(i, 0, child);
+    return child;
+  }
+  setAttribute(name: string, value: string) { this.attributes[name] = String(value); }
+  getAttribute(name: string) { return this.attributes[name] ?? null; }
+  removeAttribute(name: string) { delete this.attributes[name]; }
+  addEventListener() {}
+  removeEventListener() {}
+  contains(node: MiniNode | null) {
+    if (!node) return false;
+    if (node === this) return true;
+    return this.childNodes.some(n => n === node || (n instanceof MiniEl && n.contains(node)));
+  }
+  closest() { return null; }
+  matches() { return false; }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+}
+class MiniText {
+  nodeType = 3;
+  nodeName = "#text";
+  parentNode: MiniEl | null = null;
+  childNodes: never[] = [];
+  constructor(public textContent: string) {}
+}
+class MiniDoc {
+  nodeType = 9;
+  body: MiniEl;
+  documentElement: MiniEl;
+  head: MiniEl;
+  defaultView: unknown;
+  activeElement: MiniEl | null = null;
+  constructor() {
+    this.documentElement = new MiniEl(this, "html");
+    this.head = new MiniEl(this, "head");
+    this.body = new MiniEl(this, "body");
+    this.documentElement.appendChild(this.head);
+    this.documentElement.appendChild(this.body);
+  }
+  createElement(tag: string) { return new MiniEl(this, tag); }
+  createElementNS(_ns: string, tag: string) { return new MiniEl(this, tag); }
+  createTextNode(text: string) { return new MiniText(text); }
+  createComment(text: string) { return new MiniText(text); }
+  addEventListener() {}
+  removeEventListener() {}
+  getElementById() { return null; }
+}
+
+async function shownLine(id: string, text: string) {
+  const doc = new MiniDoc();
+  const view = {
+    document: doc,
+    navigator: { userAgent: "test" },
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    HTMLIFrameElement: class {},
+    HTMLElement: MiniEl,
+    Node: MiniEl,
+  };
+  doc.defaultView = view;
+  const prior = {
+    window: Object.getOwnPropertyDescriptor(globalThis, "window"),
+    document: Object.getOwnPropertyDescriptor(globalThis, "document"),
+    navigator: Object.getOwnPropertyDescriptor(globalThis, "navigator"),
+    HTMLElement: Object.getOwnPropertyDescriptor(globalThis, "HTMLElement"),
+    Node: Object.getOwnPropertyDescriptor(globalThis, "Node"),
+    getComputedStyle: Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle"),
+  };
+  const speech = globalThis.window as { SpeechSynthesisUtterance?: unknown; speechSynthesis?: unknown };
+  for (const [key, value] of Object.entries({
+    window: Object.assign(globalThis.window ?? {}, view, {
+      SpeechSynthesisUtterance: speech?.SpeechSynthesisUtterance,
+      speechSynthesis: speech?.speechSynthesis,
+    }),
+    document: doc,
+    navigator: view.navigator,
+    HTMLElement: MiniEl,
+    Node: MiniEl,
+    getComputedStyle: view.getComputedStyle,
+  })) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  const host = doc.createElement("div");
+  doc.body.appendChild(host);
+  const root = createRoot(host as unknown as HTMLElement);
+  root.render(createElement(LocaleProvider, null, createElement(ReadAloudButton, { id, text })));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const visible = host.textContent;
+  root.unmount();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  for (const [key, desc] of Object.entries(prior)) {
+    if (desc) Object.defineProperty(globalThis, key, desc);
+    else Reflect.deleteProperty(globalThis, key);
+  }
+  return visible;
+}
+
+async function silentFixed(text: string, voices: { lang: string; localService: boolean; default?: boolean }[], lang: "en" | "he") {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const flag = process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE;
+  const said: SpeechSynthesisUtterance[] = [];
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    SpeechSynthesisUtterance: class { constructor(public text: string) {} },
+    speechSynthesis: {
+      cancel() {},
+      getVoices: () => voices,
+      speak: (u: SpeechSynthesisUtterance) => said.push(u),
+    },
+  } });
+  try {
+    process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE = "1";
+    await playAnswer("a", text, lang, async () => true);
+    expect(said).toHaveLength(0);
+    expect(await shownLine("a", text)).toContain("This browser can't read aloud.");
+  } finally {
+    stopSpeaking();
+    if (flag === undefined) Reflect.deleteProperty(process.env, "NEXT_PUBLIC_TEMPO_PART_HELP_VOICE");
+    else process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE = flag;
+    if (prior) Object.defineProperty(globalThis, "window", prior);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+}
+
+test("yes, but only remote voices", async () => {
+  await silentFixed(LINES.emergency[0], [
+    { lang: "en-US", localService: false, default: true },
+    { lang: "he-IL", localService: false },
+  ], "en");
+});
+
+test("a Hebrew line, only an English local voice", async () => {
+  await silentFixed(LINES.emergency[1], [
+    { lang: "en-GB", localService: true, default: true },
+  ], "he");
 });

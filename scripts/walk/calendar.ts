@@ -403,6 +403,19 @@ export const steps: AreaStep[] = [
 	},
 ];
 
+// A deliberately crowded fixture goes through the same review as a person.
+async function crowdedId(w: CalendarWalk, kind: string, start: number, end: number) {
+	const id = crypto.randomUUID();
+	const key = kind + ":" + id;
+	const checked = await w.api("today", "check_time", { key, start, end });
+	assert.equal(checked.status, 200);
+	if (checked.data.overlap) {
+		const kept = await w.api("today", "check_time", { key, start, end, keep: checked.data.overlap.hits });
+		assert.deepEqual(kept, { status: 200, data: {} });
+	}
+	return id;
+}
+
 const openDay = async (w: import("../tempo-walk").AreaWalk, offset: number) => {
 	const { page, rows, user, flow } = w;
 	const [pref] =
@@ -422,8 +435,9 @@ const openDay = async (w: import("../tempo-walk").AreaWalk, offset: number) => {
 	};
 	const seed = async (title: string, time = "10:00", length = 60) => {
 		const at = cal.at(day, time);
-		await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
-  values(${user.id},${title},${day},${Number(time.slice(0, 2)) * 60},${length},${at},${at + length * 60000},'focus','planned','user',1,1)`;
+		const id = await crowdedId(w, "block", at, at + length * 60000);
+		await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+  values(${id},${user.id},${title},${day},${Number(time.slice(0, 2)) * 60},${length},${at},${at + length * 60000},'focus','planned','user',1,1)`;
 		return at;
 	};
 	const saved = async (title: string) =>
@@ -892,7 +906,8 @@ steps.push({
 		const { open, seed, cal, day } = await openDay(w, 81);
 		for (let i = 0; i < 3; i++) await seed("Nearby " + i, "15:00");
 		const at = cal.at(day, "15:05");
-		await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},'Five after',${at},${at + 900000},1,1)`;
+		const id = await crowdedId(w, "event", at, at + 900000);
+		await rows`insert into calendar_events(id,user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${id},${user.id},'Five after',${at},${at + 900000},1,1)`;
 		await open();
 		const marks = page.locator(".cal-more");
 		await seen(marks).toHaveCount(2);
@@ -1322,8 +1337,7 @@ steps.push({
 		// person's unsent title. Recover it before expecting a clean sign-out.
 		assert.deepEqual(await pageDrafts(page), ["removed:event:" + event.id]);
 		await pickDay(page, day);
-		await button(page, "New").click();
-		await button(page, "Add event").click();
+		await startDraft(page, false);
 		await seen(input(page, "title")).toHaveValue("Words left behind");
 		await seen(input(page, "startTime")).toHaveValue("10:00");
 		await button(page, "Save").click();
@@ -1846,6 +1860,7 @@ steps.push({
 				const before = await read();
 				assert.equal(before.length, 1);
 				await button(second, "Save as a new one").click();
+				await button(second, "Keep both").click();
 				await editor(second).waitFor({ state: "hidden" });
 				const after = await read();
 				assert.equal(after.length, 2);
@@ -1863,13 +1878,13 @@ steps.push({
 for (const block of [false, true]) {
 	const kind = block ? "block" : "event";
 	const path = block ? "**/rpc/flow_write_time_block*" : "**/calendar_events*";
-	for (const mode of ["slow", "lost", "copied"]) {
+	for (const [i, mode] of ["slow", "lost", "copied"].entries()) {
 		const title = "C1 " + mode + " " + kind;
 		steps.push({
 			name: title,
 			async run(w) {
 				const { rows, user } = w;
-				await withDraft(w, 71, async (first, day, cal) => {
+				await withDraft(w, 84 + Number(block)*3 + i, async (first, day, cal) => {
 					const newer = title + " newer";
 					const read = async () =>
 						block
@@ -1970,7 +1985,7 @@ for (const block of [false, true]) {
 			name: title,
 			async run(w) {
 				const { rows, user } = w;
-				await withDraft(w, 72, async (page, day) => {
+				await withDraft(w, 90 + Number(block), async (page, day) => {
 					if (existing) await leaveNewer(page, block, title);
 					else {
 						await startDraft(page, block);
@@ -2054,6 +2069,7 @@ steps.push({
 					"Save again to apply your changes to that block",
 				);
 				await button(page, "Save as a new one").click();
+				await button(page, "Keep both").click();
 				await editor(page).waitFor({ state: "hidden" });
 				const after = await read();
 				assert.equal(after.length, 2);
@@ -2105,7 +2121,7 @@ for (const block of [false, true]) {
 			name,
 			async run(w) {
 				const { rows, user } = w;
-				await withDraft(w, 42, async (first, day) => {
+				await withDraft(w, 92 + Number(block)*2 + Number(reopen), async (first, day) => {
 					const original = name + " Dentist",
 						copy = name + " Groceries";
 					const read = async () =>
@@ -2149,6 +2165,7 @@ for (const block of [false, true]) {
 						}
 						await field.fill(block ? "45" : "10:00");
 						await button(page, "Save").click();
+						await button(page, "Keep both").click();
 						await editor(page).waitFor({ state: "hidden" });
 						const after = await read();
 						assert.equal(after.length, 2);
@@ -2213,12 +2230,12 @@ steps.push({
 	},
 });
 
-for (const order of ["end first", "correct start", "all day", "reload"]) {
+for (const [i, order] of ["end first", "correct start", "all day", "reload"].entries()) {
 	steps.push({
 		name: "L1 keep end day " + order,
 		async run(w) {
 			const { rows, user } = w;
-			await withDraft(w, 50, async (page, day, cal) => {
+			await withDraft(w, 100 + 3*i, async (page, day, cal) => {
 				const title = "End day " + order;
 				await startDraft(page, false);
 				await input(page, "title").fill(title);
@@ -2242,6 +2259,7 @@ for (const order of ["end first", "correct start", "all day", "reload"]) {
 				const shown = await input(page, "end").inputValue();
 				await input(page, "endTime").fill("18:00");
 				await button(page, "Save").click();
+				await button(page, "Keep both").click();
 				await editor(page).waitFor({ state: "hidden" });
 				const saved =
 					await rows`select starts_at_ms,ends_at_ms from calendar_events where user_id=${user.id} and title=${title}`;
@@ -2255,20 +2273,20 @@ for (const order of ["end first", "correct start", "all day", "reload"]) {
 }
 
 for (const block of [false, true]) {
-	for (const mode of [
+	for (const [i, mode] of [
 		"reload offer",
 		"close offer",
 		"storage full",
 		"evicted",
 		"reload sending",
-	]) {
+	].entries()) {
 		const offer = mode.endsWith("offer");
 		const name = (offer ? "L2 " : "L3 ") + (block ? "block " : "event ") + mode;
 		steps.push({
 			name,
 			async run(w) {
 				const { rows, user } = w;
-				await withDraft(w, 53, async (first, day) => {
+				await withDraft(w, 114 + Number(block)*5 + i, async (first, day) => {
 					const original = name + " Dentist",
 						copy = name + " Groceries";
 					const read = async () =>
@@ -2442,6 +2460,115 @@ async function closeLeftOpen(page: Page) {
 		page.off("dialog", accept);
 	}
 }
+
+steps.unshift({
+	name: "review a break before saving, keep the pair and change shifts",
+	async run(w) {
+		const { page, rows, user } = w;
+		const { day, cal, open, saved } = await openDay(w, 17);
+		const start = cal.at(day, "11:40");
+		await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+			values(${user.id},'Counter break',${day},700,20,${start},${start+1200000},'break','planned','user',1,1)`;
+		await open();
+		await newBlock(page);
+		await input(page, "title").fill("Read ten minutes");
+		await input(page, "time").fill("11:45");
+		await input(page, "length").fill("10");
+		await input(page, "length").press("Enter");
+		const notice = page.getByRole("dialog", { name: "Check the time" });
+		await seen(notice).toContainText("Counter break” by 10 minutes");
+		assert.deepEqual(await saved("Read ten minutes"), []);
+		await notice.getByRole("button", { name: "Keep both" }).click();
+		await move(page, "Read ten minutes").press("Enter");
+		await input(page, "time").fill("11:46");
+		await input(page, "length").press("Enter");
+		await seen.poll(() => saved("Read ten minutes")).toEqual([cal.at(day, "11:46")]);
+		await newBlock(page);
+		await input(page, "title").fill("Write ten minutes");
+		await input(page, "time").fill("13:15");
+		await input(page, "length").fill("10");
+		await input(page, "length").press("Enter");
+		await move(page, "Write ten minutes").press("Enter");
+		await input(page, "time").fill("11:40");
+		await input(page, "length").press("Enter");
+		await seen(notice).toContainText("Counter break” by 10 minutes");
+		assert.deepEqual(await saved("Write ten minutes"), [cal.at(day, "13:15")]);
+		await notice.getByRole("button", { name: /^Use / }).click();
+		await editor(page).waitFor({ state: "hidden" });
+		assert.deepEqual(await saved("Write ten minutes"), [cal.at(day, "11:30")]);
+		await startDraft(page, false);
+		await input(page, "title").fill("Call later");
+		await input(page, "startTime").fill("11:45");
+		await input(page, "endTime").fill("12:00");
+		await button(page, "Save").click();
+		await seen(notice).toContainText("Counter break” by 15 minutes");
+		await notice.getByRole("button", { name: /^Use / }).click();
+		await seen(notice).toHaveCount(0);
+		await seen.poll(async () => Number((await rows`select starts_at_ms from calendar_events where user_id=${user.id} and title='Call later'`)[0]?.starts_at_ms)).toBe(cal.at(day, "12:00"));
+		await editor(page).waitFor({ state: "hidden" });
+		assert.deepEqual(await pageDrafts(page), []);
+		// The second occurrence overlaps. No occurrence may commit before review.
+		await open(shift(day, -1));
+		await startDraft(page, false);
+		await input(page, "title").fill("Read each day");
+		await input(page, "startTime").fill("11:45");
+		await input(page, "endTime").fill("11:55");
+		await page.getByRole("combobox", { name: "Repeat" }).click();
+		await page.getByRole("option", { name: "Daily for a week" }).click();
+		await button(page, "Save").click();
+		const hitDay = await page.evaluate(date => new Intl.DateTimeFormat("en-GB", {
+			timeZone: "UTC", weekday: "long", day: "numeric", month: "long",
+			...(date.slice(0, 4) !== new Date().toISOString().slice(0, 4) && { year: "numeric" }),
+		}).format(new Date(date)), day);
+		await seen(notice).toContainText(hitDay);
+		const occurrences = () => rows`select id from calendar_events where user_id=${user.id} and title='Read each day'`;
+		assert.equal((await occurrences()).length, 0);
+		await button(page, "Keep both").click();
+		await editor(page).waitFor({ state: "hidden" });
+		assert.equal((await occurrences()).length, 7);
+		await w.flow("settings");
+		await page.getByLabel("Search settings").fill("shift");
+		await page.getByLabel("Work starts").fill("10:00");
+		await button(page, "Save working hours").click();
+		await seen(page.getByText("These times are now inside your working hours.")).toBeVisible();
+		assert.deepEqual(await saved("Counter break"), [start]);
+		await button(page, "Keep").first().click();
+		assert.deepEqual(await saved("Counter break"), [start]);
+	},
+});
+
+steps.unshift({
+	name: "finishing a task changes Today, Calendar and the planned total until undo",
+	async run(w) {
+		const { page, rows, user, flow, api } = w;
+		const { cal, day } = await openDay(w, 0);
+		const title = "Read for ten minutes";
+		const [task] = await rows`insert into tasks(user_id,title,status,priority,do_on,created_at,updated_at)
+			values(${user.id},${title},'todo','high',${day},1,1) returning id`;
+		const result = await api("today", "block_from_task", {
+			date: day, taskId: task.id, startMinute: 840, durationMinutes: 10,
+		});
+		assert.equal(result.status, 200);
+		const id = result.data.block.id;
+		const load = async () => (await api("today", "open_day", { date: day })).data.load.minutes;
+		const planned = await load();
+		assert(planned >= 10);
+		await flow("today");
+		const tick = page.getByRole("checkbox", { name: title, exact: true });
+		await tick.click();
+		await seen.poll(load).toBe(0);
+		const row = page.locator('[data-move-id="' + id + '"]');
+		if (cal.time(Date.now()) < "14:00") await seen(row.first()).toHaveAttribute("data-state", "Done");
+		await flow("calendar");
+		await button(page, "Day").click();
+		await seen(row.first()).toContainText("done");
+		await flow("today");
+		await tick.click();
+		await seen.poll(load).toBe(planned);
+		await flow("calendar");
+		await seen(row.first()).toContainText("planned");
+	},
+});
 
 for (const step of steps) {
 	const run = step.run;

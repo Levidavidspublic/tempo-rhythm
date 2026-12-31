@@ -40,7 +40,7 @@ beforeAll(async () => {
                   else if (value.status) resolve(value);
                   else resolve({status:"approved",account:{user:{id:value}}});
                 })),
-                async verify() { return false; },
+                verify(owner) { return window.check ? window.check(owner) : Promise.resolve(false); },
                 subscribe(fn) { window.refresh = fn; },
                 signOut: () => new Promise(() => {})
               }
@@ -277,3 +277,111 @@ for (const width of [390, 1280]) {
     await page.close();
   }, 15000);
 }
+
+// Run the two session timers independently of React's next paint.
+async function timedPage() {
+  const page = await start(390);
+  await page.evaluate(`
+    const schedule = window.setTimeout;
+    const cancel = window.clearTimeout;
+    const pending = new Map();
+    let nextId = -1; // Keep these separate from browser timer IDs.
+    window.setTimeout = (fn, delay, ...args) => {
+      if (delay !== 30000 && delay !== 55000) return schedule(fn, delay, ...args);
+      const id = nextId--;
+      pending.set(id, { fn, delay });
+      return id;
+    };
+    window.clearTimeout = id => {
+      if (!pending.delete(id)) cancel(id);
+    };
+    window.due = (delay, timers = [...pending]) => {
+      for (const [id, timer] of timers) {
+        if (!pending.has(id) || timer.delay !== delay) continue;
+        clearTimeout(id);
+        timer.fn();
+      }
+    };
+    window.deadline = () => { const timers = [...pending]; return () => due(55000, timers); };
+    window.scheduled = () => [...pending.values()].map(timer => timer.delay).sort();
+    window.check = owner => new Promise(resolve => {
+      window.reply = id => resolve(id === owner);
+    });
+  `);
+  await answer(page, 0, "Cedar");
+  await page.locator("input").fill("Read tomorrow");
+  expect(await page.evaluate("scheduled()")).toEqual([30000, 55000]);
+  await page.evaluate("due(30000)");
+  return page;
+}
+
+test("a successful check keeps the draft visible through the next paint", async () => {
+  const page = await timedPage();
+  // Let restore resume, then run the previous deadline before React runs effects.
+  await page.evaluate("const expire = deadline(); reply('Cedar'); Promise.resolve().then(expire)");
+  await paint(page);
+  expect(await page.locator("input").isVisible()).toBe(true);
+  expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
+  expect(await page.evaluate("scheduled()")).toEqual([30000, 55000]);
+  await page.close();
+});
+
+for (const [label, id] of [["no session", null], ["another account", "Pine"]]) {
+  test(`a check reporting ${label} closes the draft immediately`, async () => {
+    const page = await timedPage();
+    await page.evaluate(`reply(${JSON.stringify(id)})`);
+    await paint(page);
+    expect(await page.locator("input").count()).toBe(0);
+    expect(await page.getByText("Your session ended", { exact: false }).isVisible()).toBe(true);
+    await page.close();
+  });
+}
+
+test("a late answer restores the draft only after the deadline has hidden it", async () => {
+  const page = await timedPage();
+  await page.evaluate("due(55000)");
+  await paint(page);
+  expect(await page.locator("input").count()).toBe(0);
+  await page.evaluate("reply('Cedar')");
+  await paint(page);
+  expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
+  await page.close();
+});
+
+for (const elapsed of [55_000, 600_000]) {
+  test(`an open check leaves the draft hidden at ${elapsed} ms`, async () => {
+    const page = await start(390);
+    await page.clock.install();
+    await page.evaluate("window.check = () => new Promise(() => {})");
+    await answer(page, 0, "Cedar");
+    await page.locator("input").fill("Read tomorrow");
+    await page.clock.fastForward(30_000);
+    await page.clock.fastForward(elapsed - 30_000);
+    await paint(page);
+    expect(await page.locator("input").count()).toBe(0);
+    expect(await page.getByText("Connecting again...").isVisible()).toBe(true);
+    await page.close();
+  });
+}
+
+test("an earlier check answering last leaves the current deadline in place", async () => {
+  const page = await timedPage();
+  await foreground(page);
+  await answer(page, 1, "Cedar");
+  const expire = await page.evaluateHandle("deadline()");
+  await page.evaluate("reply('Cedar')");
+  await paint(page);
+  await page.evaluate(fn => fn(), expire);
+  await paint(page);
+  expect(await page.locator("input").count()).toBe(0);
+  await page.close();
+});
+
+test("unmount cancels the deadline and a pending reply leaves it cancelled", async () => {
+  const page = await timedPage();
+  await page.evaluate("root.unmount(); reply('Cedar')");
+  await paint(page);
+  expect(await page.evaluate("scheduled()")).toEqual([]);
+  expect(await page.locator("input").count()).toBe(0);
+  await page.close();
+});

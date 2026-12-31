@@ -1537,3 +1537,271 @@ steps.push({
 		expect(await rows`select id from edit_versions where item=${note.id}`).toHaveLength(0);
 	},
 });
+
+steps.push({
+	name: "unsaved words follow a page into Private on another device",
+	async run({ page, signedInTab, user, other, width, rows, flow, button, signBackIn }) {
+		const desktop = await signedInTab();
+		const original = "Saved stanza " + width;
+		const pencil = "Pencil stanza " + width;
+		let firstVisit = false;
+		const notice = page.getByText("This page is now in Private. This device has unsaved words for it.");
+		const open = async () => {
+			await flow("tracking");
+			await button("Private pages and log").click();
+			await expect(button("New private page")).toBeEnabled();
+		};
+		const changeAccount = async (other: boolean) => {
+			if (other) page.once("dialog", d => d.accept());
+			await page.locator("header .exit").click();
+			await page.waitForURL(/\/sign-in/);
+			await signBackIn(other);
+			const name = page.locator(".tf input[name=name]");
+			if (other && await name.isVisible()) {
+				firstVisit = true;
+				await name.fill("Walk");
+				await button("Start my day").click();
+				await page.locator("[data-screen=today] .content > fieldset").waitFor();
+			}
+		};
+		const visible = () => page.evaluate(() => [document.body.innerText,
+			...Array.from(document.querySelectorAll("textarea,input"), field => (field as HTMLInputElement).value)].join("\n"));
+		try {
+			for (const action of ["Add to page", "Discard draft"]) {
+				const title = "Bluebird " + action;
+				const [{ id }] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+					values(${user.id},${title},${original},1,1) returning id`;
+				const words = pencil + " " + action;
+				await flow("notes/" + id);
+				await page.getByText("Markdown source", { exact: true }).click();
+				if (action === "Discard draft") await page.context().setOffline(true);
+				await page.getByLabel("Edit the whole page").fill(words);
+				await expect(page.locator("[data-page-draft]")).toBeVisible();
+				await desktop.goto(new URL("/tracking", page.url()).href);
+				await desktop.getByRole("button", { name: "Private pages and log" }).click();
+				await desktop.getByText("Make a saved page or journal entry private").click();
+				await desktop.getByRole("button", { name: "Show saved pages" }).click();
+				await desktop.getByRole("button", { name: "Make private · " + title, exact: true }).click();
+				await expect(desktop.getByText("Moved to Private.")).toBeVisible();
+				if (action === "Discard draft") await page.context().setOffline(false);
+				else await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+				await expect(notice).toBeVisible();
+				expect(await visible()).not.toMatch(new RegExp(pencil + "|" + original));
+				page.once("dialog", d => d.accept());
+				await page.reload();
+				await expect(notice).toBeVisible();
+				expect(await visible()).not.toMatch(new RegExp(pencil + "|" + original));
+				if (action === "Add to page") {
+					await changeAccount(true);
+					await open();
+					expect(await visible()).not.toMatch(new RegExp(pencil + "|" + original));
+					await button("Cover").click();
+					await changeAccount(false);
+				}
+				await open();
+				await expect(page.getByLabel("Unsaved words")).toHaveValue(new RegExp(words));
+				await button("Copy draft").click();
+				await expect(page.getByText(/Copied|Text selected/)).toBeVisible();
+				const saved = async () => (await rows`select body from private_pages.entries where owner_id=${user.id} and id=${id}`)[0].body;
+				expect(await saved()).toBe(original);
+				await button(action).click();
+				if (action === "Discard draft") await button("Yes, discard").click();
+				await expect(page.getByLabel("Unsaved words")).toHaveCount(0);
+				expect(await saved()).toBe(action === "Discard draft" ? original : original + "\n\n" + title + "\n\n" + words);
+				expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(words);
+				await button("Cover").click();
+			}
+		} finally {
+			await page.context().setOffline(false);
+			await desktop.context().close();
+			// The other width begins with that tester’s first visit.
+			if (firstVisit) await rows`update profiles set onboarded_at = null where user_id = ${other.id}`;
+		}
+	},
+});
+
+async function recoveryDevice({ signedInTab, beta }: AreaWalk) {
+	const tab = await signedInTab();
+	tab.on("dialog", dialog => dialog.accept());
+	const visit = async (path: string) => {
+		await tab.goto(beta + "/" + path);
+		await tab.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+	};
+	const source = async () => {
+		const field = tab.getByLabel("Edit the whole page");
+		if (!await field.isVisible()) await tab.getByText("Markdown source", { exact: true }).click();
+		return field;
+	};
+	const type = async (body: string) => {
+		await (await source()).fill(body);
+		await expect(tab.locator("[data-page-draft]")).toBeVisible();
+	};
+	const room = async () => {
+		await visit("tracking");
+		await tab.getByRole("button", { name: "Private pages and log" }).click();
+		await expect(tab.getByRole("button", { name: "New private page", exact: true })).toBeEnabled();
+	};
+	return { tab, visit, source, type, room };
+}
+
+async function removeElsewhere({ flow, button, page }: AreaWalk, id: string) {
+	await flow("notes/" + id);
+	await button("Remove").click();
+	await page.waitForURL(/\/notes$/);
+}
+
+steps.push({
+	name: "day and page copies can be handled independently",
+	async run(area) {
+		const { rows, user } = area;
+		const { tab, visit, type, room } = await recoveryDevice(area);
+		try {
+			await visit("daily-note");
+			await tab.getByRole("button", { name: "Save page" }).waitFor();
+			const date = await tab.locator(".period-nav bdi").innerText();
+			const [{ id }] = await rows`select id from notes where user_id=${user.id}
+				and page_type='daily' and date=${date} and deleted_at is null`;
+			await type("Day pencil");
+			await visit("notes/" + id);
+			await type("Page pencil");
+			await removeElsewhere(area, id);
+			for (const path of ["notes/" + id, "daily-note", "tracking"]) {
+				if (path === "tracking") await room();
+				else await visit(path);
+				const copies = tab.getByLabel(path === "tracking" ? "Unsaved words" : "Your draft", { exact: true });
+				await expect(copies).toHaveCount(2);
+				expect(await copies.evaluateAll(fields => fields.map(f => (f as HTMLTextAreaElement).value.split("\n").pop()).sort()))
+					.toEqual(["Day pencil", "Page pencil"]);
+				await expect(tab.getByText("Day view", { exact: true })).toBeVisible();
+				await expect(tab.getByText("Page view", { exact: true })).toBeVisible();
+			}
+			await visit("notes/" + id);
+			const day = tab.locator("section").filter({ has: tab.getByText("Day view", { exact: true }) }).last();
+			await day.getByText("Copy draft").click();
+			await expect(day.getByText(/Copied|Text selected/)).toBeVisible();
+			await day.getByText("Save as a new page").click();
+			await expect(tab.getByLabel("Your draft", { exact: true })).toHaveCount(1);
+			await expect(tab.getByLabel("Your draft", { exact: true })).toHaveValue(/Page pencil/);
+			await room();
+			await expect(tab.getByLabel("Unsaved words")).toHaveValue(/Page pencil/);
+			await tab.getByRole("button", { name: "Discard draft", exact: true }).click();
+			await tab.getByRole("button", { name: "Yes, discard", exact: true }).click();
+			await expect(tab.getByLabel("Unsaved words")).toHaveCount(0);
+			expect(await rows`select id from notes where user_id=${user.id} and body like '%Day pencil%'`).toHaveLength(1);
+		} finally {
+			await tab.context().close();
+		}
+	},
+});
+
+for (const period of ["daily", "weekly"]) steps.push({
+	name: "replacement " + period + " page stays separate from a removed draft",
+	async run(area) {
+		const { rows, user } = area;
+		const { tab, visit, type, source, room } = await recoveryDevice(area);
+		const path = period === "daily" ? "daily-note" : "week";
+		try {
+			await visit(path);
+			await tab.getByRole("button", { name: "Save page" }).waitFor();
+			const date = await tab.locator(".period-nav bdi").innerText();
+			const make = async (body: string) => (await rows`insert into notes(user_id,title,body,page_type,period_type,date,created_at,updated_at)
+				values(${user.id},${date},${body},${period},${period},${date},1,1) returning id`)[0].id;
+			const [old] = await rows`select id from notes where user_id=${user.id}
+				and page_type=${period} and date=${date} and deleted_at is null`;
+			const id = old?.id ?? await make("Old page");
+			await visit(path);
+			await type("I want to kill myself");
+			await removeElsewhere(area, id);
+			const replacement = await make("New page");
+			await visit(path);
+			await expect(tab.getByRole("button", { name: "Save page" })).toBeVisible();
+			await expect(tab.getByLabel("Your draft", { exact: true })).toHaveValue(/kill myself/);
+			await expect(tab.getByText(/Call your local emergency number now/)).toBeVisible();
+			await expect(await source()).toHaveValue("New page");
+			await type("New page edited");
+			await tab.getByRole("button", { name: "Save page" }).click();
+			await expect(tab.locator("[data-page-draft]")).toHaveCount(0);
+			expect((await rows`select body from notes where id=${replacement}`)[0].body).toBe("New page edited");
+			await visit("notes/" + id);
+			await expect(tab.getByText(/Call your local emergency number now/)).toBeVisible();
+			if (period === "daily") {
+				await tab.getByRole("button", { name: "Discard draft", exact: true }).click();
+				await tab.getByRole("button", { name: "Yes, discard", exact: true }).click();
+				await visit(path);
+				await type("Private pencil");
+				const moved = await area.api("pages", "private.move", {
+					account: user.id, id: replacement, title: date, body: "New page edited", day: date,
+				});
+				expect(moved.status).toBe(200);
+				await visit(path);
+				await expect(tab.getByText(/now in Private/)).toBeVisible();
+				await expect(tab.getByLabel("Your draft", { exact: true })).toHaveCount(0);
+				await expect(await source()).not.toHaveValue(/Private pencil/);
+				await type("New daily words");
+				await tab.getByRole("button", { name: "Save page" }).click();
+				await expect(tab.locator("[data-page-draft]")).toHaveCount(0);
+				await room();
+				await expect(tab.getByLabel("Unsaved words")).toHaveValue(/Private pencil/);
+			}
+		} finally {
+			await tab.context().close();
+		}
+	},
+});
+
+steps.push({
+	name: "Private shows emergency help before acting on unsaved words",
+	async run(area) {
+		const { rows, user, flow, button, page } = area;
+		const { tab, visit, type, room } = await recoveryDevice(area);
+		try {
+			const [{ id }] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},'Window seat','Saved',1,1) returning id`;
+			await visit("notes/" + id);
+			await type("I want to kill myself");
+			await flow("tracking");
+			await button("Private pages and log").click();
+			await page.getByText("Make a saved page or journal entry private").click();
+			await button("Show saved pages").click();
+			await button("Make private · Window seat").click();
+			await expect(page.getByText("Moved to Private.")).toBeVisible();
+			await visit("notes/" + id);
+			await expect(tab.getByText(/now in Private/)).toBeVisible();
+			await expect(tab.getByText(/Call your local emergency number now/)).toHaveCount(0);
+			await room();
+			await expect(tab.getByLabel("Unsaved words")).toHaveValue(/kill myself/);
+			await expect(tab.getByRole("dialog").getByText(/Call your local emergency number now/)).toBeVisible();
+		} finally {
+			await tab.context().close();
+		}
+	},
+});
+
+steps.push({
+	name: "a removed page offers different endings from two tabs",
+	async run(area) {
+		const { rows, user } = area;
+		const { tab, visit, type } = await recoveryDevice(area);
+		try {
+			const [{ id }] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},'Two endings','Opening',1,1) returning id`;
+			await visit("notes/" + id);
+			const other = await tab.context().newPage();
+			await other.goto(tab.url());
+			await other.getByText("Markdown source", { exact: true }).click();
+			await type("First ending");
+			await other.getByLabel("Edit the whole page").fill("Second ending");
+			await expect(other.locator("[data-page-draft]")).toBeVisible();
+			await removeElsewhere(area, id);
+			await other.close();
+			await tab.bringToFront();
+			await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+			const drafts = tab.getByLabel("Your draft", { exact: true });
+			await expect(drafts).toHaveCount(2);
+			await expect(drafts.first()).toHaveValue(/First ending/);
+			await expect(drafts.last()).toHaveValue(/Second ending/);
+		} finally {
+			await tab.context().close();
+		}
+	},
+});

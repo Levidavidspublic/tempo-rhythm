@@ -155,8 +155,14 @@ export const seven: AreaStep[] = [
       await picture(w, 8);
       assert(await name.evaluate(el => getComputedStyle(el).fontStyle === "normal" &&
         el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight)*2+1));
+      const expand = name.locator("..").getByRole("button", { name: "Show full task name" });
+      await expand.click();
+      await expect(name.locator("..").getByRole("button", { name: "Collapse task name" })).toHaveAttribute("aria-expanded", "true");
+      await expect(page.getByRole("checkbox",{name:title})).not.toBeChecked();
       await name.click();
-      await expect(name).toHaveAttribute("aria-expanded", "true");
+      await expect(page.getByRole("dialog", { name: "Task details" })).toBeVisible();
+      await expect(page.locator('input[name="title"]')).toHaveValue(title);
+      await page.keyboard.press("Escape");
       await expect(page.getByRole("checkbox",{name:title})).not.toBeChecked();
     },
   },

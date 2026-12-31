@@ -23,6 +23,9 @@ export async function POST(request: NextRequest) {
     const run = (args: Record<string, unknown>) => flowSql(db, "flow_private", u, op, args);
     if (op === "open" || op === "revision") return run({});
     if (op === "remind" && Number.isSafeInteger(input.due)) return run({ due: input.due });
+    if (op === "draft" && typeof input.period === "string" &&
+      /^(daily|weekly):/.test(input.period) && validDay(input.period.split(":")[1]))
+      return run({ period: input.period });
     if (typeof id !== "string" || !validId(id)) return fail("validation");
     if (op === "draft") return run({ id });
     if (op === "save" || op === "move") {

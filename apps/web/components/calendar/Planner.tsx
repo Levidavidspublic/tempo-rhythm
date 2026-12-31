@@ -18,6 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Button, Empty, Field, Sheet, To, useFlow, value } from "../flow/ui";
 import { Drafts, type SessionDrafts } from "../flow/Pages";
+import { checkTime as checkPlacement } from "@/lib/insforge/flow/operations";
 import { callToday } from "../flow/Plan";
 import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
@@ -34,7 +35,6 @@ import {
   views,
   type Item,
   type Mode,
-  type Range,
 } from "@/lib/calendar/schedule";
 import { overlapHint } from "@/lib/calendar/overlap";
 import { Timeline } from "./Timeline";
@@ -415,6 +415,11 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   // A second drag can begin before the first acknowledgement has painted.
   // Rebase only gestures on our own acknowledged version, never a sheet edit.
   const previous = useRef<{ before: Item; after: Item } | undefined>(undefined);
+  function checkQuiet(at: number, length: number) {
+    if (bands(quiet.settings.rules, at, at + length * minute).length &&
+      !window.confirm("This overlaps a quiet time. Save anyway?"))
+      throw new ScheduleNotice("The time is unchanged.");
+  }
   function move(
     item: Item,
     at: number,
@@ -433,9 +438,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           item = last.after;
         }
         const input = moveInput(item, at, length);
-        if (!restoring && bands(quiet.settings.rules, at, at + length * minute).length &&
-          !window.confirm("This overlaps a quiet time. Save anyway?"))
-          throw new ScheduleNotice("The time is unchanged.");
+        if (!restoring) checkQuiet(at, length);
         if (!mock) {
           if (item.localDate) {
             const sourceZone = zone(item.localDate);
@@ -450,13 +453,16 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
                   "."
               );
           }
-          const { item: after } = await callToday<{ item: Item }>("move", input).catch(
+          const { item: after } = await callToday<{ item: Item }>("move", input, chosen => {
+            if (!restoring && at !== chosen) checkQuiet(chosen, length);
+            at = chosen;
+          }).catch(
             async (error) => {
               if (drag || restoring || reason(error) !== "stale") throw error;
               const row = (
                 await client.list(uid, item.localDate ? "time_blocks" : "calendar_events")
               ).find((r) => r._id === item.id);
-              if (!row || row.startsAtMs !== at || row.endsAtMs !== input.endsAtMs) throw error;
+              if (!row || row.startsAtMs !== at || row.endsAtMs !== at + length * minute) throw error;
               return { item: { ...item, ...row, id: item.id, version: row.updatedAt } };
             }
           );
@@ -513,11 +519,8 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       length,
       Math.ceil(after / (15 * minute)) * 15 * minute
     );
-    if (at === undefined) {
-      tell("No room left on this day. Choose another day.");
-      return;
-    }
-    begin({ id: uuid(), at, task, length });
+    // A full day still allows a deliberate overlap. A drop uses the exact point.
+    begin({ id: uuid(), at: point ?? at ?? cal.at(date, "09:00"), task, length });
   }
   const { handlers, preview } = useDrag(cal, move, plan);
   function add(date: string, at = cal.at(date, "09:00")) {
@@ -558,6 +561,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       async () => {
         offer(undefined);
         const plans = await client.list(uid, "day_plans");
+        if (!mock) at = await checkPlacement("block:" + d.id, at, at + length * minute);
         const local = planTime(cal, at, plans);
         if (!local.zone)
           throw new ScheduleNotice(
@@ -566,9 +570,8 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               ". That time falls on a different day there. Choose another time."
           );
         const { startMinute } = local;
+        checkQuiet(at, length);
         if (d.task && !mock) {
-          const current = await callToday<Range>("range", { from: date, to: date });
-          const free = gaps(cal, date, [...current.events, ...current.blocks, ...quietItems(true)]);
           const blocks = await client.list(uid, "time_blocks");
           if (
             blocks.some(
@@ -581,15 +584,18 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           )
             return;
           if (
-            placement(cal, date, free, length, at) !== at ||
             blocks.some((b) => b.taskId === d.task?._id && b.status !== "skipped")
           )
             return fail("stale");
           const { block } = await callToday<{ block: Item }>("block_from_task", {
             date: local.date,
+            blockId: d.id,
             taskId: d.task._id,
             startMinute,
             durationMinutes: length,
+          }, chosen => {
+            if (at !== chosen) checkQuiet(chosen, length);
+            at = chosen;
           });
           if (block.startsAtMs !== at) {
             throw new ScheduleNotice("Saved at a different time: " + clock.when(block.startsAtMs!));
@@ -666,7 +672,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         if (!d.task) await confirmDraft(drafts, key, d.id, element, form, async () => adopt(row));
       },
       () => {
-        choose(date);
+        choose(cal.date(at));
         close();
       }
     );

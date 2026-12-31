@@ -294,7 +294,7 @@ export type UniversalChatViewProps = {
   notice?: string | null;
   onModel: (id: string) => void;
   onIntensity: (value: Intensity) => void;
-  onInput: (text: string, fromMessage?: boolean) => void;
+  onInput: (text: string, reason: "edited" | "message") => void;
   onSend: (tempoOnce?: boolean) => void;
   ownFailed?: boolean;
   /** P07: files added to this chat. */
@@ -318,6 +318,10 @@ export type ChatCards = {
   /** The saved chat the person opened, or null for a new one. */
   opened: string | null;
   made: readonly MadeCards[];
+  lastTurn?: Turn;
+  lastMessage?: string;
+  savedMessageAt: number;
+  decided: (proposal: Proposal) => void;
 };
 
 export type UploadChip = { id: string; name: string; status: SourceStatus; chunks: number };
@@ -456,14 +460,15 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             value={input}
             placeholder={t("uc.placeholder")}
             disabled={busy}
-            onChange={(event) => props.onInput(event.target.value)}
+            onChange={(event) => props.onInput(event.target.value, "edited")}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                 event.preventDefault();
                 if (!Sorter || !event.repeat) props.onSend();
               }
             }}
           />
+          <small>Enter sends. Shift + Enter starts a new line.</small>
           <div className="tp-composer__bar" style={{ flexWrap: "wrap" }}>
             {props.onUpload ? (
               <>
@@ -653,6 +658,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
   const [opened, setOpened] = useState<string | null>(null);
   const [made, setMade] = useState<MadeCards[]>([]);
   const wantsCards = !!cards;
+  const [savedMessageAt, setSavedMessageAt] = useState(0);
   const [models, setModels] = useState<ModelOption[]>([
     { id: DEFAULT_MODEL_ID, label: "", byok: false },
   ]);
@@ -661,7 +667,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
   const [turns, setTurns] = useState<Turn[]>([]);
   const [local, setLocal] = useState(() => drafts?.read(null)?.body ?? "");
   const input = coach?.text ?? local;
-  const setInput = coach?.write ?? setLocal;
+  const setInput: CoachTools["write"] = coach?.write ?? ((text) => setLocal(text));
   const latestInput = useRef(input);
   useLayoutEffect(() => { latestInput.current = input; }, [input]);
   const practice = !!coach?.mock;
@@ -873,6 +879,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
           const saved = toTurns(chat.turns);
           setLimited(saved.length === 200);
           setTurns(saved);
+          setSavedMessageAt(parseSavedTurns(chat.turns).findLast(t => t.role === "user")?.createdAt ?? 0);
           setOpened(id);
           setMade([]);
           setUploads([]);
@@ -919,8 +926,8 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
 
   const worried = gate.read(input, earlier);
   const helping = worried && dismissed !== input
-    ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput(""); }} />
-    : help?.(input, () => setInput(""));
+    ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput("", "reset"); }} />
+    : help?.(input, () => setInput("", "reset"));
   function stopForHelp() {
     if (!worried) return false;
     setTyping(false);
@@ -1013,7 +1020,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
           gate.reset();
           previews.current.delete(pending.chatId);
           setPartial(undefined);
-          if (!voice && (!drafts || latestInput.current === input)) setInput("");
+          if (!voice && (!drafts || latestInput.current === input)) setInput("", "sent");
         }
         const sources = parseChips(out.sources);
         const reply = answerWords(out.text, sources);
@@ -1051,7 +1058,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
             },
           ]);
         if ((!session || session.completed(true)) && !voice && readAloud)
-          void checkVoice().then((yes) => { if (yes) void playAnswer(answerId, words, speechLang); });
+          void playAnswer(answerId, words, speechLang, checkVoice);
         setNotice(out.saved === false ? t("uc.notSaved") : null);
         return words;
       } else {
@@ -1093,11 +1100,11 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     setPhase("Answer stopped.");
     setError("Your message is still here.");
   };
-  function editDraft(value: string, fromMessage?: boolean) {
+  function editDraft(value: string, reason: "edited" | "message") {
     setTyping(Math.abs(value.length - input.length) === 1);
     gate.reset();
     dismiss(undefined);
-    coach?.write(value, fromMessage);
+    coach?.write(value, reason);
     setError(null);
     if (!busy) setPhase("");
   }
@@ -1115,6 +1122,13 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
           onClick={() => void send()}>Try again</button>}
     </div>
   ) : null;
+  const cardState: ChatCards = {
+    opened, made, savedMessageAt, lastTurn: turns.at(-1),
+    lastMessage: turns.findLast(t => t.role === "user")?.id,
+    decided: proposal => setMade(all => all.map(batch => ({
+      ...batch, proposals: batch.proposals?.map(p => p.id === proposal.id ? proposal : p) ?? null,
+    }))),
+  };
   const dictate = coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried;
   if (coach)
     return (
@@ -1137,7 +1151,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
               <Suspense fallback={null}>
                 <DeviceDictation key={JSON.stringify([confirmed, chatId, turns.at(-1)?.id])}
                   draft={input} append={value => {
-                    editDraft(value);
+                    editDraft(value, "edited");
                     coach.show("");
                   }} />
               </Suspense>
@@ -1187,7 +1201,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
         uploads={uploads}
         uploading={uploading}
         onUpload={(file) => void upload(file)}
-        cards={!practice && cards?.({ opened, made })}
+        cards={!practice && cards?.(cardState)}
         inlineHelp={typing ? helping : null}
         help={typing ? null : helping}
       />
@@ -1233,9 +1247,9 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
           notice={notice}
           onModel={setModel}
           onIntensity={setIntensity}
-          onInput={(text) => {
+          onInput={(text, reason) => {
             gate.reset(); dismiss(undefined);
-            setInput(text);
+            setInput(text, reason);
             if (error) setError(null);
           }}
           onSend={once => void send(undefined, once)}
@@ -1244,7 +1258,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
           uploading={uploading}
           onUpload={(file) => void upload(file)}
           embedded={embedded}
-          cards={cards?.({ opened, made })}
+          cards={cards?.(cardState)}
           recovery={recovery}
           onStop={drafts && busy && phase ? stop : undefined}
           review={sorter}

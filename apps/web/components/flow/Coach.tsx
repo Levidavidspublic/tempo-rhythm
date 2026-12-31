@@ -1,26 +1,96 @@
+import type { DraftReason } from "../chat/CoachThread";
+import { TaskReview, useReviewHelp } from "./TaskReview";
+import { earlierRows, invalidPlan, planItems, readRows, replan, type ReviewRow } from "./task-review";
+import { ChevronDown } from "lucide-react";
 import { restoredItems } from "../chat/checklist";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
-import { taskDeadline } from "@/lib/ai/keep-task";
 import { shift } from "@/lib/insforge/flow/dates";
+import { taskDeadline } from "@/lib/ai/keep-task";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
 import type { Fact } from "@/lib/ai/coach-memory";
 import { ASK_NAME, aboutMinutes, fallbackStep, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
 import { type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { doseSentence, medicineWords } from "@/lib/ai/dose";
+import { doseSentence, medicineWords, namesMedicine } from "@/lib/ai/dose";
 import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
-import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { AnswerText, Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useNowledge } from "./Nowledge";
 import { Drafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { SkillCoach } from "./Skills";
-import { Button, Field, Select, To, useFlow } from "./ui";
+import { Button, Field, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
 
 export { crisis };
+
+// A modal select disables every link outside its popup. Keep these choices in the form.
+function TaskChoice({ tasks, value, choose }: {
+  tasks: Row<"tasks">[]; value: string; choose: (id: string) => void;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const choices = [{ _id: "", title: "Something else" }, ...tasks];
+  const selected = choices.find(task => task._id === value) ?? choices[0]!;
+  function finish() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+  return (
+    <fieldset onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }} onKeyDown={event => {
+      if (event.key === "Escape" && open) {
+        event.stopPropagation();
+        finish();
+      }
+    }}>
+      <label htmlFor={id}>Which task?</label>
+      <Button ref={trigger} id={id} role="combobox" style={{ width: "100%", justifyContent: "space-between" }} aria-expanded={open} aria-controls={id + "-list"}
+        onClick={() => setOpen(!open)}
+        onKeyDown={event => { if (event.key === "ArrowDown") setOpen(true); }}>
+        {selected.title}<ChevronDown aria-hidden size={16} />
+      </Button>
+      {open && <div id={id + "-list"} role="listbox" aria-label="Which task?" style={{ maxHeight: "12rem", overflowY: "auto" }}
+        onKeyDown={event => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          event.preventDefault();
+          const item = event.target as HTMLElement;
+          const next = event.key === "ArrowDown" ? item.nextElementSibling : item.previousElementSibling;
+          if (next instanceof HTMLElement) next.focus();
+        }}>
+        {choices.map(task => (
+          <Button key={task._id} role="option" style={{ width: "100%" }} aria-selected={task === selected}
+            autoFocus={task === selected} tabIndex={task === selected ? 0 : -1}
+            onClick={() => { choose(task._id); finish(); }}>
+            {task.title}
+          </Button>
+        ))}
+      </div>}
+    </fieldset>
+  );
+}
+
+function StepHelp({ failure }: { failure: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger asChild><Button>Help is available</Button></DialogTrigger>
+        {!open && <HelpLines />}
+        <DialogContent showCloseButton={false} aria-describedby={undefined}>
+          <DialogTitle className="sr-only">Help is available</DialogTitle>
+          <Help close={() => setOpen(false)} />
+        </DialogContent>
+      </Dialog>
+      {failure && <output><small>If you need help now, help is available.</small></output>}
+    </>
+  );
+}
 
 /** One step of two minutes or less, then the next. Open it on a task with go("coach", taskId). */
 function useStuck(active: boolean, key: string, persist: (key: string, value: string) => void) {
@@ -143,8 +213,10 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   const help = (emergency || (worried && !closed && (!step || naming))) && (
     <Help hint={worried?.hint} close={closeHelp} typing />
   );
-  if (!active) return help;
-  return (
+  if (!active) return { panel: null, help };
+  const editing = !step || naming;
+  const contacts = editing && (help || <StepHelp failure={!!problem} />);
+  const panel = (
     <>
     <section className="coach-stuck" aria-busy={busy}>
       {step && (
@@ -165,15 +237,8 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       {!step || naming ? (
         <form onSubmit={begin}>
           {tasks.length > 0 && (
-            <Select
-              label="Which task?"
-              value={tasks.some((t) => t._id === taskId) ? taskId : ""}
-              onChange={(e) => { gate.reset(); close(false); invalidate(); pick(e.target.value); }}
-              items={{
-                "": "Something else",
-                ...Object.fromEntries(tasks.map((t) => [t._id, t.title])),
-              }}
-            />
+            <TaskChoice tasks={tasks} value={taskId}
+              choose={id => { gate.reset(); close(false); invalidate(); pick(id); }} />
           )}
           <Field
             ref={field}
@@ -182,7 +247,6 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
             maxLength={1000}
             onChange={(e) => { gate.reset(); close(false); write(e.target.value); }}
           />
-          {help}
           <Button className="primary" type="submit" disabled={busy}>
             I’m stuck
           </Button>
@@ -221,9 +285,10 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
         </div>
       )}
     </section>
-    <HelpDoor failure={!!problem || fallbackStep(step?.firstStep)} />
+    {!editing && <HelpDoor failure={!!problem || fallbackStep(step?.firstStep)} />}
     </>
   );
+  return { panel, help: contacts };
 }
 
 export function Coach() {
@@ -275,13 +340,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
       warn(true);
     }
   }
-  const stuck = useStuck(panel === "step", stepKey, persist);
-  const retainedHelp = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    // A short screen scrolls the page to the panel. Keep crisis numbers first.
-    const help = retainedHelp.current;
-    if (panel !== "step" && help && help.getBoundingClientRect().top < 0) help.scrollIntoView({ block: "start" });
-  }, [panel]);
+  const { panel: stuck, help: stepWarning } = useStuck(panel === "step", stepKey, persist);
   const memory = useNowledge();
   const show = useCallback((name: string) => {
     navigate(current => {
@@ -329,44 +388,84 @@ function Conversation({ storageKey }: { storageKey: string }) {
     node?.focus();
   }, []);
   const group = useId();
-  type TaskMode = "one" | "lines" | undefined;
-  const [taskMode, setTaskMode] = useState<TaskMode>(() => {
+  const [plans, setPlans] = useState(() => {
     const fields = drafts?.pages.get(storageKey)?.fields;
-    if (fields?.taskMode === "one" || fields?.taskMode === "lines") return fields.taskMode;
-    return fields?.source === "message" ? "one" : undefined;
+    return { cleared: fields?.cleared === "yes", one: readRows(fields?.one), lines: readRows(fields?.lines), single: fields?.taskMode === "one" || (!fields?.taskMode && fields?.source === "message") };
   });
-  function write(value: string, fromMessage?: boolean, items?: string[]) {
+  const oneTask = plans.single;
+  const tasks = oneTask ? plans.one : plans.lines;
+  const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
+  // The composer owns the exact original message, including the recheck on Accept.
+  const rowHelp = useReviewHelp(proposal === "tasks"
+    ? tasks.filter(row => row.sourceLine !== text || row.title !== text) : [], text);
+  function updateDraft(value: string, reason: DraftReason | "skill", items?: string[]) {
+    if (reason === "message" && value === text && (plans.lines.length || plans.one.length)) return;
     savedAction("");
     setPicked(items);
     draft(value);
     review("");
-    // Ordinary edits keep the choice. A skill supplies a new list.
-    const mode = taskMode ?? (fromMessage ? "one" : undefined);
-    remember(value, items ? "lines" : !value || fromMessage === false ? undefined : mode, items);
+    const empty = { lines: [], one: [], single: false, cleared: false };
+    if (reason === "sent" || reason === "reset") return remember(value, empty);
+    if (reason === "edited") {
+      // A person can clear the field before choosing a message or checklist.
+      // Hold edits for that choice only, until they start typing a new draft.
+      if (!value) return remember(value, { ...plans, cleared: true });
+      return remember(value, plans.cleared ? empty : plans);
+    }
+    remember(value, {
+      ...empty, lines: earlierRows(day, plans.lines, plans.one),
+      single: reason === "message" && namesMedicine(value),
+    }, items);
   }
   const [keepWords, setKeepWords] = useState(false);
   const savedUndated = useRef(new Set<string>());
-  function remember(value: string, mode: TaskMode, items?: string[]) {
+  const uncertain = proposal === "tasks" ? tasks.filter(row =>
+    row.decision === "keep" && !row.dayChosen && taskDeadline(row.title, day, cal).question) : [];
+  const question = !keepWords && uncertain.length ? taskDeadline(uncertain[0].title, day, cal).question : "";
+  const undated = new Set(uncertain.map(row => row.id));
+  const issue = rowHelp.blocked ? "Check the task text before saving." :
+    question || (proposal === "tasks" ? invalidPlan(tasks) : "");
+  function remember(value: string, next: typeof plans, items?: string[]) {
+    setPlans(next);
     setKeepWords(false);
-    setTaskMode(mode);
     if (!drafts) return;
-    if (value) {
+    if (value || next.lines.length || next.one.length) {
       drafts.pages.set(storageKey, {
         title: "", body: value, inline: "", base: { title: "", body: "" },
-        fields: mode ? { taskMode: mode, ...(items ? { items: JSON.stringify(items) } : {}) } : undefined,
+        fields: {
+          ...(next.cleared ? { cleared: "yes" } : {}),
+          taskMode: next.single ? "one" : "lines", one: JSON.stringify(next.one), lines: JSON.stringify(next.lines),
+          ...(items ? { items: JSON.stringify(items) } : {}),
+        },
       });
     } else drafts.pages.delete(storageKey);
     persist(storageKey, value);
   }
-  const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
-  const oneTask = taskMode === "one";
-  const titles = picked ?? (oneTask ? [text] : lines);
-  const plans = proposal === "tasks" ? titles.map(title => {
-    const plan = taskDeadline(title, day, cal);
-    return keepWords && plan.question ? { title, day: "", time: "", question: "" } : plan;
-  }) : [];
-  const question = plans.find(plan => plan.question)?.question;
-  const tooLong = proposal === "tasks" && titles.some(title => title.length > 500);
+  function withDeadline(row: ReviewRow) {
+    const parsed = taskDeadline(row.title, day, cal);
+    return parsed.question ? row : { ...row, title: parsed.title, day: parsed.day, time: parsed.time };
+  }
+  function planTasks(single: boolean) {
+    if (picked) {
+      // A checklist item can itself contain a line break or a numbered title.
+      if (plans.lines.every(row => row.earlier)) remember(text, {
+        cleared: false, single: false, one: [], lines: [...picked.map((title): ReviewRow => ({
+          id: uuid(), sourceLine: title, title, day, minutes: "", decision: "keep",
+        })).map(withDeadline), ...plans.lines],
+      }, picked);
+      return;
+    }
+    const rows = single
+      ? replan(text, day, plans.one, true, plans.lines)
+      : replan(text, day, plans.lines, false, plans.one);
+    const previous = new Set(tasks.map(row => row.id));
+    const scheduled = rows.map(row => row.earlier || previous.has(row.id) ? row : withDeadline(row));
+    // Keep only one editable copy, including when reopening older two-list drafts.
+    remember(text, { cleared: false, single, lines: single ? [] : scheduled, one: single ? scheduled : [] });
+  }
+  function changeTasks(next: ReviewRow[]) {
+    remember(text, { ...plans, [oneTask ? "one" : "lines"]: next }, picked);
+  }
   const starters = (waiting: boolean) => (
     <div className="coach-start">
       <p>
@@ -403,7 +502,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
         <>
           <h2 tabIndex={-1} ref={focusDraft}>Draft an action</h2>
           <p>Send is off while you draft an action. Write below, then choose what to save.</p>
-          {!mock && !proposal && <SkillCoach text={text} apply={steps => write(steps, false)} />}
+          {!mock && !proposal && <SkillCoach text={text} apply={steps => updateDraft(steps, "skill")} />}
           {!proposal ? (
             <div className="line">
               {Object.entries({
@@ -418,7 +517,8 @@ function Conversation({ storageKey }: { storageKey: string }) {
                   onClick={() => {
                     savedUndated.current.clear();
                     setKeepWords(false);
-                    renew(text.split("\n").map(() => uuid()));
+                    renew([uuid()]);
+                    if (key === "tasks") planTasks(oneTask);
                     review(key);
                   }}
                 >
@@ -438,31 +538,21 @@ function Conversation({ storageKey }: { storageKey: string }) {
                     <fieldset className="line">
                       <legend>Save as</legend>
                       <label>
-                        <input type="radio" name={group} checked={oneTask} onChange={() => remember(text, "one")} />
+                        <input type="radio" name={group} checked={oneTask} onChange={() => planTasks(true)} />
                         One task
                       </label>
                       <label>
-                        <input type="radio" name={group} checked={!oneTask} onChange={() => remember(text, "lines")} />
+                        <input type="radio" name={group} checked={!oneTask} onChange={() => planTasks(false)} />
                         One task per line ({lines.length})
                       </label>
                     </fieldset>
                   )}
-                  <ol className="coach-task-review">
-                    {plans.map(({ title, day: due, time, question }, i) => (
-                      <li key={ids[i]}>
-                        <p dir="auto" className="coach-review-text">{title}</p>
-                        {!due ? <small>No date</small> : !question && (
-                          <small>
-                            {due === day ? "Today" : due === shift(day, 1) ? "Tomorrow" : "Due"} · {due}
-                            {time && ` at ${time}`}
-                          </small>
-                        )}
-                        {title.length > 500 && (
-                          <small>This is too long for one task ({title.length} of 500 characters).</small>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
+                  {tasks.some(row => row.earlier) && <small>Earlier edits are below the current tasks.</small>}
+                  <TaskReview help={rowHelp} rows={tasks} change={changeTasks} schedule={row =>
+                    undated.has(row.id) ? keepWords ? "No date" : "Check date" :
+                      (row.day === day ? "Today" : row.day === shift(day, 1) ? "Tomorrow" : "Due") +
+                      " · " + row.day + (row.time ? " at " + row.time : "")
+                  } />
                   {question && (
                     <>
                       <output>{question} Edit the words below or keep unclear lines without a date.</output>
@@ -473,22 +563,22 @@ function Conversation({ storageKey }: { storageKey: string }) {
               ) : <p dir="auto" className="coach-review-text">{text}</p>}
               <Button
                 className="primary"
-                disabled={tooLong || !!question}
-                disabledReason={question ? "Check the date in your draft." : "Shorten the long task before saving."}
+                disabled={!!issue}
+                disabledReason={issue}
                 onClick={() => {
                   if (stopForHelp()) return;
                   run(
                     async () => {
                       if (proposal === "tasks") {
-                        // The plan API requires a deadline. Keep confirmed IDs across a retry.
-                        const dated = plans.flatMap(({ title, day: due, time }, i) => due ? [{
-                          id: ids[i], title, ...(time ? { dueAt: cal.at(due, time) } : cal.onlyDay(due)),
-                        }] : []);
+                        const dated = planItems(tasks.filter(row => !undated.has(row.id)), cal);
                         if (dated.length) await client.addPlan(uid, dated);
-                        for (const [i, plan] of plans.entries()) {
-                          if (plan.day || savedUndated.current.has(ids[i])) continue;
-                          await create("tasks", { title: plan.title, status: "todo", priority: "medium" }, ids[i]);
-                          savedUndated.current.add(ids[i]);
+                        for (const row of tasks) {
+                          if (!undated.has(row.id) || savedUndated.current.has(row.id)) continue;
+                          await create("tasks", {
+                            title: row.title, status: "todo", priority: "medium",
+                            ...(row.minutes ? { timeEstimate: Number(row.minutes) } : {}),
+                          }, row.id);
+                          savedUndated.current.add(row.id);
                         }
                         return;
                       }
@@ -505,9 +595,13 @@ function Conversation({ storageKey }: { storageKey: string }) {
                       );
                     },
                     () => {
-                      write("");
+                      draft("");
+                      review("");
+                      setPicked(undefined);
+                      remember("", { cleared: false, lines: [], one: [], single: false });
+                      const count = tasks.filter(row => row.decision === "keep").length;
                       savedAction(picked && proposal === "tasks"
-                        ? titles.length === 1 ? "1 task saved." : titles.length + " tasks saved."
+                        ? count === 1 ? "1 task saved." : count + " tasks saved."
                         : "Action saved.");
                       back();
                     }
@@ -571,25 +665,18 @@ function Conversation({ storageKey }: { storageKey: string }) {
       )}
     </div>
   );
-  const stepHelp = panel !== "step" && stuck && (
-    <div ref={retainedHelp} style={{
-      position: "sticky", top: 0, zIndex: 2, flexShrink: 0,
-      maxHeight: "40dvh", overflowY: "auto", background: "var(--tp-paper)",
-    }}>
-      {stuck}
-    </div>
-  );
   return (
     <UniversalChat
       embedded
-      coach={{ storageKey, mock, text, write, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp }}
+      coach={{ storageKey, mock, text, write: updateDraft, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp: stepWarning }}
       cards={(state) => <Cards {...state} />}
     />
   );
 }
 
 /** The person asked to forget something. It is their fact, so it goes only after their yes. */
-function ForgetCard({ fact }: { fact: Fact }) {
+function ForgetCard({ fact, before }: { fact: Fact; before?: string }) {
+  const [confirmed, confirm] = useState("");
   const { run, remove } = useFlow();
   const [state, set] = useState<"ask" | "gone" | "kept">("ask");
   return (
@@ -610,18 +697,19 @@ function ForgetCard({ fact }: { fact: Fact }) {
             ? "Forgotten. I won’t use it again. You can undo this for five minutes."
             : "Kept. Nothing changed."}
       </output>
+      {state === "ask" && before && <small>From before your last message</small>}
       {state === "ask" && (
         <div className="line">
           <Button
             className="primary"
-            onClick={() =>
+            onClick={() => before && before !== confirmed ? confirm(before) :
               run(
                 () => remove("memories", fact.id),
                 () => set("gone")
               )
             }
           >
-            Forget it
+            {before && before === confirmed ? "Confirm forget" : "Forget it"}
           </Button>
           <Button onClick={() => set("kept")}>Keep it</Button>
         </div>
@@ -639,7 +727,7 @@ export const openCards = (all: readonly Proposal[], now: number) =>
   );
 
 /** What the coach wants to keep or forget in this chat, each waiting for a yes. */
-function Cards({ opened, made }: ChatCards) {
+function Cards({ opened, made, lastTurn, lastMessage, savedMessageAt, decided }: ChatCards) {
   const [waiting, setWaiting] = useState<Proposal[]>([]);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -657,21 +745,35 @@ function Cards({ opened, made }: ChatCards) {
       live = false;
     };
   }, [opened]);
-  // An answer can come before the list of an opened chat, so one proposal may be in both.
-  const proposals = new Map(
-    [...waiting, ...made.flatMap((m) => m.proposals ?? [])].map((p) => [p.id, p])
-  );
-  const facts = new Map(made.flatMap((m) => m.forget).map((f) => [f.id, f]));
+  // One answer may produce several siblings. Preserve decisions (including Undo)
+  // across replies, but never offer an older pending batch alongside a new one.
+  const batch = made.findLast(m => m.proposals?.length || m.forget.length);
+  const proposals = new Map<string, Proposal>();
+  for (const p of waiting) {
+    if (!batch || p.status !== "pending") proposals.set(p.id, p);
+  }
+  for (const reply of made) {
+    for (const p of reply.proposals ?? []) {
+      if (reply === batch || p.status !== "pending") proposals.set(p.id, p);
+    }
+  }
+  const old = lastTurn?.role === "user" || (batch && batch.id !== lastTurn?.id);
+  function changed(proposal: Proposal) {
+    setWaiting(all => all.map(p => p.id === proposal.id ? proposal : p));
+    decided(proposal);
+  }
   return (
     <div className="stack" aria-live="polite">
       {[...proposals.values()].map((p) => (
         <div key={p.id} className="coach-proposal">
           {p.kind === "memory" && <h2>Remember this?</h2>}
-          <ProposalCard proposal={p} area="coach" />
+          <ProposalCard proposal={p} area="coach" onChange={changed}
+            before={old || (!batch && (made.length || !savedMessageAt || p.createdAt < savedMessageAt))
+              ? lastMessage ?? "earlier" : undefined} />
         </div>
       ))}
-      {[...facts.values()].map((f) => (
-        <ForgetCard key={f.id} fact={f} />
+      {batch?.forget.map((f) => (
+        <ForgetCard key={batch.id + f.id} fact={f} before={old ? lastMessage : undefined} />
       ))}
       {(failed || made.at(-1)?.proposals === null) && (
         <p role="alert">

@@ -1,3 +1,4 @@
+import { inside } from "./WorkHours";
 import { expect, test } from "bun:test";
 import { dialMessage } from "@/lib/ai/coach-dial";
 import { calendar, week } from "@/lib/insforge/flow/dates";
@@ -88,4 +89,13 @@ test("search combines words from the heading and description", () => {
 test("the saved first day changes the visible week", async () => {
   const prefs = await reload({ weekStartsOn: 6 });
   expect(week("2026-06-02", prefs.weekStartsOn)).toBe("2026-05-30");
+});
+
+
+test("an overnight shift covers both sides of midnight and stops at its boundary", () => {
+  const night = { start: "22:00", end: "06:00" };
+  expect(inside(night, { start: "21:45", end: "22:00" })).toBe(false);
+  expect(inside(night, { start: "23:55", end: "00:15" })).toBe(true);
+  expect(inside(night, { start: "05:45", end: "06:15" })).toBe(true);
+  expect(inside(night, { start: "06:00", end: "10:00" })).toBe(false);
 });

@@ -8,7 +8,8 @@ import { ArrowUpRight, CheckSquare, FileText } from "lucide-react";
 import { Activity, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { week } from "@/lib/insforge/flow/dates";
 import { StartHere } from "@/components/help/StartHere";
-import { Prose } from "./Pages";
+import { Help, useHelpGate } from "@/components/coach-crisis/Help";
+import { Prose, usePlannerText } from "./Pages";
 import { isAuth, routes, type Screen, screens } from "./routes";
 import {
   Area,
@@ -94,9 +95,12 @@ function DashboardGallery({ children }: { children: React.ReactNode }) {
 
 export function Explore() {
   const { screen, id, account } = useFlow();
-  const [query, set] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const draft = usePlannerText("search:" + screen);
+  const query = draft.title.value;
+  const gate = useHelpGate();
+  const [closed, dismiss] = useState(false);
   const [period, choose] = useState("week");
-  if (screen === "search") return <Search />;
   if (screen === "study" && id === "lecture" && Lecture)
     return <Suspense fallback={<p>Opening lesson…</p>}><Lecture key={account.user.id} owner={account.user.id} /></Suspense>;
   if (screen === "study")
@@ -129,12 +133,34 @@ export function Explore() {
   const match = (s: string) => s.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   const search = (
     <Field
+      ref={input}
       label="Search"
       type="search"
+      placeholder={screen === "search" ? "Find a task or page" : undefined}
       value={query}
-      onChange={(e) => set(e.target.value)}
+      onChange={(e) => {
+        gate.reset();
+        dismiss(false);
+        draft.title.onChange(e);
+      }}
     />
   );
+  const warning = query && !closed && gate.read(query);
+  if (warning) return (
+    <>
+      {search}
+      <Help typing hint={warning.hint} close={() => {
+        gate.close(warning);
+        dismiss(true);
+        input.current?.focus();
+      }} />
+    </>
+  );
+  function clearSearch() {
+    draft.clear();
+    input.current?.focus();
+  }
+  if (screen === "search") return <>{search}<SearchResults query={query} clear={clearSearch} /></>;
   if (screen === "command") {
     const list = screens.filter(
       (s) =>
@@ -156,7 +182,7 @@ export function Explore() {
             </To>
           ))}
         </div>
-        {!list.length && <Empty action={{ label: "Clear search", onClick: () => set("") }}>Try another screen name.</Empty>}
+        {!list.length && <Empty action={{ label: "Clear search", onClick: clearSearch }}>Try another screen name.</Empty>}
       </>
     );
   }
@@ -211,31 +237,18 @@ export function Explore() {
     </>
   );
 }
-function Search() {
+function SearchResults({ query, clear }: { query: string; clear: () => void }) {
   const { rows, go } = useFlow();
-  const input = useRef<HTMLInputElement>(null);
-  const [query, set] = useState("");
   const items = useMemo(() => searchItems(rows), [rows]);
   const results = items.filter((item) => item.matches(query));
   return (
     <>
-      <Field
-        ref={input}
-        label="Search"
-        type="search"
-        placeholder="Find a task or page"
-        value={query}
-        onChange={(event) => set(event.target.value)}
-      />
       {!items.length ? (
         <Empty action={{ label: "New page", onClick: () => go("newPage") }}>
           Write a page to find it here later.
         </Empty>
       ) : !results.length ? (
-        <Empty action={{ label: "Clear search", onClick: () => {
-          set("");
-          input.current?.focus();
-        } }}>Try a different word from a task or page.</Empty>
+        <Empty action={{ label: "Clear search", onClick: clear }}>Try a different word from a task or page.</Empty>
       ) : (
         <>
           <h2>{query.trim() ? "Matches" : "Recent"}</h2>

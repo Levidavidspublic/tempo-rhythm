@@ -43,11 +43,12 @@ export async function flowSql(db: Rpc, name: string, u: string, op: string, a: I
 export async function propose(
   db: Rpc,
   u: string,
-  input: { items: ProposalItem[]; from: ProposalSource }
+  input: { items: ProposalItem[]; from: ProposalSource; replaceChat?: boolean }
 ): Promise<{ proposals: Proposal[] }> {
   const out = await flowSql(db, "flow_proposal", u, "propose", {
     items: input.items,
     from: input.from,
+    ...(input.replaceChat ? { replaceChat: true } : {}),
   });
   return out as { proposals: Proposal[] };
 }

@@ -1,5 +1,7 @@
 import { MapKit } from "../parts/map/Door";
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { TaskReview, useReviewHelp } from "./TaskReview";
+import { invalidPlan, planItems, replan, type ReviewRow } from "./task-review";
 import { fail, type Proposal as CardData, uuid } from "@/lib/insforge/flow/contract";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
@@ -9,14 +11,15 @@ import { callFlow } from "@/lib/insforge/flow/operations";
 import { Drafts, type SessionDrafts } from "./Pages";
 import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
-import { Area, Button, Field, Loading, To, useFlow } from "./ui";
+import { Area, Button, Loading, To, useFlow } from "./ui";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 
 type Proposal = CardData & { answeredBy?: string };
 
 export type CaptureDraft = {
   text: string;
-  rows: { id: string; sourceLine: string; title: string; decision: "keep" | "drop" }[];
+  rows: ReviewRow[];
+  reviewing?: boolean;
   keep: boolean;
   noteId: string;
   saved: boolean;
@@ -345,15 +348,18 @@ export function Capture() {
   const drafts = useContext(Drafts);
   const [initial] = useState(() => drafts?.capture);
   const [text, set] = useState(initial?.text ?? "");
-  const [rows, propose] = useState<CaptureDraft["rows"]>(initial?.rows ?? []);
+  const [rows, propose] = useState<ReviewRow[]>(() => initial?.rows.map(r => ({
+    ...r, day: r.day ?? initial.planDay, minutes: r.minutes ?? "",
+  })) ?? []);
+  const [reviewing, review] = useState(!!rows.length && initial?.reviewing !== false);
   const [keep, toggle] = useState(initial?.keep ?? false);
   const [noteId, setNoteId] = useState(() => initial?.noteId ?? uuid());
   const [planDay] = useState(initial?.planDay ?? day);
   const [saved, setSaved] = useState(initial?.saved ?? false);
   const [edits, setEdits] = useState(initial?.edits ?? {});
   useLayoutEffect(() => {
-    if (drafts) keepDraft(drafts, { text, rows, keep, noteId, planDay, saved, edits });
-  }, [drafts, text, rows, keep, noteId, planDay, saved, edits]);
+    if (drafts) keepDraft(drafts, { text, rows, reviewing, keep, noteId, planDay, saved, edits });
+  }, [drafts, text, rows, reviewing, keep, noteId, planDay, saved, edits]);
   const accepted = rows.filter((r) => r.decision === "keep");
   const restore = useRef(new Map(Object.entries(initial?.edits ?? {})));
   const [full, setFull] = useState(false);
@@ -398,6 +404,7 @@ export function Capture() {
   const box = useRef<HTMLTextAreaElement>(null);
   const gate = useHelpGate();
   const worried = gate.read(text);
+  const rowHelp = useReviewHelp(reviewing ? rows : [], worried ? undefined : text);
   const tooLong = text.length > MAX_TEXT;
   const [entryStart] = useState(() => cal.startOfDay(day));
   const grouped = groupCards(cards, result, entryStart);
@@ -537,6 +544,7 @@ export function Capture() {
       setSaved(false);
     }
     set(next);
+    if (!next) propose([]);
     setSorted(undefined);
   }
   const showHelp = worried && help !== "closed";
@@ -544,7 +552,7 @@ export function Capture() {
     return <Suspense fallback={<Loading>Opening your map…</Loading>}>
       <MapKit key={uid} draft={text} write={edit} close={() => openMap(false)} />
     </Suspense>;
-  if (!rows.length)
+  if (!reviewing)
     return (
       <div className="capture-layout">
         <div className="capture stack">
@@ -558,6 +566,12 @@ export function Capture() {
             aria-describedby={tooLong ? "capture-long" : undefined}
             onChange={(e) => edit(e.target.value)}
           />
+          {showHelp && (
+            <Help hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
+              <p>Your text stays here. It was not sent to the AI.</p>
+              {hold && <output>{holdSort}</output>}
+            </Help>
+          )}
           {MapKit && !mock && screen === "dump" && !showHelp &&
             <Button disabled={sorting} onClick={() => !stopForOpenCard() && openMap(true)}>Mind map and tools</Button>}
           <div className="capture-actions">
@@ -573,17 +587,9 @@ export function Capture() {
               disabled={!text.trim() || sorting}
               onClick={() => {
                 if (stopForOpenCard()) return;
-                propose(
-                  text
-                    .split(/\r?\n/)
-                    .filter((s) => s.trim())
-                    .map((sourceLine) => ({
-                      id: uuid(),
-                      sourceLine,
-                      title: sourceLine.trim(),
-                      decision: "keep",
-                    }))
-                );
+                if (worried) return setHelp("send");
+                propose(replan(text, planDay, rows));
+                review(true);
               }}
             >
               Review tasks
@@ -608,12 +614,6 @@ export function Capture() {
           )}
           <ReplyHelp text={reply} />
           {modelFailed && <HelpDoor failure />}
-          {showHelp && (
-            <Help hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
-              <p>Your text stays here. It was not sent to the AI.</p>
-              {hold && <output>{holdSort}</output>}
-            </Help>
-          )}
           {!showHelp && hold && <output>{holdSort}</output>}
           {!showHelp && staleNote && <output>{staleSort}</output>}
           {sorting && <Loading rows={2}>Reading your words. This can take a minute.</Loading>}
@@ -684,45 +684,19 @@ export function Capture() {
   return (
     <section>
       <h2>{planDay === day ? "Review for today" : `Review for ${longDate.format(new Date(planDay))}`}</h2>
-      {rows.map((r, i) => (
-        <div className="row proposal" key={r.id}>
-          <Field
-            label={String(i + 1)}
-            disabled={r.decision === "drop"}
-            maxLength={500}
-            value={r.title}
-            onChange={(e) =>
-              propose(rows.map((x) => (x === r ? { ...r, title: e.target.value } : x)))
-            }
-          />
-          <Button
-            onClick={() =>
-              propose(
-                rows.map((x) =>
-                  x === r ? { ...r, decision: x.decision === "keep" ? "drop" : "keep" } : x
-                )
-              )
-            }
-          >
-            {r.decision === "keep" ? "Drop" : "Restore"}
-          </Button>
-        </div>
-      ))}
+      <TaskReview help={rowHelp} rows={rows} change={propose} capture />
       {original}
       <Button
         className="primary"
-        disabled={
-          !accepted.length ||
-          accepted.length > 100 ||
-          accepted.some((r) => !r.title.trim() || r.title.length > 500)
-        }
+        disabled={rowHelp.blocked || !!invalidPlan(rows)}
+        disabledReason={rowHelp.blocked ? "Check the task text before saving." : invalidPlan(rows)}
         onClick={() =>
           run(
             async () => {
               await saveOriginal();
               const result = await client.addPlan(
                 uid,
-                accepted.map((r) => ({ id: r.id, title: r.title.trim(), ...cal.onlyDay(planDay) }))
+                planItems(rows, cal)
               );
               if (
                 result.length !== accepted.length ||
@@ -746,7 +720,9 @@ export function Capture() {
       </Button>
       <Button
         onClick={() => {
-          propose([]);
+          setNoteId(uuid());
+          setSaved(false);
+          review(false);
         }}
       >
         Start over

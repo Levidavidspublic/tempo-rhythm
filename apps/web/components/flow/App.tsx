@@ -1,5 +1,6 @@
 import type { Looks } from "@/lib/parts/looks/model";
 import type { attributes } from "../parts/looks/Provider";
+import { ChooseTime } from "@/lib/calendar/overlap";
 import { displayChoices } from "./settingChoices";
 import { type Failure, reconciliationIds } from "@tempo/utils/src/tempo-backend";
 import { createPortal } from "react-dom";
@@ -352,6 +353,11 @@ function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, K
           Object.assign(rows, { [key]: data });
         })
       );
+      if (rows.time_blocks && rows.tasks) {
+        const finished = new Set(rows.tasks.filter(task => task.status === "done").map(task => task._id));
+        rows.time_blocks = rows.time_blocks.map(block => block.taskId && finished.has(block.taskId)
+          ? { ...block, status: "done" } : block);
+      }
       const queue = screen === "approvals" && valid ? await client.approvals(uid) : [];
       const connection =
         screen === "integrations" && valid ? await client.connectionStatus(uid) : null;
@@ -498,7 +504,7 @@ function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, K
         if (ids.length && (resource === "tasks" || resource === "notes" || resource === "templates"))
           pending.current = { resource, ids };
       }
-      report(e);
+      if (!(e instanceof ChooseTime)) report(e);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -527,6 +533,7 @@ function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, K
   const view: View = {
     failure,
     reload,
+    taskSaved: () => setSaved(path),
     ...ops,
     ...snapshot,
     go,

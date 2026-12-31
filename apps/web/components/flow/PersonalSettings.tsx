@@ -1,3 +1,4 @@
+import { WorkHours } from "./WorkHours";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { deviceZone, presentZone, type SavedZone } from "@/lib/ai/now";
 import { reason } from "@/lib/insforge/flow/contract";
@@ -251,6 +252,11 @@ export function PersonalSettings() {
             />
             {name !== oldName && !name.trim() && <p role="alert">Enter a name to change it.</p>}
           </>,
+        ],
+        [
+          "Working hours shift calendar",
+          "Check breaks and time set aside when your shift changes.",
+          reach && <WorkHours quiet={reach} schedule={schedule} />,
         ],
         [
           "Week starts on calendar",

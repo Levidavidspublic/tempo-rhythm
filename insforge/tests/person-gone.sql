@@ -59,6 +59,8 @@ declare
   space_id uuid;
   msg uuid;
   task uuid;
+  scheduled uuid;
+  review jsonb;
   job uuid;
   link record;
   actual jsonb;
@@ -172,8 +174,16 @@ begin
       insert into public.repeat_slots(user_id,task_id) values(u,task);
     end if;
     insert into public.day_plans(user_id,local_date,status,created_at,updated_at) values(u,current_date,'draft',1,1);
-    insert into public.time_blocks(user_id,local_date,title,start_minute,duration_minutes,starts_at_ms,ends_at_ms,
-      kind,status,source,created_at,updated_at) values(u,current_date,'Block',0,5,0,300000,'focus','planned','user',1,1);
+    scheduled := gen_random_uuid();
+    if to_regclass('public.calendar_pairs') is not null then
+      review := public.calendar_check(u,'block:'||scheduled,0,300000);
+      perform public.calendar_check(u,'block:'||scheduled,0,300000,review#>'{overlap,hits}');
+    end if;
+    if to_regclass('public.work_hours') is not null then
+      perform public.flow_today(u,'work_hours','{"start":"09:00","end":"17:00"}');
+    end if;
+    insert into public.time_blocks(id,user_id,local_date,title,start_minute,duration_minutes,starts_at_ms,ends_at_ms,
+      kind,status,source,created_at,updated_at) values(scheduled,u,current_date,'Block',0,5,0,300000,'focus','planned','user',1,1);
     insert into public.chat_requests(user_id,conversation_id,request_key,payload_digest,sequence,status,
       agent_prompt_message_id,generation_epoch,created_at,updated_at) values(u,chat,'req',repeat('a',64),0,'queued','p',0,1,1);
     insert into public.coach_proposals(user_id,task_ids,ten_second_action,realism,created_at,updated_at)

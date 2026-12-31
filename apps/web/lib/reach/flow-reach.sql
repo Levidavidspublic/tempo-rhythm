@@ -46,6 +46,9 @@ $$;
 -- Nobody is written to before their time zone is known.
 do $$
 begin
+  -- These blocks predate quiet hours. Their reminders must still be suppressed.
+  perform pg_temp.block('a', 'Night owl', '2027-03-04 23:00');
+  perform pg_temp.block('a', 'Early bird', '2027-03-05 06:00');
   perform pg_temp.ok(pg_temp.tick('2027-03-01 09:00') = '[]', 'no zone, no message');
 end $$;
 
@@ -176,8 +179,12 @@ begin
   perform pg_temp.ok(pg_temp.tick('2027-03-04 10:16') = '[]', 'too late to say "start now"');
   update public.time_blocks set starts_at_ms = pg_temp.at('2027-03-04 11:00'), ends_at_ms = pg_temp.at('2027-03-04 11:30') where id = b;
   perform pg_temp.ok(jsonb_array_length(pg_temp.tick('2027-03-04 11:05')) = 1, 'the new time counts');
-  perform pg_temp.block('a', 'Night owl', '2027-03-04 23:00');
-  perform pg_temp.block('a', 'Early bird', '2027-03-05 06:00');
+  begin
+    perform pg_temp.block('a', 'New night block', '2027-03-05 01:00');
+    raise exception 'expected the calendar guard to reject a block during quiet time';
+  exception when sqlstate 'PT409' then
+    perform pg_temp.ok(sqlerrm::jsonb #>> '{overlap,hits,0,key}' = 'quiet:2027-03-04', 'quiet time blocks new saves');
+  end;
   perform pg_temp.ok(pg_temp.tick('2027-03-04 23:00') = '[]' and pg_temp.tick('2027-03-05 06:00') = '[]', 'quiet at night');
 
   perform pg_temp.r('a', 'settings', jsonb_build_object('change', jsonb_build_object('pausedUntil', pg_temp.at('2027-03-06 00:00'))));

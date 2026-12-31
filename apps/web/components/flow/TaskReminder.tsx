@@ -6,17 +6,21 @@ import { findPush } from "@/lib/reach/browser";
 import type { ReachSettings } from "@/lib/reach/types";
 import { Button, Field, useFlow } from "./ui";
 
-type Status = { coachOff: boolean; settings: ReachSettings; here?: boolean; timer?: boolean; missed?: string };
+type Status = { reminderTimes?: number[]; reminderAt?: number | null; coachOff: boolean; settings: ReachSettings; here?: boolean; timer?: boolean; missed?: string };
 
-export function TaskReminder({ taskId }: { taskId?: string }) {
+export function TaskReminder({ taskId, draftGate, showingHelp }: {
+  taskId?: string; draftGate?: ReturnType<typeof useHelpGate>; showingHelp?: boolean;
+}) {
   const { cal, run, go, rows } = useFlow();
-  const [time, set] = useState("08:30");
+  const [draft, setDraft] = useState<string>();
   const [saved, show] = useState<number>();
   const [status, report] = useState<Status | null>();
   const [attempt, retry] = useState(0);
   const [endpoint, remember] = useState<string>();
   const [preview, allow] = useState(false);
-  const gate = useHelpGate();
+  const ownGate = useHelpGate();
+  // Saving still checks the saved task. A matching draft shares its dismissal.
+  const gate = draftGate ?? ownGate;
   const task = taskId ? rows.tasks.find(row => row._id === taskId) : undefined;
   const warning = gate.read(task?.description ?? "", [], task?.title);
   useEffect(() => {
@@ -25,9 +29,10 @@ export function TaskReminder({ taskId }: { taskId?: string }) {
     remember(undefined);
     async function check() {
       const push = taskId ? await findPush() : null;
-      const state = await callFlow<Status>("reach", "settings", push ? { endpoint: push.endpoint } : {});
+      const state = await callFlow<Status>("reach", "settings", { taskId, endpoint: push?.endpoint });
       if (!live) return;
       report(state);
+      show(undefined);
       remember(state.here && state.settings.browserOn && state.settings.pushKey &&
         typeof Notification !== "undefined" && Notification.permission === "granted" ? push?.endpoint : undefined);
     }
@@ -36,6 +41,8 @@ export function TaskReminder({ taskId }: { taskId?: string }) {
     window.addEventListener("focus", refresh);
     return () => { live = false; window.removeEventListener("focus", refresh); };
   }, [attempt, taskId]);
+  const times = status?.reminderTimes ?? (status?.reminderAt ? [status.reminderAt] : []);
+  const time = draft ?? (times.length ? cal.time(times[0]) : "08:30");
   const failure = status === null && <>
     <output>Couldn’t load reminder settings.</output>
     <Button onClick={() => retry(n => n + 1)}>Retry settings</Button>
@@ -45,8 +52,11 @@ export function TaskReminder({ taskId }: { taskId?: string }) {
   return <details className="text-lg">
     <summary>Remind me</summary>
     <div className="stack">
+      {!!times.length && !saved && <p>Set for {times.map((at, i) =>
+        i && cal.date(times[i - 1]) === cal.date(at) ? cal.time(at) : cal.date(at) + " at " + cal.time(at)
+      ).join(", ")}.</p>}
       <Field type="time" label="Reminder time" value={time} onChange={event => {
-        set(event.target.value);
+        setDraft(event.target.value);
         show(undefined);
       }} />
       <p>Next occurrence in {cal.timeZone}. Uses the saved description.</p>
@@ -58,16 +68,21 @@ export function TaskReminder({ taskId }: { taskId?: string }) {
       {status && (!endpoint ? <Button className="link" onClick={() => go("notifications")}>Notifications off or unverified here. Check settings</Button> :
         !warning && !status?.coachOff && <label><input type="checkbox" checked={preview} onChange={e => allow(e.target.checked)} /> Show notes on this lock screen</label>)}
       <p>Quiet hours, pauses and daily limits can delay reminders.</p>
-      {warning ? <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
+      {warning ? !showingHelp && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
         !status?.coachOff &&
         <Button disabled={!task || !status || !time || !!saved} onClick={() => run(async () => {
           const today = cal.date();
           const at = cal.at(today, time);
-          const dueAt = at > Date.now() ? at : cal.at(shift(today, 1), time);
+          const dueAt = draft === undefined && times.length ? times[0] : at > Date.now() ? at : cal.at(shift(today, 1), time);
           const result = await callFlow<{ dueAt?: number; coachOff?: boolean }>("reach", "remind", { taskId, dueAt, previewEndpoint: preview ? endpoint : undefined });
           if (result.coachOff) report(current => current && { ...current, coachOff: true });
+          if (result.dueAt) {
+            const reminderAt = result.dueAt;
+            setDraft(undefined);
+            report(current => current && { ...current, reminderAt, reminderTimes: [reminderAt] });
+          }
           show(result.dueAt);
-        })}>Save reminder</Button>}
+        })}>{status?.reminderAt ? "Change reminder" : "Save reminder"}</Button>}
       {saved && !status?.coachOff && <output>Saved for {cal.date(saved)} at {cal.time(saved)}.</output>}
     </div>
   </details>;

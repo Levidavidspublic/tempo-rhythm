@@ -13,6 +13,7 @@ import {
   signedPreviewSignInHint,
 } from "./lib/preview-sign-in-origin";
 import {
+  PUBLIC_INFO_GET_PATHS,
   CALENDAR_E2E_BYPASS_OPTION,
   hasAuthenticatedEntrySession,
   isInsforgeRefreshRequest,
@@ -78,7 +79,10 @@ async function createAppProxy() {
       process.env.NODE_ENV !== "production" &&
       process.env.TEMPO_E2E_PUBLIC_CALENDAR === "1" &&
       request.nextUrl.pathname === "/calendar";
-    const isPublic = isPublicRoute(request);
+    const publicRead = request.method === "GET" && !request.nextUrl.buildId &&
+      !request.headers.has("next-action") && !request.headers.has("x-nextjs-data") &&
+      PUBLIC_INFO_GET_PATHS.some(path => path === request.nextUrl.pathname);
+    const isPublic = isPublicRoute(request) || publicRead;
     const needsEntryDecision = request.nextUrl.pathname === "/" || !isPublic;
     let hasInsforgeSession = false;
     const isAuthenticated =
