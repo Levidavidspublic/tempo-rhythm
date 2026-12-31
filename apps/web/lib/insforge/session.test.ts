@@ -222,6 +222,42 @@ describe("createInsforgeSessionStore", () => {
     store.stop();
   });
 
+  test("the 55 seconds end with another tab's clear answer", async () => {
+    const fake = fakeAuth([signedIn("u1", ""), new Error("network")]);
+    let hear = (_id: unknown) => {};
+    const store = createInsforgeSessionStore({
+      ...fake.auth,
+      endedChannel(onEnded) {
+        hear = onEnded;
+        return { tell() {}, close() {} };
+      },
+    });
+    const { setTimeout: schedule, clearTimeout: cancel } = globalThis;
+    let due: { fn: () => void; id: unknown } | undefined;
+    globalThis.setTimeout = Object.assign((fn: () => void, delay: number) => {
+      const id = schedule(fn, delay);
+      if (delay === 55_000) due = { fn, id };
+      return id;
+    }, schedule) as typeof setTimeout;
+    globalThis.clearTimeout = ((id: Parameters<typeof cancel>[0]) => {
+      if (id === due?.id) due = undefined;
+      cancel(id);
+    }) as typeof clearTimeout;
+    try {
+      store.start();
+      await fake.flush();
+      expect(due).toBeDefined();
+      hear("u1");
+      await fake.flush();
+      due?.fn();
+      expect(store.getSnapshot()).toEqual({ status: "signedOut" });
+    } finally {
+      globalThis.setTimeout = schedule;
+      globalThis.clearTimeout = cancel;
+      store.stop();
+    }
+  });
+
   test("a throwing onError does not block the signed-out update", async () => {
     const fake = fakeAuth([new Error("network")]);
     const store = createInsforgeSessionStore(fake.auth, () => {

@@ -8,13 +8,64 @@ let browser: Browser;
 let script: string;
 // The same view on the real session reader and adapter. Only the server and the workspace are made up.
 let live: string;
+// The gate of the older screens on the real session store.
+let older: string;
 
 beforeAll(async () => {
   script = build(false);
   live = build(true);
+  older = buildGate();
   browser = await launchChrome({ args: ["--no-sandbox"] });
 }, 60000);
 afterAll(async () => { await browser?.close(); });
+
+function buildGate() {
+  const web = resolve(import.meta.dir, "../../apps/web");
+  const bundle = Bun.spawnSync([process.execPath, "-e", `
+    const fixtures = {
+      "gate.tsx": \`
+        import { createRoot } from "react-dom/client";
+        import { LocaleProvider } from "@/components/providers/LocaleProvider";
+        import { ApprovalGate } from "@/components/approval/ApprovalGate";
+        import { InsforgeSessionProvider } from "@/lib/insforge/session";
+        createRoot(document.body).render(<LocaleProvider><InsforgeSessionProvider>
+          <ApprovalGate><input /></ApprovalGate>
+        </InsforgeSessionProvider></LocaleProvider>);
+      \`,
+      // What the account table says about whoever is signed in.
+      "@/lib/insforge/use-account-gate": \`
+        import { useSyncExternalStore } from "react";
+        const watch = fn => { addEventListener("gate", fn); return () => removeEventListener("gate", fn); };
+        export const useAccountGate = session => {
+          const status = useSyncExternalStore(watch, () => window.gate);
+          return session.status === "signedIn" ? { status, email: "" } : undefined;
+        };
+      \`,
+      "@/convex/_generated/api": "export const api = {};",
+      "@/app/sign-in/insforge-actions": "export const signOutInsforge = () => {};",
+      "@convex-dev/auth/react": "export const useAuthActions = () => ({});",
+      "convex/react": "export const useQuery = () => {}; export const useMutation = () => {};",
+      "next/navigation": "export const usePathname = () => '/today'; export const useRouter = () => ({});",
+      "@insforge/sdk/ssr": \`
+        export const createServerClient = () => ({ setAccessToken() {} });
+        export const getAccessTokenCookieName = () => "unused";
+      \`,
+    };
+    const bundle = await Bun.build({
+      entrypoints: ["gate.tsx"], target: "browser",
+      define: { "process.env": JSON.stringify({ NODE_ENV: "production", NEXT_PUBLIC_DATA_BACKEND: "insforge",
+        NEXT_PUBLIC_INSFORGE_URL: "https://insforge.example.invalid", NEXT_PUBLIC_INSFORGE_ANON_KEY: "fixture" }) },
+      plugins: [{ name: "gate", setup(build) {
+        build.onResolve({ filter: /.*/ }, ({ path }) => Object.hasOwn(fixtures, path) ? { path, namespace: "fixture" } : undefined);
+        build.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({ loader: "tsx", resolveDir: process.cwd(), contents: fixtures[path] }));
+        build.onLoad({ filter: /\\.css$/ }, () => ({ loader: "js", contents: "export default {}" }));
+      } }],
+    });
+    process.stdout.write(await bundle.outputs[0].text());
+  `], { cwd: web });
+  if (!bundle.success) throw new Error(bundle.stderr.toString());
+  return bundle.stdout.toString();
+}
 
 function build(real: boolean) {
   const web = resolve(import.meta.dir, "../../apps/web");
@@ -415,8 +466,8 @@ const field = (page: Page) => page.locator("input");
 const focus = (page: Page) => page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
 
 /** Tabs of one browser. `say` is what the server answers from now on to "who is signed in". */
-async function tabs(count: number, viewport = { width: 390, height: 508 }, scheme: "light" | "dark" = "light") {
-  const context = await browser.newContext({ viewport, colorScheme: scheme });
+async function tabs(count: number, view = live) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 508 } });
   context.setDefaultTimeout(8000);
   let reply = person("Cedar");
   const only = new Map<Page, Reply>();
@@ -439,9 +490,18 @@ async function tabs(count: number, viewport = { width: 390, height: 508 }, schem
   for (let n = 0; n < count; n++) {
     const page = await context.newPage();
     await page.clock.install();
-    await page.goto("http://127.0.0.1/");
-    await page.evaluate(`
+    await load(page, view);
+    await field(page).fill(words + n);
+    pages.push(page);
+  }
+  return { context, pages, asked: () => asked, only, say(next: Reply) { reply = next; } };
+}
+
+async function load(page: Page, view = live) {
+  await page.goto("http://127.0.0.1/");
+  await page.evaluate(`
       window.rows = true;
+      window.gate = "approved";
       window.deadlines = 0;
       const schedule = window.setTimeout;
       window.setTimeout = (fn, delay, ...args) => {
@@ -449,14 +509,13 @@ async function tabs(count: number, viewport = { width: 390, height: 508 }, schem
         return schedule(fn, delay, ...args);
       };
     `);
-    await page.addScriptTag({ content: live, type: "module" });
-    await field(page).fill(words + n);
-    pages.push(page);
-  }
-  return { context, pages, asked: () => asked, only, say(next: Reply) { reply = next; } };
+  await page.addScriptTag({ content: view, type: "module" });
 }
 
 async function helpInReach(page: Page) {
+  const text = (await page.locator("body").innerText()).replace(/\s+/g, " ");
+  expect(text).toContain("In Israel, call 101 for an emergency or 1201 for emotional support.");
+  expect(text).toContain("If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust.");
   for (const number of ["101", "1201"]) {
     const link = page.locator(`a[href="tel:${number}"]:visible`);
     expect(await link.count()).toBe(1);
@@ -590,3 +649,72 @@ test("the same person starts the 55 seconds anew", async () => {
   expect(await field(page).inputValue()).toBe(words + 0);
   await context.close();
 }, 40000);
+
+test("a reload without a connection keeps help in reach, and the page opens when it is back", async () => {
+  const { context, pages, say } = await tabs(1);
+  const page = pages[0]!;
+  say("offline");
+  await load(page);
+  await page.getByText("Connecting again...").waitFor();
+  await page.locator("[data-entry-frame]").waitFor();
+  await away(page, words);
+  say(person("Cedar"));
+  await page.clock.fastForward(20_001);
+  await field(page).waitFor();
+  expect(await page.locator('a[href="tel:101"]').count()).toBe(0);
+  await context.close();
+}, 40000);
+
+test("a sign-out in another tab leaves help in reach", async () => {
+  const { context, pages } = await tabs(2);
+  const [first, second] = pages as [Page, Page];
+  await second.evaluate(() => new BroadcastChannel("tempo:flow:sign-out").postMessage("Cedar"));
+  await first.getByRole("heading", { name: "Check your sign-in" }).waitFor();
+  await away(first, words);
+  await context.close();
+}, 40000);
+
+test("a tab that woke up without its page never says that the session of the new person ended", async () => {
+  const { context, pages, say } = await tabs(2);
+  const [first, second] = pages as [Page, Page];
+  await first.goto("http://127.0.0.1/");
+  await first.evaluate(() => sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify({ owner: "Cedar" })));
+  say(person("Pine"));
+  await first.evaluate("window.rows = false");
+  await first.addScriptTag({ content: live, type: "module" });
+  // The other tab hears that Cedar is out, so the answer has arrived here.
+  await away(second, words);
+  await paint(first);
+  expect(await first.locator("[data-entry-frame]").isVisible()).toBe(true);
+  expect(await first.getByText("Your session ended", { exact: false }).count()).toBe(0);
+  await context.close();
+}, 40000);
+
+const closings: [string, (page: Page, say: (next: Reply) => void) => Promise<unknown>][] = [
+  ["loading", async (page, say) => {
+    say("offline");
+    await focus(page);
+    await page.getByText("Connecting again...").waitFor();
+    expect(await field(page).inputValue()).toBe(words + 0);
+    await page.clock.fastForward(55_001);
+    await page.getByTestId("approval-loading").waitFor();
+  }],
+  ["signed out", async (page, say) => {
+    say({ status: 401, body: '{"user":null}' });
+    await focus(page);
+  }],
+  ["waiting", async (page) => {
+    await page.evaluate('window.gate = "pending"; dispatchEvent(new Event("gate"))');
+    await page.getByTestId("approval-waiting").waitFor();
+  }],
+];
+for (const [label, shut] of closings) {
+  test(`an older screen that closes into ${label} keeps help in reach`, async () => {
+    const { context, pages, say } = await tabs(1, older);
+    const page = pages[0]!;
+    expect(await page.locator('a[href^="tel:"]').count()).toBe(0);
+    await shut(page, say);
+    await away(page, words);
+    await context.close();
+  }, 40000);
+}

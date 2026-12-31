@@ -517,6 +517,20 @@ describe("ApprovalGate", () => {
     expect(view.textContent).not.toContain("What happens next");
   });
 
+  test.each([["loading", undefined], ["waiting", { status: "pending", email: "a@b.co" } as const]])(
+    "an open screen that closes into %s shows the help sentences", async (_label, next) => {
+    const view = await renderUi(gate);
+    expect(view.textContent).not.toContain("1201");
+    approvalResult = { status: "approved", email: "a@b.co" };
+    await rerender(gate);
+    expect(view.textContent).not.toContain("1201");
+    approvalResult = next;
+    await rerender(gate);
+    expect(view.textContent).not.toContain("protected content");
+    expect(view.textContent).toContain("In Israel, call 101 for an emergency or 1201 for emotional support.");
+    expect(view.textContent).toContain("Reach out to someone you trust.");
+  });
+
   test("signed-out (null) still passes children through", async () => {
     approvalResult = null;
     const view = await renderUi(gate);

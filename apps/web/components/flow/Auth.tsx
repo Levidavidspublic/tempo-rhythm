@@ -337,6 +337,7 @@ export function LiveFlow({ path }: { path: string }) {
           <Button size="touch" variant="link" onClick={retry}>Retry</Button>
         </div>
       )}
+      {!ended && (session && Workspace ? shielded : connecting) && <div className="p-4 text-sm"><HelpLines /></div>}
       {connecting && !ended && (!session || !Workspace) && <EntryFrame path={path} />}
       {ended && (
         <main className="tp-auth">
@@ -351,7 +352,6 @@ export function LiveFlow({ path }: { path: string }) {
           </AccessSheet>
         </main>
       )}
-      {shielded && !ended && session && <div className="p-4 text-sm"><HelpLines /></div>}
       {session && Workspace && (
         <PrivatePage key={session.account.user.id} locked={ended || shielded}>
           <FirstWords owner={session.account.user.id}>
