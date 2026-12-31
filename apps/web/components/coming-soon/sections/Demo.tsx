@@ -860,6 +860,9 @@ export function Demo() {
                 <div style={{ fontSize: "16px", color: "var(--tp-ink)", marginTop: "4px" }}>
                   "Teapot on? Then Dana. Ten minutes, tops."
                 </div>
+                <div style={{ fontSize: "13px", color: "var(--tp-ink-subtle)", marginTop: "4px" }}>
+                  Coming next: your words, sent for you.
+                </div>
                 <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
                   <button
                     type="button"

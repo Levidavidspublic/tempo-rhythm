@@ -14,6 +14,7 @@ import { metadata as pricingMetadata } from "../app/pricing/page";
 import PrivacyPage, { metadata as privacyMetadata } from "../app/privacy/page";
 import TermsPage, { metadata as termsMetadata } from "../app/terms/page";
 import { Compare } from "../components/coming-soon/sections/Compare";
+import { Demo } from "../components/coming-soon/sections/Demo";
 import { Hero } from "../components/coming-soon/sections/Hero";
 import { LocaleProvider } from "../components/providers/LocaleProvider";
 import { aboutAmitWords } from "./about-amit-words";
@@ -254,5 +255,14 @@ describe("public pages cr", () => {
     expect(html).toContain("Coming next: your words, sent for you.");
     expect(html).not.toContain("Nudges that sound like a friend.");
     expect(html).not.toContain("Your words. Tempo just sends them.");
+  });
+
+  test("the demo marks its nudge as coming next, like the hero", () => {
+    const html = renderToStaticMarkup(createElement(Demo));
+    const nudge = html.indexOf("Teapot on? Then Dana.");
+    const mark = html.indexOf("Coming next: your words, sent for you.");
+    expect(nudge).toBeGreaterThan(-1);
+    expect(mark).toBeGreaterThan(nudge);
+    expect(html.indexOf("<button", nudge)).toBeGreaterThan(mark);
   });
 });
