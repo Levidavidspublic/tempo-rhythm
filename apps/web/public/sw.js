@@ -6,17 +6,27 @@ const SIGN_OUT = "/api/auth/insforge/sign-out";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
+const TASK = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 self.addEventListener("push", (event) => {
-  let id, taskPreview;
+  let id, taskPreview, taskId, waited;
   try {
-    ({ id, taskPreview } = event.data.json());
+    ({ id, taskPreview, taskId, waited } = event.data.json());
   } catch {
     // A browser asks for a visible message every time, so an unreadable one still shows something.
   }
+  const many = typeof waited === "number" && waited > 1;
+  const options = {
+    body: many ? waited + " reminders waited" : typeof taskPreview === "string" ? taskPreview : LINE,
+    tag: typeof id === "string" ? id : undefined,
+  };
+  // The notice carries only the task id. Words stay off the lock screen unless this browser asked.
+  if (typeof taskId === "string" && TASK.test(taskId)) options.data = { id: taskId };
+  else if (many) options.data = { list: true };
   event.waitUntil(
     Promise.all([
       // The same message replaces itself.
-      self.registration.showNotification("Tempo", { body: typeof taskPreview === "string" ? taskPreview : LINE, tag: typeof id === "string" ? id : undefined }),
+      self.registration.showNotification("Tempo", options),
       // An open Tempo shows it at once.
       self.clients
         .matchAll({ type: "window" })
@@ -25,10 +35,48 @@ self.addEventListener("push", (event) => {
   );
 });
 
+async function openReminder(data) {
+  if (data?.list) return self.clients.openWindow("/tasks");
+  if (typeof data?.id === "string" && TASK.test(data.id)) {
+    let here = false;
+    try {
+      const reply = await fetch("/api/flow/reach", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-tempo-session": "1" },
+        body: JSON.stringify({ op: "here", taskId: data.id }),
+      });
+      const answer = await reply.json();
+      here = answer && answer.here === true;
+    } catch {
+      here = false;
+    }
+    return self.clients.openWindow(here ? "/tasks#task-" + data.id : "/reminder-gone");
+  }
+  return self.clients.openWindow("/notifications");
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  event.waitUntil(self.clients.openWindow("/notifications"));
+  event.waitUntil(openReminder(event.notification.data));
 });
+
+function calmPage() {
+  return new Response(`<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tempo</title>
+<style>
+  :root { color-scheme:light dark; font: 1.1rem/1.6 system-ui }
+  main { max-width: 38rem; margin: 8vh auto; padding: 1rem }
+</style>
+<main>
+<h1>This reminder is no longer here</h1>
+<p>You can open Tempo whenever you want.</p>
+</main></html>`, { headers: {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+  } });
+}
 
 /** Turns this browser off, here first, then on the server while the session still counts. */
 async function release() {
@@ -48,6 +96,10 @@ async function release() {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.mode === "navigate" && request.method === "GET" && new URL(request.url).origin === self.location.origin) {
+    if (new URL(request.url).pathname === "/reminder-gone") {
+      event.respondWith(calmPage());
+      return;
+    }
     event.respondWith(fetch(request).catch(offlineReader));
     return;
   }

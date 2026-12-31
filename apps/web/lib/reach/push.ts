@@ -28,7 +28,7 @@ export type Pushed = "sent" | "gone" | "failed";
 /** Never throws and never tries again: a message must not arrive twice, and it is in the app anyway. */
 export async function pushTo(
   target: PushTarget,
-  item: Pick<ReachItem, "id" | "kind"> & { previewDevice?: string; body?: string },
+  item: Pick<ReachItem, "id" | "kind"> & { previewDevice?: string; body?: string; targetId?: string | null; waited?: number },
   details = vapid(),
   send: (url: string, init: RequestInit) => Promise<Response> = fetch
 ): Promise<Pushed> {
@@ -38,7 +38,9 @@ export async function pushTo(
       { endpoint: target.endpoint, keys: target.keys },
       // A preview is scoped to the subscription that opted in.
       JSON.stringify({ id: item.id, body: PUSH_LINE,
-        taskPreview: item.previewDevice && item.previewDevice === target.id ? item.body : undefined }),
+        taskPreview: item.previewDevice && item.previewDevice === target.id && !(item.waited && item.waited > 1) ? item.body : undefined,
+        taskId: item.kind === "task" && item.targetId && !(item.waited && item.waited > 1) ? item.targetId : undefined,
+        waited: item.waited && item.waited > 1 ? item.waited : undefined }),
       {
         vapidDetails: details,
         // "Start now" is no use an hour later.
