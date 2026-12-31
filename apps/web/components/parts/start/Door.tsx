@@ -25,6 +25,8 @@ export function StartDoor() {
         const visits: Visits = JSON.parse(localStorage.getItem(storage) ?? "{}");
         const [hour, minute] = calendar(zone).time(Date.now()).split(":").map(Number);
         const result = offer(visits, day, hour * 60 + minute, data.sheet, data.quiet);
+        // It stays for today until somebody answers it, also after a reload.
+        if (result.show) result.visits.open = day;
         localStorage.setItem(storage, JSON.stringify(result.visits));
         setStage(data.sheet?.length);
         show(result.show);
@@ -36,13 +38,12 @@ export function StartDoor() {
   }, [today, running, day, uid, storage, zone]);
   function close(decline = false) {
     if (today) show(false);
-    if (decline) {
-      try {
-        const v: Visits = JSON.parse(localStorage.getItem(storage) ?? "{}");
-        localStorage.setItem(storage, JSON.stringify({ ...v, no: (v.no ?? 0) + 1 }));
-      } catch {
-        /* No more prompts without local storage. */
-      }
+    try {
+      const { open: _, ...v }: Visits = JSON.parse(localStorage.getItem(storage) ?? "{}");
+      if (decline) v.no = (v.no ?? 0) + 1;
+      localStorage.setItem(storage, JSON.stringify(v));
+    } catch {
+      /* No more prompts without local storage. */
     }
     setOpen(false);
     reload?.();

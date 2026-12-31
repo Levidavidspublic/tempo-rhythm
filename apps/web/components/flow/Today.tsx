@@ -42,6 +42,7 @@ const StartDoor = process.env.NEXT_PUBLIC_TEMPO_PART_START === "1"
         const [skills, showSkills] = useState(false);
         const [invited, invite] = useState(false);
         const [busy, wait] = useState(true);
+        const [kept, keep] = useState(false);
         const entry = useRef<HTMLDivElement>(null);
         const door = useRef<HTMLDivElement>(null);
         const back = useRef<HTMLButtonElement>(null);
@@ -52,6 +53,8 @@ const StartDoor = process.env.NEXT_PUBLIC_TEMPO_PART_START === "1"
             const help = document.querySelector('a[href="tel:101"], a[href="tel:1201"]');
             wait(!!welcome || (!!help && !entry.current?.contains(help)));
             invite(!!door.current?.firstElementChild);
+            // Hide an invitation while help is open, and never take it away. An open dialog would block the page unseen.
+            keep(!!door.current?.firstElementChild && !door.current.querySelector("dialog"));
           }
           check();
           const observer = new MutationObserver(check);
@@ -73,7 +76,7 @@ const StartDoor = process.env.NEXT_PUBLIC_TEMPO_PART_START === "1"
 
         return (
           <div ref={entry} hidden={busy}>
-            <div ref={door}>{!busy && !skills && <Door />}</div>
+            <div ref={door} hidden={skills}>{(kept || (!busy && !skills)) && <Door />}</div>
             {/* Pending sheets aren't automatic invitations. Leave a way back even on the same day. */}
             {saved && !invited && !skills && !focus && (
               <Button className="link" style={{ minHeight: 44 }} onClick={() => resume(true)}>

@@ -1,3 +1,5 @@
+import { isMedicineTask } from "../../ai/dose";
+
 export const lengths = ["1 minute", "5 minutes", "15 minutes"] as const;
 export type Length = (typeof lengths)[number];
 export const questions = [
@@ -135,11 +137,15 @@ export type Snapshot = {
 };
 export const included = (length: Length) =>
   questions.filter(([l]) => lengths.indexOf(l) <= lengths.indexOf(length));
+/** A medicine stays one thing. It gets no steps and nobody asks to make it small. */
+export const divisible = (task?: string | null) => !!task && !isMedicineTask(task);
 export const pending = (s: Sheet) =>
-  included(s.length).filter(([, k]) => !(k in s.answers) && (k !== "small" || !!s.answers.task));
+  included(s.length).filter(
+    ([, k]) => !(k in s.answers) && (k !== "small" || divisible(s.answers.task))
+  );
 export function answer(s: Sheet, key: Key, value: string | null): Sheet {
   const answers = { ...s.answers, [key]: value };
-  if (key === "task" && !value) delete answers.small;
+  if (key === "task" && !divisible(value)) delete answers.small;
   return { length: s.length, answers };
 }
 export const multi = (k: Key) => ["hard", "helps", "areas", "read"].includes(k);
@@ -342,6 +348,8 @@ export type Visits = {
   since?: string;
   stage?: string;
   offered?: string;
+  /** The day of an invitation that nobody has answered yet. */
+  open?: string;
   no?: number;
 };
 export function offer(
@@ -360,8 +368,9 @@ export function offer(
     visits.stage = stage;
     visits.since = day;
   }
+  const waiting = previous.offered === stage && previous.open === day;
   if (
-    previous.offered === stage ||
+    (previous.offered === stage && !waiting) ||
     rest ||
     minutes >= from ||
     minutes < to ||
@@ -371,6 +380,7 @@ export function offer(
     return { visits, show: false };
   const elapsed = (Date.parse(day) - Date.parse(visits.since ?? day)) / 86400000;
   const show =
+    waiting ||
     stage === "new" ||
     (stage === "1 minute" ? visits.count >= 3 : elapsed >= (stage === "5 minutes" ? 7 : 90));
   if (show) {

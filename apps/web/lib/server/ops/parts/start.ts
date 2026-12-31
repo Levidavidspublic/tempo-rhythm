@@ -1,7 +1,7 @@
 import { concern } from "../../../ai/crisis";
 import { validDay } from "../../../insforge/flow/dates";
 import { fail } from "../../../insforge/flow/contract";
-import { valid, contract, steps } from "../../../parts/start/model";
+import { valid, contract, divisible, steps } from "../../../parts/start/model";
 import { type AreaHandler, flowSql } from "../flow/proposals";
 
 export const start: AreaHandler = async ({ u, op, input, db }) => {
@@ -35,6 +35,6 @@ export const start: AreaHandler = async ({ u, op, input, db }) => {
     sheet,
     day,
     settings: contract(sheet, true),
-    steps: steps(sheet.answers.small === "Smaller"),
+    steps: divisible(sheet.answers.task) ? steps(sheet.answers.small === "Smaller") : [],
   });
 };

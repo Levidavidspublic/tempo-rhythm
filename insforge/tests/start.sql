@@ -33,9 +33,14 @@ begin
   if public.flow_start(b,'save',draft)->>'revision' is distinct from '2' then raise exception 'split'; end if;
   if not exists(select from public.tasks where user_id=b and jsonb_array_length(checklist)=3 and checklist->0->>'text'='Open')
     then raise exception 'steps'; end if;
+  -- The server sends no steps for a medicine. Then the task is saved whole, also after a task that had steps.
+  draft := '{"day":"2027-01-02","revision":2,"steps":[],"sheet":{"answers":{"task":"Take my Ritalin","small":"Yes"}}}';
+  if public.flow_start(b,'save',draft)->>'revision' is distinct from '3' then raise exception 'medicine'; end if;
+  if not exists(select from public.tasks where user_id=b and title='Take my Ritalin' and checklist is null)
+    then raise exception 'medicine steps'; end if;
   update public.tasks set title='My newer title',updated_at=updated_at+1 where user_id=b;
-  if public.flow_start(b,'save','{"revision":2,"sheet":{"answers":{"task":"Old words"}}}')->>'error' is distinct from 'conflict'
-     or public.flow_start(b,'read','{"day":"2027-01-02"}')->>'revision' is distinct from '2'
+  if public.flow_start(b,'save','{"revision":3,"sheet":{"answers":{"task":"Old words"}}}')->>'error' is distinct from 'conflict'
+     or public.flow_start(b,'read','{"day":"2027-01-02"}')->>'revision' is distinct from '3'
     then raise exception 'planner conflict'; end if;
   insert into public.day_plans(user_id,local_date,mode,status,created_at,updated_at)
     values(b,'2027-01-02','small','draft',1,1);

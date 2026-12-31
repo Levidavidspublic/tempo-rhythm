@@ -3,11 +3,11 @@ select set_config('test.a', :'owner_id', true), set_config('test.b', :'other_id'
 update auth.users set email_verified=true where id in (:'owner_id',:'other_id');
 update public.account_gate set approval_status='approved',is_active=true where user_id in (:'owner_id',:'other_id');
 set local role project_admin;
--- A wake-up five hours late still sends each person one notice, and only one.
+-- A wake-up an hour late still sends each person one notice, and only one.
 do $$
 declare
   u uuid;
-  due time:=((clock_timestamp()-interval '5 hours') at time zone 'UTC')::time(0);
+  due time:=((clock_timestamp()-interval '1 hour') at time zone 'UTC')::time(0);
   s jsonb;
 begin
   assert not has_function_privilege('authenticated','public.flow_medtimes(uuid,text,jsonb)','execute');

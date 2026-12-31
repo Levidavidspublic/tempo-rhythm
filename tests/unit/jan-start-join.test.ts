@@ -4,6 +4,7 @@ import { mkdtempSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { type Book, empty } from "../../apps/web/lib/parts/play/book";
+import type { Sheet } from "../../apps/web/lib/parts/start/model";
 
 const web = resolve(import.meta.dir, "../../apps/web");
 const scratch = mkdtempSync(resolve(tmpdir(), "start-join-"));
@@ -20,6 +21,8 @@ import {initial} from "${web}/lib/quiet";
 const given = JSON.parse(document.querySelector("#given").textContent);
 let version = 1;
 let book = given.book;
+let sheet = given.sheet ?? null;
+let revision = sheet ? 1 : 0;
 window.saves = [];
 window.calls = [];
 window.fetch = async (path, opts) => {
@@ -29,7 +32,10 @@ window.fetch = async (path, opts) => {
     if (cmd.op === "save") { book = cmd.data; version++; window.saves.push(book); }
     return Response.json({version, data: book});
   }
-  if (path === "/api/flow/start") return Response.json({revision:0, sheet:null, existing:{}});
+  if (path === "/api/flow/start") {
+    if (cmd.op === "save") { sheet = cmd.sheet; revision++; }
+    return Response.json({revision, sheet, existing:{}});
+  }
   if (path === "/api/flow/today" && cmd.op === "open_day")
     return Response.json({blocks:[], tasks:[], load:{minutes:0,limit:240},
       plan:{date:cmd.date, timezone:"UTC", doneKeys:[], mood:given.mood, mode:given.mode ?? "normal", undoUntil:null}});
@@ -76,7 +82,7 @@ beforeAll(async () => {
 }, 60000);
 afterAll(async () => { await browser?.close(); });
 
-type Given = { mood?: number; mode?: string; panic?: boolean; agent?: boolean; book?: Book };
+type Given = { mood?: number; mode?: string; panic?: boolean; agent?: boolean; book?: Book; help?: boolean; sheet?: Sheet };
 async function open(path: string, given: Given = {}, js = on) {
   const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
   page.setDefaultTimeout(8000);
@@ -85,6 +91,11 @@ async function open(path: string, given: Given = {}, js = on) {
   await page.route("**/*", route => route.request().resourceType() === "document"
     ? route.fulfill({ contentType: "text/html", body: "<!doctype html><main></main>" }) : route.abort());
   await page.goto("http://localhost" + path);
+  await start(page, given, js);
+  return page;
+}
+// Also after a reload, which keeps the storage of the tab and of the device.
+async function start(page: Page, given: Given = {}, js = on) {
   await page.evaluate(value => {
     // The hosted build has this object. Optional destinations look for it.
     Object.assign(window, { process: { env: {} } });
@@ -93,9 +104,10 @@ async function open(path: string, given: Given = {}, js = on) {
     el.id = "given";
     el.textContent = value;
     document.body.append(el);
+    if (JSON.parse(value).help)
+      document.body.insertAdjacentHTML("beforeend", '<p id="help"><a href="tel:101">101</a></p>');
   }, JSON.stringify({ mood: 4, book: enabled, ...given }));
   await page.addScriptTag({ content: js });
-  return page;
 }
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const saves = (page: Page) => page.evaluate("saves") as Promise<Book[]>;
@@ -162,4 +174,111 @@ test("settings offer the questions and the album choices once, never to the agen
     }
     expect(await closed.evaluate("calls.some(call => /start|play/.test(call))")).toBe(false);
   } finally { await Promise.all([person, agent, closed].map(page => page.close())); }
+}, 30000);
+
+test("the invitation hides while the help lines are open and is back afterwards, also after a reload", async () => {
+  const page = await open("/today");
+  const invitation = page.getByText("Getting to know Tempo", { exact: true });
+  const lines = page.locator('a[href="tel:101"]:visible');
+  // One click into a writing field brings the lines. Leaving it takes them away again.
+  async function write() {
+    await page.getByLabel("Quick add").first().click();
+    await lines.first().waitFor();
+    await invitation.waitFor({ state: "hidden" });
+  }
+  async function leave() {
+    await page.evaluate("document.activeElement.blur()");
+    await lines.first().waitFor({ state: "hidden" });
+    await invitation.waitFor();
+  }
+  async function again() {
+    await page.reload();
+    await start(page);
+    await called(page, "/api/flow/start read");
+  }
+  try {
+    await invitation.waitFor();
+    for (let i = 0; i < 2; i++) {
+      await write();
+      await leave();
+    }
+    // It was only hidden. Without a connection it would otherwise not come back.
+    expect(await page.evaluate("calls.filter(call => call === '/api/flow/start read').length")).toBe(1);
+    await write();
+    await again();
+    await invitation.waitFor();
+    // Without an answer it is over the next day. Settings still has it.
+    await page.clock.setFixedTime(new Date("2027-01-06T12:00:00Z"));
+    await again();
+    await settle();
+    expect(await invitation.count()).toBe(0);
+    // An answer ends it at once and for good, also on the same day.
+    await page.clock.setFixedTime(new Date("2027-01-05T12:00:00Z"));
+    await again();
+    await invitation.waitFor();
+    await button(page, "Not now").click();
+    await invitation.waitFor({ state: "hidden" });
+    await write();
+    await page.evaluate("document.activeElement.blur()");
+    await again();
+    await settle();
+    expect(await invitation.count()).toBe(0);
+  } finally { await page.close(); }
+}, 40000);
+
+test("no question and no stamp while help is open, and both afterwards", async () => {
+  const page = await open("/today", { help: true });
+  const invitation = page.getByText("Getting to know Tempo", { exact: true });
+  try {
+    await called(page, "/api/flow/today open_day");
+    await settle();
+    expect(await saves(page)).toEqual([]);
+    expect(await invitation.count()).toBe(0);
+    await page.evaluate("document.querySelector('#help').remove()");
+    await invitation.waitFor();
+    await page.waitForFunction("saves.length === 1");
+  } finally { await page.close(); }
+}, 30000);
+
+const five = (task: string, more = {}): Sheet => ({ length: "5 minutes", answers: {
+  look: "Normal", tone: "Gentle", task, mode: "Simple", motion: null, name: null, quiet: null, first: "No", ...more } });
+test("the questions never offer to make a medicine small", async () => {
+  const [english, hebrew, earlier, plain] = await Promise.all([
+    open("/settings", { sheet: five("Take my Ritalin") }), open("/settings", { sheet: five("לקחת ריטלין") }),
+    // Saved by an older page: the answer and an open draft for a medicine.
+    open("/settings", { sheet: { ...five("Take my Ritalin", { top: "3", small: "Yes" }), draft: { key: "small", text: "Yes" } } }),
+    open("/settings", { sheet: five("Water the basil") })]);
+  const small = (page: Page) => page.getByRole("dialog").getByText(/make it small|Get what you need|Put one thing/);
+  try {
+    for (const page of [english, hebrew, plain]) {
+      await button(page, "Resume Start").click();
+      await page.getByRole("heading", { name: "How many things do you want to see for one day?" }).waitFor();
+      await button(page, "3").click();
+      await button(page, "Next").click();
+    }
+    await button(earlier, "Resume Start").click();
+    await small(plain).first().waitFor();
+    for (const page of [english, hebrew, earlier]) {
+      await page.getByRole("heading", { name: "Your day" }).waitFor();
+      expect(await small(page).count()).toBe(0);
+      await button(page, "See what was set").click();
+      await button(page, "Change Today").waitFor();
+      expect(await button(page, "Change First step").count()).toBe(0);
+    }
+  } finally { await Promise.all([english, hebrew, earlier, plain].map(page => page.close())); }
+}, 40000);
+
+test("Stop here closes with a text that is too long, and the words are still there", async () => {
+  const page = await open("/settings", { sheet: { length: "1 minute", answers: { look: "Normal", tone: "Gentle" } } });
+  const words = "water the basil ".repeat(20);
+  try {
+    await button(page, "Resume Start").click();
+    await page.getByPlaceholder("Your words").fill(words);
+    await page.getByText("Keep up to 240 characters.").waitFor();
+    await button(page, "Stop here").click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    await button(page, "Resume Start").click();
+    await page.getByPlaceholder("Your words").waitFor();
+    expect(await page.getByPlaceholder("Your words").inputValue()).toBe(words);
+  } finally { await page.close(); }
 }, 30000);

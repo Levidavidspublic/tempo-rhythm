@@ -7,6 +7,7 @@ import {
   acceptable,
   answer,
   breaks,
+  divisible,
   focusOptions,
   included,
   type Key,
@@ -57,7 +58,7 @@ function message(e: unknown, key?: Key) {
 }
 function nextPage(sheet: Sheet): [Page, Key, string] {
   const d = sheet.draft;
-  if (d) return [d.key in sheet.answers ? "edit" : "ask", d.key, d.text];
+  if (d && (d.key !== "small" || divisible(sheet.answers.task))) return [d.key in sheet.answers ? "edit" : "ask", d.key, d.text];
   const q = pending(sheet)[0];
   if (q) return ["ask", q[1], q[1] === "focus" || q[1] === "read" ? standard[q[1]] : ""];
   return [sheet.length === "15 minutes" ? "review" : "step", "look", ""];
@@ -374,7 +375,13 @@ export default function Start({
       setHelp(false);
       return;
     }
-    if (busy || warning || (editing && text.length > limit(key))) return;
+    if (busy || warning) return;
+    // Too long to save. The words wait in this tab, as with "Keep in this tab and close".
+    if (editing && text.length > limit(key)) {
+      if (!drafts) return;
+      pendingText(text);
+      return close();
+    }
     if (editing) return save({ ...sheet, draft: { key, text } }, () => close());
     close();
   }
@@ -658,7 +665,7 @@ export default function Start({
                 {a.task ? (
                   <>
                     <p dir="auto">{a.task}</p>
-                    {a.small && a.small !== "No" && <p>{steps(a.small === "Smaller")[0]}</p>}
+                    {divisible(a.task) && a.small && a.small !== "No" && <p>{steps(a.small === "Smaller")[0]}</p>}
                   </>
                 ) : (
                   <p>No new task. On Today, add one thing when you’re ready.</p>
@@ -684,7 +691,7 @@ export default function Start({
                   Print
                 </Button>
                 {questions
-                  .filter(([, k]) => k in a)
+                  .filter(([, k]) => k in a && (k !== "small" || divisible(a.task)))
                   .map(([, k, label]) => (
                     <div key={k} className={styles.line}>
                       <strong>{label}</strong>
