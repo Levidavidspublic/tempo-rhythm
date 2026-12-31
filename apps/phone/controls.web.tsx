@@ -24,7 +24,7 @@ export function Field({ label, name, code, value, change, disabled, submit, erro
     onChange={(event) => change(event.target.value)}
     onKeyDown={(event) => { if (event.key === "Enter") submit(); }} />;
 }
-export function Row({ task, press, open, disabled }: RowProps) {
+export function Row({ task, press, open, disabled, cached }: RowProps) {
   const c = usePaper();
   return <div style={{display:"flex",alignItems:"center"}}>
     <label style={{display:"grid",placeItems:"center",minWidth:48,minHeight:48}}>
@@ -32,6 +32,7 @@ export function Row({ task, press, open, disabled }: RowProps) {
         style={{width:24,height:24,accentColor:c.done}} onChange={press} />
     </label>
     <button type="button" dir="auto" aria-label={"Open "+task.title} disabled={disabled} onClick={open}
+      onPointerDown={cached ? event => event.preventDefault() : undefined}
       style={{flex:1,minWidth:0,minHeight:48,fontSize:19,textAlign:"start",overflowWrap:"anywhere",color:c.ink,
         textDecoration:task.done?"line-through":"none"}}>{task.title}</button>
   </div>;

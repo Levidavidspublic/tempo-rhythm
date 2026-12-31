@@ -34,7 +34,7 @@ window.start=async (scenario)=>{
   return fetch("/reply",init);
  },"UTC");
  const taskId=crypto.randomUUID(); if(scenario==="tasks")await client.create(account.user.id,"tasks",{id:taskId,title:"Water fern",description:"By the window",priority:"medium",status:"todo"});
- const today=async()=>scenario==="tasks"||scenario==="cached"?[{id:taskId,title:"Water fern",done:false}]:[];
+ const today=async()=>scenario==="cached"&&window.cachedTasks?window.cachedTasks:scenario==="tasks"||scenario==="cached"?[{id:taskId,title:"Water fern",done:false}]:[];
  const session=createSession({resume:async()=>true,today,flow});
  await session.resume();
  function Screen(){
@@ -59,8 +59,19 @@ async function bundle(browser: boolean) {
 				setup(build) {
 					build.onLoad({ filter: /phone\/index\.ts$/ }, () => ({
 						loader: "tsx",
-						contents: fixture,
+						contents: process.argv[3] === "opening" ? openingFixture : fixture,
 					}));
+					if (process.argv[3] === "opening") {
+						build.onResolve({ filter: /^react-native$/ }, ({ importer }) =>
+							importer.endsWith("/HelpScroll.tsx")
+								? { path: "host", namespace: "native-test" }
+								: undefined,
+						);
+						build.onLoad({ filter: /.*/, namespace: "native-test" }, () => ({
+							contents: nativeHost,
+							loader: "js",
+						}));
+					}
 					build.onResolve({ filter: /^react-native$/ }, () => ({
 						path: require.resolve("react-native-web"),
 					}));
@@ -95,6 +106,52 @@ async function bundle(browser: boolean) {
 		throw Error(result.logs.map((log) => log.message).join("\n"));
 	return result.outputs[0].text();
 }
+
+// Exercise the real HelpScroll component and React layout effects. Only
+// the native host and its layout events are supplied by this fixture.
+const openingFixture = `
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { HelpScroll } from "./HelpScroll";
+const root=createRoot(document.getElementById("root"));
+window.start=(urgent)=>{
+ const positions=[];
+ window.positions=positions;
+ const signs=[];
+ flushSync(()=>root.render(<HelpScroll key={String(urgent)} room={208}
+  help={{urgent,medicine:!urgent,line:urgent?"Emergency":"Medicine"}}
+  indicate={s=>signs.push(s)}/>));
+ flushSync(()=>{
+  window.host.onLayout({nativeEvent:{layout:{width:320,height:152}}});
+  window.host.onContentSizeChange(320,405);
+ });
+ const anchor=window.host.children.props.anchor;
+ flushSync(()=>{
+  if(urgent){
+   anchor.group(141);
+   anchor.panel({y:35,height:86});
+  }else{
+   anchor.text({nativeEvent:{lines:[
+    {text:"First line",y:0,height:29},
+    {text:"בישראל 101.",y:174,height:29},
+    {text:"Last line",y:203,height:29}
+   ]}});
+  }
+ });
+ const first=positions.length;
+ flushSync(()=>window.host.onLayout({nativeEvent:{layout:{width:320,height:209}}}));
+ return {first,positions,signs};
+};
+`;
+const nativeHost = `
+import {useImperativeHandle} from "react";
+export const Platform={OS:${JSON.stringify(process.argv[2])}};
+export function ScrollView({ref,...props}){
+ window.host=props;
+ useImperativeHandle(ref,()=>({scrollTo:options=>window.positions.push(options)}),[]);
+ return null;
+}
+`;
 
 if (import.meta.main)
 	await Bun.write(Bun.stdout, await bundle(process.argv[2] === "browser"));

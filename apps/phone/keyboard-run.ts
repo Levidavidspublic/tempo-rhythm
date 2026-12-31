@@ -1,3 +1,4 @@
+import { offlineList } from "./offline-list-run";
 import { tight } from "./tight-run";
 import { roomGate } from "./room-run";
 import { expect, type Page } from "@playwright/test";
@@ -203,6 +204,7 @@ export async function keyboardGate(
 		await page.evaluate((s) => Reflect.get(window, "start")(s), s);
 		await button("Coach").waitFor();
 	}
+	if (gate === "offline-list") return offlineList(page, variant);
 	if (["cached", "heading", "growing", "tight", "tightPlain"].includes(gate))
 		return tight(page, start, variant, gate, examples);
 	if (gate === "room" || gate === "roomPlain")

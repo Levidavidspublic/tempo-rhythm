@@ -1,4 +1,4 @@
-import { Linking, View, Pressable, Text, TextInput, useColorScheme } from "react-native";
+import { Linking, Platform, View, Pressable, Text, TextInput, useColorScheme } from "react-native";
 import { phoneLine } from "../web/lib/ai/crisis";
 import { tempoWaveColors, tempoWaveColorsDark } from "../../packages/ui/src/theme/tokens";
 import type { Task } from "./session";
@@ -11,7 +11,7 @@ export type FieldProps = {
   label: string; name?: boolean; code: boolean; value: string; change: (value: string) => void;
   disabled: boolean; submit: () => void; error: string;
 };
-export type RowProps = { open: () => void; task: Task; press: () => void; disabled: boolean };
+export type RowProps = { cached?: boolean; open: () => void; task: Task; press: () => void; disabled: boolean };
 
 export function Action({ label, press, disabled, primary }: ActionProps) {
   const c = usePaper();
@@ -34,7 +34,7 @@ export function Field({ label, name, code, value, change, disabled, submit, erro
       borderRadius: 10, paddingHorizontal: 14 }} />;
 }
 
-export function Row({ task, press, open, disabled }: RowProps) {
+export function Row({ task, press, open, disabled, cached }: RowProps) {
   const c = usePaper();
   return <View style={{flexDirection:"row",alignItems:"center"}}>
     <Pressable accessibilityRole="checkbox" accessibilityLabel={task.title}
@@ -43,6 +43,7 @@ export function Row({ task, press, open, disabled }: RowProps) {
       <Text style={{fontSize:24,color:c.done}}>{task.done?"☑":"☐"}</Text>
     </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel={"Open "+task.title}
+      onPointerDown={cached && Platform.OS === "web" ? event => event.preventDefault() : undefined}
       disabled={disabled} onPress={open} style={{flex:1,minHeight:48,justifyContent:"center"}}>
       <Text style={{fontSize:19,color:c.ink,textDecorationLine:task.done?"line-through":"none"}}>{task.title}</Text>
     </Pressable>

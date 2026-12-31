@@ -6,10 +6,14 @@ import { medicineWords, MEDICINE_LINES } from "../web/lib/ai/dose";
 import { LINES } from "../web/lib/ai/dose-lines";
 
 const [, , bun, variant] = process.argv;
-const source = execFileSync(bun, ["screen-bundle.ts", variant], {
-	encoding: "utf8",
-	maxBuffer: 16 * 1024 * 1024,
-});
+const source = execFileSync(
+	bun,
+	["screen-bundle.ts", variant, process.argv[4] ?? ""],
+	{
+		encoding: "utf8",
+		maxBuffer: 16 * 1024 * 1024,
+	},
+);
 let checked = 0;
 const browser = await chromium.launch({
 	executablePath: process.env.CHROME_BIN,
@@ -22,6 +26,7 @@ const browser = await chromium.launch({
 });
 try {
 	const page = await browser.newPage({
+		hasTouch: process.argv[4] === "offline-list",
 		viewport: { width: 390, height: 844 },
 		serviceWorkers: "block",
 	});
@@ -51,7 +56,24 @@ try {
 	await page.goto("http://localhost:7130");
 	await page.addScriptTag({ content: source, type: "module" });
 	await page.waitForFunction(() => "start" in window);
-	if (process.argv[4])
+	if (process.argv[4] === "opening") {
+		for (const urgent of [true, false]) {
+			const actual = await page.evaluate(
+				(urgent) => Reflect.get(window, "start")(urgent),
+				urgent,
+			);
+			// Center the measured box in 152 points and again after the keyboard shrinks.
+			// Panel center is 141 + 35 + 43. Dose center is 174 + 2 + 14.5.
+			expect(actual).toEqual({
+				first: 1,
+				positions: [
+					{ y: urgent ? 143 : 115, animated: false },
+					{ y: urgent ? 115 : 86, animated: false },
+				],
+				signs: ["↕", "↕"],
+			});
+		}
+	} else if (process.argv[4])
 		await keyboardGate(
 			page,
 			variant,

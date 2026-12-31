@@ -15,11 +15,15 @@ for (const gate of [
 	"roomPlain",
 	"tightPlain",
 	"cached",
+	"offline-list",
+	"opening",
 	"heading",
 	"growing",
 	"tight",
 ])
-	for (const variant of ["native", "browser"]) {
+	for (const variant of gate === "opening"
+		? ["android", "ios"]
+		: ["native", "browser"]) {
 		test(gate + " gate on " + variant + " phone screens", async () => {
 			const driver = Bun.spawnSync(
 				[

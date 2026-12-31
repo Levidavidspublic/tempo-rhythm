@@ -2,6 +2,7 @@ import { useRoom } from "./room";
 import { Row } from "../../controls";
 import { pendingSave } from "../../pending";
 import {
+	Fragment,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -10,7 +11,15 @@ import {
 } from "react";
 import { air, HelpScroll } from "../../HelpScroll";
 import { safetyFor } from "../../Safety";
-import { AppState, ScrollView, Text, View } from "react-native";
+import {
+	AccessibilityInfo,
+	type LayoutChangeEvent,
+	Platform,
+	AppState,
+	ScrollView,
+	Text,
+	View,
+} from "react-native";
 import {
 	useHelpGate,
 	type Warning,
@@ -49,6 +58,7 @@ const more = [
 	"Settings",
 ] as const;
 const bar = ["Today", "Capture", "Coach", "More"] as const;
+const offlineReason = "This task can’t open until your day loads.";
 type Page = (typeof more)[number] | (typeof bar)[number];
 export type Writing = Partial<Record<Page | "day" | "time", string>> & {
 	pending?: { id: string; words: string; kind: Kind; at?: number; page: Page };
@@ -138,6 +148,8 @@ export function Day({
 	const [timer, setTimer] = useState<Timer>();
 	const [step, setStep] = useState(0);
 	const [undo, setUndo] = useState<{ page: Page; run: Undo }>();
+	const [unavailable, setUnavailable] = useState<{ id: string; tap: number }>();
+	const list = useRef({ top: 0, height: 0 });
 	const [message, setMessage] = useState("");
 	const [error, setError] = useState("");
 	const lock = useRef(false);
@@ -155,10 +167,36 @@ export function Day({
 	const [editing, setEditing] = useState(false);
 	const room = useRoom(safeTop);
 	const [moreHelp, indicate] = useState("");
+	function revealReason({ nativeEvent }: LayoutChangeEvent) {
+		// Web can anchor a list between the tap and layout, before the next scroll event.
+		if (
+			Platform.OS === "web" &&
+			"target" in nativeEvent &&
+			nativeEvent.target instanceof HTMLElement
+		) {
+			nativeEvent.target.scrollIntoView({ block: "nearest" });
+			return;
+		}
+		const { layout } = nativeEvent;
+		const { top, height } = list.current;
+		const bottom = layout.y + layout.height + 8;
+		// Removing the previous row's reason can pull this one above the viewport.
+		if (layout.y < top)
+			scroll.current?.scrollTo({
+				y: Math.max(0, layout.y - height / 2),
+				animated: false,
+			});
+		else if (bottom > top + height)
+			scroll.current?.scrollTo({
+				y: bottom - height,
+				animated: false,
+			});
+	}
 	function go(next: Page) {
 		setEditing(false);
 		dismiss(false);
 		setPage(next);
+		setUnavailable(undefined);
 		selectTask(undefined);
 		setReminding(undefined);
 		setConfirmExit(false);
@@ -593,6 +631,17 @@ export function Day({
 			)}
 			<ScrollView
 				ref={scroll}
+				onLayout={(e) => {
+					list.current.height = e.nativeEvent.layout.height;
+				}}
+				onScroll={
+					page === "Today" && !data
+						? (e) => {
+								list.current.top = e.nativeEvent.contentOffset.y;
+							}
+						: undefined
+				}
+				scrollEventThrottle={16}
 				keyboardShouldPersistTaps="handled"
 				style={{ flexBasis: 0, flexGrow: 1, minHeight: 48 }}
 				contentContainerStyle={[
@@ -713,15 +762,37 @@ export function Day({
 								</Words>
 								{!data &&
 									now.map((item) => (
-										<Row
-											key={item.id}
-											task={item}
-											disabled={busy}
-											open={() =>
-												setMessage("This task can’t open until your day loads.")
-											}
-											press={() => session.tick(item.id)}
-										/>
+										<Fragment key={item.id}>
+											<Row
+												task={item}
+												cached
+												disabled={busy}
+												open={() => {
+													setUnavailable((last) => ({
+														id: item.id,
+														tap: (last?.tap ?? 0) + 1,
+													}));
+													if (Platform.OS === "ios")
+														AccessibilityInfo.announceForAccessibility(
+															offlineReason,
+														);
+												}}
+												press={() => session.tick(item.id)}
+											/>
+											{unavailable?.id === item.id && (
+												<Text
+													key={unavailable.tap}
+													accessibilityRole={
+														Platform.OS === "web" ? "alert" : undefined
+													}
+													style={s.text}
+													accessibilityLiveRegion="polite"
+													onLayout={revealReason}
+												>
+													{offlineReason}
+												</Text>
+											)}
+										</Fragment>
 									))}
 								{data &&
 									taskList(
