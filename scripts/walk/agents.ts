@@ -242,14 +242,20 @@ async function walk() {
   const register = (rights: string[], person?: string) =>
     owner({ op: "register", program: "Codex", expires, rights }, person);
   try {
+    process.env.TEMPO_SURFACE = "invite-beta";
+    process.env.BETA_ALLOWLIST_EMAILS = "owner@example.invalid";
+    process.env.NEXT_PUBLIC_DATA_BACKEND = "insforge";
     process.env.NEXT_PUBLIC_TEMPO_PART_WAYS = "0";
     assert.equal((await post({ op: "read" }, "ways")).status, 404);
+    // Invite-beta closed owner register before this join as well. A real agent
+    // never posts that owner call; the owner creates access only when WAYS is on.
+    assert.equal((await post({ op: "register", program: "Codex", expires, rights: ["read", "change"] })).status, 404);
+    process.env.NEXT_PUBLIC_TEMPO_PART_WAYS = "1";
     const original = await register(["read", "change"]);
     const legacy = client(original.token);
     assert.deepEqual((await legacy.listTools()).map(t => t.name),
       ["inbox", "taken", "working", "asks", "done", "read", "change"]);
     legacy.close();
-    process.env.NEXT_PUBLIC_TEMPO_PART_WAYS = "1";
     assert.equal((await post({ op: "read" }, "ways", "none")).status, 403);
     assert.equal((await (await post({ op: "read" }, "ways")).json()).available, true);
     console.log("PASS disabled route, original tool list, signed-in Ways");
