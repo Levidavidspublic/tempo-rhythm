@@ -6,6 +6,28 @@ The shell opens the web app. The web app does not call `window.tempoShell` yet.
 
 The shell checks the signed-in inbox for due reminders on every screen. If this window is not in front, it shows that reminder as a desktop notification once. A normal browser does not run this watch.
 
+### Delivery on Electron 45.8.2
+
+The shell records delivery on the native `show` event. This confirms that the OS accepted the notification. It cannot tell whether a person saw a banner. The [Electron notification API](https://github.com/electron/electron/blob/v45.8.2/docs/api/notification.md) and the platform implementations describe the following behavior.
+
+| System | What Electron reports |
+| --- | --- |
+| [Windows](https://github.com/electron/electron/blob/v45.8.2/shell/browser/notifications/win/windows_toast_notification.cc) | A successful toast Show call emits `show`. Setup and display errors can emit `failed`, including a later failure from Windows. |
+| [macOS](https://github.com/electron/electron/blob/v45.8.2/shell/browser/notifications/mac/cocoa_notification.mm) | The notification center completion handler reports `show` on success or `failed` on error. The app needs code signing for notifications. |
+| [Linux](https://github.com/electron/electron/blob/v45.8.2/shell/browser/notifications/linux/libnotify_notification.cc) | libnotify success emits `show`. Electron can forward a libnotify error as `failed`, although the API does not guarantee that event on Linux. If no presenter is available, there may be no event at all. |
+
+Each inbox check offers up to 20 new notices in sequence. Only one delivery call can be open across the inbox. A definite refusal backs off for 30 seconds, 2 minutes, 10 minutes and then 30 minutes per try. When Linux reports that the notification service has returned, the app checks the inbox immediately. The normal check runs every 15 seconds while the window is away.
+
+After three seconds without an answer, the shell pauses all delivery until ten minutes from the call. A late confirmation ends the pause. An error after possible display also starts a pause. On Windows and macOS the shell closes the old notice and uses the same native identifier for at most one replacement. If that try is also uncertain, the shell treats the occurrence as delivered. These rules affect only desktop banners. They never mark a reminder opened in the inbox.
+
+Electron 45 exposes Notification only in a main process. On Linux both libnotify display and close can block synchronously. A successful probe cannot guarantee that the next call will return. The Linux build therefore launches one windowless copy of the app on demand with its own profile. It exchanges notice data over pipes, relays clicks and actions, and runs no web page. The shell stops a stalled worker after 45 seconds and kills it on Quit without waiting for a native reply.
+
+The worker inherits `--no-sandbox` only when present on the parent command line. A private pipe lets a small Linux shell supervisor stop a blocked worker or service monitor when the app disappears. If the worker exits before sending, the app tries the same notification service through a separate system Python 3 process with PyGObject (Gio). If that optional transport is unavailable too, the reminder stays in the inbox and normal refusal backoff applies. After sending begins there is no fallback, because the service may already have displayed the notice.
+
+When installed, `dbus-send` checks the service before any message is sent and `dbus-monitor` watches for its return after a refusal. Without a successful Notify reply, Linux has no server-issued ID with which to close or replace a possibly visible copy. For that uncertain case the app suppresses further banners for that occurrence. A failed probe is safe to retry.
+
+The desktop profile retains up to 1,024 hashed occurrences in `reminders.json`. Hashes distinguish the server, person, reminder and scheduled time. Timestamps preserve a pending retry across restart. A successful inbox check protects waiting entries beyond 30 days. At capacity the shell evicts the oldest entry no longer waiting first. If the file cannot be replaced, the running app remembers deliveries in memory and retries the write on a subsequent inbox check.
+
 When a reminder is due, the web app can also call:
 
 ```js

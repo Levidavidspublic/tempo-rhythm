@@ -1,3 +1,4 @@
+import type { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -21,7 +22,7 @@ import { captureService } from "./capture";
 import { capturePage, firstStartPage, offlinePage, shortcutPage } from "./pages";
 import { installMenu } from "./menu";
 import { permissions } from "./permissions";
-import { readStore, writeStore } from "./store";
+import { readStore, reminderHistory, reminderKey, writeStore } from "./store";
 import { createWinWindow, type ShellWindow } from "../win/window";
 import type { ShellActions, ShellPlatform } from "./types";
 import { updates } from "./updates";
@@ -34,6 +35,13 @@ import {
   parseServerAddress,
   pathFromTempoLink,
 } from "./urls";
+
+export type DesktopNotice = Pick<EventEmitter, "once"> & Pick<Notification, "show" | "close">;
+export interface NoticeService {
+  create(options: Electron.NotificationConstructorOptions, available: () => void): DesktopNotice;
+  cannotReplace: boolean;
+  stop(): void;
+}
 
 const taskUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -59,7 +67,7 @@ function fromBrowserWindow(window: BrowserWindow): ShellWindow {
     }) as ShellWindow["on"],
   };
 }
-export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, allowChange = false): Promise<void> {
+export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, allowChange = false, service?: NoticeService): Promise<void> {
   if (started) return;
   started = true;
   protocol.registerSchemesAsPrivileged([
@@ -102,8 +110,6 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     store.serverUrl ? (parseServerAddress(store.serverUrl)?.origin ?? null) : null;
   const allowed = (url: string) =>
     typeof url === "string" && !!origin() && parseServerAddress(url)?.origin === origin();
-  const update = updates(autoUpdater, platform, store, save);
-  if (store.installVersion && (await update.check(false, true))) return;
   let win: ShellWindow;
   let capture: BrowserWindow | undefined;
   let quitting = false;
@@ -112,6 +118,10 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   let down = false;
   let dirty = false;
   let captureDirty = false;
+  let closingCapture = false;
+  let frontDialog: (() => void) | undefined;
+  const update = updates(autoUpdater, platform, store, save, ask);
+  if (store.installVersion && (await update.check(false, true))) return;
   let accepted: symbol | undefined;
   let onVeto: (() => void) | undefined;
   function navigate(url: string) {
@@ -135,6 +145,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     },
     () => {
       const state = notes.state();
+      if (!capture && frontDialog) return;
       if (!capture && state.offer && state.offer !== prompted && !quitting) showCapture(true);
       prompted = state.offer;
       capture?.webContents.send("tempo:state", state);
@@ -291,6 +302,83 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     });
   }
   let asking = false;
+  let draftSaved: ((saved: boolean) => void) | undefined;
+  function retryDraft(editor: BrowserWindow) {
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        if (capture === editor) captureFrozen = true;
+        finish(false);
+      }, 1000);
+      function finish(saved: boolean) {
+        clearTimeout(timer);
+        draftSaved = undefined;
+        resolve(saved);
+      }
+      draftSaved = finish;
+      try {
+        editor.webContents.send("tempo:save-draft");
+      } catch {
+        finish(false);
+      }
+    });
+  }
+  // All native questions share one parent and focus policy. A second
+  // permission request must never borrow the first one's answer.
+  async function ask(options: Electron.MessageBoxOptions, owner?: BrowserWindow) {
+    if (frontDialog) {
+      frontDialog();
+      return { response: options.cancelId ?? 0, checkboxChecked: false };
+    }
+    const editor = capture && !capture.isDestroyed() ? capture : undefined;
+    const visible = editor?.isVisible();
+    const returnFocus = visible && win.isVisible();
+    const parent = owner ?? win?.dialogParent;
+    frontDialog = () => {
+      if (owner && !owner.isDestroyed()) {
+        if (owner.isMinimized()) owner.restore();
+        owner.show();
+        owner.focus();
+      } else if (win && !win.isDestroyed()) focusWindow();
+    };
+    try {
+      if (owner) owner.setAlwaysOnTop(false);
+      else if (visible) editor?.hide();
+      frontDialog();
+      return await (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options));
+    } finally {
+      frontDialog = undefined;
+      if (editor && !editor.isDestroyed()) {
+        if (owner) editor.setAlwaysOnTop(true);
+        if (visible || owner) {
+          editor.show();
+          if (owner || returnFocus) editor.focus();
+          else if (!win.isDestroyed()) win.focus();
+        }
+      }
+    }
+  }
+  let quitRequested = false;
+  let mainFrozen = false;
+  let captureFrozen = false;
+  async function confirmLeave(quit: boolean): Promise<boolean> {
+    const editor = capture && !capture.isDestroyed() ? capture : undefined;
+    const warning = captureDirty || captureFrozen;
+    const answer = await ask({
+      message: "Leave this page? Unsaved edits may be lost.",
+      detail: warning ? "Quick capture words could not be saved or confirmed. If you quit, these words may be lost." : undefined,
+      buttons: ["Stay", "Leave"],
+      cancelId: 0,
+      defaultId: 0,
+    }, quit && captureDirty && !captureFrozen ? editor : undefined);
+    if (answer.response !== 1) return false;
+    if (quit || quitRequested) {
+      // Do not let a failed write or a missing renderer veto an informed Leave.
+      if (!warning && (captureDirty || captureFrozen)) return confirmLeave(true);
+      if (captureDirty && editor && editor === capture && !editor.isDestroyed() && !captureFrozen)
+        await retryDraft(editor);
+    }
+    return true;
+  }
   let accountVersion = 0;
   async function leavePage(proceed: () => void, action: "notice" | "quit" | "link" = "link", refused = false) {
     if (asking || quitting || win.isDestroyed()) return;
@@ -299,24 +387,23 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     const current = () => !quitting && !win.isDestroyed() &&
       (before !== accountVersion ? action === "notice" : page === win.webContents.getURL());
     asking = true;
+    quitRequested = action === "quit";
     try {
-      if (watching && !refused) await refreshEdits();
+      if (watching && !refused && !mainFrozen) await refreshEdits();
       if (!current()) return;
-      if (refused || dirty || (action === "quit" && captureDirty)) {
-        const answer = await dialog.showMessageBox(win.dialogParent, {
-          message: "Leave this page? Unsaved edits may be lost.",
-          buttons: ["Stay", "Leave"],
-          cancelId: 0,
-          defaultId: 0,
-        });
-        if (answer.response !== 1 || !current()) return;
-        if (refused || dirty) accepted = Symbol();
+      if (refused || dirty || mainFrozen || (quitRequested && (captureDirty || captureFrozen))) {
+        if (!await confirmLeave(quitRequested) || !current()) return;
+        if (refused || dirty || quitRequested) accepted = Symbol();
       }
     } catch {
       // A dismissed dialog never grants permission to leave.
       return;
     } finally {
       asking = false;
+    }
+    if (quitRequested) {
+      action = "quit";
+      proceed = finishQuit;
     }
     // A page may start refusing after the check. Keep the action only for
     // this attempt, and retry it only after an explicit Leave.
@@ -347,6 +434,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     showCapture(false);
   }
   function showCapture(confirmed: boolean) {
+    if (frontDialog) return;
     if (!origin()) {
       openWindow();
       return;
@@ -365,8 +453,19 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       if (!confirmed) notes.open();
       capture = window;
       guard(window, false);
+      window.webContents.on("unresponsive", () => { if (capture === window) captureFrozen = true; });
+      window.webContents.on("responsive", () => { if (capture === window) captureFrozen = false; });
+      window.on("close", event => {
+        if (!quitting && !closingCapture && (captureDirty || captureFrozen)) {
+          event.preventDefault();
+          window.hide();
+        }
+      });
       window.on("closed", () => {
-        if (capture === window) capture = undefined;
+        if (capture !== window) return;
+        capture = undefined;
+        closingCapture = false;
+        captureFrozen = false;
       });
       void window.loadURL(local("capture")).catch(() => {});
       if (!confirmed) void notes.sync();
@@ -374,13 +473,17 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     capture.show();
     capture.focus();
   }
-  const notifications = new Set<Notification>();
+  const notifications = new Map<string, { notice: DesktopNotice; retryAt: number; inbox: boolean; cancel(): void }>();
+  function dismiss(notice: DesktopNotice) {
+    try { notice.close(); } catch { /* The native service may already be gone. */ }
+  }
   // The OS can dismiss a notice during the question. Keep a separate strong
   // reference until the asynchronous click handler finishes.
-  let openingNotice: Notification | undefined;
+  let openingNotice: DesktopNotice | undefined;
   function clearNotifications() {
+    flight?.uncertain();
     accountVersion++;
-    for (const notification of notifications) notification.close();
+    for (const { notice } of notifications.values()) dismiss(notice);
     notifications.clear();
     shownNotes.clear();
     if (win && !win.isDestroyed()) win.webContents.send("tempo:clear-reminders");
@@ -406,7 +509,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     try {
       if (globalShortcut.register(store.shortcut, quickCapture)) return;
     } catch {}
-    void dialog.showMessageBox({
+    void ask({
       message: "Quick capture shortcut unavailable. Choose another in the tray menu.",
     });
   }
@@ -426,29 +529,179 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     const url = event.senderFrame.url;
     return url === event.sender.getURL() && (page ? url === local(page) : allowed(url));
   }
+  const recordReminder = reminderHistory(dir);
   const shownNotes = new Set<string>();
-  ipcMain.handle("tempo:notify", (event, title, body, id, action, targetId) => {
-    if (
-      !from(event, win) ||
-      typeof title !== "string" ||
-      typeof body !== "string" ||
-      !Notification.isSupported()
-    )
-      return false;
+  // Only one native request may be outstanding, across all inbox rows.
+  const cooldown = 10 * 60_000;
+  const waits = [30_000, 120_000, cooldown, 30 * 60_000];
+  let refusals = 0;
+  let refusedUntil = 0;
+  let quietUntil = recordReminder.pauseUntil();
+  let quietFor: string | undefined;
+  let flight: { started: number; uncertain: () => void } | undefined;
+  function refused() {
+    refusedUntil = Date.now() + waits[Math.min(refusals++, waits.length - 1)]!;
+  }
+  function available() {
+    refusedUntil = refusals = 0;
+    if (!quitting) tellAway();
+  }
+  function stopNotices() {
+    flight?.uncertain();
+    service?.stop();
+  }
+  app.on("will-quit", stopNotices);
+  ipcMain.handle("tempo:waiting", (event, items, version) => {
+    const server = origin();
+    const person = notes.confirmedUser();
+    if (!from(event, win) || !server || !person || version !== accountVersion ||
+        !Array.isArray(items) || !items.every(item => Array.isArray(item) && item.length === 2 &&
+          typeof item[0] === "string" && (item[1] === null || Number.isSafeInteger(item[1])))) return;
+    const waiting = recordReminder.waiting(server, person, items);
+    // A silent attempt may never emit close either. Retire it once the
+    // inbox no longer lists it, without withdrawing unrelated notices.
+    for (const [key, attempt] of notifications) {
+      if (attempt.inbox && !waiting.has(key) && attempt.retryAt && Date.now() >= attempt.retryAt) {
+        notifications.delete(key);
+        dismiss(attempt.notice);
+      }
+    }
+  });
+  ipcMain.handle("tempo:notify", (event, title, body, id, action, targetId, dueAt, version) => {
+    if (!from(event, win) || typeof title !== "string" || typeof body !== "string") return false;
     // A reminder is for when the window is not in front, and only once.
     if (win.isFocused() && win.isVisible() && !win.isMinimized()) return false;
-    const key = typeof id === "string" && id ? `reminder:${id}` : `${title}\n${body}`;
-    if (shownNotes.has(key)) return false;
-    shownNotes.add(key);
-    // Linux notice servers can dismiss a body click without a click event. The Open task button still reaches the shell.
-    const notification = new Notification({
-      title: title.slice(0, 120),
-      body: body.slice(0, 500),
-      actions: [{ type: "button", text: action === "Do now" ? "Do now" : "Open task" }],
-    });
-    notifications.add(notification);
-    notification.once("close", () => notifications.delete(notification));
+    const server = origin();
+    const person = notes.confirmedUser();
+    if (version !== undefined && (version !== accountVersion || !person)) return false;
+    const due = Number.isSafeInteger(dueAt) ? dueAt : null;
+    const scoped = typeof id === "string" && !!id && !!server && !!person;
+    // Unscoped notifications from older clients stay in memory only.
+    const key = scoped ? reminderKey(server, person, id, due) :
+      createHash("sha256").update(JSON.stringify(id ? [id, due] : [title, body])).digest("hex");
+    const shown = () => scoped ? recordReminder.has(key) : shownNotes.has(key);
+    const now = Date.now();
+    if (flight && now - flight.started >= 3000) flight.uncertain();
+    if (flight || now < quietUntil || now < refusedUntil || shown()) return false;
+    const prior = notifications.get(key);
+    const retry = recordReminder.retryAt(key) ?? prior?.retryAt;
+    if (retry && now < retry) return false;
+    if (prior) {
+      try { prior.notice.close(); } catch { return false; }
+      if (shown()) return false;
+    }
+    let notification: DesktopNotice;
+    try {
+      const options: Electron.NotificationConstructorOptions = {
+        id: key.slice(0, 16),
+        title: title.slice(0, 120),
+        body: body.slice(0, 500),
+        actions: [{ type: "button", text: action === "Do now" ? "Do now" : "Open task" }],
+      };
+      if (service) notification = service.create(options, available);
+      else if (Notification.isSupported()) notification = new Notification(options);
+      else { refused(); return false; }
+    } catch {
+      refused();
+      return false;
+    }
     const issuedTo = accountVersion;
+    let cancelled = false;
+    const attempt = { notice: notification, retryAt: 0, inbox: version !== undefined,
+      cancel() { cancelled = true; finish(); dismiss(notification); },
+    };
+    notifications.set(key, attempt);
+    const release = () => {
+      if (notifications.get(key) === attempt) notifications.delete(key);
+    };
+    function remember() {
+      attempt.retryAt = Infinity;
+      if (scoped) recordReminder(server!, person!, id, due);
+      else if (issuedTo === accountVersion) {
+        shownNotes.add(key);
+        if (shownNotes.size > 1024) shownNotes.delete(shownNotes.values().next().value!);
+      }
+    }
+    let displayed = false;
+    const request = { started: Infinity, uncertain };
+    flight = request;
+    let timer: NodeJS.Timeout;
+    function sending() {
+      request.started = Date.now();
+      timer = setTimeout(uncertain, 3000);
+      timer.unref();
+    }
+    if (service) notification.once("sending", sending);
+    else sending();
+    let acknowledge: (() => void) | undefined;
+    function finish() {
+      clearTimeout(timer);
+      acknowledge?.();
+      if (flight === request) flight = undefined;
+    }
+    function uncertain() {
+      if (cancelled || (attempt.retryAt && !displayed)) return;
+      // A probe sends no words. Keep the pending helper request in the
+      // map until account cleanup has withdrawn it from the child as well.
+      if (!Number.isFinite(request.started)) {
+        finish();
+        return;
+      }
+      finish();
+      displayed = false;
+      quietFor = key;
+      quietUntil = request.started + cooldown;
+      // An unanswered Linux Notify call gives us no ID to withdraw. Never
+      // create another copy if the platform cannot safely replace the first.
+      if (retry || service?.cannotReplace) remember();
+      else {
+        attempt.retryAt = quietUntil;
+        if (scoped) recordReminder.hold(key, quietUntil);
+        else shownNotes.delete(key);
+      }
+    }
+    function rejected() {
+      if (displayed || (retry && Number.isFinite(request.started))) return uncertain();
+      cancelled = true;
+      finish();
+      release();
+      if (quietFor === key) quietUntil = 0;
+      if (scoped && !retry && attempt.retryAt) recordReminder.forget(key);
+      refused();
+    }
+    notification.once("refused", rejected);
+    notification.once("failed", (_event, error) => {
+      // Electron 45 supplies HRESULTs for denied, disabled and unavailable toasts.
+      const denied = typeof error === "string" &&
+        /HRESULT: -(214342014[023]|2143420155|214341989[67])\)|notifications? (?:are )?not allowed/i.test(error);
+      if (!displayed && denied) rejected();
+      else uncertain();
+    });
+    notification.once("close", () => {
+      if (!displayed) uncertain();
+      if (displayed || scoped) release();
+    });
+    notification.once("show", () => {
+      finish();
+      const current = notifications.get(key);
+      if (cancelled || (current && current !== attempt && shown())) {
+        dismiss(notification);
+        return;
+      }
+      if (quietFor === key || Date.now() >= quietUntil) quietUntil = 0;
+      refusals = refusedUntil = 0;
+      displayed = true;
+      remember();
+      if (current && current !== attempt) {
+        notifications.delete(key);
+        current.cancel();
+      }
+      if (issuedTo !== accountVersion) {
+        dismiss(notification);
+        return;
+      }
+      notifications.set(key, attempt);
+    });
     const task = action === "Open task" && typeof targetId === "string" && taskUuid.test(targetId)
       ? targetId : null;
     function followNotice() {
@@ -481,12 +734,24 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     };
     notification.once("click", openFromNotice);
     notification.once("action", openFromNotice);
-    notification.show();
-    return true;
+    try {
+      notification.show();
+      // The inbox awaits each offer. Yield until this attempt releases the
+      // global slot, then check focus, account and cooldown again on the next.
+      if (version !== undefined && flight === request) {
+        return new Promise<boolean>(resolve => { acknowledge = () => resolve(true); });
+      }
+      return true;
+    } catch {
+      rejected();
+      return false;
+    }
   });
-  ipcMain.handle("tempo:window-away", (event) => {
+  ipcMain.handle("tempo:window-away", (event, request) => {
     if (!from(event, win)) return false;
-    return !win.isFocused() || !win.isVisible() || win.isMinimized();
+    const away = !win.isFocused() || !win.isVisible() || win.isMinimized();
+    if (request === "inbox") return away && !!notes.confirmedUser() && { version: accountVersion };
+    return away;
   });
   ipcMain.handle("tempo:setBadge", (event, count) => {
     if (!from(event, win) || typeof count !== "number" || !Number.isFinite(count)) return false;
@@ -506,8 +771,12 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   });
   ipcMain.handle("tempo:edit", (event, text, version) => {
     if (!from(event, capture, "capture") || typeof text !== "string") return false;
-    captureDirty = !(typeof version === "number" && notes.persist(text, version));
-    return captureDirty ? "Could not save. Keep this window open." : "Draft saved on this device.";
+    closingCapture = false;
+    const saved = typeof version === "number" && notes.persist(text, version);
+    captureDirty = !saved && text !== "";
+    captureFrozen = false;
+    draftSaved?.(!captureDirty);
+    return saved ? "Draft saved on this device." : "Could not save. Keep this window open.";
   });
   let error = "";
   ipcMain.handle("tempo:local", (event, action, value, version) => {
@@ -520,7 +789,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
         if (action === "yes") void notes.sync();
         return state;
       }
-      if (action === "send") return { version, ...notes.submit(value) };
+      if (action === "send") {
+        const state = notes.submit(value);
+        if ("canStart" in state && state.canStart) captureDirty = false;
+        return { version, ...state };
+      }
       if (action === "another") return notes.another();
     }
     if (action === "shortcut" && from(event, win, "shortcut")) {
@@ -580,8 +853,10 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       ? createWinWindow({ width, height, x, y, show: false, webPreferences: prefs })
       : fromBrowserWindow(new BrowserWindow({ width, height, x, y, show: false, webPreferences: prefs }));
   guard(win, true);
-  permissions(() => win.webContents, allowed);
+  permissions(() => win.webContents, allowed, ask);
   const web = win.webContents;
+  web.on("unresponsive", () => { mainFrozen = true; });
+  web.on("responsive", () => { mainFrozen = false; });
   ses.webRequest.onErrorOccurred((details) => {
     if (
       details.webContentsId === web.id &&
@@ -674,7 +949,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   function persist() {
     clearTimeout(movement);
     store.window = win.getBounds();
-    save();
+    try {
+      save();
+    } catch {
+      // A failed window-position write must not block Quit.
+    }
   }
   function moved() {
     clearTimeout(movement);
@@ -694,6 +973,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       if ("defaultPrevented" in event && event.defaultPrevented && permission === accepted) {
         accepted = undefined;
         onVeto = undefined;
+        closingCapture = false;
         quitting = false;
       }
     });
@@ -706,17 +986,33 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     } else checkCancellation(event);
   });
   let confirmedQuit = false;
+  function finishQuit() {
+    if (mainFrozen || captureFrozen || (watching && checked)) {
+      persist();
+      stopNotices();
+      app.exit(0);
+      return;
+    }
+    // Main and capture close in either order. The main page's unload
+    // event may already have consumed its own Leave permission.
+    closingCapture = captureDirty && !!accepted;
+    confirmedQuit = true;
+    try {
+      app.quit();
+    } finally {
+      confirmedQuit = false;
+    }
+  }
   app.on("before-quit", (event) => {
-    if ((watching || dirty || captureDirty) && !confirmedQuit && !win.isDestroyed()) {
+    if (!confirmedQuit && (asking || frontDialog)) {
       event.preventDefault();
-      void leavePage(() => {
-        confirmedQuit = true;
-        try {
-          app.quit();
-        } finally {
-          confirmedQuit = false;
-        }
-      }, "quit");
+      if (asking) quitRequested = true;
+      frontDialog?.();
+      return;
+    }
+    if ((watching || dirty || captureDirty || mainFrozen || captureFrozen) && !confirmedQuit && !win.isDestroyed()) {
+      event.preventDefault();
+      void leavePage(finishQuit, "quit");
       return;
     }
     quitting = true;
@@ -757,7 +1053,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
           if (response.ok) version = webVersion(await response.json());
         } catch { /* Offline. The installed version is still available. */ }
       }
-      await dialog.showMessageBox(win.dialogParent, {
+      await ask({
         message: "About Tempo Flow",
         detail: [
           (platform.id === "mac" ? aboutText : aboutDetail)(app.getVersion(), version),

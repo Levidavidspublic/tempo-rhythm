@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-type Reminder = { id: string; targetId?: string; body: string; kind: "task" | "start"; state: string };
+type Reminder = { id: string; dueAt?: number; targetId?: string; body: string; kind: "task" | "start"; state: string };
 
 function dueReminders(items: Reminder[]) {
   return items.filter(row => row && typeof row.id === "string" && row.id &&
@@ -47,10 +47,14 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     // A receipt for an earlier capture may arrive during the next keystroke.
     // Keep active edits in the editor until the user queues this particular note.
     let editing = false;
+    // A connection change clears the visible box. A rejected write can
+    // still be retried locally against its retired editor, never a new one.
+    let failed: { text: string; version: number } | undefined;
     function persist() {
       const text = note.value;
       const current = version;
       void ipcRenderer.invoke("tempo:edit", text, current).then((result) => {
+        failed = text && result === "Could not save. Keep this window open." ? { text, version: current } : undefined;
         if (current === version && editing && !note.disabled && note.value === text) status.textContent = result;
       });
     }
@@ -88,6 +92,10 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     }
     field("another").addEventListener("click", () => void invoke("another").then(update));
     ipcRenderer.on("tempo:state", (_, state) => update(state));
+    ipcRenderer.on("tempo:save-draft", () => {
+      if (editing && !note.disabled) persist();
+      else if (failed) void ipcRenderer.invoke("tempo:edit", failed.text, failed.version);
+    });
     void invoke("read").then(update);
     note.addEventListener("input", () => {
       editing = true;
@@ -100,7 +108,10 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
       send.disabled = note.disabled = true;
       void invoke("send", note.value).then((state) => {
         if (state.version < version) return;
-        if (state.canStart) editing = false;
+        if (state.canStart) {
+          editing = false;
+          failed = undefined;
+        }
         update(state);
       });
     });
@@ -111,24 +122,32 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
   // reload in this tab. Quitting the desktop app also closes the tab.
   // Only current draft text can acknowledge an edit. Ignore base values,
   // schedules, selections, timer labels and other metadata.
-  type Slot = { id: string; pageBody: boolean; coach: boolean };
+  type Slot = { id: string; pageBody: boolean; coach: boolean; text: string };
+  // Pages serializes a final line ending that its editor can omit.
+  function pageText(text: string) {
+    return text.replace(/(?:\r\n|[\r\n])$/, "");
+  }
   function tabDrafts() {
     try {
       const flow = sessionStorage.getItem("tempo:flow:tab:v1");
       const task = sessionStorage.getItem("tempo:tasks:draft");
       const dump = sessionStorage.getItem("tempo:brain-dump:session");
       const words = new Map<string, Slot | null>();
+      const pageWords = new Map<string, Slot | null>();
       const present = new Set<string>();
       function add(scope: string, key: string, text: unknown, base?: string) {
         const id = JSON.stringify([scope, key]);
         present.add(id);
         if (typeof text !== "string" || !text || text === base) return;
         // Identical text in separate records is ambiguous.
-        words.set(text, words.has(text) ? null : {
-          id,
+        const slot = {
+          id, text,
           pageBody: scope.startsWith("page:") && key === "body",
           coach: scope.startsWith("tempo:coach:") && key === "body",
-        });
+        };
+        words.set(text, words.has(text) ? null : slot);
+        const keyText = pageText(text);
+        pageWords.set(keyText, pageWords.has(keyText) || !slot.pageBody ? null : slot);
       }
       if (flow) {
         const data = JSON.parse(JSON.parse(flow).data);
@@ -145,7 +164,7 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
         add("task", "checklistText", draft.checklistText);
       }
       if (dump) add("brain-dump", "draft", JSON.parse(dump).draft);
-      return { words, present, active: !!(flow || task || dump) };
+      return { words, pageWords, present, active: !!(flow || task || dump) };
     } catch {
       return undefined;
     }
@@ -158,7 +177,15 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
   let dirty = false;
   let previous: ReturnType<typeof tabDrafts>;
   let blocked = false;
+  const richPage = ".page-sheet .page-paper [contenteditable=true]";
+  const pageSource = ".page-sheet .page-source textarea";
+  function structured(field: HTMLElement) {
+    return field.matches?.(richPage) && field.childElementCount > 0;
+  }
   function value(field: HTMLElement) {
+    // textContent drops block boundaries. Keep a local snapshot so even a
+    // new empty paragraph after a matched draft invalidates its proof.
+    if (structured(field)) return field.innerHTML;
     return "value" in field ? String(field.value) : field.textContent ?? "";
   }
   function remember(field: HTMLElement) {
@@ -208,16 +235,29 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
         edits.delete(field);
         continue;
       }
-      const slot = stored.words.get(edit.text);
+      const source = field.matches?.(pageSource);
+      const body = source || field.matches?.(richPage);
+      // Blocks renders exactly one Markdown source alongside its rich view.
+      // Only a fresh edit of that same source can confirm the rich snapshot.
+      const sources = structured(field) ? field.closest(".page-sheet")?.querySelectorAll<HTMLTextAreaElement>(pageSource) : undefined;
+      const mirror = sources?.length === 1 ? sources[0] : undefined;
+      const text = mirror ? value(mirror) : edit.text;
+      const key = body ? pageText(text) : text;
+      const index = body ? "pageWords" : "words";
+      let slot = key ? stored[index].get(key) : undefined;
+      // A textarea exposes CRLF as LF. No other whitespace is optional
+      // in the Markdown, including the very last newline.
+      if ((source || mirror) && slot?.text.replace(/\r\n?/g, "\n") !== text) slot = undefined;
+      if (structured(field) && (!mirror || !edits.has(mirror))) slot = undefined;
       const localStep = field.closest?.('[data-component="StepsCard"]');
       if (stored.active) {
         edit.sawRecord = true;
         edit.practice = false;
         // A replacement in the same slot revokes the old match.
         if (edit.slot && stored.present.has(edit.slot) && slot?.id !== edit.slot) edit.slot = undefined;
-        if (field.isConnected && !localStep && slot && !previous?.words.has(edit.text)) {
-          const same = fields.filter(other => value(other) === edit.text);
-          if ((same.length === 1 && same[0] === field) || (slot.pageBody && mirrors(same))) {
+        if (field.isConnected && !localStep && slot && !previous?.[index].has(key)) {
+          const same = fields.filter(other => (body ? pageText(value(other)) : value(other)) === key);
+          if ((same.length === 1 && same[0] === (mirror ?? field)) || (slot.pageBody && mirrors(same))) {
             edit.slot = slot.id;
           }
         }
@@ -311,7 +351,7 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     active = true;
     const start = generation;
     try {
-      const away = await ipcRenderer.invoke("tempo:window-away");
+      const away = await ipcRenderer.invoke("tempo:window-away", "inbox");
       if (!away || generation !== start) return;
       const response = await fetch("/api/flow/reach", {
         method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store",
@@ -323,11 +363,20 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
       if (generation !== start || !Array.isArray(data?.items)) return;
       const folded = Array.from(document.querySelectorAll("button")).some(button =>
         button.textContent?.trim() === "A reminder is waiting");
+      const unique = new Map<string, Reminder>();
       for (const item of dueReminders(data.items)) {
+        const due = Number.isSafeInteger(item.dueAt) ? item.dueAt : undefined;
+        unique.set(JSON.stringify([item.id, due]), { ...item, dueAt: due });
+      }
+      const waiting = Array.from(unique.values(), item => [item.id, item.dueAt ?? null]);
+      await ipcRenderer.invoke("tempo:waiting", waiting, away.version);
+      let offered = 0;
+      for (const item of unique.values()) {
         if (generation !== start) return;
         const title = item.kind === "task" ? "Task reminder" : "Tempo Flow";
         const action = item.kind === "task" ? "Open task" : "Do now";
-        await ipcRenderer.invoke("tempo:notify", title, folded ? "A reminder is waiting" : item.body, item.id, action, item.targetId);
+        const accepted = await ipcRenderer.invoke("tempo:notify", title, folded ? "A reminder is waiting" : item.body, item.id, action, item.targetId, item.dueAt, away.version);
+        if (accepted && ++offered >= 20) break;
       }
     } catch {
       // Retry on the next regular inbox check.

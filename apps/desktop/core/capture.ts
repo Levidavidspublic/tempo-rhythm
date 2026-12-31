@@ -354,5 +354,8 @@ export function captureService(
       }
     );
   }
-  return { open, answer, state, persist, edit, submit, another, sync, reset, signOut, pause, signedOut, offline };
+  function confirmedUser() {
+    return !paused && owner?.server === origin() ? owner.user : undefined;
+  }
+  return { confirmedUser, open, answer, state, persist, edit, submit, another, sync, reset, signOut, pause, signedOut, offline };
 }

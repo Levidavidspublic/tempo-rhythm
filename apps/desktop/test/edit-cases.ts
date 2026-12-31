@@ -100,6 +100,11 @@ export function editCases(quit: (pending: boolean) => Promise<boolean>) {
 
     const task = '<input value="Read"><textarea>On the train</textarea>';
     const coach = "tempo:coach:live:practice";
+    check("Today after onboarding retains a changed name without a save receipt", true, async ({ screen, field }) => {
+      await screen("/onboarding", '<input name="name" autocomplete="given-name">');
+      await field.fill("Ari");
+      await screen("/today", '<input value="">');
+    });
     check("Settings opens with saved name", false, async ({ screen }) => screen("/settings", '<input value="Ari">'));
     check("task opened", false, async ({ screen }) => screen("/tasks", task));
     check("task opened and closed", false, async ({ screen, pending }) => {
@@ -358,6 +363,71 @@ export function editCases(quit: (pending: boolean) => Promise<boolean>) {
       await page.locator("[contenteditable]").fill("New paragraph");
       await page.evaluate(() => { document.querySelector("textarea")!.value = "New paragraph"; });
       await store("page:one");
+      expect(await pending()).toBe(true);
+      await store();
+    });
+    const pageSheet = '<div class="page-sheet"><div class="page-paper"><div class="ProseMirror" contenteditable="true"><p>Old</p></div></div><details class="page-source"><textarea>Old</textarea></details></div>';
+    for (const [name, markup, markdown] of [
+      ["paragraphs", "<p>One</p><p>Two</p>", "One\n\nTwo\n"],
+      ["heading and list", "<h2>Plan</h2><ul><li><p>Read</p></li><li><p>Rest</p></li></ul>", "## Plan\n\n* Read\n* Rest\n"],
+      ["blank lines", "<p>One</p><p><br></p><p>Two</p>", "One\n\n\n\nTwo\n"],
+    ] as const) {
+      check(`formatted page saved with ${name}`, false, async ({ screen, page, store, pending }) => {
+        await screen("/page/one", pageSheet);
+        await page.locator("[contenteditable]").evaluate((node, html) => { node.innerHTML = html; }, markup);
+        await page.locator("textarea").evaluate((node, text) => { (node as HTMLTextAreaElement).value = text; }, markdown);
+        await store("page:one");
+        expect(await pending()).toBe(true);
+        await store();
+      });
+    }
+    for (const edit of ["line end", "inside blank", "trailing spaces", "new block", "refused save"]) {
+      check(`formatted page unsaved ${edit}`, true, async ({ screen, page, store, pending }) => {
+        await screen("/page/one", pageSheet);
+        await page.evaluate(() => {
+          document.querySelector("[contenteditable]")!.innerHTML = "<p>One</p><p>Two</p>";
+          document.querySelector("textarea")!.value = "One\n\nTwo";
+        });
+        await store("page:one");
+        expect(await pending()).toBe(true);
+        if (edit === "refused save") return;
+        await page.evaluate(action => {
+          const source = document.querySelector("textarea")!;
+          if (action === "line end") source.value += "\n";
+          if (action === "inside blank") source.value = "One\n\n\nTwo";
+          if (action === "trailing spaces") source.value += " ";
+          if (action === "new block") document.querySelector("[contenteditable]")!.append(document.createElement("p"));
+        }, edit);
+        await store();
+      });
+    }
+    for (const [what, editor, body, ask] of [
+      ["one final LF", "New", "New\n", false],
+      ["one final CRLF", "New", "New\r\n", false],
+      ["one final LF after an internal blank line", "One\n\nTwo", "One\n\nTwo\n", false],
+      ["extra blank line inside", "One\nTwo", "One\n\nTwo\n", true],
+      ["two trailing line ends", "New", "New\n\n", true],
+      ["trailing space", "New", "New \n", true],
+      ["changed word", "Newer", "New\n", true],
+    ] as const) {
+      check(`Pages body with ${what}`, ask, async ({ screen, page, pending, store }) => {
+        await screen("/page/one", '<div class="page-sheet"><div class="page-paper"><div contenteditable="true">Old</div></div><details class="page-source"><textarea>Old</textarea></details></div>');
+        await page.evaluate(({ editor, body }) => {
+          document.querySelector("[contenteditable]")!.textContent = editor;
+          document.querySelector("textarea")!.value = body;
+          const entry = { title: "", body, inline: "", base: { title: "", body: "Old" } };
+          const data = JSON.stringify({ pages: [["page:one", entry]] });
+          sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify({ owner: "practice", savedAt: Date.now(), data }));
+          document.body.setAttribute("data-guard", "");
+        }, { editor, body });
+        expect(await pending()).toBe(true);
+        await store();
+      });
+    }
+    check("one final newline remains significant outside Pages", true, async ({ screen, field, page, pending, store }) => {
+      await screen("/tasks", task);
+      await field.fill("Changed");
+      await writeTask(page, "Changed\n");
       expect(await pending()).toBe(true);
       await store();
     });
