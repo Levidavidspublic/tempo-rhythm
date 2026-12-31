@@ -379,8 +379,7 @@ function TodayContent() {
   if (quiet)
     return (
       <div className="today-main today-small">
-        {mood}
-        {StartDoor && <Greeting />}
+        {StartDoor ? <>{mood}<Greeting /></> : mood}
         <CoachSays resting={!first}>{word}</CoachSays>
         {steps(first && step(target ?? { _id: first.id, title: first.title }))}
         {(opens || arrived.length > 0) && (
@@ -411,8 +410,7 @@ function TodayContent() {
   return (
     <>
       <div className="today-main">
-        {mood}
-        {StartDoor && <Greeting />}
+        {StartDoor ? <>{mood}<Greeting /></> : mood}
         {!next && <CoachSays resting>{word}</CoachSays>}
         {asked && (
           <p className="quiet">
@@ -523,16 +521,16 @@ function TodayContent() {
         <Safe what="the messages"><Reminders /></Safe>
         {!mock && <Safe what="planning with you"><PlanWithMe day={day} cards={undecided} /></Safe>}
         {proposals}
-        {StartDoor && !mock && (
-          <Safe what="your questions" key={uid}>
-            <Suspense fallback={null}><StartDoor /></Suspense>
-          </Safe>
-        )}
         <section>
           <h2>Habits</h2>
           <Safe what="your habits"><HabitStrip /></Safe>
           <To screen="habits" className="link" />
         </section>
+        {StartDoor && !mock && (
+          <Safe what="your questions" key={uid}>
+            <Suspense fallback={null}><StartDoor /></Suspense>
+          </Safe>
+        )}
         {PlayEvents && !mock && state?.plan.date === day && !isSmall && (state.plan.mood ?? 3) > 2 && (
           <Safe what="your journey" key={uid + day}>
             <Suspense fallback={null}><PlayEvents /></Suspense>
