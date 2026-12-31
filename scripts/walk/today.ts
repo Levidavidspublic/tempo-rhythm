@@ -1152,6 +1152,10 @@ export const steps: AreaStep[] = [
       await rows`update time_blocks set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
       await rows`update calendar_events set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
       const at = calendar(plan).at(date, start) - 15 * 60000;
+      // Their quiet hours lie on the other side of the clock, so that the hour of this walk changes nothing.
+      const [quiet] = await rows`select quiet_from::text as "from",quiet_to::text as "to" from outreach_settings where user_id=${user.id}`;
+      const hours = (from: string, to: string) => rows`update outreach_settings set quiet_from=${from}::time,quiet_to=${to}::time where user_id=${user.id}`;
+      if (quiet) await hours(clock((minutes(calendar(plan).time(at)) + 720) % 1440), clock((minutes(calendar(plan).time(at)) + 780) % 1440));
       const add = async (title: string, from: number, long: number) => {
         const [made] = await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
           values(${await fixtureBlock(rows, user.id, from, from + long * 60000)},${user.id},${title},${date},${minutes(calendar(zone).time(from))},${long},${from},${from + long * 60000},'focus','planned','user',1,1) returning id`;
@@ -1257,6 +1261,7 @@ export const steps: AreaStep[] = [
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       for (const id of [lunch, ...trio]) await rows`update time_blocks set deleted_at=1 where id=${id}`;
       await restoreDay(rows, user.id);
+      if (quiet) await hours(quiet.from, quiet.to);
       console.log(width, "rule and row agree", zone, lunch);
     },
   },
@@ -1623,7 +1628,10 @@ export const steps: AreaStep[] = [
       assert.equal(saved.due_at, null);
       await flow("plan");
       await expect(page.locator("#plan-pick-" + accepted.data.savedId)).toHaveCount(1);
-      await expect(page.locator("#plan-pick-" + task.id)).toHaveCount(0);
+      // Every open task can be picked. What is planned for later comes last.
+      await expect(page.locator("#plan-pick-" + task.id)).toHaveCount(1);
+      const picks = await page.locator("[id^=plan-pick-]").evaluateAll((all) => all.map((one) => one.id));
+      assert(picks.indexOf("plan-pick-" + accepted.data.savedId) < picks.indexOf("plan-pick-" + task.id));
       await flow("today");
       const line = page.locator('[data-task="' + task.id + '"]');
       await expect(page.locator('[data-task="' + accepted.data.savedId + '"]')).toBeVisible();
