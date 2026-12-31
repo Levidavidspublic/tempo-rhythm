@@ -64,7 +64,9 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
   const [items, show] = useState<Item[]>([]);
   const [pending, queue] = useState<Waiting[]>([]);
   const [manager, manage] = useState(false);
+  const [waiting, count] = useState(0);
   const [inbox, review] = useState(false);
+  const [pictureYes, allowPicture] = useState(false);
   const [filter, select] = useState("all");
   const [ask, promptDay] = useState(0);
   const [quiet, mute] = useState(false);
@@ -109,6 +111,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
       if (request !== latest.current) return;
       show(result.items ?? []);
       manage(!!result.manager);
+      count(result.manager ? result.waiting ?? 0 : 0);
     } catch {
       say("Could not check for replies. Try again when online.");
     }
@@ -142,7 +145,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
         await load(false);
       }
     } catch {
-      say("Waiting to send. Check your connection or sign in again.");
+      say("Not sent. Your words are still here.");
     } finally {
       sending.current = false;
       wait(false);
@@ -265,12 +268,17 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
       return;
     }
     if (!meta || !words.trim() || busy || words.length > 1000) return;
+    if (picture.length && !pictureYes) {
+      say("Look at the picture, then say yes to send it.");
+      return;
+    }
+    const kept = words;
     const report = {
       ...meta,
       kind,
       words: words.trim(),
       consent,
-      picture: masked(picture),
+      picture: pictureYes ? masked(picture) : [],
       id: crypto.randomUUID(),
     };
     try {
@@ -282,9 +290,16 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
     write("");
     agree(false);
     draw([]);
+    allowPicture(false);
     dismiss();
     gate.reset();
     await flush();
+    try {
+      if (outbox(localStorage, uid).list().some((item) => item.id === report.id && !item.refused))
+        write(kept);
+    } catch {
+      say("Not sent. Your words are still here.");
+    }
   }
   async function undo(id: string, local = false) {
     try {
@@ -323,6 +338,16 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
         </div>
         {!inbox && (
           <>
+            {warning && (
+              <Help
+                typing={warning.typing}
+                hint={warning.hint}
+                close={() => {
+                  gate.close(warning);
+                  warn(null);
+                }}
+              />
+            )}
             {ask > 0 && (
               <p>
                 {ask === 3 ? "How is Tempo so far?" : "What could be better?"}{" "}
@@ -356,16 +381,6 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
                 say("");
               }}
             />
-            {warning && (
-              <Help
-                typing={warning.typing}
-                hint={warning.hint}
-                close={() => {
-                  gate.close(warning);
-                  warn(null);
-                }}
-              />
-            )}
             <div className="feedback-row">
               <button type="button" onClick={listening ? stop : speak}>
                 {listening ? "Stop listening" : "Speak"}
@@ -373,18 +388,37 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
               <button
                 type="button"
                 onClick={() => {
-                  if (picture.length) draw([]);
-                  else if (meta) {
+                  if (picture.length) {
+                    draw([]);
+                    allowPicture(false);
+                  } else if (meta) {
                     const blocks = layout(document, meta.width, meta.height);
-                    if (blocks.length) draw(blocks);
-                    else say("Could not take a picture.");
+                    if (blocks.length) {
+                      draw(blocks);
+                      allowPicture(false);
+                    } else say("Could not take a picture.");
                   }
                 }}
               >
                 {picture.length ? "Remove picture" : "Add picture"}
               </button>
             </div>
-            {meta && picture.length > 0 && <Picture {...meta} picture={picture} change={draw} />}
+            {meta && picture.length > 0 && (
+              <Picture
+                {...meta}
+                picture={picture}
+                change={(blocks) => {
+                  draw(blocks);
+                  allowPicture(false);
+                }}
+              />
+            )}
+            {picture.length > 0 && !pictureYes && (
+              <button type="button" onClick={() => allowPicture(true)}>
+                Yes, send this picture
+              </button>
+            )}
+            {picture.length > 0 && pictureYes && <p>This picture will go with the message.</p>}
             {meta && <Info data={meta} />}
             <label>
               <input type="checkbox" checked={consent} onChange={(e) => agree(e.target.checked)} />{" "}
@@ -393,7 +427,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
             <button
               type="button"
               className="feedback-send"
-              disabled={!words.trim() || busy || listening || (!!warning && !warning.typing) || words.length > 1000}
+              disabled={!words.trim() || busy || listening || (!!warning && !warning.typing) || words.length > 1000 || (picture.length > 0 && !pictureYes)}
               onClick={send}
             >
               Send
@@ -431,7 +465,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
               void load(!inbox);
             }}
           >
-            {inbox ? "My messages" : "Owner inbox"}
+            {inbox ? "My messages" : waiting ? "Owner inbox · " + waiting + " waiting" : "Owner inbox"}
           </button>
         )}
         {inbox && (
