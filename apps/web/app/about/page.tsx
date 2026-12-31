@@ -6,7 +6,6 @@
  */
 "use client";
 
-import Link from "next/link";
 import { MarketingChrome } from "@/components/marketing-pages/MarketingChrome";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type { MessageKey } from "@/lib/i18n";
@@ -69,11 +68,7 @@ export default function Page() {
         <div className="ab-prose">
           <p>{t("ab.not.p1")}</p>
         </div>
-        <div>
-          <Link className="tp-btn tp-btn--primary" href="/sign-up">
-            {t("mk.join")}
-          </Link>
-        </div>
+        {/* /sign-up sends a signed-out visitor to sign-in, so the join link stays off this page. */}
       </section>
     </MarketingChrome>
   );

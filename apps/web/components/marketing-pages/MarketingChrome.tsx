@@ -30,18 +30,16 @@ export function MarketingChrome({
     <>
       {/* No app shell here, so the page draws the icon sprite itself. */}
       <TpIconSprite />
-      <a className="tp-skip" href="#main">
+      <a className="tp-skip" href="#main" style={{ minHeight: 44, minWidth: 44 }}>
         {t("mk.skip")}
       </a>
       <header className="tp-site-header" data-component="SiteHeader">
         <div className="tp-container tp-site-header__inner">
-          <Link className="tp-site-header__brand" href="/">
+          {/* / on invite-beta rewrites to closed /coming-soon and ends at sign-in. */}
+          <span className="tp-site-header__brand" style={{ minHeight: 44, minWidth: 44 }}>
             {t("mk.brand")}
-          </Link>
+          </span>
           <nav className="tp-site-nav" aria-label={t("mk.nav")}>
-            <Link className="tp-site-link tp-site-link--wide" href="/#features">
-              {t("mk.what")}
-            </Link>
             <Link
               className="tp-site-link tp-site-link--wide"
               href="/pricing"
@@ -55,6 +53,9 @@ export function MarketingChrome({
               aria-current={current === "about" ? "page" : undefined}
             >
               {t("mk.about")}
+            </Link>
+            <Link className="tp-site-link tp-site-link--wide" href="/about/amit">
+              Meet Amit
             </Link>
             <Link className="tp-site-link" href="/sign-in">
               {t("mk.signin")}
@@ -90,15 +91,14 @@ export function MarketingChrome({
             <Link className="tp-site-link" href="/privacy">
               {t("mk.privacy")}
             </Link>
-            <Link className="tp-site-link" href="/contact">
-              {t("mk.contact")}
+            <Link className="tp-site-link" href="/about">
+              {t("mk.about")}
             </Link>
-            <Link
-              className="tp-site-link"
-              href="/changelog"
-              aria-current={current === "changelog" ? "page" : undefined}
-            >
-              {t("mk.changelog")}
+            <Link className="tp-site-link" href="/about/amit">
+              Meet Amit
+            </Link>
+            <Link className="tp-site-link" href="/pricing">
+              {t("mk.pricing")}
             </Link>
           </nav>
           <p className="tp-site-footer__small">{t("mk.small")}</p>

@@ -142,6 +142,9 @@ function publicSurfaceResponse(request: NextRequest, decision: ComingSoonDecisio
 const PAID_PATH =
   /^\/(?:checkout|success|billing|pricing|premium|upgrade|plans|subscription|settings\/(?:billing|subscription))(?:\/|$)|^\/api\/checkout/i;
 
+/** Exact visitor pages. GET and HEAD only. Checked after actions and framework data, before PAID_PATH. */
+const PUBLIC_VISITOR_PAGES = new Set(["/about", "/about/amit", "/pricing"]);
+
 export async function betaProxy(
   request: NextRequest,
   read: (request: NextRequest) => Promise<BetaIdentity> = readInsforgeEntryIdentity
@@ -153,9 +156,10 @@ export async function betaProxy(
   const signIn = pathname === "/sign-in" || pathname === "/sign-in/verify";
   const closed = () => publicSurfaceResponse(request, { action: "not-found" });
 
-  if (request.nextUrl.buildId || headers.has("x-nextjs-data") || PAID_PATH.test(pathname))
-    return closed();
+  if (request.nextUrl.buildId || headers.has("x-nextjs-data")) return closed();
   if (action) return signIn && method === "POST" ? NextResponse.next() : closed();
+  if (reading && PUBLIC_VISITOR_PAGES.has(pathname)) return NextResponse.next();
+  if (PAID_PATH.test(pathname)) return closed();
 
   const launch = decideLaunchRequest(pathname, method, false);
   if (launch.action !== "not-found") return publicSurfaceResponse(request, launch);

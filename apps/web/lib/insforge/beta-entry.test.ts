@@ -134,7 +134,12 @@ describe("invite-beta proxy", () => {
       "/_next/static/app.js.map",
     ]) {
       for (const method of ["GET", "HEAD", "POST"]) {
-        expect((await betaProxy(request(path, method), read)).status).toBe(404);
+        const openPricing = path === "/pricing" && (method === "GET" || method === "HEAD");
+        if (openPricing) {
+          expect((await betaProxy(request(path, method), read)).headers.get("x-middleware-next")).toBe("1");
+        } else {
+          expect((await betaProxy(request(path, method), read)).status).toBe(404);
+        }
       }
     }
     expect(read).not.toHaveBeenCalled();

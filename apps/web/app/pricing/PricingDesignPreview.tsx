@@ -2,6 +2,7 @@
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import { useEffect, useState } from "react";
 import "./pricing-design.css";
+import { pricingWords as w } from "@/lib/pricing-words";
 function ArtworkDefinitions() {
   return (
     <>
@@ -189,28 +190,26 @@ function PricingNavigation() {
   return (
     <header className="tf-navin pricingRule2" data-component="SiteHeader">
       <div className="tf-glass pricingRule3">
-        <a className="pricingRule4" href="/">
-          <svg className="pricingRule5" role="img" aria-label="Tempo Flow" viewBox="0 0 32 32">
+        {/* / on invite-beta rewrites to closed /coming-soon and ends at sign-in. */}
+        <span className="pricingRule4">
+          <svg className="pricingRule5" role="img" aria-label={w.brand} viewBox="0 0 32 32">
             <rect width="32" height="32" rx="7" fill="var(--tp-seal)" />
             <path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="var(--tp-ground)" />
             <rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="var(--tp-ground)" />
             <path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="var(--tp-seal)" />
             <circle cx="16" cy="22.4" r="1.9" fill="var(--tp-seal)" />
           </svg>
-          <span className="pricingRule6">{"Tempo Flow"}</span>
-        </a>
-        <nav className="pricingRule7" aria-label={"Main"}>
+          <span className="pricingRule6">{w.brand}</span>
+        </span>
+        <nav className="pricingRule7" aria-label={w.navMain}>
           <a className="pricingRule8" aria-current="page" href="/pricing">
-            {"Pricing"}
+            {w.pricing}
           </a>
           <a className="pricingRule9" href="#pricing-questions">
-            {"FAQ"}
-          </a>
-          <a className="pricingRule9" href="/contact">
-            {"Contact"}
+            {w.faq}
           </a>
           <a className="tf-shine pricingRule11" href="/sign-in">
-            {"Beta tester? Sign in"}
+            {w.betaSignIn}
           </a>
         </nav>
       </div>
@@ -746,15 +745,15 @@ function PricingHero() {
         <div className="tf-hero-exit pricingRule22">
           <p className="tf-glass tf-in pricingRule23">
             <span className="pricingRule24" aria-hidden="true" />
-            {"Pricing"}
+            {w.pricing}
           </p>
           <h1 className="tf-in tf-tex pricingRule25">
-            {"Clear prices."}
+            {w.heroClear}
             <br />
-            <span className="pricingRule26">{"Always visible."}</span>
+            <span className="pricingRule26">{w.heroVisible}</span>
           </h1>
           <p className="tf-in pricingRule27">
-            {"Tempo Flow is free for invited testers. Sign in with your approved email to plan your day."}
+            {w.heroLede}
           </p>
         </div>
         <div className="tf-depth pricingRule28">
@@ -780,10 +779,10 @@ function PricingHero() {
                       className="tf-char"
                       viewBox="0 0 200 240"
                       role="img"
-                      aria-label={"Tempo metronome — In flow — arm swings steadily"}
+                      aria-label={w.metronomeInFlow}
                       data-state="steady"
                     >
-                      <title>{"Tempo metronome — In flow — arm swings steadily"}</title>
+                      <title>{w.metronomeInFlow}</title>
                       <g className="tf-body tf-body--steady" transform="rotate(0 100 222)">
                         <rect
                           x="52"
@@ -878,16 +877,16 @@ function PricingHero() {
                 </div>
               </div>
               <div className="tf-glass tf-float pricingRule37">
-                <div className="pricingRule38">{"No hidden plans"}</div>
-                <div className="pricingRule39">{"Every price on one page."}</div>
+                <div className="pricingRule38">{w.noHiddenPlans}</div>
+                <div className="pricingRule39">{w.everyPrice}</div>
               </div>
               <div className="tf-glass tf-float f2 pricingRule40">
-                <div className="pricingRule38">{"Invited beta"}</div>
-                <div className="pricingRule39">{"Use your approved email."}</div>
+                <div className="pricingRule38">{w.invitedBeta}</div>
+                <div className="pricingRule39">{w.approvedEmail}</div>
               </div>
               <div className="tf-glass tf-float f3 pricingRule41">
-                <div className="pricingRule38">{"No card required"}</div>
-                <div className="pricingRule39">{"Free while in beta."}</div>
+                <div className="pricingRule38">{w.noCard}</div>
+                <div className="pricingRule39">{w.freeWhileBeta}</div>
               </div>
             </div>
           </div>
@@ -984,13 +983,13 @@ function PricingQuestions() {
             filter="url(#tf-wb)"
           />
         </svg>
-        <p className="pricingRule73">{"FAQ"}</p>
-        <h2 className="tf-tex pricingRule74">{"Questions"}</h2>
+        <p className="pricingRule73">{w.faq}</p>
+        <h2 className="tf-tex pricingRule74">{w.questions}</h2>
       </div>
       <div className="pricingRule85">
         <details className="tf-glass tp-faq tf-stag pricingRule48" data-component="FaqItem">
           <summary>
-            {"Who can sign in?"}
+            {w.whoCanSignIn}
             <span className="tp-plus" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 12 12">
                 <path
@@ -1003,12 +1002,12 @@ function PricingQuestions() {
             </span>
           </summary>
           <div className="tp-a">
-            {"Only invited testers with approved accounts have access."}
+            {w.whoCanSignInAnswer}
           </div>
         </details>
         <details className="tf-glass tp-faq tf-stag pricingRule60" data-component="FaqItem">
           <summary>
-            {"Is there a password?"}
+            {w.isTherePassword}
             <span className="tp-plus" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 12 12">
                 <path
@@ -1021,12 +1020,12 @@ function PricingQuestions() {
             </span>
           </summary>
           <div className="tp-a">
-            {"Enter your approved email and follow the sign-in instructions in your inbox."}
+            {w.isTherePasswordAnswer}
           </div>
         </details>
         <details className="tf-glass tp-faq tf-stag pricingRule62" data-component="FaqItem">
           <summary>
-            {"Is there a trial timer?"}
+            {w.trialTimer}
             <span className="tp-plus" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 12 12">
                 <path
@@ -1038,11 +1037,11 @@ function PricingQuestions() {
               </svg>
             </span>
           </summary>
-          <div className="tp-a">{"The invited beta has no billing timer or checkout."}</div>
+          <div className="tp-a">{w.trialTimerAnswer}</div>
         </details>
         <details className="tf-glass tp-faq tf-stag pricingRule86" data-component="FaqItem">
           <summary>
-            {"Do I need to install an app?"}
+            {w.installApp}
             <span className="tp-plus" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 12 12">
                 <path
@@ -1054,11 +1053,11 @@ function PricingQuestions() {
               </svg>
             </span>
           </summary>
-          <div className="tp-a">{"Tempo runs in your browser."}</div>
+          <div className="tp-a">{w.installAppAnswer}</div>
         </details>
         <details className="tf-glass tp-faq tf-stag pricingRule87" data-component="FaqItem">
           <summary>
-            {"Is Tempo therapy?"}
+            {w.isTherapy}
             <span className="tp-plus" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 12 12">
                 <path
@@ -1071,7 +1070,7 @@ function PricingQuestions() {
             </span>
           </summary>
           <div className="tp-a">
-            {"No. Tempo is a coach for planning and doing. It is not a therapist or counselor."}
+            {w.isTherapyAnswer}
           </div>
         </details>
       </div>
@@ -1194,17 +1193,17 @@ function ClosingInvitation() {
       <div className="pricingRule93">
         <div className="pricingRule94">
           <h2 className="tf-tex tf-reveal pricingRule95">
-            {"Your brain deserves better than another to-do list."}
+            {w.closingTitle}
           </h2>
           <p className="pricingRule96">
-            {"Already invited? Sign in with your approved email."}
+            {w.closingLede}
           </p>
           <div className="pricingRule97">
             <a className="tf-shine pricingRule98" href="/sign-in">
-              Invited tester sign-in
+              {w.invitedTesterSignIn}
             </a>
             <a className="pricingRule99" href="/sign-in">
-              {"Beta tester? Sign in"}
+              {w.betaSignIn}
             </a>
           </div>
         </div>
@@ -1216,10 +1215,10 @@ function ClosingInvitation() {
                 className="tf-char"
                 viewBox="0 0 200 240"
                 role="img"
-                aria-label={"Tempo metronome — On a break — arm at rest, tea in hand"}
+                aria-label={w.metronomeRest}
                 data-state="resting"
               >
-                <title>{"Tempo metronome — On a break — arm at rest, tea in hand"}</title>
+                <title>{w.metronomeRest}</title>
                 <g className="tf-body tf-body--resting" transform="rotate(0 100 222)">
                   <rect
                     x="52"
@@ -1366,47 +1365,46 @@ function PricingFooter() {
   return (
     <footer className="tf-reveal pricingRule104" data-component="SiteFooter">
       <div className="pricingRule105">
-        <svg className="pricingRule5" role="img" aria-label="Tempo Flow" viewBox="0 0 32 32">
+        <svg className="pricingRule5" role="img" aria-label={w.brand} viewBox="0 0 32 32">
           <rect width="32" height="32" rx="7" fill="var(--tp-seal)" />
           <path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="var(--tp-ground)" />
           <rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="var(--tp-ground)" />
           <path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="var(--tp-seal)" />
           <circle cx="16" cy="22.4" r="1.9" fill="var(--tp-seal)" />
         </svg>
-        <span>{"Tempo Flow · Find your rhythm."}</span>
+        <span>{w.footerBrand}</span>
       </div>
       <p className="pricingRule106">
-        {"Tempo is a coach, not a therapist. If you're in crisis, contact your local emergency line."}
+        {w.emergency}
       </p>
-      <nav className="pricingRule107" aria-label={"Footer"}>
-        <a href="/pricing">{"Pricing"}</a>
-        <a href="#pricing-questions">{"FAQ"}</a>
-        <a href="/contact">{"Contact"}</a>
-        <a href="/privacy">{"Privacy"}</a>
-        <a href="/terms">{"Terms"}</a>
+      <nav className="pricingRule107" aria-label={w.footerNav}>
+        <a href="/pricing">{w.pricing}</a>
+        <a href="#pricing-questions">{w.faq}</a>
+        <a href="/privacy">{w.privacy}</a>
+        <a href="/terms">{w.terms}</a>
       </nav>
     </footer>
   );
 }
 function AvailablePlans() {
-  const tiers = ["Free beta", "Trial", "Pro", "Max"];
+  const tiers = [w.planFreeBeta, w.planTrial, w.planPro, w.planMax];
   return (
-    <section className="availablePricing" aria-label="Plans">
+    <section className="availablePricing" aria-label={w.plansLabel}>
       {tiers.map((name, index) => (
         <article className="tp-tier tf-glass" data-component="TierCard" key={name}>
           <h2>{name}</h2>
-          <p className="tp-price">{index === 0 ? "$0" : "Unavailable"}</p>
+          <p className="tp-price">{index === 0 ? w.priceFree : w.priceUnavailable}</p>
           <p>
             {index === 0
-              ? "For invited testers during the beta. No payment card required."
-              : "This plan is closed to enrollment."}
+              ? w.planFreeBody
+              : w.planClosedBody}
           </p>
           {index === 0 ? (
             <a href="/sign-in" className="tp-btn tp-btn--primary">
-              Invited tester sign-in
+              {w.invitedTesterSignIn}
             </a>
           ) : (
-            <span>No checkout</span>
+            <span>{w.noCheckout}</span>
           )}
         </article>
       ))}
@@ -1432,7 +1430,7 @@ export function PricingDesignPreview() {
     >
       <ArtworkDefinitions />
       <a className="tp-skip" href="#main">
-        Skip to content
+        {w.skip}
       </a>
       <PricingNavigation />
       <main id="main" tabIndex={-1}>
