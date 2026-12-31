@@ -59,16 +59,17 @@ test("only exact, independent switches add destinations and buttons", () => {
 
 // Run the actual lazy components in a blank document. No server, site or device calls.
 const fixture = `
-import {createRoot} from "react-dom/client";
-import {Content} from "@/components/flow/registry";
-import {Context} from "@/components/flow/ui";
-import {Directory} from "@/components/flow/shell/Directory";
-import {routes, betaRoute} from "@/components/flow/routes";
-import {Drafts, openDrafts} from "@/components/flow/Pages";
-import {template, ready} from "@/lib/parts/addons/piece";
-import {empty as book} from "@/lib/parts/play/book";
-import {empty} from "@/lib/parts/rooms/state";
-import {example} from "@/lib/parts/rooms/policy";
+import {createRoot} from "${web}/node_modules/react-dom/client.js";
+import {createElement as h} from "${web}/node_modules/react/index.js";
+import {Content} from "${web}/components/flow/registry";
+import {Context} from "${web}/components/flow/ui";
+import {Directory} from "${web}/components/flow/shell/Directory";
+import {routes, betaRoute} from "${web}/components/flow/routes";
+import {Drafts, openDrafts} from "${web}/components/flow/Pages";
+import {template, ready} from "${web}/lib/parts/addons/piece";
+import {empty as book} from "${web}/lib/parts/play/book";
+import {empty} from "${web}/lib/parts/rooms/state";
+import {example} from "${web}/lib/parts/rooms/policy";
 const day = "2026-01-01";
 const session = new Map();
 Object.defineProperty(window, "sessionStorage", {value:{
@@ -97,29 +98,32 @@ window.openScreen = (path, locale="en", reload=false, uid=owner) => {
   if(screen==="play") drafts.pages.set("play:word:"+day+":a",{title:"",inline:"editing"});
   const view={uid,screen,day,go,rows,account:{user:{id:uid}},mock:false,id:"",device:{},cal:{date:()=>day},
     prefs:{locale}, run:write, create:write, update:write, client:{list:async()=>[]}};
-  root.render(<Context.Provider value={view}><Drafts.Provider value={drafts}>
-    {screen==="command" ? <Directory choose={go} /> :
-      <Content key={screen+uid} screen={screen} writingTools={<output>Host writing tools</output>} />}
-  </Drafts.Provider></Context.Provider>);
+  root.render(h(Context.Provider,{value:view},h(Drafts.Provider,{value:drafts},
+    screen==="command" ? h(Directory,{choose:go}) :
+      h(Content,{key:screen+uid, screen, writingTools:h("output",null,"Host writing tools")}))));
 };
 openScreen("/command");
 `;
 
 async function bundle() {
   const build = await Bun.build({
-    entrypoints: [join(web, "components/flow/review.fixture.tsx")],
+    entrypoints: ["destinations.tsx"],
+    format: "iife",
     target: "browser",
     define: { "process.env.NODE_ENV": '"production"' },
     loader: { ".css": "text" },
     plugins: [{
       name: "workspace fixture",
       setup(build) {
-        build.onLoad({filter: /review\.fixture\.tsx$/}, () => ({contents: fixture, loader:"tsx"}));
-        build.onLoad({filter: /components\/(parts\/(search\/Search|rooms\/Rooms|addons\/Shelf|local\/Local|play\/Play)|flow\/Explore)\.tsx$/},
-          ({path}) => ({
-            contents: 'window.loaded.push(' + JSON.stringify(path.split("/").at(-1)) + ');\n' + readFileSync(path,"utf8"),
-            loader:"tsx",
-          }));
+        build.onResolve({filter: /^destinations\.tsx$/}, () => ({path:"destinations.tsx",namespace:"fixture"}));
+        build.onLoad({filter: /.*/, namespace:"fixture"}, () => ({contents: fixture, loader:"js", resolveDir:web}));
+        build.onResolve({filter: /^(\.\.\/parts\/(search\/Search|rooms\/Rooms|addons\/Shelf|local\/Local|play\/Play)|\.\/Explore)$/},
+          ({path, importer}) => importer.endsWith("/flow/registry.tsx") ?
+            {path:join(web, "components/flow", path+".tsx"),namespace:"observed"} : undefined);
+        build.onLoad({filter: /.*/, namespace:"observed"}, ({path}) => ({
+          contents: `window.loaded.push(${JSON.stringify(path.split("/").at(-1))}); export {${path.endsWith("Explore.tsx") ? "Explore" : "default"}} from ${JSON.stringify(path)};`,
+          loader:"js",
+        }));
       },
     }],
   });
