@@ -26,7 +26,8 @@ describe("notifications", () => {
       due - 60_000,
     );
     expect(planned).toEqual([{ id: noticeId("task-1"), taskId: "task-1", at: due }]);
-    expect(lockScreenContent()).toEqual({ title: "Tempo", body: LOCK_BODY });
+    expect(lockScreenContent()).toEqual({ title: "Tempo", body: "Time to check in." });
+    expect(LOCK_BODY).toBe("Time to check in.");
     expect(LOCK_BODY).not.toContain("task-1");
     expect(taskPath("task-1")).toBe("/tasks#task-task-1");
     expect(taskFromNotice(noticeId("task-1"))).toBe("task-1");
