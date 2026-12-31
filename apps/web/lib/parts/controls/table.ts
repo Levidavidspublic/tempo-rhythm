@@ -55,6 +55,7 @@ export const callers = {
   "harness/coach": "JOBS",
   "server/ops/rooms": "ROOM",
   "server/ops/chat": "COACH",
+  "server/coach-status": "COACH",
   "server/ops/flow/coach": "SMALL",
   "server/ops/flow/today": "PLAN",
   "server/ops/flow/self": "PLAN",
