@@ -118,33 +118,33 @@ describe("invite-beta proxy", () => {
     const signedIn = mock(async () => ({ user, gate }));
     const visitor = mock(async () => null);
     for (const read of [visitor, signedIn]) {
-    for (const path of [
-      "/checkout",
-      "/checkout/",
-      "/api/checkout",
-      "/api/checkout/start",
-      "/api/checkout-session",
-      "/success",
-      "/billing",
-      "/billing/trial-end",
-      "/pricing",
-      "/premium",
-      "/upgrade",
-      "/settings/billing",
-      "/_next/image",
-      "/_next/data/build/today.json",
-      "/_next/static/app.js.map",
-    ]) {
-      for (const method of ["GET", "HEAD", "POST"]) {
-        const openPricing = path === "/pricing" && (method === "GET" || method === "HEAD");
-        if (openPricing) {
-          expect((await betaProxy(request(path, method), read)).headers.get("x-middleware-next")).toBe("1");
-        } else {
-          expect((await betaProxy(request(path, method), read)).status).toBe(404);
+      for (const path of [
+        "/checkout",
+        "/checkout/",
+        "/api/checkout",
+        "/api/checkout/start",
+        "/api/checkout-session",
+        "/success",
+        "/billing",
+        "/billing/trial-end",
+        "/pricing",
+        "/premium",
+        "/upgrade",
+        "/settings/billing",
+        "/_next/image",
+        "/_next/data/build/today.json",
+        "/_next/static/app.js.map",
+      ]) {
+        for (const method of ["GET", "HEAD", "POST"]) {
+          const openPricing = path === "/pricing" && (method === "GET" || method === "HEAD");
+          if (openPricing) {
+            expect((await betaProxy(request(path, method), read)).headers.get("x-middleware-next")).toBe("1");
+          } else {
+            expect((await betaProxy(request(path, method), read)).status).toBe(404);
+          }
         }
       }
-    }
-    expect(read).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
     }
   });
 
