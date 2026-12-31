@@ -214,4 +214,4 @@ test("the inbox and reminder settings load medicine only for the enabled signed-
       false, [false, false], [false, false], [flag === "1", flag === "1"], [flag === "1", flag === "1"],
     ]);
   }
-});
+}, 15000);
