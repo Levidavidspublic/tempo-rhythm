@@ -565,3 +565,15 @@ test("a late message that no note belongs to takes the old words and leaves the 
   expect(await newGoal(other).inputValue()).toBe("New words");
   await context.close();
 }, 60000);
+
+test("a tab of an earlier version, which sends no mark, still closes the others at once", async () => {
+  const { context, open } = await person();
+  const page = await open("/goals");
+  const other = await open("/goals");
+  await newGoal(page).fill("Quiet words");
+  await other.evaluate((id) => new BroadcastChannel("tempo:flow:sign-out").postMessage(id),
+    await page.evaluate(() => JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1")!).owner));
+  await page.getByText("We couldn’t verify access.").waitFor();
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);

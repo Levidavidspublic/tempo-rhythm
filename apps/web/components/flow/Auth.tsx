@@ -167,7 +167,8 @@ export function LiveFlow({ path }: { path: string }) {
     function heard({ data }: MessageEvent) {
       const id = owner.current;
       if (!id || (data?.id ?? data) !== id || data?.mark === enteredUnder(id)) return;
-      if (leftSince(id, enteredUnder(id))) return signedOut(id);
+      // A tab of an earlier version names only the person.
+      if (leftSince(id, enteredUnder(id)) || (!data.mark && !signOutNote(id))) return signedOut(id, true);
       // An older sign-out than this sign-in, or its note is still on the way and comes with the storage event.
       if (signOutNote(id)) return;
       // The browser could not keep the note. Only the server knows whether this person is let in again.
