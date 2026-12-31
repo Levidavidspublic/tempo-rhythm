@@ -63,6 +63,7 @@ afterAll(async () => {
 for (const width of [390, 1280]) test("two browsers keep both endings across reload at " + width, async () => {
   const note = { _id: crypto.randomUUID(), title: "Ending", body: "Opening", pageType: "plain" };
   let removed = false;
+  let moved = false;
   const added: string[] = [];
   let plannerRemoved = false;
   const server = serve({
@@ -84,6 +85,7 @@ for (const width of [390, 1280]) test("two browsers keep both endings across rel
       if (path === "/row" && req.method === "GET") return Response.json(removed ? null : note);
       if (path === "/row" || path === "/api/flow/pages") {
         const input = await req.json() as { op?: string; title: string; body: string; before?: string };
+        if (input.op === "private.draft") return Response.json({ ordinary: !moved });
         if (input.op && input.op !== "save_tasks") return Response.json({});
         if (removed || (input.before !== undefined && input.before !== note.body))
           return Response.json({ error: "stale" }, { status: 409 });
@@ -345,6 +347,11 @@ for (const width of [390, 1280]) test("two browsers keep both endings across rel
       }
     }
     expect(failures).toEqual([]);
+    moved = true;
+    await phone.reload();
+    await phone.getByText("This item is unavailable.").waitFor();
+    expect(await phone.getByLabel("Your draft", { exact: true }).count()).toBe(0);
+    expect(await phone.evaluate(() => JSON.stringify(localStorage).includes("Opening precious words"))).toBe(true);
   } finally {
     await Promise.all(browsers.flatMap(browser => browser.contexts().map(context => context.close())));
     server.stop(true);

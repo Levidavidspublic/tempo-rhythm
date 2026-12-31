@@ -1472,6 +1472,14 @@ steps.push({
 		await open();
 		await page.getByText("Make a saved page or journal entry private").click();
 		await button("Show saved pages").click();
+		const key = "tempo:page:" + user.id + ":page:" + note.id;
+		const draft = JSON.stringify({ title: "Spring maple", body: "My ending", inline: "",
+			base: { title: "Spring maple", body: "Summerleaf" } });
+		await page.evaluate(([key, draft]) => localStorage.setItem(key, draft), [key, draft]);
+		await button("Make private · Spring maple").click();
+		await expect(page.getByText("Save the draft on that page first.")).toBeVisible();
+		expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(draft);
+		await page.evaluate(key => localStorage.removeItem(key), key);
 		await button("Make private · Spring maple").click();
 		await expect(page.getByText("Moved to Private.")).toBeVisible();
 		await flow("notes");
