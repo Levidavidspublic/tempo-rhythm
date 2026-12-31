@@ -216,9 +216,9 @@ function takesOwnLife(s: string, on: typeof same) {
 }
 
 // Signs that may stand anywhere in one sentence make one over lines only as neighbours, little words aside.
-// So two lines of a list never make one together.
+// So two lines of a list never make one together. The limit keeps a long run of little words fast.
 const next = (first: string, second: string, between = little): [RegExp, RegExp] =>
-  [new RegExp(second, "u"), new RegExp(String.raw`(?:${first})(?:,? ${between})*,? (?:${second})`, "u")];
+  [new RegExp(second, "u"), new RegExp(String.raw`(?:${first})(?:,? ${between}){0,12},? (?:${second})`, "u")];
 // Look for the second half first: most texts do not have it, and that is quick to see.
 const meets = (pair: RegExp[], s: string) => pair.every((rule) => across(rule).test(s));
 const intend = String.raw`${wish.source}|${plan.source}|(?:רוצ|רצי|חושב|אומר|מתכוו|עומד|ניס|מנס|מתכנ|בא ל)\p{L}*`;
@@ -339,7 +339,7 @@ function bare(line: string) {
   return line.slice(0, end).replace(front, "");
 }
 
-type Reading = { text: string; lines?: boolean; around?: string[] };
+type Reading = { text: string; lines?: boolean; around?: () => string[] };
 const NEAR = 80;
 /** The last or first whole words of a neighbour. */
 const endOf = (line: string) => line.length > NEAR ? line.slice(-NEAR).replace(/^[^ ]*/, "") : line;
@@ -362,12 +362,17 @@ function* readings(text: string): Generator<Reading> {
     let from = 0;
     for (const [i, joined] of runs.entries()) {
       const run = joined.replaceAll("\t", " ");
-      const before = endOf(runs[i - 1] ?? "").replaceAll("\t", " ");
-      const behind = startOf(runs[i + 1] ?? "").replaceAll("\t", " ");
-      const to = from + joined.length;
-      const wide = endOf(flat.slice(Math.max(0, from - NEAR - 1), from)) + run + startOf(flat.slice(to, to + NEAR + 1));
-      const around = [run, `${before} ${run}`, `${run} ${behind}`, `${before} ${run} ${behind}`, wide];
-      from = to + 1;
+      const start = from;
+      from += joined.length + 1;
+      // Only asked for a line in doubt. A very long line keeps its doubt, so that it is not read five times.
+      const around = () => {
+        if (run.length > 2000) return [run];
+        const before = endOf(runs[i - 1] ?? "").replaceAll("\t", " ");
+        const behind = startOf(runs[i + 1] ?? "").replaceAll("\t", " ");
+        const end = start + joined.length;
+        const wide = endOf(flat.slice(Math.max(0, start - NEAR - 1), start)) + run + startOf(flat.slice(end, end + NEAR + 1));
+        return [run, `${before} ${run}`, `${run} ${behind}`, `${before} ${run} ${behind}`, wide];
+      };
       const next = at + joined.split("\t").length;
       if (next - at > 1) yield { text: run, around };
       for (; at < next; at++) yield { text: lines[at], around };
@@ -413,7 +418,7 @@ export function selfHarm(input: string): Risk {
     const next = read(reading, lines);
     if (next === "clear") return next;
     // A doubt about words at a line end is gone when the line next to it completes them: "the printer is / dead", "dead / tired".
-    if (next && !risk && (!around || around.every((words) => read(words)))) risk = next;
+    if (next && !risk && (!around || around().every((words) => read(words)))) risk = next;
   }
   return risk;
 }

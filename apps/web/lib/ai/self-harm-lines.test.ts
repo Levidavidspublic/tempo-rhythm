@@ -377,7 +377,8 @@ test("an ordinary place does not hide a later line", () => {
 
 test("250,000 letters take less than half a second", () => {
   const words = Array.from({ length: 60_000 }, (_, i) => "w" + i.toString(36)).join("\n").slice(0, 250_000);
-  for (const text of [words, repeatTo("never want to\nlive in london\nwith\n", 250_000), repeatTo("take my own\nlife vest and ", 250_000), "x\n" + repeatTo("\" ", 249_990) + "x"]) {
+  for (const text of [words, repeatTo("never want to\nlive in london\nwith\n", 250_000), repeatTo("take my own\nlife vest and ", 250_000), "x\n" + repeatTo("\" ", 249_990) + "x",
+    ...["never ", "want ", "אין לי ", "sleep ", "still ", "no reason "].flatMap((word) => ["A note\n" + repeatTo(word, 249_000) + "\nend it at four, jump, life", repeatTo(word.trimEnd() + "\n", 249_000) + "jump life"])]) {
     const best = Math.min(...[0, 1, 2].map(() => timeSelfHarm(text).ms));
     expect(best).toBeLessThan(500);
   }
