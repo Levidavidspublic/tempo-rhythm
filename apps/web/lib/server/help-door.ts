@@ -54,8 +54,11 @@ export function talkHelp(text: string, history: unknown): string | null {
   const turns = (Array.isArray(history) ? history : []).filter((turn): turn is { role: string; content: string } =>
     !!turn && typeof turn === "object" && typeof turn.content === "string" && ["user", "assistant"].includes(turn.role));
   const earlier = talkOf(turns.slice(-20), (turn) => turn.content, (turn) => turn.role === "user").words;
-  for (const piece of pieces(text.trim())) {
-    const { own } = conversationRoute(piece, earlier);
+  // The last three turns count. A long one is read in pieces as well, each beside the others.
+  const recent = earlier.slice(-3).map((turn) => [...pieces(turn)]);
+  const rounds = Math.max(1, ...recent.map((turn) => turn.length));
+  for (const piece of pieces(text.trim())) for (let round = 0; round < rounds; round++) {
+    const { own } = conversationRoute(piece, recent.map((turn) => turn[Math.min(round, turn.length - 1)]));
     if (own !== undefined && emergencyAnswer(own)) return own;
   }
   return null;

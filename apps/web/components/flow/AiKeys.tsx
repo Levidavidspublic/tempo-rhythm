@@ -138,6 +138,7 @@ export async function connect(
   if (!hosted) {
     const tried = await refused(call, input);
     practice = tried.practice;
+    if (tried.wrong === "session") return { next: form, code: tried.wrong };
     if (tried.wrong) {
       const there = form.lost ? await sent() : undefined;
       const rest = !there ? "Nothing was saved." : there.as_sent ? "What you sent before was saved after all. It stays until a new try works." : ELSEWHERE;
@@ -152,6 +153,8 @@ export async function connect(
   form.turn += 1;
   const added = await call("add", { ...input, once: form.id, turn: form.turn });
   const { code, replaced } = added;
+  // Somebody else is signed in. The list is refused as well, so it is not asked.
+  if (code === "session") return { next: form, code };
   if (hosted && (code || (added.reason && added.reason !== "practice"))) {
     const wrong = String(code ?? added.reason);
     const there = await sent();

@@ -64,7 +64,7 @@ export function meantWriting(field: HTMLElement, meant?: string, left = words(fi
 let alarm: { place: Place; asked?: boolean } | undefined;
 const alarmed = () => alive(alarm?.place);
 const worrying = (field: HTMLElement) =>
-  !!words(field).trim() && !isClosed(field) && (waiting || urgent(field));
+  !!meantWriting(field).trim() && !isClosed(field) && (waiting || urgent(field));
 function stands() {
   const place = alarmed();
   if (!place) alarm = undefined;
@@ -319,7 +319,8 @@ export function WritingContacts() {
       // After a warning, stay only while its words stand and nobody closed it.
       let over = false;
       if (editor) {
-        const text = words(field);
+        // What the box did not keep of a paste counts too.
+        const text = meantWriting(field);
         const gone = isClosed(field);
         const warned = !!document.querySelector("[data-writing-help]");
         const danger = !!text.trim() && urgent(field);

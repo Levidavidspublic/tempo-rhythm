@@ -314,6 +314,22 @@ describe("a save whose answer was lost", () => {
     await connect(out.next, { ...form, key: RIGHT2 }, call);
     expect(live()).toMatchObject([{ hint: "bb22", version: 2 }]);
   });
+  test.each([["0", ["test"]], ["1", ["add"]]])("with somebody else signed in it says so, once, also after a lost answer (accounts %s)", async (on, asked) => {
+    const before = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS;
+    process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS = on;
+    try {
+      const ops: string[] = [];
+      const call = async (op: string) => { ops.push(op); return { code: "session" }; };
+      const out = await connect({ ...submission(), lost: true }, form, call);
+      expect(out).toMatchObject({ code: "session" });
+      expect(out.said).toBeUndefined();
+      expect(ops).toEqual(asked);
+      expect(why(out.code)).toStartWith("Somebody else is signed in now.");
+    } finally {
+      if (before === undefined) delete process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS;
+      else process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS = before;
+    }
+  });
   test("when nothing was saved, the page says that", async () => {
     const { call, mine } = await lost(true);
     const out = await connect(mine, { ...form, key: WRONG }, call);

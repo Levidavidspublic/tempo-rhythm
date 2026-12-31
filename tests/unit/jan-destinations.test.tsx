@@ -484,6 +484,12 @@ test("a setting that stopped an answer opens from the answer, and Who answers? s
     await button("Use Tempo this time").waitFor();
     await button("Open Accounts").click();
     await page.getByRole("region", { name: "Accounts" }).waitFor();
+    // A plan without any answers has none of Tempo either.
+    await start("/coach", { ...given, "/api/chat ask": { status: 429, body: { code: "budget", error: "Your plan has no answers.", stop: { place: "accounts", setting: "PLAN" } } } });
+    await page.locator("textarea").first().fill("Plan a picnic");
+    await page.locator("textarea").first().press("Enter");
+    await button("Open Accounts").waitFor();
+    expect(await button("Use Tempo this time").count()).toBe(0);
     // The same way from a list or a plan. Its question stands over the page until the person answers.
     await start("/today");
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("tempo-stopped", { cancelable: true, detail: {

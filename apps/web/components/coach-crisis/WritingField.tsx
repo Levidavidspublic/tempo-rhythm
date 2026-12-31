@@ -81,7 +81,8 @@ export function askWords(question: string, start?: string) {
   const said = window.prompt(question, start);
   if (said) {
     loadWords();
-    void reading?.then((concern) => { if ((concern as ((text: string) => unknown) | undefined)?.(said)) needHelp(); });
+    // Without the word lists nobody knows what the words mean, so the numbers come.
+    void reading?.then((concern) => { if (!concern || (concern as (text: string) => unknown)(said)) needHelp(); });
   }
   return said;
 }
