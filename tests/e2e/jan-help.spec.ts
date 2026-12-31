@@ -483,6 +483,19 @@ for (const colorScheme of ["light", "dark"] as const)
       });
 
     for (const path of ["coach", "brain-dump"] as const)
+      test(`${path} · the numbers are back after leaving and returning at once`, async ({ page }) => {
+        await open(page, path);
+        const field = page.locator(screens[path]);
+        await field.pressSequentially(danger[0]);
+        await expect(page.locator("[data-writing-help]")).toHaveCount(1);
+        await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+        await field.fill("");
+        await expect.poll(() => numbersInSight(page)).toEqual([0, 0]);
+        await field.evaluate((el: HTMLElement) => { el.blur(); el.focus(); });
+        await expect.poll(() => numbersInSight(page)).toEqual([1, 1]);
+      });
+
+    for (const path of ["coach", "brain-dump"] as const)
       test(`${path} · Close after a reload counts for the restored words`, async ({ page }) => {
         const text = danger[0];
         await open(page, path);

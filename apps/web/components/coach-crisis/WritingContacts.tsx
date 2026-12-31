@@ -162,6 +162,11 @@ export function WritingContacts() {
     let padded: HTMLElement | undefined;
     // Whether words of danger stood here during this visit to the field.
     let warnedHere = false;
+    // Leaving and coming back at once keeps this field, but is a new visit.
+    const again = () => {
+      warnedHere = false;
+      fit();
+    };
     // The card and view for which its sentence was already brought into view.
     let brought: { sentence: Element; view: string } | undefined;
     const release = () => {
@@ -278,6 +283,7 @@ export function WritingContacts() {
     viewport?.addEventListener("scroll", fit);
     document.addEventListener("scroll", fit, true);
     document.addEventListener("input", fit);
+    field.addEventListener("focus", again);
     document.addEventListener("tempo:help-closed", fit);
     return () => {
       clearInterval(timer);
@@ -289,6 +295,7 @@ export function WritingContacts() {
       viewport?.removeEventListener("scroll", fit);
       document.removeEventListener("scroll", fit, true);
       document.removeEventListener("input", fit);
+      field.removeEventListener("focus", again);
       document.removeEventListener("tempo:help-closed", fit);
     };
   }, [field, host]);
