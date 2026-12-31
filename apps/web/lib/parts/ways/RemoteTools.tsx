@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { AnswerText, Help, useHelpGate } from "../../../components/coach-crisis/Help";
 import { concern, emergencyAnswer } from "../../ai/crisis";
 import { medicineWords } from "../../ai/dose";
-import { tabStateStore } from "../../tab-state";
 
 type Connection = { id: string; protocol: "mcp" | "a2a"; address: string; expires: string };
 type Tool = { name: string; inputSchema?: unknown };
@@ -27,11 +26,10 @@ async function request(command: object): Promise<Reply> {
 export function draftId(key: string, renew = false) {
   const id = crypto.randomUUID();
   try {
-    const store = tabStateStore();
     const name = key + ":receipt";
-    const known = store?.getItem(name);
+    const known = sessionStorage.getItem(name);
     if (known && !renew) return known;
-    store?.setItem(name, id);
+    sessionStorage.setItem(name, id);
   } catch { /* storage may be unavailable */ }
   return id;
 }
@@ -40,7 +38,7 @@ function Conversation({ item, remove }: { item: Connection; remove: () => void }
   const mcp = item.protocol === "mcp";
   const key = "tempo:tasks:remote:" + item.id;
   const [draft, edit] = useState(() => {
-    try { return tabStateStore()?.getItem(key) ?? (mcp ? "{}" : ""); } catch { return ""; }
+    try { return sessionStorage.getItem(key) ?? (mcp ? "{}" : ""); } catch { return ""; }
   });
   const [tools, list] = useState<Tool[]>([]);
   const [name, select] = useState("");
@@ -89,7 +87,7 @@ function Conversation({ item, remove }: { item: Connection; remove: () => void }
         edit(value);
         show("");
         id.current = draftId(key, true);
-        try { tabStateStore()?.setItem(key, value); } catch { /* still editable in memory */ }
+        try { sessionStorage.setItem(key, value); } catch { /* still editable in memory */ }
       }} />
     </label>
     {warning && <Help hint={mcp ? undefined : warning.hint} close={!mcp && warning.hint ? () => gate.close(warning) : undefined} typing />}
