@@ -335,6 +335,7 @@ export function Nags() {
         />
       </Form>
       <Reminders />
+      {Medicine && <MedicineSection />}
       {!rows.nags.length && <Empty />}
       {rows.nags.map((n) => (
         <section key={n._id}>
@@ -496,8 +497,18 @@ const Medicine = process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1"
   ? lazy(() => import("../parts/medtimes/Medicine"))
   : null;
 
+function MedicineSection() {
+  const { uid, mock, account } = useFlow();
+  if (!Medicine || mock || !uid || account?.access?.isAgent) return null;
+  return (
+    <Suspense key={uid} fallback={<output>Loading medicine reminders…</output>}>
+      <Medicine />
+    </Suspense>
+  );
+}
+
 export function Notifications() {
-  const { rows, run, uid, client, mock, cal, day, account } = useFlow();
+  const { rows, run, uid, client, mock, cal, day } = useFlow();
   const { reach, lost, load, here } = useReach();
   const [, tick] = useState(0);
   const now = Date.now();
@@ -517,11 +528,7 @@ export function Notifications() {
       {ScheduledReminders && reach && <Suspense fallback={<output>Loading reminders…</output>}>
         <ScheduledReminders key={uid} settings={reach.settings} />
       </Suspense>}
-      {Medicine && !mock && uid && !account?.access?.isAgent && (
-        <Suspense key={uid} fallback={<output>Loading medicine reminders…</output>}>
-          <Medicine />
-        </Suspense>
-      )}
+      {Medicine && <MedicineSection />}
       <Newest reach={reach} load={load} now={now} />
       {mock && <p className="quiet">The coach does not write first in practice.</p>}
       {!mock && !lost && !reach && <output>Loading the coach’s messages…</output>}

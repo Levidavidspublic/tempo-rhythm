@@ -152,29 +152,29 @@ for (const slow of ["core", "medicine"]) {
 }
 
 // A fresh module graph for each build value keeps React.lazy and the flag local.
-test("the inbox loads medicine only for the enabled signed-in view", () => {
+test("the inbox and reminder settings load medicine only for the enabled signed-in view", () => {
   for (const flag of ["0", "true", "1"]) {
     const result = Bun.spawnSync([process.execPath, "-e", `
       import { createElement as h } from "react";
       import { renderToReadableStream } from "react-dom/server";
       import { Context } from "./components/flow/ui";
-      import { Notifications } from "./components/flow/Reach";
+      import { Nags, Notifications } from "./components/flow/Reach";
       import { calendar } from "./lib/insforge/flow/dates";
       const loaded = () => Object.keys(require.cache).some(path => path.endsWith("/medtimes/Medicine.tsx"));
-      const view = { uid: "one", prefs: {}, cal: calendar("UTC"), rows: { notifications: [] } };
-      const read = async props => {
+      const view = { uid: "one", prefs: {}, cal: calendar("UTC"), rows: { notifications: [], nags: [] } };
+      const read = async (props, Screen = Notifications) => {
         const stream = await renderToReadableStream(h(Context.Provider,
-          { value: { ...view, ...props } }, h(Notifications)));
+          { value: { ...view, ...props } }, h(Screen)));
         await stream.allReady;
         const html = await new Response(stream).text();
         return [html.includes("Medicine reminders"), loaded()];
       };
       console.log(JSON.stringify([loaded(), await read({mock:true}),
-        await read({account:{access:{isAgent:true}}}), await read({account:{}})]));
+        await read({account:{access:{isAgent:true}}}), await read({account:{}}), await read({account:{}}, Nags)]));
     `], { cwd: import.meta.dir + "/../../apps/web", env: { NODE_ENV: "test", [medicine]: flag } });
     expect(result.success).toBe(true);
     expect(JSON.parse(result.stdout.toString())).toEqual([
-      false, [false, false], [false, false], [flag === "1", flag === "1"],
+      false, [false, false], [false, false], [flag === "1", flag === "1"], [flag === "1", flag === "1"],
     ]);
   }
 });
