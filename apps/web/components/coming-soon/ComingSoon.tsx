@@ -23,6 +23,14 @@ import { WaitlistForm } from "./WaitlistForm";
 const TRIAL_LABEL = "Start your $1 trial";
 const TRIAL_TERMS = "$1 today, a 21-day trial, then $10 a month.";
 
+const BETA_LINKS = [
+  ["#demo", "See it work"],
+  ["/about", "About"],
+  ["/about/amit", "About me"],
+  ["/pricing", "Pricing"],
+  ["/contact", "Contact"],
+] as const;
+
 function BetaSignIn({ enabled, magicLink = false }: { enabled: boolean; magicLink?: boolean }) {
   if (enabled) {
     return (
@@ -59,11 +67,28 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
   const launch = beta || surface === "launch-only";
   const nav = launch ? (
     <nav aria-label="Main">
-      <a href="#demo">See it work</a>
-      {beta ? <a href="/about">About</a> : null}
-      {beta ? <a href="/about/amit">About me</a> : null}
-      {beta ? <a href="/pricing">Pricing</a> : null}
-      {beta ? <a href="/contact">Contact</a> : null}
+      {beta ? (
+        <>
+          {/* launch.css shows the row of links on wide screens and the menu on narrow ones. */}
+          {BETA_LINKS.map(([href, label]) => (
+            <a key={href} href={href} className="tf-wide-link">
+              {label}
+            </a>
+          ))}
+          <details className="tf-menu">
+            <summary>Menu</summary>
+            <div className="tf-menu-links">
+              {BETA_LINKS.map(([href, label]) => (
+                <a key={href} href={href}>
+                  {label}
+                </a>
+              ))}
+            </div>
+          </details>
+        </>
+      ) : (
+        <a href="#demo">See it work</a>
+      )}
       <BetaSignIn enabled={beta} />
     </nav>
   ) : trialHref ? (
