@@ -153,6 +153,7 @@ test("hosted settings, owner decision, RTL keyboard and account change before th
     // The person's medicine is not for an agent account. Skills stays, so the settings are really on the screen.
     await button(page,"Medicine times").waitFor({ state: "detached" });
     await button(page,"Skills").waitFor();
+    expect(await button(page,"Medicine times").count()).toBe(0);
     expect(await button(page,"Accounts").count()).toBe(0);
     expect(await page.locator("[data-looks]").count()).toBe(0);
   } finally { await page.close(); }
