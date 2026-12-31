@@ -263,6 +263,8 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 			await db`update public.account_gate set approval_status='approved' where user_id=${id}`;
 		if (name === "admin")
 			await db`update public.account_gate set role='admin' where user_id=${id}`;
+		// They signed up with the statement, or were asked before. Without it a waiting account gets no code.
+		await db`insert into public.age_statements(user_id,confirmed_at) values(${id},now())`;
 		await db`delete from public.profiles where user_id=${id}`;
 	}
 
