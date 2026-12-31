@@ -1,5 +1,7 @@
 import { MapKit } from "../parts/map/Door";
-import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MessagesDoor } from "../parts/messages/Door";
+import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useVoice } from "@/lib/guide/voice";
 import { fail, type Proposal as CardData, uuid } from "@/lib/insforge/flow/contract";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
@@ -396,6 +398,12 @@ export function Capture() {
   const [reply, setReply] = useState<string>();
   const [help, setHelp] = useState<"typing" | "closed" | "send">("typing");
   const box = useRef<HTMLTextAreaElement>(null);
+  const mapBtn = useRef<HTMLButtonElement>(null);
+  const mapClosed = useRef(false);
+  const spokenBase = useRef("");
+  const [field, setField] = useState<HTMLTextAreaElement | null>(null);
+  const [StylePick, setStylePick] = useState<((props: { initial: Element }) => ReactNode) | null>(null);
+  const [styleFailed, setStyleFailed] = useState(false);
   const gate = useHelpGate();
   const worried = gate.read(text);
   const tooLong = text.length > MAX_TEXT;
@@ -539,17 +547,45 @@ export function Capture() {
     set(next);
     setSorted(undefined);
   }
+  const holdBox = (node: HTMLTextAreaElement | null) => {
+    box.current = node;
+    setField((was) => (was === node ? was : node));
+  };
+  const voice = useVoice((words) => {
+    const next = [spokenBase.current, words].filter(Boolean).join(spokenBase.current ? "\n" : "");
+    if (next !== text) edit(next);
+  });
+  useEffect(() => voice.stop, [voice.stop]);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_TEMPO_PART_STYLE !== "1") return;
+    let live = true;
+    void import("../parts/style/Selection")
+      .then((mod) => {
+        if (live) setStylePick(() => mod.default);
+      })
+      .catch(() => {
+        if (live) setStyleFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!mapping && mapClosed.current) mapBtn.current?.focus();
+    if (mapping) mapClosed.current = true;
+  }, [mapping]);
   const showHelp = worried && help !== "closed";
-  if (MapKit && mapping && !mock && screen === "dump")
-    return <Suspense fallback={<Loading>Opening your map…</Loading>}>
-      <MapKit key={uid} draft={text} write={edit} close={() => openMap(false)} />
-    </Suspense>;
-  if (!rows.length)
-    return (
+  const tools = !showHelp && screen === "dump" && !mock;
+  const partsOn =
+    process.env.NEXT_PUBLIC_TEMPO_PART_MAP === "1" ||
+    process.env.NEXT_PUBLIC_TEMPO_PART_MESSAGES === "1" ||
+    process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1";
+  const dump = !rows.length ? (
       <div className="capture-layout">
         <div className="capture stack">
+          <div data-style-host="">
           <Area
-            ref={box}
+            ref={holdBox}
             label="What’s on your mind?"
             rows={cards.length || showHelp ? 5 : 12}
             placeholder="Everything. Any order. Fragments are fine."
@@ -558,8 +594,24 @@ export function Capture() {
             aria-describedby={tooLong ? "capture-long" : undefined}
             onChange={(e) => edit(e.target.value)}
           />
-          {MapKit && !mock && screen === "dump" && !showHelp &&
-            <Button disabled={sorting} onClick={() => !stopForOpenCard() && openMap(true)}>Mind map and tools</Button>}
+          </div>
+          {tools && partsOn && voice.canTalk && (
+            <Button
+              disabled={sorting}
+              onClick={() => {
+                if (!voice.listening) spokenBase.current = text;
+                void voice.talk();
+              }}
+            >
+              {voice.listening ? "Stop listening" : "Speak"}
+            </Button>
+          )}
+          {tools && partsOn && voice.error && <p role="alert">Voice is unavailable. You can still type.</p>}
+          {MapKit && tools &&
+            <Button ref={mapBtn} disabled={sorting} onClick={() => !stopForOpenCard() && openMap(true)}>Mind map and tools</Button>}
+          {tools && <MessagesDoor owner={uid} draft={text} edit={edit} locked={sorting} />}
+          {tools && StylePick && field && <StylePick initial={field} />}
+          {tools && styleFailed && <p role="alert">Style could not open. You can still write here.</p>}
           <div className="capture-actions">
             {screen === "dump" && (
               <Label>
@@ -680,7 +732,23 @@ export function Capture() {
           )}
         </div>
       </div>
-    );
+    ) : null;
+  if (!rows.length) {
+    if (MapKit && mapping && tools)
+      return (
+        <Suspense
+          fallback={
+            <>
+              {dump}
+              <Loading>Opening your map…</Loading>
+            </>
+          }
+        >
+          <MapKit key={uid} draft={text} write={edit} close={() => openMap(false)} />
+        </Suspense>
+      );
+    return dump;
+  }
   return (
     <section>
       <h2>{planDay === day ? "Review for today" : `Review for ${longDate.format(new Date(planDay))}`}</h2>
