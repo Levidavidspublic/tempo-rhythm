@@ -262,8 +262,9 @@ test("ordinary words, cleared words and a box that has gone leave nothing behind
     expect(await page.getByRole("button", { name: "Close", exact: true }).count()).toBe(0);
     await field.blur();
     await withdrawn(page);
-    for (const button of ["Clear", "Leave"]) {
-      await field.fill(danger.English);
+    for (const [button, words] of [["Clear", filler + danger.Hebrew], ["Clear", danger.English], ["Leave", danger.English]]) {
+      await field.focus();
+      await page.keyboard.insertText(words);
       await page.getByRole("button", { name: "Close", exact: true }).waitFor();
       await page.getByLabel("Done").focus();
       await tappable(page);
