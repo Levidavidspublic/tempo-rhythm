@@ -1,6 +1,7 @@
 import { createElement, useEffect, useState } from "react";
 import { useFlow } from "../../flow/ui";
 import { bands, rests, workDay } from "@/lib/quiet";
+import { calendar } from "@/lib/insforge/flow/dates";
 import { useQuiet } from "@/lib/quiet-store";
 import type { Book } from "@/lib/parts/play/book";
 import { request } from "@/lib/parts/play/client";
@@ -54,17 +55,15 @@ function helping() {
 
 export default function Events() {
   const flow = useFlow();
-  const { uid, rows, cal, day, mock, failure } = flow;
+  const { uid, rows, day, mock, failure } = flow;
   const { settings, ready } = useQuiet(flow);
   const [link, show] = useState(false);
-  const zone = cal.timeZone;
+  const zone = flow.cal.timeZone;
   useEffect(() => {
+    const cal = calendar(zone);
     let live = true;
     let sequence = 0;
-    const now = Date.now();
-    if (mock || failure || !ready || rests(settings, day, cal) ||
-        bands(settings.rules, now, now + 1, "Suggestions").length ||
-        rows.coach_settings?.some(row => (row.panicUntil ?? 0) > now)) {
+    if (mock || failure || !ready || rests(settings, day, cal)) {
       show(false);
       return;
     }
@@ -72,7 +71,12 @@ export default function Events() {
       day, date: ms => workDay(cal, ms, settings.edge),
       tasks: rows.tasks, habits: rows.habits, checks: rows.habit_check_ins, focus: rows.focus_blocks ?? [],
     };
-    const paused = () => hidden() || helping() || document.hidden;
+    function paused() {
+      const now = Date.now();
+      return document.hidden || hidden() || helping() ||
+        !!rows.coach_settings?.some(row => (row.panicUntil ?? 0) > now) ||
+        bands(settings.rules, now, now + 1, "Suggestions").length > 0;
+    }
     let resting = paused();
     function refresh() {
       const current = ++sequence;
