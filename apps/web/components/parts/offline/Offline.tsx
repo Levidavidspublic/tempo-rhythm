@@ -26,6 +26,7 @@ import {
   unlock,
   type Vault,
 } from "../../../lib/parts/offline/vault";
+import { signOutNotes } from "../../../lib/self/discard";
 import { useBook } from "./useBook";
 import "./offline.css";
 
@@ -84,6 +85,7 @@ export default function Offline() {
     warn("");
     try {
       let snapshot: Snapshot | undefined;
+      const notes = signOutNotes();
       let fallback = "Tempo could not connect. Open your saved copy with your phrase.";
       try {
         snapshot = await tempo.read();
@@ -92,7 +94,7 @@ export default function Offline() {
         if (e instanceof Error && e.message === outdated) fallback = outdated;
       }
       if (turn !== epoch.current) return;
-      if (snapshot?.owner) remember(snapshot.owner);
+      if (snapshot?.owner) remember(snapshot.owner, notes);
       const owner = current();
       const setup = !exists(owner);
       if (setup && !snapshot) throw Error(denied);

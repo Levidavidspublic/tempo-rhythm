@@ -1,7 +1,10 @@
 import { type Book, denied, mergeBooks, outdated, type Snapshot } from "./queue";
+import { leftSince, signOutNotes } from "../../self/discard";
 
 const encode = new TextEncoder();
 const active = "tempo:offline:active";
+/** The sign-out note this person was let in under. The note itself stays after the next sign-in. */
+const under = "tempo:offline:under";
 const slot = (owner: string) => "tempo:offline:v1:" + owner;
 export const full = "Storage is full. Keep this page open and make space before saving again.";
 export const unavailable =
@@ -12,12 +15,14 @@ export function message(e: unknown) {
   if (e instanceof Error && [denied, outdated, wrong].includes(e.message)) return e.message;
   return unavailable;
 }
-export function remember(owner: string) {
+/** `notes` were read before the server was asked: a sign-out since then still counts. */
+export function remember(owner: string, notes: ReturnType<typeof signOutNotes>) {
+  localStorage.setItem(under, notes?.get(owner) ?? "");
   localStorage.setItem(active, owner);
 }
 export function current() {
   const owner = localStorage.getItem(active);
-  if (!owner || localStorage.getItem("tempo:flow:sign-out:" + owner)) throw Error(denied);
+  if (!owner || leftSince(owner, localStorage.getItem(under) ?? "")) throw Error(denied);
   return owner;
 }
 export function exists(owner: string) {

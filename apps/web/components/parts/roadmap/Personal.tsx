@@ -15,7 +15,7 @@ import {
   type Snapshot,
   type Sources,
 } from "@/lib/parts/roadmap/model";
-import { roadmapFallback as fallback } from "@/lib/self/discard";
+import { leftHere, meet, roadmapFallback as fallback, signOutNotes } from "@/lib/self/discard";
 import { PathView } from "./PathView";
 
 async function post<T>(data: Command): Promise<T> {
@@ -83,9 +83,20 @@ export default function Personal({
         : "My goal paths";
   useEffect(() => {
     let here = true;
+    const notes = signOutNotes();
     post<Snapshot>({ op: "mine" })
       .then((s) => {
         if (!here) return;
+        // Words from before a chosen sign-out do not come back, also in a tab that slept through it.
+        if (leftHere(s.uid)) {
+          fallback.delete(s.uid);
+          try {
+            sessionStorage.removeItem(tabKey(s.uid));
+          } catch {
+            // Blocked storage keeps nothing.
+          }
+        }
+        meet(s.uid, notes);
         const work = recover(s.uid);
         pause(work?.paths ?? []);
         rememberOutline(work?.outline ?? "");

@@ -1,7 +1,7 @@
 "use client";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { watchGone } from "@/lib/access/gone";
-import { roadmapFallback } from "@/lib/self/discard";
+import { leftHere, roadmapFallback, whoLeft } from "@/lib/self/discard";
 import { coming } from "@/lib/parts/roadmap/coming";
 import { Button } from "../../flow/ui";
 import "./roadmap.css";
@@ -28,7 +28,7 @@ export default function Roadmap() {
     }
     function storage(event: StorageEvent) {
       if (event.newValue && event.key?.startsWith(channel + ":"))
-        signedOut(event.key.slice(channel.length + 1));
+        signedOut(whoLeft({ id: event.key.slice(channel.length + 1), mark: event.newValue }));
     }
     function check() {
       // A discarded or suspended tab can miss both kinds of notification.
@@ -42,7 +42,7 @@ export default function Roadmap() {
       }
       try {
         for (const id of ids)
-          if (localStorage.getItem(channel + ":" + id)) signedOut(id);
+          if (leftHere(id)) signedOut(id);
       } catch {
         // A storage error alone is never a sign-out.
       }
@@ -51,7 +51,7 @@ export default function Roadmap() {
     let receiver: BroadcastChannel | undefined;
     try {
       receiver = new BroadcastChannel(channel);
-      receiver.onmessage = event => signedOut(event.data);
+      receiver.onmessage = event => signedOut(whoLeft(event.data));
     } catch {
       window.addEventListener("storage", storage);
     }

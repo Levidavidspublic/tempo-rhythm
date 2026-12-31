@@ -5,6 +5,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import dynamic from "next/dynamic";
 import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { watchGone } from "@/lib/access/gone";
+import { leftHere, meet, signOutNotes, whoLeft } from "@/lib/self/discard";
 import { concern } from "@/lib/ai/crisis";
 import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
 import { clearTabState, tabStateStore } from "@/lib/tab-state";
@@ -438,11 +439,13 @@ function Agents({ restart, help }: { restart: (helping?: boolean) => void; help:
     const n = ++version.current;
     loading.current = true;
     try {
+      const notes = signOutNotes();
       const data = await ask({ op: "list", after: after ?? undefined });
       if (n === version.current) {
         if (typeof data.owner === "string") {
           const last = owner.current ?? savedOwner();
-          if (last && last !== data.owner) {
+          // Somebody else, or the same person after a chosen sign-out that this tab slept through.
+          if (last && (last !== data.owner || leftHere(last))) {
             clearPage();
             return restart();
           }
@@ -450,10 +453,10 @@ function Agents({ restart, help }: { restart: (helping?: boolean) => void; help:
           setPerson(data.owner);
           try {
             sessionStorage.setItem(ownerKey, data.owner);
-            localStorage.removeItem(signOut + ":" + data.owner);
           } catch {
             // The page still knows the person.
           }
+          meet(data.owner, notes);
         }
         window.clearTimeout(doubt.current);
         doubt.current = window.setTimeout(() => setSure(false), 55_000);
@@ -482,14 +485,10 @@ function Agents({ restart, help }: { restart: (helping?: boolean) => void; help:
     // A sleeping tab can miss the message, so the note about it counts as well.
     function check() {
       const known = owner.current ?? savedOwner();
-      try {
-        if (known && localStorage.getItem(signOut + ":" + known)) signedOut(known);
-      } catch {
-        // Blocked storage says nothing about a sign-out.
-      }
+      if (known && leftHere(known)) signedOut(known);
     }
     function storage(event: StorageEvent) {
-      if (event.newValue && event.key?.startsWith(signOut + ":")) signedOut(event.key.slice(signOut.length + 1));
+      if (event.newValue && event.key?.startsWith(signOut + ":")) signedOut(whoLeft({ id: event.key.slice(signOut.length + 1), mark: event.newValue }));
     }
     function look() {
       if (!document.hidden && !loading.current) void refresh();
@@ -501,7 +500,7 @@ function Agents({ restart, help }: { restart: (helping?: boolean) => void; help:
     let channel: BroadcastChannel | undefined;
     try {
       channel = new BroadcastChannel(signOut);
-      channel.onmessage = (event) => signedOut(event.data);
+      channel.onmessage = (event) => signedOut(whoLeft(event.data));
     } catch {
       // The note in storage does it.
     }
