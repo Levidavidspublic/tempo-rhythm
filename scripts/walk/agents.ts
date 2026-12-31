@@ -7,12 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchChrome } from "../../tests/unit/launch-chrome";
 import { SQL } from "bun";
+import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { openMcpSession } from "../../convex/lib/connections/mcpClient";
 import { agentLink } from "../../apps/web/lib/server/ops/agent-link";
 import { handle } from "../../apps/web/lib/server/ops/parts/ways";
 import { target } from "../../apps/web/lib/parts/ways/agentBridge";
 import { POST } from "../../apps/web/app/api/ways/route";
 import { doseReply } from "../../apps/web/lib/ai/dose";
+import { betaProxy } from "../../apps/web/proxy";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 
 const root = mkdtempSync(join(tmpdir(), "agents-"));
@@ -35,7 +37,8 @@ async function install(db: SQL) {
   for (const name of readdirSync("insforge/migrations").filter(n => n.endsWith(".sql")).sort()) {
     await apply("insforge/migrations/" + name);
   }
-  await apply("apps/web/lib/parts/ways/bridge.sql");
+  if (!(await db`select to_regclass('public.ways_pages') as name`)[0].name)
+    await apply("apps/web/lib/parts/ways/bridge.sql");
   await db`reset role`;
   await db`insert into auth.users(id,email,email_verified) values
     (${one},'first@example.invalid',true),(${two},'other@example.invalid',true)`;
@@ -182,6 +185,11 @@ async function walk() {
       const path = new URL(req.url).pathname;
       const user = req.headers.get("cookie") === "owner=one" ? one :
         req.headers.get("cookie") === "owner=two" ? two : null;
+      const gate = await betaProxy(new NextRequest(req), async () => user ? {
+        user: { id: user, email: "owner@example.invalid", emailVerified: true },
+        gate: { user_id: user, approval_status: "approved", is_active: true, deleted_at: null },
+      } : null);
+      if (gate.headers.get("x-middleware-next") !== "1") return gate;
       if (path === "/api/ways") {
         const request = req as Parameters<typeof handle>[0];
         if (process.env.NEXT_PUBLIC_TEMPO_PART_WAYS !== "1") return POST(request);
