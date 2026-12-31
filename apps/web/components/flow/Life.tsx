@@ -772,7 +772,8 @@ function PrivatePlace() {
     .filter((e) => e.kind === "page" || e.day.startsWith(month))
     .sort((a, b) => b.day.localeCompare(a.day));
   const words = (e: PrivateEntry) => [e.title, e.body, e.tags].join("\n");
-  const text = open && (edit ? words(edit) : visible.map(words).find((value) => crisis(value)));
+  const text = open && (edit ? words(edit) :
+    recoveries.find(copy => crisis(copy.words))?.words ?? visible.map(words).find(value => crisis(value)));
   return (
     <>
       <div className="line">

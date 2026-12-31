@@ -1,3 +1,6 @@
+import { AnswerText } from "@/components/coach-crisis/Help";
+import { crisis } from "@/lib/ai/crisis";
+import { line } from "@/lib/ai/dose";
 import { EditHistory } from "./EditHistory";
 import { reconcile, type TextVersion } from "@/lib/insforge/flow/two-edits";
 import { parseTempoBlocks, projectPageText } from "@tempo/utils";
@@ -575,6 +578,7 @@ export function DeviceWords({ draft, entry, finish, inPrivate = false }: {
   return <section ref={area} className="grid min-w-0 gap-2">
     <h2>{inPrivate ? "Unsaved words on this device" : "Unsaved words from a removed page"}</h2>
     <p>{draft.source}</p>
+    {!inPrivate && crisis(draft.words) && <p role="alert"><AnswerText text={line("emergency", draft.words)} /></p>}
     {entry && <p>Add these words to the end of “{entry.title}” or keep both as separate private pages.</p>}
     <Area label={label} aria-label={label} value={draft.words}
       readOnly autoComplete="off" spellCheck={false} onFocus={event => event.currentTarget.select()} />
