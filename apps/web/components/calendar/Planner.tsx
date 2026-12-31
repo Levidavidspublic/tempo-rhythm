@@ -747,10 +747,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       </div>;
     if (item.id.startsWith("feed:"))
       return (
-        <div
-          className="h-full overflow-hidden rounded-lg bg-muted p-2 text-[17px]"
-          aria-label={"Fixed · " + item.title}
-        >
+        <div className="h-full overflow-hidden rounded-lg bg-muted p-2 text-[17px]">
           Fixed · <bdi>{item.title}</bdi>
           {item.startsAtMs == null
             ? " · All day"

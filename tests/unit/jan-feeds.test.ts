@@ -250,7 +250,7 @@ test("planner loads calendars only when opened and keeps outside events fixed", 
   expect(planner).toContain("openedCalendars");
   expect(planner).toContain('item.id.startsWith("feed:")');
   expect(planner).toContain("Fixed · ");
-  expect(planner).toContain('aria-label={"Fixed · " + item.title}');
+  expect(planner).toContain("Fixed · <bdi>{item.title}</bdi>");
   expect(planner).not.toMatch(/^import (?!type ).*parts\/calendars/m);
   expect(routeSrc).toContain("calendars(request)");
   expect(routeSrc).toContain('NEXT_PUBLIC_TEMPO_PART_CALENDARS === "1"');
