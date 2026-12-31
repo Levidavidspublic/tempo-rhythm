@@ -1,5 +1,6 @@
+import { portrait } from "../glass/portraits";
 import { useRef, useState } from "react";
-import { BookOpen, CalendarDays, CalendarCheck, Folder, ListChecks, CircleAlert, NotebookPen, Search, CheckSquare, Compass, Inbox, MessageSquare, SlidersHorizontal, Sun, type LucideIcon } from "lucide-react";
+import { Activity, AlarmClock, Bell, BookMarked, Brain, Briefcase, Cable, ChartColumn, Clock, Cloud, CreditCard, Database, Feather, FilePlus, Files, Flag, Gauge, GraduationCap, History, House, KeyRound, LayoutTemplate, Mail, MessagesSquare, Moon, Network, Notebook, PencilRuler, PersonStanding, Repeat, ScrollText, Settings, Shield, Star, Target, Timer, User, Wind, BookOpen, CalendarDays, CalendarCheck, Folder, ListChecks, CircleAlert, NotebookPen, Search, CheckSquare, Compass, Inbox, MessageSquare, SlidersHorizontal, Sun, type LucideIcon } from "lucide-react";
 import { routes, screenName, type Screen } from "../routes";
 import { Button, Empty, Field, useFlow } from "../ui";
 import { places } from "./places";
@@ -28,13 +29,35 @@ function group(key: Entry) {
 
 const icons: Partial<Record<Entry, LucideIcon>> = {
     notifications: Inbox, needsYou: CircleAlert, tasks: CheckSquare, calendar: CalendarDays,
-    plan: CalendarCheck, notes: BookOpen, dump: NotebookPen, coach: MessageSquare,
+    plan: CalendarCheck, notes: BookOpen, dump: Cloud, coach: MessageSquare,
     projects: Folder, search: Search, checklists: ListChecks,
+    today: Sun, priority: Flag, energy: Gauge, tracking: Timer, goals: Target, progress: ChartColumn,
+    newPage: FilePlus, daily: NotebookPen, weekly: Notebook, journal: Feather, study: GraduationCap,
+    templates: LayoutTemplate, builder: Files, sketch: PencilRuler, habits: Star, routines: Repeat,
+    movement: PersonStanding, breathwork: Wind, insights: Moon, activity: Activity,
+    chat: MessagesSquare, history: History, jobs: Briefcase, rooms: House, agentMap: Network,
+    updates: Bell, guide: BookMarked, memory: Brain, importMemory: Database, settings: Settings,
+    profile: User, nags: AlarmClock, privacy: Shield, integrations: Cable, aiKeys: KeyRound,
+    billing: CreditCard, trial: Clock, approvals: ScrollText, mailbox: Mail,
 };
 
 export function PlaceIcon({ entry }: { entry: Entry }) {
   const Icon = icons[entry] ?? group(entry)?.[1] ?? Compass;
   return <Icon size={17} aria-hidden="true" />;
+}
+
+function PrintPicture({entry}:{entry:Entry}){
+ const seed=Array.from(entry).reduce((total,letter)=>total*31%997+letter.charCodeAt(0),0);
+ const peak=26+seed%82;
+ return <span aria-hidden="true" className="print-picture">
+ <svg viewBox="0 0 160 94" preserveAspectRatio="xMidYMid slice">
+ <rect width="160" height="94" fill={"var(--"+["w1b","sky3","w3b","w2b"][seed%4]+")"}/>
+ <circle cx={peak<80?137:24} cy={18+seed%24} r="12" fill="var(--sun)" stroke="var(--key)"/>
+ <path d={"M0 82 L"+peak+" 56 L160 85Z"} fill="var(--w2)" stroke="var(--key)" opacity=".55"/>
+ <path d="M0 75q20-16 40 0t40 0 40 0 40 0V94H0Z" fill="var(--w4b)" stroke="var(--foam)" strokeWidth="1.25"/>
+ </svg>
+ {entry === "coach" ? <img src={portrait("Liora")} alt="" loading="lazy"/> : <PlaceIcon entry={entry}/>}
+ </span>
 }
 
 export function rank(key: Entry, input: string) {
@@ -112,7 +135,7 @@ export function DestinationList({
           if (!keys.length) return null;
           return (
             <div key={heading} className="stack">
-              <h3>{heading}</h3>
+              <h2>{heading}</h2>
               <div className="tiles palette-list">
                 {keys.map((key) => {
                   const count = key === "mailbox" || key === "updates" ? undefined : counts?.[key];
@@ -125,7 +148,7 @@ export function DestinationList({
                       aria-description={count ? `${count} waiting` : undefined}
                       onClick={() => choose(key)}
                     >
-                      <span className="line"><PlaceIcon entry={key} />{label(key)}</span>
+                      <PrintPicture entry={key}/><span className="line"><PlaceIcon entry={key} />{label(key)}</span>
                       {!!count && <span className="menu-count">{count}</span>}
                     </Button>
                   );

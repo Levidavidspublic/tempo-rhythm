@@ -514,9 +514,44 @@ async function composerAccess(w: AreaWalk) {
 	}
 }
 
+async function answerAccess(w: AreaWalk, fallback: boolean) {
+	if (w.width !== 390) return;
+	const { page } = w;
+	const original = page.viewportSize()!;
+	const box = page.locator("[data-component=Composer] textarea");
+	const text = fallback ? "Put the page on the table." : "Read the outline and mark the next page. ".repeat(60);
+	const reply = (route: import("@playwright/test").Route) => route.request().postDataJSON()?.op !== "ask"
+		? route.fallback()
+		: route.fulfill({ json: { text, saved: true, modelFailed: fallback, meta: { model: "local", modelId: "local", intensity: "fast", byok: false } } });
+	try {
+		await page.setViewportSize({ width: 390, height: 740 });
+		await w.flow("coach");
+		await w.button("New chat").click();
+		await page.route("**/api/chat", reply);
+		await box.fill("Read the outline");
+		await w.button("Send").click();
+		await expect(answers(w).last()).toContainText(text.trim());
+		await expect(page.locator('.coach-space .line[role="alert"]')).toHaveCount(0);
+		if (!fallback) await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+		for (const height of [740, 601, 667, 844]) {
+			await page.setViewportSize({ width: 390, height });
+			await box.click({ timeout: 3000 });
+			await box.press("x");
+			for (const name of ["Send", "Add"]) await w.button(name).click({ trial: true, timeout: 3000 });
+		}
+		await box.fill("");
+	} finally {
+		await page.unroute("**/api/chat", reply);
+		await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+		await page.setViewportSize(original);
+	}
+}
+
 export const steps: AreaStep[] = [
 	{ name: "Tasks Quick add with keyboard", run: w => quickPhones(w, "tasks", true) },
 	{ name: "Project Quick add with keyboard", run: w => quickPhones(w, "projects", true) },
+	{ name: "Coach controls after a fallback", run: w => answerAccess(w, true) },
+	{ name: "Coach controls after a long answer at double text size", run: w => answerAccess(w, false) },
 	{ name: "Tasks Quick add switches editors", run: w => quickSwitch(w, "tasks") },
 	{ name: "Project Quick add switches editors", run: w => quickSwitch(w, "projects") },
 	{ name: "Quick add switches editors with help open", run: quickSwitch },

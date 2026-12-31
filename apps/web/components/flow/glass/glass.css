@@ -1,0 +1,2160 @@
+@import "../../../../../packages/ui/src/theme/print.css";
+:root {
+  --portrait-Liora: url("../../../public/people/Liora.webp");
+  --portrait-Marit: url("../../../public/people/Marit.webp");
+  --portrait-Aron: url("../../../public/people/Aron.webp");
+  --portrait-Idris: url("../../../public/people/Idris.webp");
+  --portrait-Juno: url("../../../public/people/Juno.webp");
+  --portrait-Tavi: url("../../../public/people/Tavi.webp");
+  --portrait-Tamsin: url("../../../public/people/Tamsin.webp");
+  --portrait-Nilo: url("../../../public/people/Nilo.webp");
+  --portrait-Ayo: url("../../../public/people/Ayo.webp");
+  --portrait-Bram: url("../../../public/people/Bram.webp");
+  --portrait-Dalia: url("../../../public/people/Dalia.webp");
+  --portrait-Emil: url("../../../public/people/Emil.webp");
+}
+html[data-look="glass"]:is(
+    [data-theme="light"],
+    :has(.tf[data-zen-theme="light"])
+  ) {
+  color-scheme: light;
+}
+html[data-look="glass"]:is(
+    [data-theme="dark"],
+    :has(.tf[data-zen-theme="dark"])
+  ) {
+  color-scheme: dark;
+}
+html[data-look="glass"] body {
+  isolation: isolate;
+  background-color: var(--water-solid);
+}
+.sea {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  contain: strict;
+  background: linear-gradient(
+    var(--sky0),
+    var(--sky1) 17%,
+    var(--sky2) 44%,
+    var(--sky3) 66%
+  );
+}
+.sea > * {
+  position: absolute;
+}
+.sky-disc {
+  width:clamp(120px,19vw,250px);
+  aspect-ratio:1;
+  translate:-50% -50%;
+  top:0;
+  left:0;
+  transition:transform .8s var(--water-spring);
+}
+.sky-disc[data-drag=true] {transition:none}
+.print-dusk {inset:0;background:linear-gradient(transparent 25%,var(--print-horizon) 55%,transparent 80%)}
+.sky-hour {top:8%;left:50%;translate:-50%;font-size:19px;color:var(--ink);background:var(--water-solid);padding:8px 18px;border-radius:22px}
+.sea .fuji {
+  left: -4%;
+  bottom: 34vh;
+  width: max(64vw, 560px);
+}
+.sea .mist {
+  height: auto;
+  animation: slide 60s ease-in-out infinite alternate;
+}
+.sea .print-wave {
+  left: 0;
+  bottom: 0;
+  width: calc(100% + 1200px);
+  animation:
+    drift 60s linear infinite,
+    bob 7s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.sea .print-wave svg {
+  position: absolute;
+  left: 0;
+  top: -150px;
+  height: calc(100% + 150px);
+  max-width: none;
+  overflow: visible;
+}
+.sea .boat {
+  left: 0;
+  bottom: 33vh;
+  width: 150px;
+  animation:
+    sail 95s linear infinite,
+    rock 4.5s ease-in-out infinite alternate;
+}
+.sea .grain {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.65;
+  pointer-events:none;
+}
+@keyframes drift {
+  to {
+    translate: -1200px 0;
+  }
+}
+@keyframes bob {
+  to {
+    transform: translateY(16px);
+  }
+}
+@keyframes rise {
+  to {
+    transform: translateY(-22px);
+  }
+}
+@keyframes slide {
+  to {
+    transform: translateX(90px);
+  }
+}
+@keyframes sail {
+  from {
+    translate: -14vw 0;
+  }
+  to {
+    translate: 106vw 0;
+  }
+}
+@keyframes rock {
+  from {
+    transform: rotate(-5deg);
+  }
+  to {
+    transform: rotate(5deg) translateY(10px);
+  }
+}
+.sea:is([data-paused="true"], [data-still="true"]) * {
+  animation-play-state: paused;
+}
+@keyframes water-drift {
+  to {
+    translate: -50% 0;
+  }
+}
+@keyframes water-bob {
+  to {
+    transform: translateY(16px);
+  }
+}
+@keyframes water-rise {
+  to {
+    transform: translateY(-22px);
+  }
+}
+@keyframes water-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.97);
+  }
+}
+@keyframes water-squash {
+  35% {
+    /* Squash inward so the active item never widens the scrolling rail. */
+    transform: scale(0.96, 0.82);
+  }
+}
+@keyframes water-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes water-ring {
+  to {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+@keyframes water-away {
+  to {
+    transform: translateX(60px);
+    opacity: 0;
+  }
+}
+@keyframes water-word {
+  from {
+    opacity: 0;
+  }
+}
+.water-drop,
+.focus-orb i {
+  display: none;
+}
+html[data-look="glass"] {
+  & .tf[data-tempo-flow][data-zen-theme],
+  & .water-gallery {
+    --tp-ink: var(--water-ink);
+    --tp-ink-muted: var(--water-soft);
+    --tp-ink-subtle: var(--water-soft);
+    --tp-accent: var(--print-accent);
+    --tp-seal: var(--tp-accent);
+    --tp-ground: var(--water-solid);
+    --tp-paper: var(--water-solid);
+    --tp-floating: var(--water-solid);
+    --tp-sunken: var(--print-sunken);
+    --tp-soft: var(--tp-sunken);
+    --tp-accent-wash: var(--print-accent-wash);
+    --tp-hover: var(--tp-accent-wash);
+    --tp-line: var(--print-line);
+    --tp-line-strong: var(--water-soft);
+    --paper-wash: var(--tp-accent-wash);
+    --paper-lift: var(--water-depth);
+    background: transparent;
+    color: var(--water-ink);
+  }
+  & .tf[data-tempo-flow]:is([data-zen-theme="light"], [data-zen-theme="dark"]) {
+    &::before,
+    &::after,
+    & main::before,
+    & main::after,
+    & #workspace-coach > div::before {
+      content: none !important;
+    }
+    & :is(main, .workspace-panes, .topbar, #workspace-page) {
+      background: transparent;
+      box-shadow: none;
+      border: 0;
+      backdrop-filter: none;
+    }
+    & .content {
+      background: var(--water-reading);
+      border-radius: 34px;
+      box-shadow: var(--water-depth);
+      border: 0;
+    }
+    & .topbar {
+      color: var(--water-ink);
+    }
+    & :is(.mascot, .seal) {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: radial-gradient(
+        circle at 34% 26%,
+        var(--tp-day-paper) 8%,
+        var(--print-ice) 26%,
+        var(--lit2) 70%
+      );
+      box-shadow:
+        0 8px 18px var(--print-reflection),
+        inset 0 -3px 6px var(--print-recess);
+    }
+  }
+  &
+    :is(
+      .water-glass,
+      .focus-orb,
+      .tf .rail,
+      .tf .dock,
+      .tf .side-coach,
+      .tf:not([data-screen=today],[data-screen=tracking],[data-screen=page],[data-screen=study]) :where(#flow-content),
+      .tf[data-screen="today"] :is(.today-main, .today-day)
+    ) {
+    --lens: none;
+    color: var(--water-ink);
+    isolation: isolate;
+    border: 0 !important;
+    border-radius: 34px;
+    background:
+      radial-gradient(
+        260px circle at var(--glint-x, 18%) var(--glint-y, 0%),
+        var(--water-shine),
+        transparent 70%
+      ),
+      var(--water-tint) !important;
+    box-shadow: var(--water-depth) !important;
+    backdrop-filter: var(--lens) !important;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1.6px;
+      background: conic-gradient(
+        from 210deg,
+        transparent,
+        var(--water-rim) 22%,
+        color-mix(in srgb, var(--tp-day-paper) 20%, transparent) 36%,
+        transparent 50%,
+        var(--water-rim) 72%,
+        color-mix(in srgb, var(--tp-day-paper) 20%, transparent) 86%,
+        transparent
+      );
+      mask:
+        linear-gradient(var(--tp-day-ink) 0 0) content-box exclude,
+        linear-gradient(var(--tp-day-ink) 0 0);
+      pointer-events: none;
+    }
+  }
+  & :is(.water-glass, .focus-orb, .today-main, .today-day):not(dialog) {
+    position: relative;
+  }
+  &
+    :is(
+      .water-glass,
+      .today-main,
+      .tf:not([data-screen=calendar],[data-screen=today],[data-screen=tracking],[data-screen=page],[data-screen=study]) :where(#flow-content),
+      .water-toast
+    ) {
+    /* Schedule drags use viewport coordinates from the first pointer event. */
+    animation: water-arrive var(--water-arrive) var(--water-spring) backwards;
+  }
+  &
+    :is(
+      .water-quiet,
+      .water-lit,
+      .water-row,
+      .water-field input,
+      .water-toast,
+      .tf
+        .content
+        button[data-variant]:not(
+          .text,
+          .quiet-button,
+          [aria-pressed="true"],
+          [role="checkbox"],
+          .cal-scroll *,
+          .grid7 *,
+          .rule *
+        )
+    ) {
+    background: var(--water-tint);
+    color: var(--water-ink);
+    box-shadow:
+      inset 0 1px var(--water-rim),
+      inset 0 -3px 8px var(--print-lip);
+    border-radius: 28px;
+    border: none;
+    min-height: 48px;
+    padding-inline: 16px;
+    transition: transform 0.5s var(--water-spring);
+    &:active:not(:disabled) {
+      transform: scale(0.94);
+      transition-duration: 0.1s;
+    }
+    &:disabled {
+      opacity: 1;
+      color: var(--water-soft);
+      background: var(--water-solid);
+      cursor: default;
+    }
+  }
+  &
+    :is(
+      .water-lit,
+      .tf .content button.primary,
+      .tf .side-coach button.primary
+    ):enabled {
+    background: var(--water-blue) !important;
+    color: var(--button-ink) !important;
+    box-shadow: var(--water-bevel) !important;
+    min-height: 56px;
+    padding-inline: 24px;
+    border-radius: 32px;
+    font-weight: 700;
+  }
+  & .water-field {
+    display: grid;
+    gap: 6px;
+  }
+  & .water-field input {
+    font: inherit;
+    background: var(--water-reading);
+  }
+  & .water-sheet {
+    margin: auto auto 12vh;
+    width: min(92vw, 520px);
+    padding: 26px;
+  }
+  & .water-sheet::backdrop {
+    background: var(--print-track);
+  }
+  & .water-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  & .water-row span {
+    position: relative;
+    border-radius: 50%;
+    width: 30px;
+    height: 30px;
+    box-shadow: inset 0 2px 5px var(--print-track);
+  }
+  & .water-row[data-done="true"] {
+    animation: water-away 0.35s 0.45s forwards;
+  }
+  &
+    :is(
+      .water-row[data-done="true"] span,
+      .today-check [aria-checked="true"]
+    )::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 3px solid var(--print-tick);
+    animation: water-ring var(--water-ring) ease-out forwards;
+    pointer-events: none;
+  }
+  & .water-bubble {
+    max-width: 86%;
+    padding: 14px 20px;
+    background: var(--water-reading);
+    border-radius: 26px 26px 26px 8px;
+  }
+  & .water-bubble[data-role="user"] {
+    justify-self: end;
+    background: var(--water-blue);
+    color: var(--button-ink);
+  }
+  & .water-bubble span {
+    animation: water-word 0.35s both;
+  }
+  & .water-toast {
+    display: grid;
+    align-items: center;
+    background: var(--water-reading);
+  }
+  & .focus-orb {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    aspect-ratio: 1;
+    width: min(100%, 74vw, 46vh, 400px);
+    border-radius: 50%;
+    align-self: center;
+    & i {
+      display: block;
+      position: absolute;
+      left: -60%;
+      width: 220%;
+      height: 200%;
+      z-index: -1;
+      border-radius: 41%;
+      background: linear-gradient(
+        light-dark(var(--print-water-light), var(--print-water-night)),
+        light-dark(var(--print-tide-day), var(--print-tide-night)) 30%
+      );
+      animation: water-spin 9s linear infinite;
+      transition: translate 1s linear;
+    }
+    & i + i {
+      border-radius: 44%;
+      opacity: 0.55;
+      animation-duration: 13s;
+      animation-direction: reverse;
+    }
+    &[data-paused="true"] i {
+      animation-play-state: paused;
+    }
+    & strong.feature {
+      font:
+        500 clamp(54px, 9vw, 88px)/1.1 var(--font-newsreader),
+        Georgia,
+        serif;
+      font-variant-numeric: tabular-nums;
+      color: var(--water-ink);
+    }
+  }
+}
+.water-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 22px;
+  max-width: 1100px;
+  margin: auto;
+  padding: 24px;
+  font:
+    19px/1.5 "Source Sans 3",
+    sans-serif;
+}
+.water-gallery section {
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+}
+.water-gallery h1 {
+  font:
+    500 48px/1.1 var(--font-newsreader),
+    Georgia,
+    serif;
+}
+.water-gallery .sample-menu {
+  display: flex;
+  position: relative;
+  padding: 8px;
+  isolation: isolate;
+  grid-column: 1/-1;
+}
+.water-gallery aside.sample-menu {
+  flex-direction: column;
+}
+.water-gallery .sample-menu button {
+  flex: 1;
+  background: none;
+  box-shadow: none;
+  padding: 6px;
+}
+html[data-look="glass"] .water-drop:not([hidden]) {
+  display: block;
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  border-radius: 32px;
+  background: linear-gradient(
+    light-dark(var(--print-crest-day), var(--print-crest-night)),
+    light-dark(var(--print-foam-day), var(--print-foam-night))
+  );
+  box-shadow:
+    inset 0 1.5px 0 var(--tp-day-paper),
+    inset 0 -8px 14px -8px var(--print-shade),
+    0 10px 22px -8px var(--print-depth);
+  transition: translate var(--water-drop) var(--water-glide);
+}
+.water-drop.sliding {
+  animation: water-squash var(--water-drop) var(--water-spring);
+}
+html[data-look="glass"] .tf[data-tempo-flow][data-zen-theme] {
+  & :is(.dock, .rail) {
+    position: relative;
+    isolation: isolate;
+  }
+  & .rail [data-slot="sidebar-wrapper"] {
+    background: transparent;
+  }
+  & .dock button[data-variant],
+  & .rail nav button[data-variant] {
+    background: transparent;
+    color: var(--water-ink);
+    box-shadow: none;
+    border-radius: 28px;
+    font-size: var(--paper-small);
+  }
+  & .dock {
+    width: min(calc(100% - 20px), 480px);
+    justify-self: center;
+    padding: 6px;
+    border-radius: 42px;
+  }
+  & .dock button[data-variant] {
+    padding: 0;
+    min-height: 60px;
+    @media (max-width: 360px) { font-size: 16px; }
+  }
+  & .rail nav button[data-variant] {
+    min-height: 44px;
+  }
+  & .rail nav button[data-variant]:hover {
+    background: var(--water-tint);
+  }
+  & .still-background {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    font-size: 19px;
+  }
+  & .still-background input {
+    width: 24px;
+    height: 24px;
+    accent-color: var(--tp-accent);
+  }
+}
+html[data-look="paper"] .still-background {
+  display: none;
+}
+html[data-look="glass"] .tf[data-screen="tracking"] #flow-content {
+  & .focus-layout:has(.focus-orb) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & .hero:has(.focus-orb) {
+    align-items: center;
+    gap: 24px;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  & .focus-orb + .line {
+    justify-content: center;
+  }
+  & .focus-orb + .line > button:first-child {
+    background: var(--water-blue);
+    box-shadow: var(--water-bevel);
+    color: var(--button-ink);
+    min-height: 56px;
+    padding-inline: 26px;
+  }
+}
+html[data-look="glass"]
+  .tf[data-screen="tracking"]
+  #flow-content:has(.focus-orb) {
+  background: transparent;
+  box-shadow: none;
+  & :is(.page-head, aside, .hero > h2, .hero > .line) {
+    background: var(--water-reading);
+    border-radius: 28px;
+    padding: 14px;
+  }
+}
+html[data-look="glass"] .tf[data-screen="today"] #flow-content {
+  --inner: clamp(10px, 1.4vw, 20px);
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  & .page-head {
+    padding-block: 12px;
+    gap: 8px;
+  }
+  & .page-head .display {
+    font-size: clamp(26px, 3vw, 42px);
+    line-height: 1.14;
+    color: var(--water-ink);
+  }
+  & .page-head :is(.tag, .eyebrow) {
+    background: var(--water-reading);
+    color: var(--water-soft);
+    border-radius: 24px;
+    padding: 4px 12px;
+  }
+  & .today-main {
+    padding: clamp(16px, 2.4vw, 36px);
+    gap: 18px;
+    border-radius: 34px;
+  }
+  & section.today-day {
+    padding: 24px 16px;
+    border-radius: 34px;
+    animation-delay: 90ms;
+  }
+  & .today-day h2 {
+    font-size: 31px;
+  }
+  & .today-rest {
+    background: var(--water-reading);
+    border-radius: 28px;
+    padding: 20px;
+    margin-block: 22px;
+  }
+  & .today-task {
+    border: none;
+  }
+  & .today-task:has(.day-start) .today-name {
+    font-size: clamp(38px, 4vw, 64px);
+    font-weight: 500;
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+  }
+  & .today-task:has(.day-start) .today-inside {
+    gap: 18px;
+  }
+  & .today-task:not(:has(.day-start)) {
+    padding: 12px 8px;
+    background: var(--water-tint);
+    border-radius: 24px;
+    margin-top: 8px;
+  }
+  & .today-check [role="checkbox"] {
+    position: relative;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    box-shadow:
+      inset 0 2px 6px var(--print-track),
+      0 1px 0 var(--print-shine);
+  }
+  & .today-check [aria-checked="true"] {
+    background: var(--water-blue);
+    color: var(--button-ink);
+  }
+  & .today-task:has(.ink-drawn) {
+    animation:
+      water-away 0.4s 0.48s backwards,
+      water-arrive 0.45s 0.88s;
+  }
+  & .day-start[data-slot="card"] {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    border: 0;
+    font-size: max(21px, var(--paper-body));
+  }
+  & .day-start button.primary {
+    min-height: 64px;
+    font-size: 21px;
+    padding-inline: 34px;
+  }
+  & .quick-add {
+    background: var(--water-reading);
+    box-shadow: inset 0 2px 6px var(--print-field);
+  }
+  & .rule-now i {
+    border-radius: 50%;
+    background: radial-gradient(
+      circle at 34% 26%,
+      var(--tp-day-paper) 8%,
+      var(--print-ice) 26%,
+      var(--lit2) 70%
+    );
+    box-shadow: 0 8px 18px var(--print-fall);
+  }
+  & .rule-open {
+    background: var(--water-reading);
+    border-radius: 18px;
+  }
+}
+@media (max-width: 640px) {
+  html[data-look="glass"] .tf[data-screen="today"] #flow-content {
+    padding: 4px 12px 32px;
+  }
+}
+html[data-look="glass"] .tf[data-tempo-flow] :is(#flow-content, .side-coach) {
+  & .coach-space {
+    max-width: 820px;
+    gap: 14px;
+  }
+  & .coach-head h1 {
+    font-size: 42px;
+  }
+  & .coach-start {
+    padding: 18px;
+    display: grid;
+    gap: 16px;
+    background: var(--water-reading);
+    border-radius: 26px 26px 26px 8px;
+  }
+  & .coach-start .line {
+    gap: 8px;
+  }
+  & .coach-space .tp-msg [data-slot="message-content"] {
+    padding: 14px 20px;
+    background: var(--water-reading);
+    border-radius: 26px 26px 26px 8px;
+    max-width: 94%;
+    box-shadow:
+      inset 0 1.5px 0 var(--water-rim),
+      0 12px 26px -14px var(--print-depth);
+  }
+  & .coach-space .tp-msg[data-role="user"] [data-slot="message-content"] {
+    background: var(--water-blue);
+    color: var(--button-ink);
+    border-radius: 26px 26px 8px 26px;
+  }
+  & .tp-msg__text {
+    color: inherit;
+    font-size: var(--coach-body);
+  }
+  & .coach-space form[data-component="Composer"] {
+    padding: 10px;
+    background: var(--water-reading);
+    box-shadow:
+      inset 0 1px var(--water-rim),
+      0 12px 28px -16px var(--print-depth);
+    border-radius: 30px;
+  }
+  & .coach-space .coach-row button {
+    padding-inline: 10px;
+    min-height: 48px;
+  }
+}
+html[data-look="glass"] .tf[data-screen="coach"] #flow-content {
+  max-width: 900px;
+  margin-inline: auto;
+  width: calc(100% - 24px);
+}
+html[data-look="glass"] .tf .tp-msg__text::highlight(coach-next) {
+  color: transparent;
+}
+/* Changing the backdrop filter when a sheet opens can collapse the
+   inline-size container's children. Keep the pane stable and scrollable. */
+html[data-look="glass"] .tf :is(#flow-content, .side-coach):has(.coach-space) {
+  @media (height <= 600px) {
+    /* Restarting the entrance after Help briefly traps fixed controls. */
+    animation: none !important;
+    transform: none !important;
+  }
+}
+/* The fieldsets host fixed portals. Keep the lens on its own surface so
+   opening a sheet neither changes the glass nor anchors it to the pane. */
+html[data-look="glass"] .tf :is(#flow-content, .side-coach) {
+  position: relative;
+  isolation: auto;
+  backdrop-filter: none !important;
+}
+html[data-look="glass"]:not([data-solid])
+  .tf #flow-content:not(:has(.coach-space))::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  backdrop-filter: var(--lens, none);
+}
+/* Let the portal stack above both panes and navigation. Keep the arrival
+   timeline running so closing never restarts it. */
+html[data-look="glass"] .tf:has(
+  [role="dialog"], [role="alertdialog"], [role="listbox"],
+  [data-radix-popper-content-wrapper], .print-artifact[data-wide="true"]
+)
+  :is(main, #workspace-coach > div, #flow-content, .side-coach) {
+  isolation: auto;
+  opacity: 1 !important;
+  transform: none !important;
+}
+html[data-look="glass"]
+  .tf
+  :is(
+    [role="dialog"],
+    [role="alertdialog"],
+    [role="menu"],
+    .undo,
+    .saved,
+    [data-sonner-toast]
+  ) {
+  color: var(--water-ink);
+  background: var(--water-reading) !important;
+  border-radius: 26px;
+  box-shadow: var(--water-depth);
+}
+html[data-look="glass"]
+  :is(section[role="alert"], .tp-msg:has(a[href^="tel:"])) {
+  background: var(--water-solid) !important;
+  color: var(--water-ink) !important;
+  padding: 18px;
+  border-radius: 20px;
+  position: relative;
+  z-index: 10;
+}
+/* Thousands of import controls mount together. Keep them still unconditionally
+   so each checkbox does not need to search the document for a motion stop. */
+html[data-look="glass"] .self-lines *,
+html[data-look="glass"]:is(
+    [data-still="true"],
+    :has(.tf[data-still="true"], section[role="alert"], a[href^="tel:"])
+  )
+  :is(.tf, .tf *, .sea *):not(.self-lines *) {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-look="glass"] *,
+  html[data-look="glass"] *::before,
+  html[data-look="glass"] *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+html[data-look="glass"][data-solid] {
+  --water-reading: var(--water-solid);
+  --water-tint: var(--water-solid);
+  --water-blue: var(--print-solid);
+  --water-shine: transparent;
+  --water-depth: none;
+  & .sea,
+  & .focus-orb i {
+    display: none;
+  }
+  & body {
+    background: var(--water-solid);
+  }
+  & :is(.water-glass, .tf, .tf *) {
+    backdrop-filter: none !important;
+  }
+  & .water-drop {
+    background: var(--tp-accent-wash);
+    outline: 2px solid currentColor;
+  }
+}
+html[data-look="glass"] .tf[data-screen="tasks"] #flow-content {
+  & > :is(fieldset, .page-head) {
+    width: min(100%, 900px);
+    margin-inline: auto;
+  }
+  & .quick-add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 16px;
+    border-radius: 26px;
+    background: var(--water-tint);
+    box-shadow: inset 0 1px var(--water-rim);
+  }
+  & .quick-add > label:first-child {
+    flex: 1 1 16rem;
+    min-width: 0;
+  }
+  & .row[data-task] {
+    padding: 10px;
+    gap: 12px;
+    background: var(--water-tint);
+    border-radius: 24px;
+  }
+  & .row[data-task] .check [role="checkbox"] {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+  }
+}
+html[data-look="glass"] .tf[data-screen="calendar"] #flow-content {
+  & .cal-hour span { font-size: 17px !important; }
+  & .cal-tools button.primary { min-width: max-content; }
+  @media (min-width: 761px) {
+    & .cal-tools {
+      justify-content: space-between;
+      gap: 10px;
+    }
+  }
+  @media (max-width: 760px) {
+    /* Keep the calendar's grid and leave the date room beside New. */
+    & .cal-tools button[data-variant] {
+      padding-inline: 2px;
+      min-height: 48px;
+      line-height: 1.15;
+    }
+  }
+  & .cal-scroll {
+    background: var(--water-reading);
+    border-radius: 20px;
+    box-shadow: inset 0 2px 6px var(--print-control);
+  }
+  & .cal-side {
+    padding: 12px;
+    border-radius: 24px;
+    background: var(--water-tint);
+  }
+  & .segmented {
+    padding: 5px;
+    border-radius: 30px;
+    background: var(--tp-sunken);
+  }
+  & .segmented button[aria-current="page"] {
+    background: var(--water-solid);
+    color: var(--water-ink);
+    box-shadow: 0 6px 12px -8px var(--print-depth);
+  }
+}
+html[data-look="glass"] .tf[data-screen="notes"] #flow-content {
+  & > :is(fieldset, .page-head) {
+    max-width: 860px;
+    margin-inline: auto;
+    width: 100%;
+  }
+  & .note-row {
+    display: flex;
+    gap: 8px 18px;
+    flex-wrap: wrap;
+    padding: 16px 20px;
+    border-radius: 24px;
+    background: var(--water-tint);
+  }
+  & .note-row .grow {
+    flex: 1 1 18rem;
+    justify-content: start;
+    font:
+      500 25px/1.2 var(--font-newsreader),
+      Georgia,
+      serif;
+  }
+  & .page-preview {
+    max-width: 64ch;
+    background: var(--water-reading);
+    padding: 20px;
+    border-radius: 24px;
+  }
+}
+html[data-look="glass"] .tf[data-screen="page"] #flow-content {
+  & > fieldset {
+    max-width: 74ch;
+    width: 100%;
+    margin-inline: auto;
+    gap: 20px;
+  }
+  & .editor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  & :is(textarea, [contenteditable="true"], .prose) {
+    padding: clamp(12px, 2vw, 28px);
+    line-height: 1.7;
+    background: var(--water-reading);
+    color: var(--water-ink);
+    border-radius: 24px;
+    font-size: max(19px, 1em);
+  }
+}
+html[data-look="glass"] .tf[data-screen="notifications"] #flow-content {
+  & > fieldset {
+    max-width: 760px;
+    margin-inline: auto;
+    width: 100%;
+    gap: 24px;
+  }
+  & .reach-list {
+    display: grid;
+    gap: 12px;
+    padding: 0;
+  }
+  & :is(.reach-list li, .row) {
+    padding: 16px;
+    border-radius: 22px;
+    background: var(--water-tint);
+    border: 0;
+  }
+}
+html[data-look="glass"] .tf[data-screen="settings"] #flow-content {
+  & .page-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  & .still-background {
+    @media (min-width: 641px) { margin-inline-start: auto; }
+    border-radius: 24px;
+    background: var(--water-tint);
+  }
+  & .settings-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: 10px;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+  & .settings-list button[data-variant] {
+    font-size: var(--paper-body);
+    min-height: 62px;
+    background: var(--water-tint);
+    border-radius: 22px;
+    padding: 12px 18px;
+  }
+}
+html[data-look="glass"] .tf [role="dialog"]:has([cmdk-root]) {
+  width: min(94vw, 680px);
+  padding: 18px;
+  border-radius: 30px;
+  & [cmdk-root] {
+    background: transparent;
+    gap: 12px;
+  }
+  & [cmdk-input] {
+    min-height: 56px;
+    font-size: max(19px, var(--text-base));
+  }
+  & [cmdk-item] {
+    min-height: 48px;
+    gap: 14px;
+    padding: 10px 14px;
+    border-radius: 18px;
+    font-size: 19px;
+  }
+  & [cmdk-item][data-selected="true"] {
+    background: var(--tp-accent-wash);
+    color: var(--water-ink);
+  }
+}
+html[data-look="glass"] .tf[data-screen="dump"] #flow-content {
+  & .capture-layout {
+    gap: 22px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+  }
+  & .capture-layout:has(.capture-results:empty) {
+    max-width: 760px;
+    width: 100%;
+    margin-inline: auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & .capture textarea {
+    min-height: 32dvh;
+    padding: 20px;
+    background: var(--water-reading);
+    border-radius: 26px;
+  }
+  & .capture-cards li {
+    background: var(--water-tint);
+    border-radius: 22px;
+    padding: 16px;
+  }
+}
+html[data-look="glass"] .tp-auth:has(.access) {
+  background: transparent;
+  & .access {
+    background: transparent;
+    color: var(--water-ink);
+    --tp-ink: var(--water-ink);
+    --tp-ink-muted: var(--water-soft);
+    --tp-paper: var(--water-solid);
+    --tp-accent: var(--print-accent);
+  }
+  & .access-sheet {
+    background: var(--water-tint);
+    border-radius: 34px;
+    gap: 12px;
+    padding: 12px;
+    box-shadow: var(--water-depth);
+    backdrop-filter: var(--lens, none);
+  }
+  & .access-actions {
+    background: var(--water-reading);
+    border-radius: 26px;
+    padding: clamp(16px, 3vw, 36px);
+  }
+  & .access-actions button[type="submit"] {
+    background: var(--water-blue);
+    color: var(--button-ink);
+    box-shadow: var(--water-bevel);
+  }
+  & .access-note {
+    max-width: 38ch;
+  }
+}
+html[data-look="glass"] .tf.auth[data-tempo-flow] {
+  background: transparent;
+  color: var(--water-ink);
+  &::before,
+  &::after {
+    content: none;
+  }
+  & main {
+    max-width: 760px;
+    margin: auto;
+    padding: clamp(12px, 3vw, 28px);
+  }
+  & .content {
+    max-width: 660px;
+    padding: clamp(18px, 4vw, 48px);
+    background: var(--water-reading);
+    color: var(--water-ink);
+    border-radius: 34px;
+    box-shadow: var(--water-depth);
+    font-size: max(19px, var(--paper-body, 1em));
+  }
+  & .content form {
+    display: grid;
+    gap: 20px;
+  }
+}
+html[data-look="glass"] .tf #flow-content {
+  & [data-component="RoomRows"] {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: 16px;
+  }
+  & [data-component="RoomRows"] [data-slot="item"] {
+    padding: 18px;
+    border-radius: 26px;
+    background: var(--water-tint);
+  }
+  & .room-thread {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  & .room-message {
+    background: var(--water-reading);
+    border-radius: 24px 24px 24px 8px;
+    padding: 16px 20px;
+    max-width: 68ch;
+  }
+  & .room-message .tp-small {
+    font-size: max(19px, var(--paper-body, 1em));
+  }
+}
+html[data-look="glass"] .tf #flow-content [data-component="NeedsYou"] {
+  max-width: 820px;
+  width: 100%;
+  margin-inline: auto;
+  & ul {
+    display: grid;
+    gap: 20px;
+    padding: 0;
+  }
+  & .room-request {
+    display: grid;
+    gap: 14px;
+    background: var(--water-reading);
+    border-radius: 26px;
+    padding: clamp(16px, 3vw, 28px);
+    box-shadow: inset 0 1px var(--water-rim);
+  }
+  & .room-request .line {
+    justify-content: flex-end;
+    gap: 10px;
+  }
+}
+html[data-look="glass"] .tf #flow-content .dashboards {
+  & .dash-layout {
+    gap: 20px;
+    align-items: start;
+  }
+  & .dash-block {
+    padding: clamp(14px, 2vw, 26px);
+    border-radius: 28px;
+    background: var(--water-tint);
+    box-shadow: inset 0 1px var(--water-rim);
+  }
+  & .dash-tools {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  & .dash-task {
+    min-height: 52px;
+    font-size: max(19px, var(--paper-body, 1em));
+  }
+}
+html[data-look="glass"] .tf[data-screen="study"] #flow-content {
+  & form {
+    gap: 18px;
+    max-width: 64ch;
+    width: 100%;
+    margin-inline: auto;
+  }
+  & [data-slot="card"] {
+    background: var(--water-reading);
+    padding: clamp(16px, 3vw, 32px);
+    border-radius: 28px;
+  }
+  & .whitespace-pre-wrap {
+    font-size: max(19px, var(--paper-body, 1em));
+    max-width: 64ch;
+    line-height: 1.65;
+  }
+  & textarea {
+    min-height: 12rem;
+  }
+}
+html[data-look="glass"]
+  :is(.tf .topbar button.avatar, [data-component="Avatar"]) {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--water-ink);
+  background: var(--water-tint);
+  box-shadow:
+    inset 0 2px var(--water-rim),
+    inset 0 -6px 12px var(--print-stand),
+    0 8px 18px -8px var(--print-depth);
+  font-size: max(19px, 0.9 * var(--paper-body, 1em));
+}
+html[data-look="glass"] {
+  & .front.print-site {
+    background: transparent;
+    color: var(--water-ink);
+    --tp-ink: var(--water-ink);
+    --tp-ink-muted: var(--water-soft);
+    --tp-accent: var(--print-accent);
+  }
+  & .print-site :is(.print-wrap, .print-story) {
+    background: var(--water-reading);
+    padding: clamp(18px, 3vw, 42px);
+    border-radius: 32px;
+    margin-block: 18px;
+    box-shadow: var(--water-depth);
+  }
+  & .print-story {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+    gap: 24px;
+  }
+  & .print-story p {
+    font-size: inherit;
+    max-width: 60ch;
+  }
+  & .print-site .print-cta {
+    --tp-accent: var(--print-action);
+    background-color: var(--tp-accent);
+    background-image: var(--print-action-sheen);
+    color: var(--print-action-label);
+    border: 0;
+    border-radius: 32px;
+  }
+  & :is(.tf-page, .tf-root) .tf-glass {
+    background: var(--water-reading);
+    border-radius: 30px;
+    color: var(--water-ink);
+    box-shadow: var(--water-depth);
+    backdrop-filter: none;
+  }
+}
+html[data-look="glass"]:has(section[role="alert"], a[href^="tel:"]) *::before,
+html[data-look="glass"]:has(section[role="alert"], a[href^="tel:"]) *::after,
+html[data-look="glass"] .tf[data-still="true"] *::before,
+html[data-look="glass"] .tf[data-still="true"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+html[data-look="glass"] .tf[data-still="true"] .focus-orb i {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-look="glass"] .focus-orb i {
+    display: none;
+  }
+}
+html[data-look="glass"]
+  .tf[data-tempo-flow]
+  :is(.chip, .topbar, .coach-panel, .row, .today-task, button) {
+  backdrop-filter: none;
+}
+/* A dialog takes precedence over the page action. Sibling groups follow
+   the same priority order as the workspace's native primary buttons. */
+html[data-look="glass"] .tf {
+  &
+    fieldset
+    :has(.primary:enabled)
+    ~ :is(.primary, :has(.primary))
+    .primary:enabled:not(:where([role="dialog"] *)),
+  &
+    fieldset
+    :has(.primary:enabled)
+    ~ .primary:enabled:not(:where([role="dialog"] *)),
+  & fieldset .primary:enabled ~ .primary:enabled,
+  &
+    fieldset
+    .primary:enabled
+    ~ *
+    .primary:enabled:not(:where([role="dialog"] *)),
+  &
+    [role="dialog"]
+    :has(.primary:enabled)
+    ~ :is(.primary, :has(.primary))
+    .primary:enabled,
+  &:has([role="dialog"]) .content button.primary:enabled:not([role="dialog"] *),
+  &[data-panel="open"] #flow-content button.primary:enabled {
+    background: var(--water-tint) !important;
+    color: var(--water-ink) !important;
+    box-shadow: inset 0 1px var(--water-rim) !important;
+  }
+}
+html[data-look="glass"] .focus-orb[role="timer"] {
+  border-radius: 50% !important;
+}
+html[data-look="glass"] .tf[data-screen="calendar"] #flow-content .cal span {
+  font-size: max(17px, 1em);
+}
+html[data-look="glass"] .tf[data-screen="today"] #flow-content {
+  & .page-head .display {
+    font-size: max(1.12em, clamp(20px, 2.1vw, 30px));
+    @media (max-width: 640px) { font-size: max(20px, 1em); }
+  }
+  & .page-head .help-link {
+    min-height: 44px;
+    padding-inline: 8px;
+    background: transparent;
+    box-shadow: none;
+  }
+  & .today-check [role="checkbox"] {
+    border: 0;
+    background-color: var(--water-reading);
+  }
+}
+@media (max-width: 640px) {
+  html[data-look="glass"] .tf[data-screen="today"] #flow-content {
+    & .page-head {
+      padding-block: 0;
+      gap: 4px;
+      justify-content: space-between;
+    }
+    & .today-main {
+      margin-inline: 0;
+      padding: 16px;
+    }
+    & .today-task:not(:has(.day-start)) .today-when {
+      grid-column: 2;
+      justify-self: start;
+    }
+  }
+  html[data-look="glass"] .tf[data-screen="coach"] #flow-content {
+    & .coach-start .line {
+      flex-wrap: wrap;
+      padding-block: 6px;
+      max-width: 100%;
+    }
+    & .coach-start .line button {
+      flex: none;
+    }
+    & .coach-start {
+      min-width: 0;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+/* Avoid rerasterising a displaced backdrop on every keystroke or scroll. */
+html[data-look="glass"][data-print-busy="true"] body
+  :is(.tf [style*="--lens"], .water-glass) {
+  backdrop-filter: none !important;
+}
+html[data-look="glass"]
+  .tf[data-tempo-flow]
+  :is(
+    .status span,
+    .exit span,
+    .jump span,
+    .text-sm,
+    .text-xs,
+    .tp-small:where(:not(h2)),
+    [data-slot="label"],
+    .cal span:not([class]),
+    .menu-count
+  ) {
+  font-size: max(17px, 1em) !important;
+}
+html[data-look="glass"]
+  .tf[data-screen="tracking"]
+  #flow-content:has(.focus-orb) {
+  & .page-head {
+    align-self: center;
+    justify-content: center;
+    text-align: center;
+    background: none;
+    padding: 0;
+  }
+  & .page-head .eyebrow {
+    display: none;
+  }
+  & .hero > .line {
+    background: none;
+    padding: 0;
+  }
+  & .hero > .line button:not(:first-child),
+  & .hero > .line:last-child button {
+    background: var(--water-reading);
+    color: var(--water-ink);
+  }
+}
+html[data-look="glass"]
+  .tf[data-tempo-flow]
+  :is(
+    .topbar span,
+    .rail button span,
+    .cal p,
+    .cal-hour span,
+    .cal-free span,
+    .cal-now span
+  ) {
+  font-size: max(17px, 1em);
+}
+html[data-look="glass"]
+  .tf[data-screen="calendar"]
+  #flow-content
+  .cal
+  :is(p, span) {
+  font-size: max(17px, 1em);
+}
+@font-face {
+  font-family: "Shippori Mincho B1";
+  font-weight: 600;
+  src: url("../../../fonts/shippori/Shippori.woff2") format("woff2");
+  font-display: swap;
+}
+html[data-look="glass"] {
+  &
+    :is(.tf, .water-gallery, .print-site, .tp-auth)
+    :is(
+      h1,
+      h2,
+      .display,
+      .today-name:has(.struck),
+      .brand,
+      .feature,
+      .print-logo
+    ) {
+    font-family:var(--print-title) !important;
+  }
+  & .tf[data-tempo-flow][data-zen-theme] {
+    --tp-accent: var(--print-flow-accent);
+    --tp-sunken: var(--print-flow-sunken);
+    --tp-accent-wash: var(--print-flow-accent-wash);
+    & .topbar :is(.brand, .status) {
+      color: var(--ink);
+      background: var(--water-reading);
+      border-radius: 24px;
+      padding: 4px 10px;
+    }
+    & .topbar button {
+      color: var(--ink);
+      background: var(--water-tint);
+      border-radius: 50%;
+      box-shadow: inset 0 1px var(--rim);
+    }
+    & .topbar button.exit {
+      border-radius: 24px;
+    }
+    & .seal {
+      background: url("../art/tempo-seal.svg") center/contain no-repeat;
+      box-shadow: none;
+    }
+    & .mascot {
+      background: url("../art/tempo-wood.svg") center/contain no-repeat;
+      box-shadow: none;
+    }
+    & #flow-content .today-check [aria-checked="true"],
+    & #flow-content .rule-now i,
+    & [role="progressbar"] > div {
+      background: var(--red);
+    }
+    & .page-head .display {
+      color: var(--ink);
+    }
+    & .focus-orb i {
+      background: linear-gradient(var(--w1b), var(--w2b));
+    }
+  }
+  & .tf[data-screen="today"] #flow-content .page-head,
+  & .tf[data-screen="tracking"] #flow-content:has(.focus-orb) .page-head {
+    padding: 8px 14px;
+    background: var(--water-tint);
+    border-radius: 28px;
+    margin-block: 8px;
+  }
+  & .sea {
+    pointer-events: none;
+  }
+  & .sea .boat {
+    animation-delay: -22s, 0s;
+  }
+}
+.print-controls,.print-settings,.print-picture{display:none}
+html[data-look=glass] .tf[data-tempo-flow] {
+ & .print-controls {display:flex;gap:4px;order:1}
+ & .print-controls button {width:44px;height:44px;display:grid;place-items:center}
+ & .print-settings {display:flex;gap:12px;flex-wrap:wrap;font-size:19px;width:100%}
+ & .print-settings label {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ & .print-settings [data-slot=select-trigger] {border-radius:24px;padding:10px;background:var(--water-solid)}
+ & .print-settings [data-slot=slider] {min-width:9rem}
+}
+@media(max-width:640px){
+ html[data-look=glass] .tf[data-tempo-flow] .topbar {padding-inline:6px;gap:3px;justify-content:space-between}
+ html[data-look=glass] .tf[data-tempo-flow] .topbar .brand {font-size:var(--paper-body) !important;padding:4px;gap:0}
+ html[data-look=glass] .tf[data-tempo-flow] .topbar .print-wordmark {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ html[data-look=glass] .tf[data-tempo-flow] .topbar button {padding:4px;min-width:44px;min-height:44px}
+}
+html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,[role=dialog]) .palette-list {
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:14px;
+ & button[data-variant] {display:grid;grid-template-rows:auto 1fr;align-items:start;gap:8px;white-space:normal;border-radius:22px;overflow:hidden;padding:0 0 12px;width:100%;height:auto;justify-content:stretch;background:var(--water-tint);color:var(--water-ink);box-shadow:inset 0 1px var(--rim),0 10px 24px -16px var(--key)}
+ & .line {justify-content:center;padding-inline:8px;font-size:17px}
+ & .line svg {display:none}
+ & .print-picture {display:grid;place-items:center;position:relative;overflow:hidden;height:94px}
+ & .print-picture svg:first-child {position:absolute;width:100%;height:100%}
+ & .print-picture svg:last-child {width:52px;height:52px;padding:8px;border-radius:16px;position:relative;background:var(--water-reading);stroke-width:1.6}
+}
+.print-tools,.print-artifact {display:flex;flex-wrap:wrap;gap:12px;padding:14px}
+.print-artifact {flex-direction:column;background:var(--water-reading,var(--tp-paper));border-radius:26px;overflow-wrap:anywhere;font-size:19px}
+.print-artifact .water-quiet{align-self:flex-end}
+.print-artifact[data-wide=true] {position:fixed;inset:5%;z-index:10;overflow:auto;background:var(--water-solid,var(--tp-paper));box-shadow:var(--water-depth)}
+.print-artifact label {display:flex;gap:12px;align-items:center;min-height:44px}
+.print-artifact :is(progress,meter) {display:block;width:100%;accent-color:var(--red)}
+html[data-look=glass] .print-bar meter {appearance:none;background:var(--print-sunken);border-radius:1em}
+html[data-look=glass] .print-bar meter::-webkit-meter-bar {background:var(--print-sunken)}
+html[data-look=glass] .print-bar meter::-webkit-meter-optimum-value {background:var(--print-action)}
+html[data-look=glass] .print-bar meter::-moz-meter-bar {background:var(--print-action)}
+html[data-look=glass] .tf .tp-upload-chips li {display:grid;gap:6px;padding:16px;background:var(--water-reading);border-radius:20px;font-size:19px}
+html:has(section[role=alert]) .print-artifact[data-wide=true] {position:static}
+html[data-look=paper] .print-tools {display:none}
+html[data-look=glass] .tf #flow-content .reach-times {
+  max-width:760px;margin-inline:auto;gap:20px;
+  & .reach-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:18px}
+  & label {padding:16px;background:var(--water-reading);border-radius:24px}
+}
+html[data-look=glass] .tf[data-screen=integrations] #flow-content {
+  & > fieldset {max-width:820px;margin-inline:auto;width:100%;gap:20px}
+  & section {gap:14px;padding:clamp(12px,2vw,24px);background:var(--water-reading);border-radius:26px}
+  & .line {justify-content:space-between;flex-wrap:wrap}
+}
+html[data-look=glass] .print-site .print-story dl {
+  display:grid;gap:12px;
+  & > div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:16px;border-radius:20px;background:var(--water-tint);color:var(--water-ink);font-size:19px}
+}
+.print-preview {white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+.print-preview img {display:block;max-height:200px;max-width:100%;border-radius:16px}
+@media (max-width: 640px) {
+  html[data-look=glass] .tf[data-tempo-flow] .topbar {
+    display:flex;
+    flex-wrap:wrap;
+    height:auto;
+    & .brand {flex:none}
+    & .print-controls {flex:none}
+  }
+}
+html[data-look=glass] .tf[data-screen=tracking] #flow-content .focus-orb i {
+  /* Every rotating colour can pass behind the digits. Anchor deep ink
+     to the bottom of the vessel, clear of the label. */
+  background:linear-gradient(to bottom,light-dark(var(--foam),var(--w1b)) 0.6%,var(--w1b) 1%,var(--w2b) 16%);
+}
+html[data-look=glass] .tf[data-screen=tracking] #flow-content .focus-orb::after {
+  content:"";
+  position:absolute;
+  pointer-events:none;
+  inset:72% 0 0;
+  background:linear-gradient(transparent,var(--w3));
+  z-index:-1;
+}
+html[data-look=glass] .tf[data-screen=tracking] #flow-content .focus-orb strong {
+  text-shadow:none;
+}
+html[data-look=glass] .tf[data-screen=command] #flow-content .palette-list button[data-variant] {
+  background:var(--water-reading);
+}
+html[data-look=glass] .tf[data-screen=today] #flow-content .today-name {
+  font-family:var(--print-title);
+  & em {font-style:normal;color:inherit}
+}
+@media(min-width:370px) and (max-width:640px) {
+  html[data-look=glass] .tf[data-screen=today] #flow-content .page-head {
+    display:flex;
+    align-items:center;
+    padding-inline:10px;
+    flex-wrap:wrap;
+    & .display {font-size:max(19px, 1em);width:100%;flex:0 0 100%;overflow-wrap:normal}
+    & .help-link {font-size:max(17px, 1em);padding-inline:0}
+    & .day-slot:empty {display:none}
+  }
+}
+
+/* The emergency door can be portalled outside the workspace. */
+html[data-look=glass]:has(section[role=alert],a[href^="tel:"]) {
+  & :is([data-slot=dialog-overlay],[data-slot=dialog-content],section[role=alert],section[role=alert] *) {
+    animation:none !important;
+    transition:none !important;
+    backdrop-filter:none !important;
+  }
+  & :is([data-slot=dialog-content]:has(section[role=alert]),section[role=alert]) {
+    background:var(--water-solid) !important;
+    color:var(--water-ink) !important;
+    opacity:1 !important;
+  }
+  & section[role=alert]:has(a[href="tel:101"]) { padding-inline: 12px; }
+  & section[role=alert] :is(p,li,a,button) {
+    font-size:max(19px, var(--paper-body, 1em)) !important;
+    color:inherit;
+  }
+}
+html[data-look=glass]::view-transition {pointer-events:none}
+html[data-look=glass] .min-h-screen.bg-paper[lang]:has(> .max-w-5xl.wrap-anywhere) {
+  padding:clamp(12px,4vw,48px);
+  background:none;
+  color:var(--water-ink);
+  & > .max-w-5xl {
+    background:var(--water-reading);
+    box-shadow:var(--water-depth);
+    border-radius:32px;
+    font-size:19px;
+  }
+  & :is(p,li,a) {font-size:19px;line-height:1.55;color:inherit}
+  & :is(h1,h2) {font-family:var(--print-title)}
+  & h1 {font-size:clamp(34px,5vw,68px)}
+  & .text-muted-foreground {color:var(--water-soft)}
+  & a {text-decoration:underline;text-underline-offset:.2em}
+}
+html[data-look=glass] .front.print-site {
+  font-size:clamp(19px,1.55vw,22px);
+  & header.print-wrap {background:var(--water-tint);padding:10px 24px}
+  & details nav {background:var(--water-solid);border-radius:24px}
+  & .print-kicker {font-size:18px}
+  & .print-art {overflow:clip;max-width:100%;border-radius:24px}
+  @media(max-width:760px) {
+    & .print-wrap {width:calc(100% - 24px)}
+    & header.print-wrap {padding:8px 12px;gap:6px;min-height:64px}
+    & header .print-logo {font-size:22px}
+    & header .print-login {padding-inline:6px}
+  }
+}
+html[data-look=glass][data-solid] :is([style*="--lens"], .water-glass, .access-sheet, #flow-content, .tf[data-tempo-flow] *) {
+  --lens:none !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+}
+@media (prefers-contrast:more), (forced-colors:active) {
+  html[data-look=glass] {
+    --water-tint:var(--water-solid);
+    --water-reading:var(--water-solid);
+    --water-shine:transparent;
+    & .sea {display:none}
+    & body {background:var(--water-solid)}
+  }
+}
+/* A sheet is the unit of depth. A row is just ink. */
+html[data-look=glass] .tf[data-screen=today] #flow-content {
+  & .today-main .today-list .today-task {
+    background:transparent;
+    border-radius:0;
+    box-shadow:none;
+    margin:0;
+    padding:18px 0;
+  }
+  & .today-list .today-task + .today-task {
+    border-block-start:1px solid var(--tp-line);
+  }
+  & .today-main :is(.day-start,.today-rest,.quick-add) {
+    background:transparent;
+    border:0;
+    box-shadow:none;
+    padding-inline:0;
+  }
+  & .day-start {font-size:max(19px, var(--paper-body, 1em))}
+  & .today-main .today-name :is(em,bdi,span) {
+    font-style:normal;
+    color:inherit;
+    background-clip:border-box;
+    -webkit-text-fill-color:currentColor;
+    background-image:none;
+  }
+}
+html[data-look=glass] .tf[data-tempo-flow] :is(.eyebrow,.tp-eyebrow) {
+  text-transform:none;
+  letter-spacing:normal;
+  font-size:max(17px, .94em);
+}
+html[data-look=glass] .tf[data-tempo-flow] :is(textarea,input:not([type=hidden],[type=checkbox],[type=range],[type=file]),select) {
+  border:1px solid var(--water-soft) !important;
+  color:var(--water-ink);
+  background:var(--water-reading);
+}
+html[data-look=glass] .tf[data-tempo-flow] :is([role=alert],.alert) {
+  box-shadow:none;
+  border:1px solid var(--water-soft) !important;
+}
+html[data-look=glass] :is(.tp-typing__dots,.today-waiting,.coach-scroll:has(~ form button[aria-label=Stop]))::after {
+  content:"";
+  display:block;
+  width:96px;
+  height:8px;
+  background:var(--water-ink);
+  clip-path:polygon(0 60%,9% 25%,40% 15%,78% 35%,100% 50%,68% 46%,13% 91%);
+  transform-origin:left;
+  animation:brush-wait 1.65s ease-in-out infinite;
+}
+html[data-look=glass] .tp-typing__dots span {display:none}
+@keyframes brush-wait {
+  0% {transform:scaleX(0)}
+  60%,85% {transform:scaleX(1)}
+  100% {opacity:0}
+}
+.print-head {display:none}
+html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) {
+  & .coach-head:has(.print-head) {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:4px 10px;
+  }
+  & .coach-head:has(.print-head) > h1 {
+    position:absolute;
+    clip-path:inset(50%);
+    width:1px;
+    height:1px;
+    overflow:hidden;
+  }
+  & .print-head {
+    order:-1;
+    display:flex;
+    width:100%;
+    align-items:center;
+    justify-content:space-between;
+    gap:6px;
+  }
+  & .print-head > button:first-child {
+    display:flex;
+    align-items:center;
+    gap:12px;
+    padding:0;
+    background:none;
+    box-shadow:none;
+    font:600 clamp(25px,3vw,36px)/1.2 "Shippori Mincho B1",Georgia,serif;
+  }
+  & .print-head > button:first-child img {
+    width:clamp(54px,8vw,72px);
+    height:auto;
+    aspect-ratio:1;
+    object-fit:cover;
+    border-radius:50%;
+    border:1px solid var(--key);
+  }
+  & .print-head > button:nth-child(2) {
+    display:grid;
+    text-align:start;
+    padding:10px 16px;
+    font-size:17px;
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
+  & .print-head dialog {
+    position:fixed;
+    inset:0;
+    margin:auto;
+    max-height:84dvh;
+    overflow:auto;
+    text-align:start;
+    font-size:19px;
+    line-height:1.45;
+    background:var(--water-reading) !important;
+    padding:clamp(16px,4vw,32px);
+  }
+  & .print-head h2 {font-size:32px;line-height:1.12}
+  & .print-folk {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));
+    gap:20px 14px;
+    margin-block:22px;
+  }
+  & .print-folk button {
+    display:grid;
+    padding:0;
+    gap:6px;
+    background:none;
+    box-shadow:none;
+    font-size:19px;
+  }
+  & .print-folk img {
+    width:100%;
+    height:auto;
+    aspect-ratio:1;
+    object-fit:cover;
+    border:1px solid var(--key);
+    border-radius:18px;
+  }
+  & .print-folk [aria-pressed=true] img {
+    outline:3px solid var(--ink);
+    outline-offset:3px;
+  }
+  & .print-jobs {display:flex;flex-wrap:wrap;margin-block:16px;gap:4px}
+  & .print-jobs button {padding:6px 9px;font-size:17px}
+  & .print-jobs [aria-pressed=true] {outline:2px solid var(--ink)}
+  & .print-answers {display:grid;gap:14px;margin-bottom:16px}
+  & .print-answers details {border-block-start:1px solid var(--tp-line);padding-block:10px;overflow-wrap:anywhere}
+  & .print-answers :is(input,select) {display:block;min-width:0;width:100%;font-size:17px;color:var(--ink);background:var(--water-solid);padding:10px;border-radius:20px}
+  & .coach-start .mascot {display:none}
+}
+.voice-ball {
+  width:min(280px,58vw,36dvh);
+  margin:16px auto;
+  position:relative;
+  border-radius:50%;
+  border:1px solid var(--key);
+  aspect-ratio:1;
+  overflow:hidden;
+}
+.voice-ball img {width:100%;height:100%;object-fit:cover}
+.voice-ball i {
+  position:absolute;
+  inset:auto -40% -105%;
+  height:calc(120% + var(--volume,0) * 55%);
+  border-radius:42%;
+  border-block-start:2px solid var(--foam);
+  background:linear-gradient(var(--w1b),var(--w3) 34%);
+  opacity:.8;
+  animation:water-spin 7s linear infinite;
+}
+html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,[role=dialog]) .palette-list {
+  & .print-picture svg:last-child {
+    width:76px;
+    height:76px;
+    padding:0;
+    background:transparent;
+    fill:var(--water-solid);
+    stroke:var(--ink);
+    stroke-width:.65;
+  }
+  & .print-picture img {
+    position:relative;
+    object-fit:cover;
+    width:100%;
+    height:100%;
+    object-position:center 30%;
+    min-height:0;
+  }
+  & button[data-variant] .line {
+    font:600 max(19px, 0.9 * var(--paper-body))/1.3 "Shippori Mincho B1",Georgia,serif;
+  }
+}
+
+html[data-look=glass] .tf[data-screen=tasks] #flow-content {
+  & .quick-add, & .row[data-task] {
+    background:none;
+    border-radius:0;
+    box-shadow:none;
+    border-block-end:1px solid var(--tp-line);
+  }
+  & fieldset section {padding-inline:8px}
+}
+
+html[data-look=glass] .tf[data-screen=notes] #flow-content .note-row {
+  border-radius:0;
+  background:none;
+  box-shadow:none;
+  border-block-end:1px solid var(--tp-line);
+}
+
+html[data-look=glass] .tf[data-screen=page] #flow-content .page-sheet {
+  padding-inline:clamp(12px,3vw,32px);
+  border-radius:0;
+  background:none;
+  box-shadow:none;
+}
+
+html[data-look=glass] .tf[data-screen=calendar] #flow-content {
+  & .cal-scroll, & .cal-side {
+    border-radius:0;
+    box-shadow:none;
+    background:none;
+  }
+  & .cal-side button {min-width:fit-content}
+}
+
+html[data-look=glass] .tf[data-screen=insights] #flow-content [data-slot=card] {
+  border:0;
+  border-block-end:1px solid var(--tp-line);
+  background:none;
+  border-radius:0;
+  box-shadow:none;
+}
+html[data-look=glass] .tf .brand .print-wordmark {font:inherit}
+html[data-look=glass] .tf[data-tempo-flow] .rail .fold {padding-inline:4px; min-width:36px}
+html[data-look=paper] .tf .brand .print-wordmark {font:inherit}
+html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) .coach-space {
+  & .coach-scroll:has(> div:not([hidden]) > .coach-start) {
+    flex:1 1 auto;
+    margin-top:0;
+    display:flex;
+    flex-direction:column;
+  }
+  & .coach-scroll > div:not([hidden]):has(> .coach-start) {margin-top:0}
+  & .coach-start {
+    padding:0;
+    background:none;
+    border-radius:0;
+  }
+  & .coach-start::before {content:none}
+  & .coach-start p {
+    max-width:min(36ch,90%);
+    font-family:var(--tp-font-sans),sans-serif;
+    line-height:1.5;
+    background:var(--water-reading);
+    border-radius:24px 24px 24px 6px;
+    padding:16px 18px;
+  }
+  & .coach-start .line button {
+    background:var(--water-reading);
+    color:var(--water-ink);
+  }
+  & .coach-row button[aria-label=Send]:enabled {
+    background:var(--water-blue) !important;
+    color:var(--button-ink) !important;
+    border-radius:50%;
+    padding:0;
+    width:52px;
+    min-height:52px;
+  }
+}
+
+/* Keep editing on an isolated layer while the scene is parked. */
+html[data-look=glass][data-print-busy=true] .tf[data-tempo-flow] #flow-content:not(:has([role=dialog], [role=alertdialog], [role=listbox], [data-radix-popper-content-wrapper]))::after,
+html[data-look=glass][data-print-busy=true] .tf[data-tempo-flow] :is(#flow-content,.side-coach,.dock,.rail) {
+  backdrop-filter:none !important;
+}
+html[data-look=glass] .tf [data-component=Composer] {
+  isolation:isolate;
+  contain:layout style;
+  &:focus-within {will-change:transform}
+}
+html[data-look=glass] .front.print-site header .print-logo {
+  line-height:1.55;
+  padding-block:.2em;
+  height:auto;
+}
+
+/* The waitlist demo must stay still until its visitor interacts. */
+html[data-look="glass"]:has(.tf-page) .sea,
+html[data-look="glass"]:has(.tf-page) .sea * {
+  animation: none !important;
+}
+html[data-look="glass"] .tf-page #top .tf-in {
+  opacity: 1;
+  animation: none;
+  filter: none;
+}
+
+/* Leave the full first line for user text at narrow widths. */
+@media(max-width:420px) {
+  html[data-look=glass] .tf[data-screen=tasks] #flow-content .row[data-task] {
+    display:flex;
+    flex-wrap:wrap;
+    column-gap:6px;
+    row-gap:2px;
+    & .text.grow {flex:1 1 calc(100% - 60px);min-width:0}
+    & small {margin-inline-start:auto}
+  }
+}
+
+html[data-look=glass] .tf[data-screen=command] #flow-content .page-head {
+  & .eyebrow {display:none}
+  & .display {
+    font-size:clamp(32px,4vw,48px);
+    line-height:1.35;
+    text-align:center;
+    width:100%;
+  }
+}
+
+/* Keep the sign-in identity on the same ink as the form. */
+html[data-look=glass] .tp-auth .access {
+  & a:has(.access-mark) {
+    background:var(--water-reading);
+    color:var(--ink);
+    padding-inline:14px;
+    border-radius:24px;
+  }
+  & .access-actions {
+    background:transparent;
+    border-radius:0;
+    border-top:1px solid var(--tp-line);
+  }
+}
+
+/* The waitlist has its own motion-free reading surface. */
+html[data-look=glass] .tf-page {
+  background:transparent !important;
+  & .tf-root {
+    background:var(--water-reading) !important;
+    color:var(--ink) !important;
+  }
+  & .tf-root :is(h1,h2) {font-family:var(--print-title) !important}
+  & .tf-root .tf-wc-layer {opacity:.12}
+  & .tf-nav-bar {background:var(--water-solid) !important}
+}
+
+html[data-look=glass] .zenPricingPreview.tf-root {
+  background:var(--water-reading) !important;
+  & :is(h1,h2) {font-family:var(--print-title) !important}
+  & .tf-wc-layer {opacity:.12}
+  & .availablePricing {max-width:70rem;margin-inline:auto}
+}
+html[data-look=paper] .sea {display:none}
+
+/* The waitlist action and its page can share the accent. Give keyboard
+   focus both a paper separator and a contrasting ink outline. */
+html[data-look=glass] :is(.tf-page,.zenPricingPreview,.print-site,.tp-auth)
+  :is(a,button,input,textarea,select,summary):focus-visible {
+  outline:3px solid var(--ink) !important;
+  outline-offset:2px !important;
+  box-shadow:0 0 0 5px var(--water-solid) !important;
+}
+@media (forced-colors:active) {
+  html[data-look=glass] :is(.tf-page,.zenPricingPreview,.print-site,.tp-auth)
+    :is(a,button,input,textarea,select,summary):focus-visible {
+    outline-color:Highlight !important;
+  }
+}
+html[data-look=glass] .tp-auth .access-actions input:not([type=hidden]) {
+  border:1.5px solid var(--water-soft);
+  background:var(--water-reading);
+  color:var(--ink);
+}
+html[data-look=glass] .zenPricingPreview.tf-root #pricing-questions .tp-faq {
+  background:transparent;
+  box-shadow:none;
+  border:0;
+  border-top:1px solid var(--tp-line);
+  border-radius:0;
+  padding-inline:clamp(10px,2vw,24px);
+}
+
+html[data-look=glass] .tf-page div:has(> #tf-waitlist-error) {
+  scroll-margin-block: 16px;
+}
+html[data-look=glass] .tf[data-tempo-flow] .coach-space button[aria-label="Help is available"] {
+  padding-inline: 12px !important;
+}
+@media (max-width: 640px) {
+  html[data-look=glass] .sea .mist {display:none}
+}
+@media (max-width: 360px), (max-height: 680px) {
+  html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) .coach-space {
+    & .print-head > button:first-child {gap:4px; font-size:19px; white-space:nowrap}
+    & .print-head > button:first-child img {width:40px}
+    & .print-head > button:nth-child(2) {padding:4px 8px}
+    /* At 600px and below the outer page scrolls. Let every reply contribute
+       to its height, including inside the contained Coach panel. */
+    @media (height > 600px) {
+      & .coach-scroll {min-height:0; flex:1 1 0}
+    }
+    & form[data-component="Composer"] {padding:4px; flex:none}
+    & form[data-component="Composer"] textarea {max-height:12dvh;overflow-y:auto}
+    & .coach-row button {padding-inline:6px; min-height:44px}
+  }
+}
+
+html[data-look=glass] .tf[data-tempo-flow]:is([data-screen=tasks],[data-screen=priority],[data-screen=energy],[data-screen=checklists]) #flow-content .segmented {
+  display:flex;
+  flex-wrap:nowrap;
+  max-width:100%;
+  overflow-x:auto;
+  padding:4px;
+  scroll-padding-inline:8px;
+  & button[data-variant] {
+    flex:none;
+    width:auto;
+    padding-inline:16px;
+    white-space:nowrap;
+  }
+}
+html[data-look=glass] .tf[data-tempo-flow][data-screen=today] #flow-content .quick-add input[name=task] {
+  border-radius:24px;
+  padding-inline:16px;
+}
+html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) .coach-space {
+  & .print-head {min-width:0}
+  & .print-head > button:nth-child(2) {
+    min-width:0;
+    padding:4px 8px;
+    & strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  }
+  & .print-head > output {flex-basis:100%}
+  & .print-head:has(> output) {flex-wrap:wrap}
+  & .print-head > button:first-child {white-space:nowrap}
+  & .coach-scroll {min-width:0}
+}
+@container (max-width: 430px) {
+  html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) .coach-space {
+    & .coach-head {padding:0;gap:2px}
+    & .coach-head > button[data-variant] {padding-inline:4px;min-height:44px}
+    & .print-head > button:first-child {font-size:19px;gap:4px}
+    & .print-head > button:first-child img {width:40px}
+    & .print-head > button:last-of-type {padding:0;min-width:44px}
+    & .coach-row {gap:2px}
+  }
+}
+@media (max-width: 430px) {
+  html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar {
+    gap:0;
+    padding-inline:2px;
+    & .brand {padding-inline:0}
+    & .status {display:none}
+    & .print-controls {gap:0}
+    & .phone-find:not([aria-label]) { min-width:max-content; padding-inline:6px; border-radius:24px; }
+    & button {padding-inline:2px}
+  }
+}
