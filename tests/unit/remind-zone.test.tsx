@@ -140,6 +140,8 @@ async function reminder(page: Page) {
   await page.getByLabel("Reminder time").fill("07:45");
   return page.getByRole("button", { name: "Save reminder" });
 }
+/** The save itself failed. The open task can show other alerts before that. */
+const failed = (page: Page) => page.locator("#flow-error").first().waitFor();
 const ops = (writes: Write[]) => writes.map((write) => write.change?.timezone ?? write.op);
 
 test("a new person's zone is saved first, then the reminder", async () => {
@@ -169,7 +171,7 @@ test("when the zone can't be saved nothing is called saved, and a second press w
   server.fails = true;
   const save = await reminder(page);
   await save.click();
-  await page.locator("[role=alert]").first().waitFor();
+  await failed(page);
   expect(ops(server.writes)).toEqual([zone]);
   expect(await page.getByText(/^Saved for /).count()).toBe(0);
   expect(await page.getByLabel("Reminder time").inputValue()).toBe("07:45");
@@ -211,7 +213,7 @@ test("a reminder that failed and is saved again keeps the zone saved in between"
   server.reminds = false;
   const save = await reminder(page);
   await save.click();
-  await page.locator("[role=alert]").first().waitFor();
+  await failed(page);
   expect(await page.getByText(/^Saved for /).count()).toBe(0);
   server.zone = "America/New_York";
   server.reminds = true;
@@ -257,7 +259,7 @@ test("the reminder to arrange cover saves the zone first, and a failure adds no 
   const { page, server, cover } = await arrange();
   server.fails = true;
   await cover.click();
-  await page.locator("[role=alert]").first().waitFor();
+  await failed(page);
   expect(ops(server.writes)).toEqual([zone]);
   expect(await titles(page)).toHaveLength(1);
   server.fails = false;
