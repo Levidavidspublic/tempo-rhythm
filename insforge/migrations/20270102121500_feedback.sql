@@ -30,6 +30,15 @@ begin
     for share of g;
   if not found then return '{"error":"approval"}'; end if;
   if op='send' then
+    -- One send at a time, so the limits and the single notice count right.
+    perform pg_advisory_xact_lock(hashtextextended('feedback.send',0));
+    if not exists(select from public.part_feedback where id=k and user_id=u) then
+      if (select count(*) from public.part_feedback
+            where user_id=u and created_at > clock_timestamp() - interval '1 hour') >= 10
+        or (select count(*) from public.part_feedback
+            where user_id=u and created_at > clock_timestamp() - interval '1 day') >= 30
+      then return '{"error":"limit"}'; end if;
+    end if;
     insert into public.part_feedback(id,user_id,report,consent)
       values(k,u,a-'id'-'consent',coalesce((a->>'consent')::boolean,false))
       on conflict do nothing;
@@ -43,7 +52,12 @@ begin
         from public.account_gate g join auth.users p on p.id=g.user_id
         where g.role='admin' and g.approval_status='approved' and g.is_active is not false
           and g.deleted_at is null and p.email_verified and not public.access_is_agent(g.user_id)
-          and g.user_id is distinct from u;
+          and g.user_id is distinct from u
+          and not exists (
+            select from public.notifications n
+            where n.user_id=g.user_id and n.title='A message is waiting'
+              and n.read_at is null and n.deleted_at is null
+          );
     end if;
   elsif op='undo' then
     delete from public.part_feedback where id=k and user_id=u;
