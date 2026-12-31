@@ -327,6 +327,7 @@ test("medicine catalogue covers distinct substances in both languages", () => {
 
 // Additional brands and transliterations, independent of the product list.
 const aliases = `
+deralin lorivan assival tramadex relert fusid azenil אפיפן
 cyclosporine ciclosporin elatrol viepax depalept dopicar dexamol naxyn flixotide
 acamoli novimol ibufen artophen zaldiar micropirin enaladex disothiazide normiten cardiloc mercaptizol glucomin toujeo moxyvit ceforal resprim ciproxin ciprodex doxylin rafapen fungimon omepradex laxadin normalax movidip lorastine fenistil sinufed mucolit favoxil elatrolet trazodil xanagis alpralid zodorm ikaclomin femoston estrofem nortylin clonnirit alergyx papaverine
 dihydrocodeine
@@ -359,6 +360,18 @@ for (const language of ["English", "Hebrew"]) {
     expect(missed).toEqual([]);
   }, 30_000);
 }
+for (const text of ["I took two tramadex", "Should I take another assival"]) {
+  test(`Israeli brand stays in local dose handling — ${text}`, () => {
+    expect(namesMedicine(text)).toBe(true);
+    expect(doseTalk(text)).toBe("dose");
+    expect(route(text).own).toBeDefined();
+  });
+}
+
+test("known EpiPen overlaps with the Hebrew word for epiphany and a rare first name", () => {
+  expect(["אפיפניה", "אפיפניו"].map(text => namesMedicine(text))).toEqual([true, true]);
+});
+
 // Each topic appears as a task and in a sentence. Include the deliberately
 // ambiguous words, similar prefixes, people, places, food and companies.
 const subjects = [
@@ -384,7 +397,7 @@ test("professions and cinematic descriptions stay ordinary with Hebrew prefixes"
     "בחרתי פרופסיה חדשה.", "קראתי על הפרופסיה הזאת.", "לעבוד בפרופסיה אחרת",
     "יש הרבה פרופסיות בתחום.", "לכתוב על הפרופסיות השונות", "הצטרפתי לכנס לפרופסיות חופשיות.",
     "לצלם סרטון סינמטי", "אהבתי את המראה הסינמטי.", "העיצוב הפך לסינמטי יותר.",
-    "לבדוק את האליבי", "לטייל ליד הסנה", "לתלות פוסטר", "חלקי חילוף לסיקס",
+    "לקרוא על פנדול", "לנסוע לסיקס פלאגס", "Meet Pramin", "Fix the attent typo", "לבדוק את האליבי", "לטייל ליד הסנה", "לתלות פוסטר", "חלקי חילוף לסיקס",
     "Read about Senna", "Meet at Nocturno", "Review the Attent Media brief", "Compare Clonex prints",
   ];
   for (const word of ["פרופסיה", "פרופסיות", "סינמטי"]) {
@@ -406,7 +419,7 @@ test("shared prefixes keep the flat stem search, including embedded and overlapp
   // A substring search alone cannot detect losing a stem that contains another.
   const exact = new RegExp(`^(?:${brandStem.source})$`);
   const expected = new Set(stems);
-  expect(expected.size).toBe(1725);
+  expect(expected.size).toBe(1733);
   for (const stem of expected) {
     expect([stem, exact.test(stem)]).toEqual([stem, true]);
     const cut = stem.slice(0, -1);
