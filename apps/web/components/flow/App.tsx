@@ -35,6 +35,7 @@ import { Onboarding } from "./Auth";
 import { clearPrivateDraft, hasPrivateDraft, restorePrivateDraft } from "./Life";
 import { Drafts, openDrafts } from "./Pages";
 import { WelcomeDoor } from "../parts/welcome/Door";
+import { WorkspaceSettings, hasSettingsParts } from "./Settings";
 import { Content } from "./registry";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
 import { type Answer, Button, Context, type Device, Missing, type View } from "./ui";
@@ -53,6 +54,21 @@ const Feedback = process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1" ? lazy(() =
 const Style = process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1" ? lazy(() => import("../parts/style/Style")) : null;
 const Modes = process.env.NEXT_PUBLIC_TEMPO_PART_MODES === "1" ? lazy(() => import("../parts/modes/Modes")) : null;
 const Appearance = process.env.NEXT_PUBLIC_TEMPO_PART_LOOKS === "1" ? lazy(() => import("../parts/looks/Provider")) : null;
+
+function useLocalTools() {
+  const [installed, setInstalled] = useState(false);
+  const enabled = process.env.NEXT_PUBLIC_TEMPO_PART_LOCAL === "1";
+  const selfHosted = process.env.NEXT_PUBLIC_TEMPO_SELF_HOST === "1";
+  useEffect(() => {
+    if (!enabled || selfHosted || !("tempoShell" in window)) return;
+    let current = true;
+    void import("@/lib/parts/local/device").then(({ desktop }) => {
+      if (current) setInstalled(desktop(window as import("@/lib/parts/local/device").Shell));
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [enabled, selfHosted]);
+  return enabled && (selfHosted || installed);
+}
 
 type Props = {
   appearance?: { value: Looks; attrs: ReturnType<typeof attributes> };
@@ -203,7 +219,9 @@ function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, K
   const [selection, select] = useState<{ screen: Screen; id: string }>();
   const id = route?.id || (selection?.screen === screen ? selection.id : "");
   const personal = screen === "settings" || screen === "preferences" || screen === "profile";
-  const denied = screen === "approvals" && !account.access?.isAdmin;
+  const local = useLocalTools();
+  const denied = (screen === "approvals" && !account.access?.isAdmin) ||
+    (String(screen) === "local" && !local);
   const valid = !!route?.valid && !denied;
   const { coach: visible, narrow, dialog, open, close, navigate } = useLayers();
   const full = (screen === "coach" || screen === "chat") && valid;
@@ -419,6 +437,7 @@ function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, K
   const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
   const display = displayChoices(appearance?.value ?? pref ?? {}, displayPreferences(choices, pref));
   const theme = useZenTheme(display.theme);
+  const hebrew = (hasSettingsParts || Modes || Style) && pref?.locale === "he";
   const { largeText, readingMode, reducedMotion } = display;
   const device: Device = { largeText, readingMode, reducedMotion, plainMode };
   const ops = operations(client, uid, (item) => {
@@ -650,13 +669,22 @@ function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, K
       style={display.style}
       data-zen-theme={theme}
       className={`tf${needsIntro ? " auth" : ""}`}
-      lang="en"
-      dir="ltr"
+      lang={hebrew ? "he" : "en"}
+      dir={hebrew ? "rtl" : "ltr"}
       data-large={device.largeText}
       data-reading={device.readingMode}
       data-plain={device.plainMode}
       data-still={device.reducedMotion}
     >
+      {hasSettingsParts && (personal || screen === "integrations" || screen === "aiKeys") && <style>{`
+        .tf[data-tempo-flow] [data-preferences] { display:grid; gap:1rem; min-inline-size:0; overflow-wrap:anywhere; }
+        .tf[data-tempo-flow] [data-preferences]:empty { display:none; }
+        .tf[data-tempo-flow] :is([data-preferences],.who) :is(button,a,summary,select,label,input:not([type=checkbox])) {
+          min-block-size:44px; min-inline-size:44px; max-inline-size:100%; white-space:normal;
+        }
+        .tf[data-tempo-flow] [data-preferences] :is(a,label) { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
+        .tf[data-tempo-flow] :is([data-preferences],.who) :focus-visible { outline:3px solid var(--tp-accent); outline-offset:2px; }
+      `}</style>}
       <AnswerFeedback key={path} />
       {Feedback && !mock && <Suspense fallback={null}><Feedback key={uid} uid={uid} page={screen} requested={feedbackRequested && !dialog} onOpen={() => requestFeedback(false)} /></Suspense>}
       <a className="skip" href="#flow-content">
@@ -708,6 +736,7 @@ function AccountWorkspace({ appearance, session, path, mock, exit, invalidate, K
                     {process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && valid && !needsIntro && <WelcomeDoor busy={busy} today={screen === "today"} />}
                     {/* More and Find also portal here. A pending page read only locks Coach. */}
                     <fieldset key={path} disabled={(busy && !personal) || !!reloadNeeded} aria-busy={!data || busy}>
+                      {hasSettingsParts && valid && screen === "settings" && <WorkspaceSettings local={local} />}
                       {!valid ? (
                         <Missing />
                       ) : needsIntro ? (
