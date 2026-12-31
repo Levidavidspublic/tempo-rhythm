@@ -2,6 +2,14 @@
 -- December database. The main rollback still runs each undo in order.
 begin;
 set local role project_admin;
+\ir ../../undo/20270102120700_visible-fresh.sql
+\ir ../../undo/20270102120600_domain-owner.sql
+\ir ../../undo/20270102120500_domains.sql
+\ir ../../undo/20270102120400_site-budget.sql
+\ir ../../undo/20270102120300_who-answers.sql
+\ir ../../undo/20270102120200_quiet.sql
+\ir ../../undo/20270102120100_private-pages.sql
+\ir ../../undo/20270102120000_transfer.sql
 \ir ../../undo/saved_state.sql
 \ir ../../undo/schedule_recovery.sql
 \ir ../../undo/tasks_due-day.sql

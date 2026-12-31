@@ -43,6 +43,7 @@ undo() {
   local name=${1##*/} slug
   slug=${name:15}
   case $slug in
+    transfer.sql|private-pages.sql|quiet.sql|who-answers.sql|site-budget.sql|domains.sql|domain-owner.sql|visible-fresh.sql) slug=$name ;;
     tempo-*) slug=${slug//-/_} ;;
     self-import.sql) slug=self_1-import.sql ;;
     self-chain.sql) slug=self_2-chain.sql ;;
