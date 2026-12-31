@@ -39,7 +39,7 @@ create table public.workflow_steps (
   cents int not null check (cents between 0 and 100000),
   ask boolean not null,
   state text not null default 'waiting' check (state in ('waiting','working','yes','done','stopped','failed')),
-  task uuid unique references public.crew_tasks(id) on delete set null,
+  task uuid unique,
   answer text,
   primary key (user_id,run,n),
   foreign key (user_id,run) references public.workflow_runs(user_id,id) on delete cascade
