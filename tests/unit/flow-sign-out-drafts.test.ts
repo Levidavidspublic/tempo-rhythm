@@ -494,22 +494,27 @@ test("two sign-outs at the same reading of the clock are two", async () => {
   await context.close();
 }, 60000);
 
+/** The first page of a tab cannot read the note until it is let. */
+const blind = () => {
+  if (sessionStorage.getItem("was blind")) return;
+  sessionStorage.setItem("was blind", "1");
+  const read = Storage.prototype.getItem;
+  Object.assign(window, { blind: true });
+  Storage.prototype.getItem = function (key) {
+    if (Reflect.get(window, "blind") && key.startsWith("tempo:flow:sign-out:")) throw new Error("Blocked");
+    return read.call(this, key);
+  };
+};
+const see = (page: Page, sees: boolean) => page.evaluate((blind) => { Object.assign(window, { blind }); }, !sees);
+const look = (page: Page) => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+/** The mark on what this tab keeps. */
+const stamp = (page: Page) => page.evaluate(() => JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1") ?? "{}").session);
+
 test("a note that cannot be read at sign-in costs no words, and a sign-out still clears them", async () => {
   const { uid, goal, server, context, open } = await person();
   const page = await open("/goals");
   await leave(page);
   server.signedIn = true;
-  /** The first page of a tab cannot read the note until it is let. */
-  const blind = () => {
-    if (sessionStorage.getItem("was blind")) return;
-    sessionStorage.setItem("was blind", "1");
-    const read = Storage.prototype.getItem;
-    Object.assign(window, { blind: true });
-    Storage.prototype.getItem = function (key) {
-      if (Reflect.get(window, "blind") && key.startsWith("tempo:flow:sign-out:")) throw new Error("Blocked");
-      return read.call(this, key);
-    };
-  };
   // One draft that only the tab has, and one on the device.
   const tab = await open("/goals", undefined, blind);
   await newGoal(tab).fill("Quiet words");
@@ -575,5 +580,158 @@ test("a tab of an earlier version, which sends no mark, still closes the others 
     await page.evaluate(() => JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1")!).owner));
   await page.getByText("We couldn’t verify access.").waitFor();
   expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+for (const way of ["a reload", "the next check"]) {
+  test(`words written while the note could not be read get their mark at ${way}, without another letter`, async () => {
+    const { uid, server, context, open } = await person();
+    const page = await open("/goals");
+    await leave(page);
+    server.signedIn = true;
+    const tab = await open("/goals", undefined, blind);
+    await newGoal(tab).fill("Quiet words");
+    expect(await stamp(tab)).toBe("?");
+    if (way === "a reload") {
+      await open("/goals", tab);
+      expect(await newGoal(tab).inputValue()).toBe("Quiet words");
+    } else {
+      await see(tab, true);
+      await look(tab);
+    }
+    const present = await mark(page, uid);
+    await tab.waitForFunction((present) => JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1")!).session === present, present);
+    await tab.goto(origin + "/about");
+    await open("/goals", page);
+    await leave(page);
+    server.signedIn = true;
+    await open("/goals", tab);
+    expect(await newGoal(tab).inputValue()).toBe("");
+    expect(await words(context)).toEqual([false, false]);
+    await context.close();
+  }, 60000);
+}
+
+test("the page without a connection gives such words their mark too", async () => {
+  const { uid, goal, server, context, open } = await person();
+  const page = await open("/goals");
+  await leave(page);
+  server.signedIn = true;
+  const tab = await open(`/goals/${goal}`, undefined, blind);
+  await description(tab).fill("Quiet words");
+  server.offline = true;
+  await tab.reload();
+  expect(await tab.locator("#draft").inputValue()).toBe("Grow ferns\n\nQuiet words");
+  expect(await stamp(tab)).toBe(await mark(page, uid));
+  server.offline = false;
+  await open("/goals", page);
+  await leave(page);
+  await tab.waitForFunction(() => !(document.querySelector("#draft") as HTMLTextAreaElement).value);
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+for (const earlier of [false, true]) {
+  test(`a tab keeps its mark when the note cannot be read for a moment${earlier ? ", also after an earlier sign-out" : ""}`, async () => {
+    const { server, context, open } = await person();
+    const page = await open("/goals");
+    if (earlier) {
+      await leave(page);
+      server.signedIn = true;
+    }
+    const tab = await open("/goals");
+    await newGoal(tab).fill("Quiet words");
+    await tab.goto(origin + "/about");
+    await open("/goals", page);
+    await leave(page);
+    server.signedIn = true;
+    // It comes back just when the note cannot be read, so it cannot know yet.
+    await open("/goals", tab, blind);
+    await newGoal(tab).waitFor();
+    await see(tab, true);
+    await look(tab);
+    await tab.waitForFunction(() => document.querySelector<HTMLInputElement>("input[name=title]")?.value === "");
+    expect(await words(context)).toEqual([false, false]);
+    await context.close();
+  }, 60000);
+}
+
+for (const again of [true, false]) {
+  test(`a late answer that cannot read the note ${again ? "looks again" : "clears only its own tab"}`, async () => {
+    const { uid, goal, server, context, open, typed } = await person();
+    const { page, other } = await typed(asleep);
+    other.on("dialog", (dialog) => dialog.accept());
+    const answer = Promise.withResolvers<void>();
+    server.reply = answer.promise;
+    await exit(other);
+    await description(other).waitFor({ state: "detached" });
+    server.reply = Promise.resolve();
+    await leave(page);
+    server.signedIn = true;
+    await open(`/goals/${goal}`, page);
+    await description(page).fill("New words");
+    const before = await mark(page, uid);
+    await other.evaluate((again) => {
+      const read = Storage.prototype.getItem;
+      let failed = false;
+      Storage.prototype.getItem = function (key) {
+        if (key.startsWith("tempo:flow:sign-out:") && !(again && failed)) {
+          failed = true;
+          throw new Error("Blocked");
+        }
+        return read.call(this, key);
+      };
+    }, again);
+    answer.resolve();
+    await other.waitForURL(origin + "/sign-in");
+    expect(await mark(page, uid)).toBe(before);
+    expect(await kept(page, uid)).toEqual(["planner"]);
+    // The other tab may have asked the server. The person is signed in there, so it stays.
+    await description(page).waitFor();
+    expect(await description(page).inputValue()).toBe("New words");
+    expect(await words(context)).toEqual([false, false]);
+    await open(`/goals/${goal}`, page);
+    expect(await description(page).inputValue()).toBe("New words");
+    await context.close();
+  }, 60000);
+}
+
+test("a check does not renew the time of drafts whose mark is known", async () => {
+  const { context, open } = await person();
+  const page = await open("/goals");
+  await newGoal(page).fill("Quiet words");
+  await open("/goals", page);
+  await newGoal(page).waitFor();
+  const time = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1")!).savedAt);
+  const before = await time();
+  await look(page);
+  await Bun.sleep(1000);
+  expect(await time()).toBe(before);
+  await context.close();
+}, 60000);
+
+test("a sign-out whose first look at the note fails still clears everything", async () => {
+  const { uid, server, context, title, typed } = await person();
+  const { page, other } = await typed();
+  await other.close();
+  const answer = Promise.withResolvers<void>();
+  server.reply = answer.promise;
+  await exit(page);
+  await title(page).waitFor({ state: "detached" });
+  await page.evaluate(() => {
+    const read = Storage.prototype.getItem;
+    let failed = false;
+    Storage.prototype.getItem = function (key) {
+      if (key.startsWith("tempo:flow:sign-out:") && !failed) {
+        failed = true;
+        throw new Error("Blocked");
+      }
+      return read.call(this, key);
+    };
+  });
+  answer.resolve();
+  await page.waitForURL(origin + "/sign-in");
+  expect(await kept(page, uid)).toEqual([]);
+  expect(await mark(page, uid)).toMatch(/^\d{33}$/);
   await context.close();
 }, 60000);

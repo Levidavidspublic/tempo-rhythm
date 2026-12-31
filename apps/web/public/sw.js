@@ -90,14 +90,19 @@ function hide() {
   statusLine.textContent = "Reconnect to open Tempo.";
 }
 try {
-  const raw = sessionStorage.getItem("tempo:flow:tab:v1");
+  let raw = sessionStorage.getItem("tempo:flow:tab:v1");
   const tab = JSON.parse(raw);
   const pointer = JSON.parse(sessionStorage.getItem("tempo:open-draft"));
   const signOut = "tempo:flow:sign-out:" + tab.owner;
   // The note stays after the next sign-in. A draft from before it is over, one that carries it is not.
   const left = () => {
     const note = localStorage.getItem(signOut);
-    if (!note || tab.session === "?" || note === tab.session) return false;
+    // Written while the note could not be read. The first look that works counts, as in the app.
+    if (tab.session === "?") {
+      tab.session = note ?? "";
+      try { sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify(tab)); raw = JSON.stringify(tab); } catch { /* It still counts here. */ }
+    }
+    if (!note || note === tab.session) return false;
     if (sessionStorage.getItem("tempo:flow:tab:v1") === raw) sessionStorage.removeItem("tempo:flow:tab:v1");
     hide();
     return true;

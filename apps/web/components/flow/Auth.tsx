@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
-import { letGo } from "@/lib/self/morning";
+import { heldDrafts, letGo } from "@/lib/self/morning";
 import { discardAll, discardTab, dropOld, enter, enteredUnder, IN_DOUBT, leftSince, newMark, signOutKey, signOutNote, signOutNotes } from "@/lib/self/discard";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
 import { Button } from "@/components/ui/button";
@@ -56,19 +56,28 @@ function channel() {
 }
 
 /** `leaving` is the note at the tap. Another one now: a later exit was faster, and what is here since is not ours to clear. */
-function announceSignOut(id: string, leaving: string) {
-  if (leftSince(id, leaving)) return discardTab(id);
-  const mark = newMark();
-  // First the drafts, so that a full storage has room for the note.
-  discardAll(id);
-  // A suspended tab may miss the message. Keep only the account ID and the mark.
-  try {
-    localStorage.setItem(signOutKey(id), mark);
-  } catch {
-    // The channel still works when storage is blocked.
+async function announceSignOut(id: string, leaving: string) {
+  let note = signOutNote(id);
+  for (let looks = 0; note === null && looks < 5; looks++) {
+    await new Promise((done) => setTimeout(done, 100));
+    note = signOutNote(id);
   }
-  // Another tab may have written until it could read the note.
-  dropOld(id);
+  if (note && leaving !== IN_DOUBT && note !== leaving) return discardTab(id);
+  const mark = newMark();
+  // Still no look: only this tab is surely ours. The others hear of it and ask the server.
+  if (note === null) discardTab(id);
+  else {
+    // First the drafts, so that a full storage has room for the note.
+    discardAll(id);
+    // A suspended tab may miss the message. Keep only the account ID and the mark.
+    try {
+      localStorage.setItem(signOutKey(id), mark);
+    } catch {
+      // The channel still works when storage is blocked.
+    }
+    // Another tab may have written until it could read the note.
+    dropOld(id);
+  }
   const sender = channel();
   sender?.postMessage({ id, mark });
   sender?.close();
@@ -149,7 +158,7 @@ export function LiveFlow({ path }: { path: string }) {
         const { owner: id, session } = JSON.parse(saved ?? "{}");
         if (typeof id === "string" && id) {
           owner.current = id;
-          enter(id, signOutNote(id) === null ? IN_DOUBT : (session ?? ""));
+          enter(id, session ?? "");
         }
       } catch {
         // Storage is optional.
@@ -246,6 +255,8 @@ export function LiveFlow({ path }: { path: string }) {
           setSession(next);
           void keepTicket(next.account.user.id);
         }
+        // Words written while the note could not be read get their mark, also when nobody types again.
+        heldDrafts()?.settle?.();
         // Replace the deadline before the next render, even when both timers are due.
         window.clearTimeout(shieldTimer.current);
         shieldTimer.current = window.setTimeout(() => setShielded(true), 55_000);
@@ -303,8 +314,8 @@ export function LiveFlow({ path }: { path: string }) {
     const id = owner.current;
     const leaving = id && (signOutNote(id) ?? enteredUnder(id));
     void live.signOut().then(
-      () => {
-        if (id) announceSignOut(id, leaving ?? "");
+      async () => {
+        if (id) await announceSignOut(id, leaving ?? "");
         location.replace("/sign-in");
       },
       () => setFailed(true)

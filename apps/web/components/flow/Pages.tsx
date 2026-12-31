@@ -49,6 +49,8 @@ export type SessionDrafts = {
   readonly session?: string;
   kept?: boolean;
   flush(): void;
+  /** Gives a stored copy that is in doubt its mark, once that can be read. Other copies keep their time. */
+  settle?(): void;
   clear(): void;
   capture?: CaptureDraft;
   focus?: Timer;
@@ -93,6 +95,7 @@ export function openDrafts(owner: string | null): SessionDrafts {
   const store = owner ? tabSessionStore() : null;
   let previous = "";
   let under = IN_DOUBT;
+  let stored: string | undefined;
   const drafts: SessionDrafts = {
     get session() {
       if (owner && under === IN_DOUBT) under = enteredUnder(owner);
@@ -108,14 +111,18 @@ export function openDrafts(owner: string | null): SessionDrafts {
           return;
         }
         const data = JSON.stringify({ focus: drafts.focus, capture: drafts.capture, pages: [...drafts.pages] });
-        if (previous === data && drafts.kept) return;
+        if (previous === data && stored === drafts.session && drafts.kept) return;
         store.setItem(draftKey, JSON.stringify({ owner, session: drafts.session, savedAt: Date.now(), data }));
         previous = data;
+        stored = drafts.session;
         drafts.kept = true;
       } catch {
         drafts.kept = false;
         // Keep the in-memory copy and unload warning if storage is unavailable.
       }
+    },
+    settle() {
+      if (stored === IN_DOUBT && drafts.session !== IN_DOUBT) drafts.flush();
     },
     clear() {
       drafts.focus = undefined;
@@ -129,7 +136,7 @@ export function openDrafts(owner: string | null): SessionDrafts {
   try {
     const raw = store.getItem(draftKey);
     if (!raw) return drafts;
-    const { owner: id, savedAt, data } = JSON.parse(raw);
+    const { owner: id, session, savedAt, data } = JSON.parse(raw);
     const age = Date.now() - savedAt;
     if (owner !== id || !Number.isSafeInteger(savedAt) || age < 0 || age >= TASK_DRAFT_TTL_MS) {
       drafts.clear();
@@ -152,6 +159,8 @@ export function openDrafts(owner: string | null): SessionDrafts {
       }
     }
     previous = data;
+    stored = session;
+    drafts.settle?.();
   } catch {
     // Invalid tab data must never prevent access to the saved page.
     drafts.clear();
