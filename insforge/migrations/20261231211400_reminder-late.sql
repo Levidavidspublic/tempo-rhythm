@@ -3,6 +3,9 @@
 
 alter function public.reach_person_base(uuid,bigint) rename to reach_person_before_late;
 
+-- When this reminder left in a late notice. A snooze moves due_at and sent_at, so neither can tell it afterwards.
+alter table public.coach_outreach add column late_sent bigint[] not null default '{}';
+
 create function public.reach_person_base(u uuid, now_ms bigint) returns jsonb
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 declare
@@ -16,6 +19,7 @@ declare
   day date;
   opens bigint;
   closes bigint;
+  yesterday bigint;
   used integer;
   evening_open boolean;
   sent uuid[] := '{}';
@@ -37,6 +41,7 @@ begin
   day := wall::date;
   opens := public.reach_ms(day::timestamp at time zone zone);
   closes := public.reach_ms((day+1)::timestamp at time zone zone);
+  yesterday := public.reach_ms((day-1)::timestamp at time zone zone);
 
   update public.coach_outreach o set held=o.state='waiting',
       state=case when o.state='snoozed' then 'opened' else o.state end,updated_at=now_ms
@@ -48,14 +53,16 @@ begin
     live := c.once_key not like 'task:%' or exists(
       select from public.tasks t where t.user_id=u and t.id=c.target_id
         and t.deleted_at is null and t.status in ('todo','in_progress'));
-    if not live or c.sent_at < opens or (c.kind = 'start' and not exists(
+    -- A task snooze that found no place may still come the next day, but not days later.
+    if not live or (case when c.once_key like 'task:%' then c.due_at < yesterday else c.sent_at < opens end) or (c.kind = 'start' and not exists(
         select from public.time_blocks x left join public.tasks t on t.user_id=u and t.id=x.task_id
         where x.user_id=u and x.id=split_part(c.once_key,':',2)::uuid
           and x.starts_at_ms=split_part(c.once_key,':',3)::bigint and x.deleted_at is null and x.status='planned'
           and (t.id is null or (t.deleted_at is null and t.status in ('todo','in_progress'))))) then
       update public.coach_outreach set state='opened',updated_at=now_ms where id=c.id;
-    elsif c.once_key like 'task:%' and c.due_at < now_ms - 3600000 then
-      late := late || c.id;
+    elsif c.once_key like 'task:%' and (c.due_at < now_ms - 3600000 or c.sent_at < opens or c.late_sent <> '{}') then
+      -- Late, from an earlier day, or once part of a late notice: it needs a place in the day, below.
+      continue;
     else
       update public.coach_outreach set state='sent',sent_at=now_ms,updated_at=now_ms where id=c.id;
       sent := sent || c.id;
@@ -65,10 +72,10 @@ begin
   select
       (select count(*) from public.coach_outreach
         where user_id=u and sent_at >= opens and sent_at < closes
-          and not (once_key like 'task:%' and due_at < sent_at - 3600000))
-      + (select count(distinct sent_at) from public.coach_outreach
-        where user_id=u and sent_at >= opens and sent_at < closes
-          and once_key like 'task:%' and due_at < sent_at - 3600000)
+          and not (once_key like 'task:%' and (due_at < sent_at - 3600000 or sent_at = any(late_sent))))
+      + (select count(distinct moment) from public.coach_outreach o
+        cross join lateral unnest(o.late_sent || case when o.due_at < o.sent_at - 3600000 then o.sent_at end) moment
+        where o.user_id=u and o.once_key like 'task:%' and moment >= opens and moment < closes)
     into used;
   evening_open := wall < day + s.evening_at + interval '3 hours'
     and not exists(select from public.coach_outreach where user_id=u and once_key='evening:'||day);
@@ -135,10 +142,10 @@ begin
   select
       (select count(*) from public.coach_outreach
         where user_id=u and sent_at >= opens and sent_at < closes
-          and not (once_key like 'task:%' and due_at < sent_at - 3600000))
-      + (select count(distinct sent_at) from public.coach_outreach
-        where user_id=u and sent_at >= opens and sent_at < closes
-          and once_key like 'task:%' and due_at < sent_at - 3600000)
+          and not (once_key like 'task:%' and (due_at < sent_at - 3600000 or sent_at = any(late_sent))))
+      + (select count(distinct moment) from public.coach_outreach o
+        cross join lateral unnest(o.late_sent || case when o.due_at < o.sent_at - 3600000 then o.sent_at end) moment
+        where o.user_id=u and o.once_key like 'task:%' and moment >= opens and moment < closes)
     into used;
   room := used < s.max_per_day - (case when evening_open and s.max_per_day > 1 then 1 else 0 end);
 
@@ -146,8 +153,8 @@ begin
     select array_agg(o.id order by o.due_at,o.id)
       from public.coach_outreach o
       where o.user_id=u and o.once_key like 'task:%' and o.state in ('waiting','snoozed') and not o.held
-        and o.due_at <= now_ms and o.due_at < now_ms - 3600000
-        and (o.state='waiting' or o.sent_at >= opens)
+        and o.due_at <= now_ms
+        and (o.due_at < now_ms - 3600000 or (o.state='snoozed' and (o.sent_at < opens or o.late_sent <> '{}')))
         and exists(select from public.tasks t where t.user_id=u and t.id=o.target_id
           and t.deleted_at is null and t.status in ('todo','in_progress'))
   ), '{}');
@@ -168,6 +175,7 @@ begin
           where o.id = any(late) and o.state='sent' and o.sent_at is not null
       ), '{}');
       late_n := coalesce(cardinality(late),0);
+      update public.coach_outreach set late_sent=late_sent||now_ms where id = any(late);
       if late_n = 1 then
         sent := sent || late[1];
       elsif late_n > 1 then

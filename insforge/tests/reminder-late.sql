@@ -7,6 +7,8 @@ declare
   d uuid := gen_random_uuid();
   e uuid := gen_random_uuid();
   f uuid := gen_random_uuid();
+  g uuid := gen_random_uuid();
+  k uuid := gen_random_uuid();
   t1 uuid;
   t2 uuid;
   t3 uuid;
@@ -19,18 +21,19 @@ declare
   job uuid;
   kept uuid;
   i int;
-  titles text;
+  notices int;
 begin
   insert into auth.users(id,email,email_verified) values
     (a,a||'@example.invalid',true),(b,b||'@example.invalid',true),
     (q,q||'@example.invalid',true),(d,d||'@example.invalid',true),
-    (e,e||'@example.invalid',true),(f,f||'@example.invalid',true);
-  update public.account_gate set approval_status='approved' where user_id in (a,b,q,d,e,f);
+    (e,e||'@example.invalid',true),(f,f||'@example.invalid',true),
+    (g,g||'@example.invalid',true),(k,k||'@example.invalid',true);
+  update public.account_gate set approval_status='approved' where user_id in (a,b,q,d,e,f,g,k);
   insert into public.profiles(user_id,onboarded_at,created_at,updated_at)
-    values(a,1,1,1),(b,1,1,1),(q,1,1,1),(d,1,1,1),(e,1,1,1),(f,1,1,1)
+    values(a,1,1,1),(b,1,1,1),(q,1,1,1),(d,1,1,1),(e,1,1,1),(f,1,1,1),(g,1,1,1),(k,1,1,1)
     on conflict(user_id) do update set onboarded_at=1;
   insert into public.user_preferences(user_id,time_zone,in_app_notifications)
-    values(a,'UTC',true),(b,'UTC',true),(q,'UTC',true),(d,'UTC',true),(e,'UTC',true),(f,'UTC',true);
+    values(a,'UTC',true),(b,'UTC',true),(q,'UTC',true),(d,'UTC',true),(e,'UTC',true),(f,'UTC',true),(g,'UTC',true),(k,'UTC',true);
 
   insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
     values(a,'Paper','todo','high',1,1) returning id into t1;
@@ -166,11 +169,72 @@ begin
   sent := public.flow_reach(server,'tick',jsonb_build_object('now',due+600000+3600001))->'sent';
   assert (select state from public.coach_outreach where id=job) = 'snoozed', 'a late snooze stays on a full day';
   assert not exists(select from jsonb_array_elements(sent) item where item->>'id'=job::text);
-  update public.coach_outreach set sent_at=sent_at-86400000
-    where user_id=f and state='sent' and id<>job;
-  sent := public.flow_reach(server,'tick',jsonb_build_object('now',due+600000+3600001))->'sent';
-  assert (select state from public.coach_outreach where id=job) = 'sent', 'the late snooze comes when there is room';
-  assert exists(select from jsonb_array_elements(sent) item where item->>'id'=job::text);
+  perform public.flow_reach(server,'tick',jsonb_build_object('now',public.reach_ms((current_date+1+time '20:30') at time zone 'UTC')));
+  assert (select state from public.coach_outreach where id=job) = 'snoozed', 'the day stays full';
+  sent := public.flow_reach(server,'tick',jsonb_build_object('now',public.reach_ms((current_date+2+time '07:00') at time zone 'UTC')))->'sent';
+  assert (select state from public.coach_outreach where id=job) = 'sent', 'the late snooze comes the next day';
+  assert (select count(*)=1 from jsonb_array_elements(sent) item where item->>'id'=job::text);
+  sent := public.flow_reach(server,'tick',jsonb_build_object('now',public.reach_ms((current_date+2+time '07:01') at time zone 'UTC')))->'sent';
+  assert not exists(select from jsonb_array_elements(sent) item where item->>'id'=job::text), 'it comes once';
+
+  -- Nothing ran for two days. A snooze that old is closed without a word.
+  update public.coach_outreach set state='snoozed' where id=job;
+  perform public.reach_person(f,public.reach_ms((current_date+4+time '15:00') at time zone 'UTC'));
+  assert (select state from public.coach_outreach where id=job) = 'opened', 'a snooze never comes days later';
+
+  -- Five late ones, all snoozed. They come back as one notice, and the day never says more than its limit.
+  -- The ticks above also spoke to these two people. Start them with an empty day.
+  delete from public.coach_outreach where user_id in (g,k);
+  notices := 0;
+  for i in 1..5 loop
+    insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+      values(g,'Again'||i,'todo','high',1,1) returning id into t1;
+    perform public.flow_reach(g,'remind',jsonb_build_object('taskId',t1,'dueAt',due+i*1000));
+  end loop;
+  sent := public.flow_reach(server,'tick',jsonb_build_object('now',due+3660000))->'sent';
+  assert (select count(*)=1 from jsonb_array_elements(sent) item where item->>'userId'=g::text and item->>'waited'='5');
+  notices := notices+1;
+  for job in select id from public.coach_outreach where user_id=g and state='sent' loop
+    perform public.flow_reach(g,'answer',jsonb_build_object('id',job,'action','snooze','minutes',10));
+  end loop;
+  insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+    values(g,'Next','todo','high',1,1) returning id into t2;
+  perform public.flow_reach(g,'remind',jsonb_build_object('taskId',t2,'dueAt',due+3720000));
+  sent := public.flow_reach(server,'tick',jsonb_build_object('now',due+3720000))->'sent';
+  assert exists(select from jsonb_array_elements(sent) item where item->>'taskId'=t2::text),
+    'a snoozed bundle leaves room for the next on time';
+  notices := notices+1;
+  sent := public.flow_reach(server,'tick',jsonb_build_object('now',due+4260000))->'sent';
+  assert (select count(*)=1 from jsonb_array_elements(sent) item where item->>'userId'=g::text), 'a snoozed bundle comes back as one notice';
+  assert exists(select from jsonb_array_elements(sent) item where item->>'userId'=g::text and item->>'body'='5 reminders waited');
+  notices := notices+1;
+  for i in 1..4 loop
+    insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+      values(g,'More'||i,'todo','high',1,1) returning id into t2;
+    perform public.flow_reach(g,'remind',jsonb_build_object('taskId',t2,'dueAt',due+4260000+i*60000));
+    sent := public.flow_reach(server,'tick',jsonb_build_object('now',due+4260000+i*60000))->'sent';
+    notices := notices+(select count(*) from jsonb_array_elements(sent) item where item->>'userId'=g::text);
+  end loop;
+  sent := public.flow_reach(server,'tick',jsonb_build_object('now',public.reach_ms((current_date+1+time '20:30') at time zone 'UTC')))->'sent';
+  assert exists(select from jsonb_array_elements(sent) item where item->>'kind'='evening' and item->>'userId'=g::text),
+    'a snoozed bundle leaves the evening message';
+  notices := notices+(select count(*) from jsonb_array_elements(sent) item where item->>'userId'=g::text);
+  assert notices = 5, 'never more notices than the limit: '||notices;
+
+  -- A snooze into the next day takes a place there, so a full day keeps it back.
+  insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+    values(k,'Tomorrow','todo','high',1,1) returning id into t1;
+  perform public.flow_reach(k,'remind',jsonb_build_object('taskId',t1,'dueAt',due));
+  perform public.flow_reach(server,'tick',jsonb_build_object('now',due));
+  select id into strict job from public.coach_outreach where target_id=t1;
+  perform public.flow_reach(k,'answer',jsonb_build_object('id',job,'action','snooze','minutes',1440));
+  update public.outreach_settings set max_per_day=1 where user_id=k;
+  perform public.reach_person(k,public.reach_ms((current_date+2+time '08:30') at time zone 'UTC'));
+  perform public.reach_person(k,due+86400000);
+  assert (select state from public.coach_outreach where id=job) = 'snoozed', 'a snooze from yesterday needs a place';
+  update public.outreach_settings set max_per_day=3 where user_id=k;
+  sent := public.reach_person(k,due+86400000);
+  assert exists(select from jsonb_array_elements(sent) item where item->>'id'=job::text), 'a snooze into the next day comes';
 
   perform public.flow_reach(server,'job',jsonb_build_object('userId',b,'key','pill','body','Medicine is ready.'));
   sent := public.flow_reach(server,'tick',jsonb_build_object('now',public.reach_ms((current_date+2+time '15:00') at time zone 'UTC')))->'sent';
@@ -228,6 +292,8 @@ end $$;
 rollback;
 
 create extension if not exists dblink;
+-- This part is saved. Clear the person of a run that stopped halfway.
+delete from auth.users where id='00000000-0000-4000-8000-00000000c0de';
 insert into auth.users(id,email,email_verified)
   values('00000000-0000-4000-8000-00000000c0de','lock@example.invalid',true);
 update public.account_gate set approval_status='approved' where user_id='00000000-0000-4000-8000-00000000c0de';

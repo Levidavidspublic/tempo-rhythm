@@ -315,7 +315,7 @@ describe("a browser message", () => {
 
 describe("public/sw.js", () => {
   const source = readFileSync(join(import.meta.dir, "../../apps/web/public/sw.js"), "utf8");
-  function worker(push?: { endpoint: string; gone?: boolean }, answer: () => Promise<Response> = async () => new Response(null, { status: 204 })) {
+  function worker(push?: { endpoint: string; gone?: boolean }, answer: (to: string | Request, init?: RequestInit) => Promise<Response> = async () => new Response(null, { status: 204 })) {
     const on: Record<string, (event: unknown) => void> = {};
     const log = { shown: [] as [string, Record<string, any>][], sent: [] as string[], opened: [] as string[], told: 0 };
     const self = {
@@ -338,7 +338,7 @@ describe("public/sw.js", () => {
     };
     const send = async (to: string | Request, init?: RequestInit) => {
       log.sent.push(typeof to === "string" ? `${to} ${init?.body}` : new URL(to.url).pathname);
-      return answer();
+      return answer(to, init);
     };
     // Three seconds pass at once.
     new Function("self", "fetch", "setTimeout", source)(self, send, (run: () => void) => setTimeout(run, 20));
@@ -383,6 +383,19 @@ describe("public/sw.js", () => {
     expect(gone.log.opened).toEqual(["/reminder-gone"]);
     expect(source).toContain("This reminder can't be opened right now");
   });
+  test("a tap on a very slow network gives up and says so", async () => {
+    const real = AbortSignal.timeout;
+    const waits: number[] = [];
+    AbortSignal.timeout = ms => (waits.push(ms), real.call(AbortSignal, 1));
+    try {
+      const slow = worker(undefined, (_url, init) =>
+        new Promise<Response>((_, no) => init?.signal?.addEventListener("abort", () => no(init.signal!.reason))));
+      await slow.fire("notificationclick", { action: "", notification: { close() {}, data: { id: "00000000-0000-4000-8000-0000000000aa" } } });
+      expect([waits, slow.log.opened]).toEqual([[3000], ["/reminder-wait"]]);
+    } finally {
+      AbortSignal.timeout = real;
+    }
+  }, 2000);
   test("signing out turns the browser off first, on the server too", async () => {
     const { log, fire, push } = worker({ endpoint: "https://fcm.googleapis.com/one" });
     expect((await (await fire("fetch", post(betaSignOutPath)))!).status).toBe(204);

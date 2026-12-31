@@ -44,6 +44,8 @@ async function openReminder(data) {
         method: "POST",
         headers: { "content-type": "application/json", "x-tempo-session": "1" },
         body: JSON.stringify({ op: "here", taskId: data.id }),
+        // A slow network must not leave the tap without an answer.
+        signal: AbortSignal.timeout(3000),
       });
       if (reply.ok) {
         const answer = await reply.json();
