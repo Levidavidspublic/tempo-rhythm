@@ -441,11 +441,16 @@
 }
 .tf[data-tempo-flow] .today-main > form.line > label {
   display: flex;
-  flex: 1 1 0;
+  flex: 1 1 120px;
   height: 48px;
   min-width: 0;
   justify-content: flex-end;
   overflow: clip;
+}
+.tf[data-tempo-flow] .today-main > form.quick-add > output {
+  flex-basis: 100%;
+  order: 1;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 370px) {
   .tf[data-tempo-flow] .today-main > form.line > label {
