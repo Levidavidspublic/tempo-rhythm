@@ -7,11 +7,25 @@ const controls = 'a[href], button, input:not([type=hidden]), select, textarea, s
 const helpText = '[role=alert], .coach-contacts, .writing-phones';
 const readingText = 'h1, h2, h3, p, small, output, legend';
 
-// Close belongs to the words it was pressed for.
-let dismissed: string[] = [];
-export function dismissWriting(texts: readonly (string | undefined)[]) {
-  dismissed = texts.filter((text): text is string => !!text?.trim());
+// Close belongs to the field somebody wrote in last, and only while its words
+// stand. A visit to another field, a changed word or a new account ends it.
+let visited: HTMLElement | undefined;
+let closed: { field: HTMLElement; text: string } | undefined;
+export function dismissWriting(warned: readonly (string | undefined)[]) {
+  const text = visited ? words(visited).trim() : "";
+  // A warning can be about a title or several lines. It closes a field only
+  // when that field holds the words itself.
+  const own = !!text && warned.some(w => w && (w.trim() === text || w.split("\n").some(line => line.trim() === text)));
+  closed = visited && own ? { field: visited, text: words(visited) } : undefined;
   document.dispatchEvent(new Event("tempo:help-closed"));
+}
+function visit(field: HTMLElement) {
+  if (closed && closed.field !== field) closed = undefined;
+  visited = field;
+}
+function isClosed(field: HTMLElement) {
+  if (closed?.field === field && closed.text !== words(field)) closed = undefined;
+  return closed?.field === field;
 }
 
 // Screens that can warn hand over their reading of the words. Pages without
@@ -28,9 +42,6 @@ function urgent(text: string) {
 }
 const words = (field: HTMLElement) =>
   field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field.value : field.textContent ?? "";
-// A list keeps one key for all its lines, a field may hold only one of them.
-const isDismissed = (text: string) => !!text.trim() &&
-  dismissed.some(d => d.trim() === text.trim() || d.split("\n").some(line => line.trim() === text.trim()));
 
 type Box = { left: number; top: number; right: number; bottom: number };
 const overlap = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -104,6 +115,7 @@ export function WritingContacts() {
         setField(null);
         return;
       }
+      if (active.matches(writing)) visit(active);
       const dialog = active.closest('dialog, [role="dialog"], [role="alertdialog"]');
       // Coach replaces its composer after a paste. A standalone help dialog
       // already owns the links and has no writing field to protect.
@@ -115,6 +127,7 @@ export function WritingContacts() {
     document.addEventListener("focusin", follow);
     document.addEventListener("focusout", afterBlur);
     return () => {
+      visited = closed = undefined;
       document.removeEventListener("focusin", follow);
       document.removeEventListener("focusout", afterBlur);
     };
@@ -126,8 +139,8 @@ export function WritingContacts() {
     const viewport = window.visualViewport;
     const editor = field.matches(writing);
     let padded: HTMLElement | undefined;
-    // The words of danger last seen during this visit to the field.
-    let last: string | undefined;
+    // Whether words of danger stood here during this visit to the field.
+    let warnedHere = false;
     const release = () => {
       padded?.style.removeProperty("padding-bottom");
       padded = undefined;
@@ -163,11 +176,10 @@ export function WritingContacts() {
       let over = false;
       if (editor) {
         const text = words(field);
-        const closed = isDismissed(text);
+        const gone = isClosed(field);
         const warned = !!document.querySelector("[data-writing-help]");
-        const danger = !!text.trim() && urgent(text);
-        if (text.trim() && (warned || closed || danger)) last = text;
-        over = !warned && (closed || (!danger && last !== undefined && last !== text));
+        if (text.trim() && (warned || gone || urgent(text))) warnedHere = true;
+        over = !warned && (gone || (warnedHere && !text.trim()));
       }
       if (over || (available && !node.contains(document.activeElement))) return hide();
       show(true);
@@ -202,10 +214,6 @@ export function WritingContacts() {
       node.style.left = place.left + "px";
       node.style.top = place.top + "px";
     };
-    const typed = () => {
-      if (dismissed.length && editor && !isDismissed(words(field))) dismissed = [];
-      fit();
-    };
     const observer = new MutationObserver(fit);
     observer.observe(document.body, { childList: true, subtree: true });
     const resize = new ResizeObserver(fit);
@@ -217,7 +225,7 @@ export function WritingContacts() {
     viewport?.addEventListener("resize", fit);
     viewport?.addEventListener("scroll", fit);
     document.addEventListener("scroll", fit, true);
-    document.addEventListener("input", typed);
+    document.addEventListener("input", fit);
     document.addEventListener("tempo:help-closed", fit);
     return () => {
       clearInterval(timer);
@@ -227,7 +235,7 @@ export function WritingContacts() {
       viewport?.removeEventListener("resize", fit);
       viewport?.removeEventListener("scroll", fit);
       document.removeEventListener("scroll", fit, true);
-      document.removeEventListener("input", typed);
+      document.removeEventListener("input", fit);
       document.removeEventListener("tempo:help-closed", fit);
     };
   }, [field, host]);

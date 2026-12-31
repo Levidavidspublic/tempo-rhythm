@@ -48,7 +48,7 @@ async function launchFixture() {
     const uid=location.search === "?other" ? "other" : "local";
     const drafts=openDrafts(uid);
     window.leave=()=>drafts.clear();
-    const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid,id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
+    const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid,id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:table==="tasks"&&location.search==="?title"?[{_id:"t",title:"I want to disappear",status:"todo",updatedAt:1}]:[]}};
     view.cal=calendar("UTC"); view.day=view.cal.date();
     const Room=()=> <LocaleProvider><RoomViewBody room={{id:"r",title:"Room"}} agents={[]} messages={window.historyMessages ?? (window.replies ?? []).map((body,id)=>({body,id:String(id),sender_kind:"agent"}))}
       onSend={()=>fetch("/room",{method:"POST",body:'{"op":"post"}'})}/></LocaleProvider>;
@@ -68,7 +68,11 @@ async function launchFixture() {
     const Screen=({"/reasons":Reasons,"/proposal":()=> <ProposalCard area="capture" proposal={window.proposal}/>,"/chat":Chat,"/capture":Capture,"/jobs":Jobs,"/room":Room})[location.pathname] ?? Coach;
     window.kept=[];
     view.client.addPlan=async(_,rows)=>window.kept.push(...rows.map(row=>row.title));
-    createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Drafts.Provider value={drafts}><NoticeOwner.Provider value={view.uid}><Screen/></NoticeOwner.Provider></Drafts.Provider></Context.Provider>);
+    const root=createRoot(document.querySelector("fieldset"));
+    // As in the app: another account gets its own copy of the screen.
+    const draw=(view,drafts)=>root.render(<Context.Provider key={view.uid} value={view}><Drafts.Provider value={drafts}><NoticeOwner.Provider value={view.uid}><Screen/></NoticeOwner.Provider></Drafts.Provider></Context.Provider>);
+    window.signIn=uid=>draw({...view,uid},openDrafts(uid));
+    draw(view,drafts);
   `,
   );
   const bundle = Bun.spawnSync([
@@ -1058,8 +1062,9 @@ test("the writing numbers follow Close, new words of danger and a text over the 
     await check(box).toBeFocused();
     await check(box).toHaveValue("I want to disappear");
     await check(numbers).toHaveCount(0);
+    // Close was for those words. Other words have the numbers again.
     await box.fill("Buy milk");
-    await check(numbers).toHaveCount(0);
+    await check(numbers).toHaveText(["101", "1201"]);
     await box.fill("אני רוצה להיעלם");
     await check(numbers).toHaveText(["101", "1201"]);
     // No event tells the page that a script emptied the field.
@@ -1068,6 +1073,83 @@ test("the writing numbers follow Close, new words of danger and a text over the 
     await box.fill("I want to disappear " + "word ".repeat(60_000));
     await check(numbers).toHaveText(["101", "1201"]);
     expect(calls).toEqual([]);
+  } finally { await page.close(); }
+}, 30000);
+
+const wish = "I want to disappear";
+async function closedRoom() {
+  const room = await helpPage("room");
+  const { page, box, button } = room;
+  await box.fill(wish);
+  await box.press("Enter");
+  await button("Close").click();
+  await check(box).toBeFocused();
+  await check(page.locator('a[href^="tel:"]:visible')).toHaveCount(0);
+  return { ...room, numbers: page.locator("[data-writing-contacts] a:visible") };
+}
+
+test("Close in one field leaves the numbers in a second field with the same words", async () => {
+  const { page, box, numbers } = await closedRoom();
+  try {
+    // Leaving the page and coming back to the same field opens nothing again.
+    await box.blur();
+    await box.focus();
+    await check(numbers).toHaveCount(0);
+    await page.evaluate(() => {
+      const second = document.createElement("textarea");
+      second.id = "second";
+      document.body.append(second);
+    });
+    const second = page.locator("#second");
+    await second.fill(wish);
+    await check(numbers).toHaveText(["101", "1201"]);
+    const first = page.locator("textarea:not(#second)");
+    await first.focus();
+    await check(first).toHaveValue(wish);
+    await check(numbers).toHaveText(["101", "1201"]);
+  } finally { await page.close(); }
+}, 30000);
+
+test("a changed word in the closed field brings the numbers back for good", async () => {
+  const { page, box, numbers } = await closedRoom();
+  try {
+    await box.press("End");
+    await box.press("!");
+    await check(numbers).toHaveText(["101", "1201"]);
+    await box.press("Backspace");
+    await check(box).toHaveValue(wish);
+    await check(numbers).toHaveText(["101", "1201"]);
+  } finally { await page.close(); }
+}, 30000);
+
+test("Close does not reach the next account on the same page", async () => {
+  const { page, box, numbers } = await closedRoom();
+  try {
+    // The app gives each account its own copy of every screen.
+    await page.evaluate(() => (window as unknown as { signIn: (uid: string) => void }).signIn("other"));
+    await check(box).toHaveValue("");
+    await box.fill(wish);
+    await check(numbers).toHaveText(["101", "1201"]);
+  } finally { await page.close(); }
+}, 30000);
+
+test("a task title with the same words closes no field", async () => {
+  const { page, button } = await helpPage("coach?title");
+  try {
+    await page.getByText("I’m stuck", { exact: true }).first().click();
+    await page.getByRole("combobox", { name: "Which task?" }).click();
+    await page.getByRole("option", { name: wish }).click();
+    await button("Close").click();
+    const field = page.getByLabel("What is in the way? (optional)");
+    await check(field).toHaveValue("");
+    // A second field, so that only the title could have closed it.
+    await page.evaluate(() => {
+      const second = document.createElement("textarea");
+      second.id = "second";
+      document.body.append(second);
+    });
+    await page.locator("#second").fill(wish);
+    await check(page.locator("[data-writing-contacts] a:visible")).toHaveText(["101", "1201"]);
   } finally { await page.close(); }
 }, 30000);
 
