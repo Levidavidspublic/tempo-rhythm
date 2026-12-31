@@ -396,7 +396,7 @@ test("end it, end my life and the other short words count only as whole words", 
   for (const text of ["want to end it", "I'll end it", "I might end it.", "I want to end it all", "I want to end my life", "I want to\nend it"]) {
     expect([text, selfHarm(text)]).toEqual([text, "clear"]);
   }
-  for (const text of ["I want to\nsend it", "I want to\nspend it all on books", "I will\nattend it today", "I want to take my own lifejacket", "Sleep and diet", "Goodwill kms are paid", "I might jump from the training to the game"]) {
+  for (const text of ["I want to\nsend it", "I want to\nspend it all on books", "I will\nattend it today", "I want to take my own lifejacket", "Sleep and diet", "A significant live show in town", "Goodwill kms are paid", "I might jump from the training to the game"]) {
     expect([text, selfHarm(text)]).toEqual([text, null]);
   }
 });
