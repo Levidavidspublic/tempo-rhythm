@@ -7,6 +7,7 @@ const writing = 'textarea, input:not([type]), input:is([type=text],[type=search]
 // transformed sheets and clipping without making the editor inert.
 export function WritingContacts() {
   const [field, setField] = useState<HTMLElement | null>(null);
+  const [needed, show] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const follow = () => {
@@ -51,10 +52,12 @@ export function WritingContacts() {
         return emergency && support && visible(emergency) && visible(support);
       });
       if (available && !node.contains(document.activeElement)) {
+        show(false);
         node.hidePopover?.();
         node.hidden = true;
         return;
       }
+      show(true);
       node.hidden = false;
       if (node.showPopover && !node.matches(":popover-open")) node.showPopover();
       const bounds = node.getBoundingClientRect();
@@ -82,7 +85,7 @@ export function WritingContacts() {
     <div ref={bar} popover="manual" data-writing-contacts="" dir="ltr" lang="en"
       style={{ position: "fixed", inset: "auto", margin: 0, padding: 2, zIndex: 1000,
         background: "Canvas", color: "CanvasText", border: "1px solid", borderRadius: 8, pointerEvents: "auto" }}>
-      {["101", "1201"].map((number, i) => <a key={number} href={"tel:" + number}
+      {needed && ["101", "1201"].map((number, i) => <a key={number} href={"tel:" + number}
         aria-label={number + (i ? " emotional support in Israel" : " emergency in Israel")}
         style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minHeight: 44,
           minWidth: 60, whiteSpace: "nowrap", fontSize: "1.25rem", color: "LinkText", textDecoration: "underline" }}>

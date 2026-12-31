@@ -1026,10 +1026,16 @@ for (const screen of ["coach", "chat", "room", "stuck"]) {
       } else if (screen !== "room") {
         for (const [index, reply] of replies.entries()) {
           await page.locator("textarea").fill("Question " + index);
+          const contacts = page.locator("[data-writing-contacts]");
+          await check(contacts.locator('a[href="tel:101"]')).toBeVisible();
+          await check(contacts.locator('a[href="tel:1201"]')).toBeVisible();
           await page.locator("textarea").press("Enter");
           await check(page.locator('[data-role="assistant"]').nth(index)).toContainText(reply!);
         }
       }
+      // Check the medicine replies after leaving the editor. Its writing
+      // contacts must disappear while every reply link remains intact.
+      if (screen !== "room") await page.locator("textarea").blur();
       await check(page.getByText(roomNumbers, { exact: true })).toBeVisible();
       await check(page.locator('a[href="tel:1201"]')).toHaveCount(0);
       await check(page.locator('a[href="tel:101"]')).toHaveCount(replies.length - 1);
