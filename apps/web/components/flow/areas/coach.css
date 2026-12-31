@@ -511,6 +511,9 @@
   .tf[data-tempo-flow] .coach-space:has(.coach-contacts) { gap: 2px; }
   /* With large text this link would push the second number out of a small window. */
   .tf[data-tempo-flow] .content:has(.coach-contacts) .welcome-link { display: none; }
+  /* Its empty box would still take a gap from the writing field. */
+  .tf[data-tempo-flow] .content:has(.coach-contacts) > :has(.welcome-link),
+  .tf[data-tempo-flow] .content:has(.coach-contacts) [data-welcome] { display: contents; }
 }
 .tf[data-tempo-flow] .coach-controls {
   display: flex;
