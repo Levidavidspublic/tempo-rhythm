@@ -16,10 +16,18 @@ const OVERLAP = 1_000;
 
 const bodies = new WeakMap<Request, string | null>();
 
-/** The raw body for a handler, or null when it is over `limit`. The door keeps what was read, also over the limit. */
-export async function readWords(request: Request, limit: number, known = true): Promise<string | null> {
-  const raw = await readBodyLimited(request, known ? Math.max(limit, MAX_READ) : limit).catch(() => null);
-  bodies.set(request, raw);
+/**
+ * The raw body for a handler, or null when it is over `limit`. The door keeps what was read, also over the limit.
+ * `cut`: for an address that can read half a body. The door then also keeps what came before the body broke off (true)
+ * or went past what the door reads (false).
+ */
+export async function readWords(request: Request, limit: number, known = true, cut?: (broke: boolean) => void): Promise<string | null> {
+  let arrived: string | undefined;
+  const raw = await readBodyLimited(request, known ? Math.max(limit, MAX_READ) : limit, cut && ((text, broke) => {
+    arrived = text;
+    cut(broke);
+  })).catch(() => null);
+  bodies.set(request, raw ?? arrived ?? null);
   const over = Number(request.headers.get("content-length")) > limit ||
     (raw !== null && raw.length * 3 > limit && Buffer.byteLength(raw) > limit);
   return over ? null : raw;

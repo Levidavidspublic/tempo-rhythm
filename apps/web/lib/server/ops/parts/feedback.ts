@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { concern } from "../../../ai/crisis";
 import { states } from "../../../parts/feedback/model";
-import { readWords, takesWords } from "../../help-door";
+import { pieces, readWords, takesWords } from "../../help-door";
 import { owner, reply, rpc } from "../connect";
 
 const id = z.string().uuid();
@@ -46,6 +46,34 @@ const body = z.discriminatedUnion("op", [
   }),
 ]);
 
+/** Every text the person may have written, also from a message that is cut off or not valid. */
+function spoken(raw: string) {
+  const found: string[] = [];
+  const visit = (value: unknown, key = "") => {
+    if (typeof value === "string") {
+      if (key === "words" || key === "answer") found.push(value);
+    } else if (value && typeof value === "object")
+      for (const [name, inner] of Object.entries(value))
+        visit(inner, Array.isArray(value) ? key : name);
+  };
+  try {
+    visit(JSON.parse(raw));
+  } catch {
+    // The closing quote may be missing: the text can run past the limit.
+    for (const [, text] of raw.matchAll(/"(?:words|answer)"\s*:\s*"([^"\\]*(?:\\[^][^"\\]*)*)/g))
+      found.push(
+        text.replace(/\\(?:u([0-9a-f]{4})|([^]))/gi, (_, code, letter) =>
+          code ? String.fromCharCode(parseInt(code, 16)) : /[nrtbf]/.test(letter) ? " " : letter
+        )
+      );
+  }
+  return found;
+}
+
+/** Words of danger of this address. The form asks first about words that can mean something else, so they may pass. */
+const danger = (raw: string) =>
+  spoken(raw).some((words) => [...pieces(words)].some((piece) => concern(piece) === "clear"));
+
 async function answerFeedback(request: NextRequest, identify = owner, db = rpc) {
   if (process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK !== "1")
     return new Response(null, { status: 404 });
@@ -58,25 +86,29 @@ async function answerFeedback(request: NextRequest, identify = owner, db = rpc) 
   try {
     const u = await identify(request);
     if (!u) return reply({}, 403);
-    const raw = await readWords(request, 90000);
-    if (!raw) return reply({}, 413);
-    const parsed = body.safeParse(JSON.parse(raw));
+    let broke = false;
+    const raw = await readWords(request, 90000, true, (off) => { broke = off; });
+    // The door puts help before every refusal. Words of danger are not kept either.
+    if (raw === null) return reply({}, broke ? 503 : 413);
+    if (danger(raw)) return reply({ help: true }, 422);
+    let data: unknown;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return reply({}, 400);
+    }
+    const parsed = body.safeParse(data);
     if (!parsed.success) return reply({}, 400);
     const { uid, op, ...fields } = parsed.data;
     if (u !== uid || (op === "counts" && u !== process.env.TEMPO_FEEDBACK_RESEARCH_ID))
       return reply({}, 403);
     const a = "report" in fields ? fields.report : fields;
-    const words =
-      parsed.data.op === "send"
-        ? parsed.data.report.words
-        : parsed.data.op === "answer"
-          ? parsed.data.answer
-          : "";
-    if (words && concern(words) === "clear") return reply({ help: true }, 422);
     const result = await db("part_feedback_op", { u, op, a });
-    return result.error ? reply({}, 403) : reply(result);
+    if (result.error) return reply({}, result.error === "limit" ? 429 : 403);
+    return reply(result);
   } catch {
     return reply({}, 503);
   }
 }
-export const feedback = takesWords(answerFeedback);
+/** The form knows one sign for help, whatever else is wrong with the message. */
+export const feedback = takesWords(answerFeedback, (raw) => danger(raw) ? reply({ help: true }, 422) : null);
