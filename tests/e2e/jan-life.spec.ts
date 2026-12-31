@@ -1,6 +1,8 @@
 // Run from the root with Bun 1.3.9 and PostgreSQL's bin directory on PATH or in PG_BIN.
 // bun tests/e2e/jan-life.spec.ts
 import { execFileSync } from "node:child_process";
+import { lstatSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { expect as assertion, test, type Page } from "@playwright/test";
 import type { AreaWalk } from "../../scripts/tempo-walk";
 
@@ -246,6 +248,18 @@ async function localWalk() {
 if (typeof Bun !== "undefined") void localWalk();
 else {
   test("J41 rest and activity on the disposable backend", () => {
+    // Let the walk fail on a broken PG_BIN, a non-executable file or a broken link.
+    if (!process.env.PG_BIN) {
+      const dirs = (process.env.PATH ?? "").split(delimiter);
+      const missing = ["initdb", "pg_ctl"].some(
+        (tool) => !dirs.some((dir) => lstatSync(join(dir, tool), { throwIfNoEntry: false }))
+      );
+      if (missing) {
+        const reason = "needs PostgreSQL 16";
+        console.log(reason);
+        test.skip(true, reason);
+      }
+    }
     test.setTimeout(600_000);
     execFileSync("bun", ["tests/e2e/jan-life.spec.ts"], { stdio: "inherit" });
   });
