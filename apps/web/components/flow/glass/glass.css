@@ -789,21 +789,14 @@ html[data-look="glass"] .tf[data-screen="coach"] #flow-content {
 html[data-look="glass"] .tf .tp-msg__text::highlight(coach-next) {
   color: transparent;
 }
-/* Keep Coach laid out when Help closes, including in landscape. */
-html[data-look="glass"] .tf :is(#flow-content, .side-coach) {
-  /* Let the page scroll past the extra controls after a failed send. */
-  & .coach-space:not(:has(.line[role="alert"])) { contain: layout; }
+/* Changing the backdrop filter when a sheet opens can collapse the
+   inline-size container's children. Keep the pane stable and scrollable. */
+html[data-look="glass"] .tf :is(#flow-content, .side-coach):has(.coach-space) {
+  backdrop-filter: none !important;
   @media (height <= 600px) {
-    /* The page scrolls here. Only fixed overlays need the viewport as their containing block. */
-    & .coach-space:has(.coach-draft-warning, .print-artifact[data-wide="true"]) {
-      contain: none;
-    }
-    &:has(.coach-space) {
-      /* Restarting the entrance after Help briefly traps fixed controls. */
-      animation: none !important;
-      backdrop-filter: none !important;
-      transform: none !important;
-    }
+    /* Restarting the entrance after Help briefly traps fixed controls. */
+    animation: none !important;
+    transform: none !important;
   }
 }
 /* A filter or transform on the portal parent anchors fixed sheets to
