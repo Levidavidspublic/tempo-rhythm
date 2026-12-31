@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { doseTalk, isMedicineTask, namesMedicine, route, saysMedicine } from "./dose";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { brandStem, DOSE_NAMES, doseTalk, isMedicineTask, namesMedicine, route, saysMedicine } from "./dose";
 
 // Independent of DOSE_NAMES. Each row starts with the substance, then
 // aliases, brands (including combinations) and Hebrew spellings.
@@ -362,3 +364,37 @@ for (const [topics, examples] of subjects) {
     }
   });
 }
+
+test("shared prefixes keep the flat stem search, including embedded and overlapping stems", () => {
+  const stems = DOSE_NAMES.map((name) => /^[a-zא-ת]*/.exec(name.slice(0, -1))![0]);
+  const flat = new RegExp(stems.join("|"));
+  const different: string[] = [];
+  const check = (text: string) => {
+    if (flat.test(text) !== brandStem.test(text)) different.push(text);
+  };
+  // A substring search alone cannot detect losing a stem that contains another.
+  const exact = new RegExp(`^(?:${brandStem.source})$`);
+  const expected = new Set(stems);
+  expect(expected.size).toBe(1570);
+  for (const stem of expected) {
+    expect([stem, exact.test(stem)]).toEqual([stem, true]);
+    const cut = stem.slice(0, -1);
+    expect([cut, exact.test(cut)]).toEqual([cut, expected.has(cut)]);
+    check(cut);
+  }
+  for (const word of new Set([...DOSE_NAMES, ...stems, ...Array.from(spellings, s => s.replace(/^\?/, ""))])) {
+    const letters = /[א-ת]/.test(word) ? "אב" : "xy";
+    for (const text of [word, word + letters, letters + word, letters + word + letters, word.toUpperCase()]) check(text);
+    for (const prefix of "והבלמשכ") check(prefix + word);
+  }
+  for (const [topics, examples] of subjects) topics.split("|").flatMap(examples).forEach(check);
+  // Reuse the independent ordinary lists without importing their test registrations.
+  const lists = readFileSync(join(import.meta.dir, "../../../../tests/unit/wave-dose-lists.test.ts"), "utf8");
+  const ordinary = new Set<string>();
+  for (const match of lists.matchAll(/ORDINARY(?: = |\.push\(\.\.\.)list\(`([^`]+)`/g)) {
+    for (const line of match[1].trim().split("\n")) if (line.trim()) ordinary.add(line.trim());
+  }
+  expect(ordinary.size).toBe(378);
+  ordinary.forEach(check);
+  expect(different).toEqual([]);
+});

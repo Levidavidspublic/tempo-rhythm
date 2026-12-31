@@ -82,7 +82,22 @@ export const isStrong = (text: string) => onTextLimit(() => {
 // Every inflected brand retains the letters before its final letter.
 // On sentences with no such stem, avoid a callback for each word.
 // Search anywhere in the word so attached Hebrew prefixes still count.
-const brandStem = new RegExp(DOSE_NAMES.map((name) => /^[a-zא-ת]*/.exec(name.slice(0, -1))![0]).join("|"));
+// Each branch consumes one letter. An empty suffix means a stem ends
+// here, so the longer continuations sharing this prefix are optional.
+function stemPattern(stems: string[]): string {
+  const groups = new Map<string, string[]>();
+  for (const stem of stems) {
+    if (!stem) continue;
+    const tails = groups.get(stem[0]);
+    if (tails) tails.push(stem.slice(1));
+    else groups.set(stem[0], [stem.slice(1)]);
+  }
+  const branches = Array.from(groups, ([letter, tails]) => letter + stemPattern(tails));
+  if (!branches.length) return "";
+  if (stems.includes("")) return `(?:${branches.join("|")})?`;
+  return branches.length === 1 ? branches[0] : `(?:${branches.join("|")})`;
+}
+export const brandStem = new RegExp(stemPattern(DOSE_NAMES.map((name) => /^[a-zא-ת]*/.exec(name.slice(0, -1))![0])));
 const pills = (t: string) => brandStem.test(t) ? asPills(t) : t;
 /** One sentence. A name is enough. */
 const names = (sentence: string, ball = false, asked = "") => {
