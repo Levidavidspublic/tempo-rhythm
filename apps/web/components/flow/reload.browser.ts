@@ -3,6 +3,7 @@ import { build } from "bun";
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { chromium, type Locator } from "@playwright/test";
+import { fixtureScript } from "../../../../tests/unit/fixture-script";
 import { practice } from "../../lib/insforge/flow/practice";
 
 /** Choose in a list as a person does: press it, then press the choice. */
@@ -167,7 +168,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
         await page.evaluate((id) => {
           Object.defineProperty(window, "fixtureOwner", { value: id });
         }, signedIn.account.uid);
-        await page.addScriptTag({ type: "module", url: origin + "/tab.js" });
+        await fixtureScript(page, js);
         await page.locator(".content>fieldset").waitFor();
         expect(await page.evaluate(() => Reflect.get(window, "mountedOwner"))).toBe(signedIn.account.uid);
       };

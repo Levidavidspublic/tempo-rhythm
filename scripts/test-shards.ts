@@ -5,36 +5,54 @@ import type { JSONReport, JSONReportSuite } from "@playwright/test/reporter";
 
 const root = `${import.meta.dir}/..`;
 const runner = "scripts/test-suites.ts";
-const jobs = ["test", "test-2", "test-3"];
+const jobs = ["test", "test-2", "test-3", "test-4", "test-5"];
 type Group = { kind: "browser" | "bundle" | "shared"; files: string[]; seconds: number };
 
-// CI run 52649401071, rounded wall seconds. Only timing hints, never membership.
-// The two indivisible groups took 309s (18 serial browsers) and 130s (505 shared).
+// Local Bun 1.3.9 profile, rounded wall seconds. These are scheduling weights,
+// not GitHub predictions. The 18 serial browsers took 218s, 506 shared files 84s.
 const seconds: Record<string, number> = {
-  "apps/web/components/flow/Flow.test.tsx": 22,
-  "apps/web/components/flow/world/world-motion.test.ts": 10,
-  "apps/web/components/motion/InkStudy-browser.test.ts": 18,
-  "apps/web/lib/sources/fetch-link.test.ts": 5,
-  "tests/unit/entry-view.test.ts": 12,
-  "tests/unit/tempo-link.test.ts": 16,
-  "tests/unit/tempo-pages-checkbox.test.tsx": 4,
-  "tests/unit/wave-capture.test.tsx": 45,
-  "tests/unit/wave-coach-look.test.tsx": 63,
-  "tests/unit/wave-craft.test.tsx": 46,
-  "tests/unit/wave-first-look.test.tsx": 234,
-  "tests/unit/wave-guide.test.tsx": 68,
-  "tests/unit/wave-habits-order.test.tsx": 5,
-  "tests/unit/wave-help-door.test.tsx": 46,
-  "tests/unit/wave-jobs-team.test.tsx": 43,
+  // Individual wall times for additions to the browser and shared profiles.
+  "apps/web/components/chat/checklist.test.ts": 0.020,
+  "apps/web/components/flow/editor/page-ranges.test.ts": 0.207,
+  "apps/web/lib/calendar/overlap.test.ts": 0.025,
+  "apps/web/lib/i18n/ranges.test.ts": 0.024,
+  "apps/web/lib/insforge/flow/two-edits.test.ts": 0.017,
+  "tests/unit/kb-two-edits.test.tsx": 16.912,
+  "tests/unit/migration-history.test.ts": 0.051,
+  "apps/web/components/flow/Flow.test.tsx": 17,
+  "apps/web/components/flow/world/world-motion.test.ts": 7,
+  "apps/web/components/motion/InkStudy-browser.test.ts": 17,
+  "apps/web/lib/insforge/e2e-row-store.test.ts": 1,
+  "apps/web/lib/sources/fetch-link.test.ts": 4,
+  "packages/utils/src/blocks.test.ts": 1,
+  "tests/unit/entry-view.test.ts": 10,
+  "tests/unit/tempo-link.test.ts": 14,
+  "tests/unit/tempo-pages-checkbox.test.tsx": 3,
+  "tests/unit/wave-answer-text.test.ts": 1,
+  "tests/unit/wave-capture.test.tsx": 31,
+  "tests/unit/wave-coach-look.test.tsx": 48,
+  "tests/unit/wave-craft.test.tsx": 24,
+  "tests/unit/wave-first-look.test.tsx": 120,
+  "tests/unit/wave-formatted-notes.test.ts": 1,
+  "tests/unit/wave-guide.test.tsx": 50,
+  "tests/unit/wave-habits-order.test.tsx": 4,
+  "tests/unit/wave-help-door.test.tsx": 27,
+  "tests/unit/wave-jobs-team.test.tsx": 26,
   "tests/unit/wave-keys.test.tsx": 3,
-  "tests/unit/wave-long-notes.test.ts": 4,
-  "tests/unit/wave-pages.test.tsx": 4,
-  "tests/unit/wave-parts.test.tsx": 120,
-  "tests/unit/wave-reading-time.test.ts": 10,
-  "tests/unit/wave-self.test.tsx": 82,
-  "tests/unit/wave-today-look.test.tsx": 540,
-  "tests/unit/wave-word-timing.test.ts": 6,
+  "tests/unit/wave-long-notes.test.ts": 3,
+  "tests/unit/wave-pages.test.tsx": 3,
+  "tests/unit/wave-page-text.test.ts": 1,
+  "tests/unit/wave-parts.test.tsx": 90,
+  "tests/unit/wave-reach.test.tsx": 2,
+  "tests/unit/wave-reading-time.test.ts": 8,
+  "tests/unit/wave-self.test.tsx": 49,
+  "tests/unit/wave-today-look.test.tsx": 240,
+  "tests/unit/wave-word-timing.test.ts": 4,
 };
+
+function groupSeconds(files: string[], average: number) {
+  return Math.ceil(files.reduce((sum, path) => sum + (seconds[path] ?? average), 0));
+}
 
 export function prove(expected: string[], actual: string[]) {
   const remaining = new Set(expected);
@@ -80,9 +98,9 @@ export function plan(list: string, source: string) {
   const isolated = new Set(bundles);
   const shared = units.filter(p => !isolated.has(p));
   const groups: Group[] = [
-    { kind: "browser", files: rows.B, seconds: 309 + (rows.B.length - 18) * 15 },
+    { kind: "browser", files: rows.B, seconds: groupSeconds(rows.B, 218 / 18) },
     ...bundles.map(path => ({ kind: "bundle" as const, files: [path], seconds: seconds[path] ?? 3 })),
-    { kind: "shared", files: shared, seconds: Math.ceil(shared.length * 130 / 505) },
+    { kind: "shared", files: shared, seconds: groupSeconds(shared, 84 / 506) },
   ];
   // Longest first, stable ties. Execute in original order within each job.
   const shards = jobs.map(job => ({ job, seconds: 0, groups: [] as Group[] }));
@@ -96,9 +114,13 @@ export function plan(list: string, source: string) {
   return shards;
 }
 
+// In the local profile public-look alone took 600 worker seconds. Keep each
+// file whole and use the exact same complementary selectors in proof and CI.
+const publicLook = "public-look[.]spec[.]ts";
+
 function playwrightList(shard?: string) {
   const args = ["node_modules/.bin/playwright", "test", "--list", "--reporter=json"];
-  if (shard) args.push("--shard=" + shard);
+  if (shard) args.push(shard, publicLook);
   const result = Bun.spawnSync(args, { cwd: root, stderr: "inherit" });
   if (!result.success) throw Error("Playwright list failed");
   const report: JSONReport = JSON.parse(result.stdout.toString());
@@ -122,13 +144,13 @@ function proveWorkflow() {
   for (const [id, job] of Object.entries(workflow.jobs)) {
     for (const step of job.steps) {
       if (step.run === 'bun scripts/test-shards.ts "${{ github.job }}"') testJobs.push(id);
-      if (step.run === 'bunx playwright test --shard="$E2E_SHARD"') e2e.push(job.env?.E2E_SHARD ?? "");
+      if (step.run === `bunx playwright test "$E2E_SHARD" '${publicLook}'`) e2e.push(job.env?.E2E_SHARD ?? "");
     }
     if ((testJobs.includes(id) || job.env?.E2E_SHARD || id === "test-proof") && !required.includes(id))
       throw Error("missing from ci.needs: " + id);
   }
   prove(jobs, testJobs);
-  prove(["1/2", "2/2"], e2e);
+  prove(["--grep", "--grep-invert"], e2e);
   const all = playwrightList();
   const parts = e2e.map(playwrightList);
   prove(all.files, parts.flatMap(p => p.files));
@@ -150,7 +172,7 @@ if (import.meta.main) {
   if (!list.success) throw Error("test-suites list failed");
   const shards = plan(list.stdout.toString(), readFileSync(root + "/" + runner, "utf8"));
   for (const shard of shards) {
-    console.log(shard.job, shard.seconds + "s estimate before setup", shard.groups.map(g =>
+    console.log(shard.job, shard.seconds + "s local weight before setup", shard.groups.map(g =>
       g.kind === "bundle" ? g.files[0] : g.kind + " (" + g.files.length + ")").join(", "));
   }
   const mode = process.argv[2];

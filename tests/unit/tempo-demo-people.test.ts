@@ -1,14 +1,18 @@
 // Demo people seed: local Postgres only, three invented accounts, safe to run twice.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { SQL } from "bun";
 import { backlinksFor, findWikiLinks } from "../../packages/utils/src/wiki-links";
 
 const tree = resolve(import.meta.dir, "../..");
 const PG_BIN = process.env.PG_BIN ?? "/usr/lib/postgresql/16/bin";
-const PORT = 55690;
-const DIR = "/tmp/tempo-demo-people-pg";
+// Other worktrees can run the same suite. Never stop or reset a neighbour's cluster.
+const DIR = mkdtempSync(join(tmpdir(), "tempo-demo-people-"));
+const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+const PORT = probe.port;
+probe.stop(true);
 const DB = "tempo_demo";
 const SCRIPT = join(tree, "scripts/demo-people.ts");
 const LOCAL = `postgres://postgres@127.0.0.1:${PORT}/${DB}`;
@@ -52,15 +56,11 @@ function stopPostgres() {
 }
 
 async function startPostgres() {
-	mkdirSync(DIR, { recursive: true });
 	const data = join(DIR, "data");
-	if (!existsSync(join(data, "PG_VERSION"))) {
-		const init = pg("initdb", "-D", data, "-U", "postgres", "-A", "trust", "--locale=C", "-E", "UTF8");
-		if (init.exitCode !== 0) throw Error("initdb failed");
-	}
-	stopPostgres();
+	const init = pg("initdb", "-D", data, "-U", "postgres", "-A", "trust", "--locale=C", "-E", "UTF8");
+	if (init.exitCode !== 0) throw Error("initdb failed");
 	const start = pg("pg_ctl", "-D", data, "-l", join(DIR, "pg.log"), "-o", `-h 127.0.0.1 -p ${PORT} -k ${DIR}`, "-w", "start");
-	if (start.exitCode !== 0) throw Error("Postgres did not start on 55690");
+	if (start.exitCode !== 0) throw Error(`Postgres did not start on ${PORT}`);
 	psql("postgres", ["-c", `DROP DATABASE IF EXISTS ${DB}`]);
 	psql("postgres", ["-c", `CREATE DATABASE ${DB}`]);
 	psql(DB, ["-1", "-f", join(tree, "scripts/insforge-local/stub.sql")]);
