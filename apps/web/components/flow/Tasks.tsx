@@ -126,7 +126,7 @@ export function Tasks() {
               </section>
             );
           })}
-          {task && <TaskSheet task={task} drop={drop} close={() => setSelected("")} />}
+          {task && <TaskSheet key={task._id} task={task} drop={drop} close={() => setSelected("")} />}
         </>
       ) : screen === "checklists" ? (
         active.length ? (
@@ -624,8 +624,8 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
       <MailDraft task={task} title={workPageTitle("Email", task)} />
       <WorkPage task={task} kind="Email" />
       <Button className="link" onClick={() => run(() => drop(task._id), close)}>Drop task</Button>
-      {!mock && <Agents key={task._id} task={task._id} />}
-      {!mock && <BreakDown key={task._id} task={task} />}
+      {!mock && <Agents task={task._id} />}
+      {!mock && <BreakDown task={task} />}
     </Sheet>
   );
 }
