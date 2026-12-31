@@ -1025,22 +1025,22 @@ export const steps: AreaStep[] = [
     name: "keyboard move across zones",
     needs: ["edit title on Plan"],
     async run({ page, width, user, rows, flow, button }) {
-      const { plan, preference, date } = suggestionClocks.get(page)!;
+      const { plan, preference, date, start } = suggestionClocks.get(page)!;
       assert.notEqual(plan, preference);
       await rows`update day_plans set timezone=${plan} where user_id=${user.id} and local_date=${date}`;
       await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
-      const start = "14:15";
-      const at = calendar(plan).at(date, start);
+      const cal = calendar(plan);
+      const at = cal.at(date, start);
       const title = "Two clocks" + width;
       const [made] = await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
         values(${await fixtureBlock(rows, user.id, at, at + 1500000)},${user.id},${title},${date},${minutes(start)},25,${at},${at + 1500000},'focus','planned','user',1,1) returning id`;
-      // Moving to 14:00 always overlaps the last five minutes of this appointment.
+      // Keep the last five minutes of the appointment inside the moved block.
       const target = at - 15 * 60000;
       const from = target - 5 * 60000;
       const until = target + 5 * 60000;
       const appointment = await fixtureBlock(rows, user.id, from, until);
       await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
-        values(${appointment},${user.id},'Appointment',${date},${minutes("13:55")},10,${from},${until},'focus','planned','user',1,1)`;
+        values(${appointment},${user.id},'Appointment',${date},${minutes(cal.time(from))},10,${from},${until},'focus','planned','user',1,1)`;
       await flow("today");
       const person = calendar(preference);
       await button("Move " + title).press("Enter");
