@@ -192,3 +192,38 @@ test("Calendar's New stays whole inside a phone at double text size", async () =
     expect(seen.sideways, seen.label).toBe(false);
   }
 }, 60000);
+
+test("parts keep a readable surface, whole day columns and plain disabled words", async () => {
+  const { chromium } = await import("@playwright/test");
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.setContent(`<html data-look="glass" data-theme="light"><body style="--tp-ground:rgb(250, 250, 250)">
+      <style>.offline { background: none } [data-slot=calendar] div { display: flex } [data-slot=calendar] button { flex: none; box-sizing: border-box } .wk button:disabled { opacity: .55 }</style>
+      <main class="plain-sheet">Connect an agent</main><main class="offline" data-offline-shell="">Offline</main>
+      <div class="tf" data-tempo-flow data-zen-theme="light">
+        <header class="topbar"><button id="bar">W</button><div data-feedback><dialog open><button id="tell">Something is off</button></dialog></div></header>
+        <div class="content">
+          <div data-slot="calendar"><div>${'<button data-variant="ghost">28</button>'.repeat(7)}</div></div>
+          <div class="wk"><button id="make" disabled>Make and save</button></div>
+        </div>
+      </div>
+    </body></html>`);
+    await page.addStyleTag({ path: import.meta.dir + "/glass.css" });
+    const seen = await page.evaluate(() => {
+      const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+      return {
+        lone: style(".plain-sheet").backgroundColor,
+        offline: style(".offline").backgroundColor,
+        month: [...document.querySelectorAll("[data-slot=calendar] button")].reduce((sum, day) => sum + day.getBoundingClientRect().width, 0),
+        faded: style("#make").opacity,
+        bar: style("#bar").borderRadius,
+        tell: style("#tell").paddingInlineStart,
+      };
+    });
+    expect(seen).toMatchObject({ lone: "rgb(250, 250, 250)", offline: "rgb(250, 250, 250)", faded: "1", bar: "50%", tell: "12px" });
+    expect(seen.month).toBeLessThan(300);
+  } finally {
+    await browser.close();
+  }
+});
