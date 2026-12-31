@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Button, useFlow } from "./ui";
 
@@ -21,6 +21,22 @@ export function EditHistory() {
   const [older, more] = useState(false);
   const generation = useRef(0);
   const panel = useRef<HTMLDetailsElement>(null);
+  const load = useCallback(async (before?: string) => {
+    const request = ++generation.current;
+    if (!before) {
+      set(undefined);
+      more(false);
+    }
+    loading(true);
+    failed(false);
+    try {
+      const result = await callFlow<{ items: Version[] }>("pages", "versions", { before });
+      if (generation.current !== request) return;
+      set(previous => before ? [...(previous ?? []), ...result.items] : result.items);
+      more(result.items.length === 10);
+    } catch { if (generation.current === request) failed(true); }
+    finally { if (generation.current === request) loading(false); }
+  }, []);
   useEffect(() => {
     if (mock) return;
     function refresh() {
@@ -40,24 +56,8 @@ export function EditHistory() {
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("focus", refresh);
     };
-  }, [mock]);
+  }, [mock, load]);
   if (mock) return null;
-  async function load(before?: string) {
-    const request = ++generation.current;
-    if (!before) {
-      set(undefined);
-      more(false);
-    }
-    loading(true);
-    failed(false);
-    try {
-      const result = await callFlow<{ items: Version[] }>("pages", "versions", { before });
-      if (generation.current !== request) return;
-      set(previous => before ? [...(previous ?? []), ...result.items] : result.items);
-      more(result.items.length === 10);
-    } catch { if (generation.current === request) failed(true); }
-    finally { if (generation.current === request) loading(false); }
-  }
   return (
     <details ref={panel} onToggle={event => {
       if (event.currentTarget.open) void load();
