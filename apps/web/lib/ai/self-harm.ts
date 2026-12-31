@@ -187,7 +187,7 @@ function sentence(raw: string): Risk {
   const deathWords = masked.replace(deadModifier, "_");
   const literal = deathWords.replace(deadSelf, "want to be dead").replace(deadSelfHe, "$1 מת").replace(idiom, "_").replace(/\b(?:who|when \w+) died|\banniversary of (?:his|her|their) death/g, "_");
   const s = /\b(?:if|wish(?:es|ed)?|hop(?:e[sd]?|ing)|rather|better off|easier)\b/.test(literal) ? literal : literal.replace(facts, "_");
-  if (hasPhrase(s, direct) || ownLife.test(s) || inOrder(s, /want /, /to kill me\b/)) return "clear";
+  if (hasPhrase(s, direct) || (s.includes("own life") && ownLife.test(s)) || inOrder(s, /want /, /to kill me\b/)) return "clear";
   if (life.test(s) || endLife.test(s) || inOrder(s, endAll, /חיי/)) return "clear";
   const intended = /רוצ|רצי|חושב|אומר|מתכוו|עומד|ניס|מנס|מתכנ|בא ל/.test(s);
   if (intended && /לא לחיות|לשים קץ$|לקפוץ (?:מ|לפני )/.test(s)) return "clear";
@@ -240,9 +240,13 @@ export function selfHarm(input: string): Risk {
   const possible = /[a-zא-ת]{2}|d1e/;
   if (!possible.test(text)) return null;
   const breaks = /[.!?…;\r\n]+/;
-  const parts = text.split(breaks);
+  let parts = text.split(breaks);
   const mended = mendPhrases(text);
-  if (mended !== text) parts.push(...mended.split(breaks));
+  if (mended !== text) {
+    // Only the lines that became one are new.
+    const known = new Set(parts);
+    parts = parts.concat(mended.split(breaks).filter((part) => !known.has(part)));
+  }
   for (const part of parts) {
     // Each signal contains adjacent letters, except the digit spelling.
     if (!possible.test(part)) continue;
