@@ -25,6 +25,7 @@ export function CodeField({
       </label>
       <input
         className="tp-input"
+        data-slot="input"
         id="otp-code"
         type="text"
         inputMode="numeric"

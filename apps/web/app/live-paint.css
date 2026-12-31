@@ -153,7 +153,7 @@
 }
 
 /* The start page and pricing have one theme, by day and by night. */
-[data-tempo-flow]:is(.tf-page, .zenPricingPreview, body:has(> .tf-page)) {
+:root:has(.tf-page, .zenPricingPreview) [data-tempo-flow]:is(.tf-page, .zenPricingPreview, body:has(> .tf-page)) {
   --tp-ground: #F7F3EA;
   --tp-paper: #FBF9F4;
   --tp-input: #FFFDF8;

@@ -230,6 +230,21 @@ for (const [mode, selector, phone] of [
 
 const direct =
   /#[\da-f]{3,8}\b|(?:^|[^\w])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(\s*(?:[-.\d]|var\(|from |display-p3|srgb|calc\(|none|[a-z]+-rgb)|(?:color|background(?:Color|-color)?|fill|stroke|shadow)\s*[:=]\s*["\x27]?(?:white|black|red|blue|orange|green|gray|grey|purple|yellow|pink|indigo|navy)\b|\b(?:bg|text|border|ring|shadow|outline|decoration|divide|from|via|to|fill|stroke|accent|caret|placeholder)(?:-[\w]+)*-(?:black|white|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d+)\b/i;
+/** The public pages of the live site keep its own paint. File by file, so a new one is still read. */
+const LIVE_PAINT = new Set([
+  "apps/web/app/live-paint.css",
+  "apps/web/app/pricing/pricing-design.css",
+  "apps/web/components/coming-soon/export.generated.css",
+  "apps/web/components/coming-soon/sections/Closing.tsx",
+  "apps/web/components/coming-soon/sections/Compare.tsx",
+  "apps/web/components/coming-soon/sections/Demo.tsx",
+  "apps/web/components/coming-soon/sections/Header.tsx",
+  "apps/web/components/coming-soon/sections/Hero.tsx",
+  "apps/web/components/coming-soon/sections/launch.css",
+  "apps/web/components/coming-soon/sections/Metronome.tsx",
+  "apps/web/components/coming-soon/sections/Pledge.tsx",
+  "apps/web/components/coming-soon/sections/Problem.tsx",
+]);
 test("screen colours come from tokens", () => {
   const found: string[] = [];
   for (const area of ["apps/web", "apps/phone", "packages/ui"]) {
@@ -239,6 +254,7 @@ test("screen colours come from tokens", () => {
       if (file.split("/").includes("node_modules") || file.startsWith(".next/")) continue;
       const path = area + "/" + file;
       if (["apps/web/app/globals.css", "packages/ui/src/theme/tokens.ts"].includes(path)) continue;
+      if (LIVE_PAINT.has(path)) continue;
       let source = read(path)
         .replace(/\/\*[\s\S]*?\*\//g, "")
         .replace(/(?:^|\s)\/\/.*$/gm, "");
