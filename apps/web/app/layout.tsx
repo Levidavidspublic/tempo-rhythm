@@ -8,8 +8,6 @@ import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { AppProviders, BetaEntry } from "@/lib/insforge/beta-entry";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { DATA_BACKEND } from "@/lib/backend-flag";
-import { frontWords } from "@/lib/front-words";
-import { sharePicture } from "@/lib/public-metadata";
 import { requestSurface } from "@/lib/surface";
 import { themeInitScript } from "@/lib/theme-script";
 
@@ -47,18 +45,7 @@ const ibmPlexMono = localFont({
 
 export const metadata: Metadata = {
   title: "Tempo Flow — your brain's operating system",
-  description: frontWords.description,
-  openGraph: {
-    title: "Tempo Flow — your brain's operating system",
-    description: frontWords.description,
-    images: [sharePicture],
-  },
-  twitter: {
-    card: "summary",
-    title: "Tempo Flow — your brain's operating system",
-    description: frontWords.description,
-    images: [sharePicture],
-  },
+  description: "An overwhelm-first AI daily planner for ADHD, autistic, and neurodivergent brains.",
 };
 
 export const viewport: Viewport = {
