@@ -117,7 +117,7 @@ declare k text := pg_temp.one('event', '{"title":"Dentist","startsAtMs":17988804
 begin
   perform pg_temp.ok(pg_temp.p('a','reject',jsonb_build_object('id',k)) #>> '{proposal,status}' = 'rejected', 'rejected');
   perform pg_temp.ok(pg_temp.p('a','reject',jsonb_build_object('id',k)) #>> '{proposal,status}' = 'rejected', 'twice');
-  perform pg_temp.ok(pg_temp.p('a','accept',jsonb_build_object('id',k)) = '{"error":"stale"}', 'no accept after reject');
+  perform pg_temp.ok(pg_temp.p('a','accept',jsonb_build_object('id',k)) = '{"error":"rejected"}', 'no accept after reject');
   perform pg_temp.ok(not exists(select from public.calendar_events where title = 'Dentist'), 'no event');
 end $$;
 
