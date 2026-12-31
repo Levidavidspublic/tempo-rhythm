@@ -45,6 +45,8 @@ async function open(page: Page, path: string, allowed = true) {
     if (data.op === "first_words")
       return route.fulfill({ json: { allowed, owner: data.owner, version: data.version } });
     if (data.op === "private.open") return route.fulfill({ json: { entries: [] } });
+    if (data.op === "settings" && req.url().endsWith("/api/flow/reach"))
+      return route.fulfill({ json: { coachOff: false, settings: { slowed: false, browserOn: false } } });
     if (data.op === "ask") return route.abort();
     return route.fulfill({ json: { items: [], models: [], chats: [], jobs: [], tools: [] } });
   });
