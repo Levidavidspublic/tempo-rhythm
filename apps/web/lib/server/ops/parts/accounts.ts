@@ -3,6 +3,8 @@ import { concern } from "../../../ai/crisis";
 import {
   allows,
   exampleWays,
+  entitlement,
+  state,
   type Ways,
   profile,
   offer,
@@ -20,6 +22,38 @@ const rpc: Rpc = async (name, args) => (await import("../connect")).rpc(name, ar
 
 const read = async (db: Rpc, u: string) =>
   (await db("part_accounts", { u, op: "read", a: {} })) as unknown as Book;
+
+async function planBook(db: Rpc, u: string) {
+  const book = await read(db, u);
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_PLANS !== "1") return book;
+  const { act } = await import("./plans");
+  const response = await act(u, { op: "read" }, db, process.env);
+  if (!response.ok) throw Error("Plan unavailable");
+  const { view } = await response.json();
+  const tier = view.access === "voice" ? 50 : view.access === "essential" ? 20 : 0;
+  return { ...book, plan: tier as Book["plan"], allowances: {
+    included20: view.monthly.essential, included50: view.monthly.voice,
+  } };
+}
+
+export async function chatAccess(db: Rpc, u: string, key?: { id: string; version?: number }):
+  Promise<{ monthly?: number; name?: string } | null> {
+  const book = await planBook(db, u);
+  if (!key) {
+    const { included, monthly } = entitlement(book.plan, book.allowances);
+    return included && monthly !== null && Number.isSafeInteger(monthly) && monthly > 0 ? { monthly } : null;
+  }
+  if (!allows(book.plan, "ownKey")) return null;
+  const account = book.accounts.find(row => row.id === key.id);
+  if (!account) return {};
+  if (!allows(book.plan, "severalAccounts") || account.version !== key.version || state(account) !== "Ready")
+    return null;
+  return { name: account.name };
+}
+
+export async function mayUseKey(db: Rpc, u: string) {
+  return allows((await planBook(db, u)).plan, "ownKey");
+}
 
 // The Plans voucher writer changes the server-side grant. Never take a tier from a request.
 export const grants = (db: Rpc): Plans => ({
@@ -46,7 +80,7 @@ export async function accounts(
     (
       await (
         await import("../ai-keys")
-      ).aiKeys(u, { op: "test", id }, { db, env: { ...process.env, AI_PROVIDER: "fake" } })
+      ).aiKeys(u, { op: "test", id }, { db, env: process.env })
     ).ok === true,
   ways: Ways = exampleWays
 ) {
@@ -180,7 +214,10 @@ export async function accountsRoute(
     if (!raw) return reply({}, 413);
     const input = JSON.parse(raw);
     if (!input || typeof input.op !== "string") return reply({}, 400);
-    const out = await accounts(u, input, db);
+    const { PRESETS } = await import("../../../ai/byok");
+    const out = await accounts(u, input, db, undefined, {
+      acceptsOwnKey: provider => PRESETS.some(p => p.id === provider),
+    });
     return reply(out, "error" in out ? (out.error === "plan" ? 403 : 400) : 200);
   } catch {
     return reply({ error: "unavailable" }, 503);
