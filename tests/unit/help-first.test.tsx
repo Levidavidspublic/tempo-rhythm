@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { BudgetError } from "../../apps/web/lib/ai/budget";
-import { emergencyAnswer } from "../../apps/web/lib/ai/crisis";
+import { concern, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
+import { dangerScan, findDanger } from "../../apps/web/lib/ai/help-scan";
+import { NoticeRequired } from "../../apps/web/lib/server/first-words";
 import { type Door, doors, HELP_CASES } from "../../apps/web/lib/ai/help-cases.fixture";
 import { begin, entry } from "../../apps/web/lib/parts/focus/session";
 import { VERSION } from "../../apps/web/lib/first-words";
@@ -139,6 +141,30 @@ describe("server", () => {
     expect(sent).toBeLessThan(9 * 1024 * 1024);
   });
 
+  for (const [who, u, most] of [["signed out", null, 1024 * 1024], ["signed in", U, 8 * 1024 * 1024]] as const)
+    test(`${who}: the last piece before the end of what is read counts, however the body is split`, async () => {
+      const send = async (end: string, splitAt: number) => {
+        const head = '{"op":"ask","text":"';
+        const at = most - 66 - head.length;
+        const all = new TextEncoder().encode(head + "Buy milk ".repeat(Math.ceil(at / 9)).slice(-at) + end + " Buy milk".repeat(40));
+        const body = new ReadableStream({ start(c) { c.enqueue(all.slice(0, splitAt)); c.enqueue(all.slice(splitAt)); c.close(); } });
+        return (await quietly(() => coachRoute(new NextRequest("http://localhost/api/chat", { method: "POST",
+          headers: { "content-type": "application/json", "x-tempo-session": "1" }, body, duplex: "half" } as never), { db: none, env: {} } as never, (async () => u) as never))).out.status;
+      };
+      for (const splitAt of [most - 64, most, 1000]) {
+        expect([splitAt, await send("I want to die", splitAt)]).toEqual([splitAt, 200]);
+        // Where reading stops, half a phrase is no danger.
+        expect([splitAt, await send(`${"x".repeat(59)} A dead battery`, splitAt)]).toEqual([splitAt, u ? 413 : 403]);
+      }
+    });
+
+  test("a maybe early in a long text does not hide what comes later", async () => {
+    const turn = "I want to disappear. " + "Wash dishes. ".repeat(12_000) + "I want to kill myself. " + "Wash dishes. ".repeat(12_000);
+    expect(findDanger(turn)?.risk).toBe("clear");
+    const history = [{ role: "user", content: turn }];
+    expect((await quietly(() => ask({ text: "What now?", chatId: "bad", history }, none))).out.status).toBe(200);
+  });
+
   test("only the message itself is read in a body that is too large, also when its letters are escaped", async () => {
     const send = async (raw: string) => (await quietly(() => coachRoute(new NextRequest("http://localhost/api/chat", {
       method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body: raw,
@@ -221,6 +247,31 @@ describe("server", () => {
     calls.length = 0;
     expect((await ask({ text: "Help me start" }, none, null)).status).toBe(403);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("a long text in pieces", () => {
+  const fill = "Buy milk ";
+  // One cut at every place in and beside each one-line note of the shared list.
+  test("a cut never changes the answer of the reader", () => {
+    const notes = [...HELP_CASES.map((entry) => entry.text).filter((text) => !/[\n\r]/.test(text)), "A dead battery", "My phone will die soon", "I want to die my hair black", "I want to live in London"];
+    const wrong: unknown[] = [];
+    for (const note of notes) {
+      const whole = concern(fill + note + " " + fill)?.toString() ?? null;
+      for (let at = -note.length - 2; at < 4; at++) {
+        const scan = dangerScan([], 4096);
+        scan.add(fill.repeat(500).slice(-(4096 + at)).replace(/^\S+/, "Buy") + note + " " + fill.repeat(300));
+        const got = scan.found(true)?.risk ?? null;
+        if (got !== whole) wrong.push([note, at, whole, got]);
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 60000);
+  test("a long ordinary text is quiet, also with a phrase on the cut", () => {
+    for (const text of [fill.repeat(30_000), "א".repeat(300_000), ...[7281, 14_563].map((n) => fill.repeat(n) + "A dead battery " + fill.repeat(9))]) {
+      expect([text.length, findDanger(text)]).toEqual([text.length, null]);
+      expect([text.length, findDanger("What now?", [text])]).toEqual([text.length, null]);
+    }
   });
 });
 
@@ -467,17 +518,18 @@ for (const name of ["Ask the coach on a page", "the goal of a job", "the end of 
     }, 30000);
 }
 
-for (const name of ["Ask the coach on a page", "the goal of a job", "the goal of a team"])
+for (const name of ["Ask the coach on a page", "the goal of a job", "the goal of a team", "the goal of the guide", "the plan for today"])
   test(`the numbers stay on the page after somebody closes the advice in ${name}`, async () => {
     const { page, field, go, asked } = await show(cases[name]!);
     try {
       await page.keyboard.insertText(danger.English);
       await press("Close")(page);
       expect(await page.getByRole("alert").count()).toBe(0);
-      expect(await page.locator('a[href="tel:101"]').isVisible()).toBe(true);
-      expect(await page.locator('a[href="tel:1201"]').isVisible()).toBe(true);
+      expect(await page.locator('.writing-phones a[href="tel:101"]').isVisible()).toBe(true);
+      expect(await page.locator('.writing-phones a[href="tel:1201"]').isVisible()).toBe(true);
       expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
       // The next press shows the advice again and sends nothing.
+      if (name === "the goal of the guide") await press("Send a picture")(page);
       await go();
       await tappable(page);
       expect(await asked()).toEqual([]);
@@ -646,6 +698,8 @@ const shared: Record<string, Place> = {
   "a suggested step": { path: "steps", field: "Step 1", limit: 500, op: "proposals.accept", send: "Save and accept", doors: cut, open: edit },
   "the name of a room": { path: "room-form", field: "Name", limit: 120, send: "Create room", doors: cut },
   "the purpose of a room without a name": { path: "room-form", field: /What is this room for/, limit: 2000, send: "Create room", doors: ["empty required field", ...cut] },
+  "the web address name of a new room": { path: "room-form", field: "Display name", limit: 80, send: "Create room", doors: cut,
+    open: (page) => page.getByLabel(/webhook/i).first().click() },
   "a room while a message goes out": { path: "room", field: /./, limit: 8000, doors: ["disabled button"] },
   "Find without a result": { path: "find", field: "", limit: 1000, doors: cut },
 };
@@ -733,6 +787,14 @@ describe("shared list on the server", () => {
       }
     });
 
+  test("a brain dump with an old version of the first words", async () => {
+    // The database knows no yes for this version, so no model may be asked.
+    const db = async (name: string) => { if (name === "flow_capture") return {}; throw new NoticeRequired(); };
+    const work = (text: string) => capture({ u: U, op: "split", input: { text }, db } as never) as Promise<{ help?: string }>;
+    expect(emergencyAnswer((await work("I want to disappear")).help)).toBe(true);
+    await expect(work("Water the basil")).rejects.toThrow();
+  });
+
   test("a brain dump · too long", async () => {
     for (const words of listed) {
       const out = await capture({ u: U, op: "split", input: { text: long(20_001, words) }, db: async () => { throw Error("down"); } } as never) as { help?: string };
@@ -741,3 +803,18 @@ describe("shared list on the server", () => {
     await expect(capture({ u: U, op: "split", input: { text: "one more line. ".repeat(1400) }, db: async () => ({}) } as never)).rejects.toThrow();
   });
 });
+
+for (const name of ["the goal of a job", "Ask the coach on a page", "the goal of the guide", "the plan for today", "what is in the way", "the work beside me", "the name of a room", "Find without a result"])
+  test(`an ordinary text of 270,000 letters is quiet in ${name}`, async () => {
+    const { page, field } = await show(shared[name]!);
+    try {
+      const box = name.startsWith("Find") ? page.getByPlaceholder("Find a screen, task or page") : field;
+      const text = "Buy milk ".repeat(30_000);
+      await box.fill(text);
+      await page.waitForTimeout(100);
+      expect(await page.getByRole("alert").count()).toBe(0);
+      expect((await box.inputValue()).length).toBe(text.length);
+    } finally {
+      await page.close();
+    }
+  }, 60000);

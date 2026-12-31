@@ -147,7 +147,7 @@ function Finder({
 
   const gate = useHelpGate();
   const [closed, dismiss] = useState(false);
-  const warning = query && !closed ? gate.read(query) : null;
+  const warning = query ? gate.read(query) : null;
   const write = (words: string) => {
     gate.reset();
     dismiss(false);
@@ -175,7 +175,7 @@ function Finder({
     <>
       <Command label="Find a screen, task or page" shouldFilter={false}>
         <CommandInput autoComplete="off" ref={input} placeholder="Find a screen, task or page" value={query} onValueChange={write} />
-        {warning && <Help typing hint={warning.hint} close={() => {
+        {warning && <Help folded={closed} typing hint={warning.hint} close={() => {
           gate.close(warning);
           dismiss(true);
           input.current?.focus();

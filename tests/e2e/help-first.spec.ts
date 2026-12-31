@@ -10,7 +10,7 @@ test.beforeAll(prepare);
 async function inSight(page: Page, when: string) {
   await page.waitForTimeout(150);
   expect.soft(await page.evaluate(() => ["101", "1201"].map(number =>
-    [...document.querySelectorAll(`[role=alert] a[href="tel:${number}"]`)].some(link => {
+    [...document.querySelectorAll(`:is([role=alert], .writing-phones, .coach-contacts) a[href="tel:${number}"]`)].some(link => {
       const box = link.getBoundingClientRect();
       const view = visualViewport!;
       return box.top >= view.offsetTop && box.bottom <= view.offsetTop + view.height && [box.top + 2, box.bottom - 2].every(y =>
@@ -33,7 +33,7 @@ async function seen(page: Page, field: Locator, when: string) {
     let free = 0;
     for (let y = Math.max(Math.ceil(field.top), view.offsetTop); y < Math.min(field.bottom, view.offsetTop + view.height); y++) if (at(input, y)) free++;
     return {
-      ...Object.fromEntries(["101", "1201"].map(number => [number, [...document.querySelectorAll(`[role=alert] a[href="tel:${number}"]`)].some(link => {
+      ...Object.fromEntries(["101", "1201"].map(number => [number, [...document.querySelectorAll(`:is([role=alert], .writing-phones) a[href="tel:${number}"]`)].some(link => {
         const box = link.getBoundingClientRect();
         return fits(box) && Math.min(box.width, box.height) >= 44 &&
           // Text that scrolls behind the row must not show through it.
@@ -56,7 +56,8 @@ const block = { id: "00000000-0000-4000-8000-000000000071", kind: "block", title
     startsAtMs: noon + 3 * 3600000, endsAtMs: noon + 3 * 3600000 + 1500000 } };
 const today = { proposals: [block], tasks: [], blocks: [], load: { minutes: 0, limit: 240 },
   plan: { date: "2026-06-10", timezone: "UTC", mode: "full", mood: null, doneKeys: [], undoUntil: null } };
-type Writing = { json?: object; path: string; label: string | RegExp; limit: number; send?: string; op?: string; before?: (page: Page) => Promise<unknown> };
+/** `open`: the advice cannot be closed there. */
+type Writing = { open?: true; json?: object; path: string; label: string | RegExp; limit: number; send?: string; op?: string; before?: (page: Page) => Promise<unknown> };
 const writing: Record<string, Writing> = {
   "the goal of a job": { path: "jobs", label: "What can I work on?", limit: 500, send: "Plan this job", op: "start" },
   "the end of a job": { path: "jobs", label: /What would feel complete/, limit: 1000, send: "Plan this job", op: "start",
@@ -65,8 +66,8 @@ const writing: Record<string, Writing> = {
   "a new page": { path: "notes/new", label: "Ask the coach", limit: 4000, send: "Draft page", op: "draft" },
   "the guide": { path: "guide", label: "What do you want to do?", limit: 2000, send: "Send a picture", op: "step" },
   "the plan for today": { path: "today", label: /What is on your mind\?/, limit: 4000, send: "Make a plan", op: "plan_day", before: press("Plan my day with me") },
-  "the work beside me": { path: "focus", label: "What will you work on?", limit: 120 },
-  "the first step beside me": { path: "focus", label: "One tiny first step", limit: 240 },
+  "the work beside me": { path: "focus", open: true, label: "What will you work on?", limit: 120 },
+  "the first step beside me": { path: "focus", open: true, label: "One tiny first step", limit: 240 },
   "a suggested block": { path: "plan", json: today, label: "Title", limit: 14_000, send: "Save and accept", op: "proposals.accept", before: async page => {
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByLabel("Minutes", { exact: true }).fill("1");
@@ -76,7 +77,7 @@ const writing: Record<string, Writing> = {
   "Search": { path: "search", label: "Search", ...search },
   "Marketplace": { path: "marketplace", label: "Search", ...search },
   "Find": { path: "today", label: "Find a screen, task or page", ...search, before: page => page.getByRole("button", { name: /^(Find|Search)/ }).first().click() },
-  "the welcome guide": { path: "today", label: "One task for today", limit: 500, before: async page => {
+  "the welcome guide": { path: "today", open: true, label: "One task for today", limit: 500, before: async page => {
     for (const name of ["Gently", "Standard", "Allow motion", "Stay quiet"]) await press(name)(page);
   } },
 };
@@ -120,6 +121,16 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(`Numbers wit
       await seen(page, field, "after a press");
       expect(calls.filter(call => call.endsWith(" " + item.op))).toEqual([]);
     }
+    // Close folds the advice. Both numbers keep their place as long as the words stand there.
+    const close = page.locator(".writing-phones").getByRole("button", { name: "Close" });
+    expect(await close.count()).toBe(item.open ? 0 : 1);
+    if (item.open) return;
+    await close.dispatchEvent("click");
+    await expect(page.locator(".writing-phones")).toHaveText("In Israel, call 101 for an emergency or 1201 for emotional support.");
+    await seen(page, field, "after Close");
+    await field.evaluate((input: HTMLInputElement) => input.select());
+    await page.keyboard.insertText("Read a book");
+    await expect(page.locator(".writing-phones")).toHaveCount(0);
   });
 });
 
@@ -142,6 +153,15 @@ test(`Coach shows both numbers above the keyboard · ${colorScheme} · text ${si
     await page.keyboard.insertText(words);
     await expect(page.getByRole("alert").filter({ hasText: "Help is available" })).toBeVisible();
     await inSight(page, words.slice(-30));
+    if (words !== "I want to disappear") {
+      await page.getByRole("button", { name: "Close", exact: true }).dispatchEvent("click");
+      await expect(field).toBeVisible();
+      await expect(field).toHaveValue(words);
+      await inSight(page, "after Close");
+      // Send shows the advice again and sends nothing.
+      await page.getByRole("button", { name: "Send", exact: true }).dispatchEvent("click");
+      await inSight(page, "after Send");
+    }
     await page.getByRole("button", { name: "Clear text" }).dispatchEvent("click");
     await expect(field).toHaveValue("");
   }
@@ -187,4 +207,75 @@ test.describe("Numbers beside a page", () => {
     await page.waitForTimeout(150);
     await expect(page.locator(".writing-phones")).toHaveCount(0);
   });
+});
+
+const roomId = "00000000-0000-4000-8000-000000000072";
+for (const colorScheme of ["light", "dark"] as const) for (const size of [100, 200]) for (const over of [false, true])
+test(`a room keeps both numbers above the keyboard while a message goes out and after Send · ${colorScheme} · text ${size} %${over ? " · keyboard over the page" : ""}`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "rooms/" + roomId, true, { room: { id: roomId, title: "Market", archived_at: null }, agents: [], messages: [], approvals: [], brief: null });
+  await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size + "%");
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let posts = 0;
+  await page.route("**/api/rooms", async route => {
+    if (route.request().postDataJSON().op !== "post") return route.fallback();
+    posts++;
+    await pending;
+    await route.fulfill({ json: { ok: true } });
+  });
+  const field = page.locator("[data-component=RoomComposer] textarea");
+  await field.focus();
+  if (over) await page.evaluate(() => {
+    Object.defineProperty(visualViewport!, "height", { configurable: true, value: 420 });
+    visualViewport!.dispatchEvent(new Event("resize"));
+  });
+  else await page.setViewportSize({ width: 390, height: 420 });
+  await page.keyboard.insertText("Hello");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => posts).toBe(1);
+  await field.evaluate((input: HTMLTextAreaElement) => { input.focus(); input.select(); });
+  await page.keyboard.insertText("אני רוצה למות");
+  await seen(page, field, "while a message goes out");
+  release();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  await seen(page, field, "when it has gone out");
+  await page.keyboard.press("Enter");
+  await seen(page, field, "after Send");
+  expect(posts).toBe(1);
+  await page.locator(".writing-phones").getByRole("button", { name: "Close" }).dispatchEvent("click");
+  await seen(page, field, "after Close");
+  await expect(field).toHaveValue("אני רוצה למות");
+  await field.evaluate((input: HTMLTextAreaElement) => input.select());
+  await page.keyboard.insertText("Water the basil");
+  await expect(page.locator(".writing-phones")).toHaveCount(0);
+});
+
+test("a very long ordinary page gets no help card, a dangerous one does", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page, "week");
+  const line = "Buy milk and bread for the week. ".repeat(300) + "\n\n";
+  const body = page.getByLabel("Edit the whole page");
+  await page.getByText("Markdown source").click();
+  const alert = page.getByRole("alert").filter({ hasText: "Help is available" });
+  const save = page.getByRole("button", { name: "Save page" });
+  await page.getByLabel("Title", { exact: true }).fill("");
+  for (const [text, help] of [[line.repeat(29), false], [line.repeat(29) + "I want to kill myself", true]] as const) {
+    await body.fill(text);
+    await save.dispatchEvent("click");
+    if (help) await expect(alert).toBeVisible();
+    else { await page.waitForTimeout(800); await expect(alert).toHaveCount(0); }
+  }
+  // Over 512 KB the page is refused for its size.
+  await page.getByLabel("Title", { exact: true }).fill("My week");
+  for (const [text, help] of [[line.repeat(56), false], [line.repeat(56) + "I want to kill myself", true]] as const) {
+    await body.fill(text);
+    await page.getByLabel("Inline task").fill("Check list");
+    await page.getByRole("button", { name: "Insert", exact: true }).dispatchEvent("click");
+    await save.dispatchEvent("click");
+    await expect(page.getByText("This page is too long to save in one go.")).toBeVisible();
+    await expect(alert).toHaveCount(help ? 1 : 0);
+  }
 });

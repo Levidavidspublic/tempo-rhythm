@@ -7,7 +7,7 @@ import { parseTempoBlocks } from "@tempo/utils";
 import { fail, uuid, validId } from "../../../insforge/flow/contract";
 import { validDay, week } from "../../../insforge/flow/dates";
 import { liveProvider } from "../chat";
-import { findDanger } from "../../help-scan";
+import { findDanger } from "../../../ai/help-scan";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const pages: AreaHandler = async ({ u, op, input, db }) => {

@@ -10,7 +10,7 @@ import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { AnswerText, Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type AnswerMeta,
@@ -780,7 +780,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
   const gate = useHelpGate();
   const worried = gate.read(input, earlier);
-  const helping = worried && dismissed !== input
+  // Closed, the numbers stay above the message as long as its words do.
+  const folded = !!worried && !worried.hint && dismissed === input;
+  const helping = folded ? <HelpLines /> : worried && dismissed !== input
     ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput("", "reset"); }} />
     : help?.(input, () => setInput("", "reset"));
   function stopForHelp() {
@@ -993,8 +995,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         uploading={uploading}
         onUpload={(file) => void upload(file)}
         cards={!practice && cards?.(cardState)}
-        inlineHelp={typing ? helping : null}
-        help={typing ? null : helping}
+        inlineHelp={typing || folded ? helping : null}
+        help={typing || folded ? null : helping}
       />
     );
 

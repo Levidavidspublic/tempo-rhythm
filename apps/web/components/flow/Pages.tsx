@@ -7,7 +7,7 @@ import { Blocks, PageLinks } from "./editor/Blocks";
 import { PageCoach } from "./editor/PageCoach";
 import { HelpFirst } from "./HelpFirst";
 import { Help } from "@/components/coach-crisis/Help";
-import { crisis } from "@/lib/ai/crisis";
+import { findDanger } from "@/lib/ai/help-scan";
 import { dateWords, taskDay } from "@/lib/projects/board";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { useEffect, useRef, createContext, useContext, useLayoutEffect, useMemo, useState } from "react";
@@ -607,7 +607,7 @@ export function MarkdownEditor({
     warnHelp(false);
     run(async () => {
       // A page without a title is refused. The words of the page are read before that.
-      if (!nextTitle.trim() && crisis(next)) warnHelp(true);
+      if (!nextTitle.trim() && findDanger(next)) warnHelp(true);
       let base = saved;
       for (let attempt = 0; ; attempt++) {
         const input = taskInput(target.body, target.title, base);
@@ -616,7 +616,7 @@ export function MarkdownEditor({
         ).length > 512 * 1024;
         warn(oversized);
         if (oversized) {
-          if (crisis(target.title + "\n" + target.body)) warnHelp(true);
+          if (findDanger(target.title + "\n" + target.body)) warnHelp(true);
           return fail("validation");
         }
         try {

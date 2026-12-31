@@ -177,7 +177,8 @@ export function RoomComposer({
   onSend,
 }: RoomComposerProps) {
   const gate = useHelpGate();
-  const [help, setHelp] = useState(false);
+  const [pressed, press] = useState(false);
+  const [closed, close] = useState(false);
   const [value, setValue] = useState(initialValue);
   const [caret, setCaret] = useState(initialValue.length);
   const [active, setActive] = useState(0);
@@ -213,8 +214,13 @@ export function RoomComposer({
   const warning = gate.read(value, earlier);
   const send = async () => {
     const text = value.trim();
-    if (!text || busy) return;
-    if (warning) return setHelp(true);
+    if (!text) return;
+    if (warning) {
+      press(true);
+      close(false);
+      return;
+    }
+    if (busy) return;
     const sent = revision.current;
     if ((await onSend(text)) && sent === revision.current) {
       gate.reset();
@@ -228,15 +234,17 @@ export function RoomComposer({
     <RoomComposerView
       quiet={quiet}
       help={
-        // While a message goes out nothing else can be sent, so help does not wait for a press.
-        (help || busy) &&
+        // The numbers stand there from the first word of danger until the last one is gone, also while a message goes out.
+        value.trim() &&
         warning && (
           <Help
             hint={warning.hint}
-            typing={!help}
+            folded={closed}
+            typing={!pressed}
             close={() => {
               gate.close(warning);
-              setHelp(false);
+              press(false);
+              close(true);
               ref.current?.focus();
             }}
           />
@@ -251,7 +259,8 @@ export function RoomComposer({
       textareaRef={ref}
       onChange={(v, c) => {
         gate.reset();
-        setHelp(false);
+        press(false);
+        close(false);
         revision.current++;
         setValue(v);
         setCaret(c);

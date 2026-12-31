@@ -21,7 +21,8 @@ import {
 } from "../../../insforge/flow/contract";
 import { calendar, shift, validDay } from "../../../insforge/flow/dates";
 import type { Input, Rpc } from "../connect";
-import { findDanger } from "../../help-scan";
+import { findDanger } from "../../../ai/help-scan";
+import { NoticeRequired } from "../../first-words";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const MAX_TEXT = 20000;
@@ -724,7 +725,7 @@ async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
     if (reply instanceof MarkError && reply.code === "help") throw reply;
     return reply instanceof MarkError ? "" : reply;
   }).catch(error => {
-    if (error instanceof MarkError || (error instanceof BudgetError && findDanger(text))) return null;
+    if (error instanceof MarkError || ((error instanceof BudgetError || error instanceof NoticeRequired) && findDanger(text))) return null;
     throw error;
   });
   if (!sorted) return { proposals: [], already: [], later: [], help: doseSentence("emergency", text) };

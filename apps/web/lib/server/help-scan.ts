@@ -1,53 +1,5 @@
-// Reads a text of any length for words of danger, one piece at a time, so memory stays bounded.
-// A piece that is only long is not a match.
-import { concern } from "../ai/crisis";
-
-const PIECE = 65_536;
-/** Each piece begins with the end of the one before it, so words across a seam are read whole. */
-const SEAM = 2_048;
-
-type Danger = { risk: "clear" | "maybe"; words: string };
-
-/** The best place to cut near `end`: behind a sentence, else behind a word, so half a word never means something else. */
-function cutAt(text: string, end: number) {
-  const from = Math.max(0, end - SEAM);
-  const near = text.slice(from, end);
-  const at = near.search(/[.!?;\n][^.!?;\n]*$/);
-  if (at >= 0) return from + at + 1;
-  const space = near.search(/\s\S*$/);
-  return space >= 0 ? from + space + 1 : end;
-}
-
-export function dangerScan(earlier: readonly string[] = []) {
-  let rest = "";
-  let found: Danger | null = null;
-  const look = (words: string) => {
-    const risk = concern(words, earlier);
-    if (risk) found = { risk, words };
-  };
-  return {
-    add(words: string) {
-      if (found) return;
-      rest += words;
-      while (!found && rest.length > PIECE) {
-        const cut = cutAt(rest, PIECE);
-        look(rest.slice(0, cut));
-        rest = rest.slice(Math.max(1, cutAt(rest, cut - SEAM)));
-      }
-    },
-    /** What was found up to now. `last` also reads what is left. */
-    found(last = false): Danger | null {
-      if (last && !found && rest) look(rest);
-      return found;
-    },
-  };
-}
-
-export function findDanger(text: string, earlier: readonly string[] = []): Danger | null {
-  const scan = dangerScan(earlier);
-  scan.add(text);
-  return scan.found(true);
-}
+// Reads a request for words of danger without keeping one that is too large.
+import { type Danger, dangerScan } from "../ai/help-scan";
 
 /** Takes the message, the top "text" of a JSON object, out of a body that is too large to keep. */
 function messageOf(take: (words: string) => void) {
@@ -110,6 +62,7 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
   const feed = messageOf(scan.add);
   let raw: string | null = "";
   let bytes = 0;
+  let broken = false;
   const drop = () => {
     if (raw !== null) feed(raw);
     raw = null;
@@ -120,18 +73,20 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
       if (done) break;
       bytes += value.byteLength;
       if (bytes > keep) drop();
-      if (bytes > most) break;
-      const part = decoder.decode(value, { stream: true });
+      // The last bytes before the end of what may be read count too.
+      broken = bytes > most;
+      const part = decoder.decode(broken ? value.subarray(0, value.length - (bytes - most)) : value, { stream: true });
       if (raw === null) feed(part);
       else raw += part;
-      if (scan.found()) break;
+      if (broken || scan.found()?.risk === "clear") break;
     }
   } catch {
     // The body broke off before its end, for example the caller went away.
+    broken = true;
     drop();
   } finally {
     void reader.cancel().catch(() => {});
   }
   if (raw !== null) return { raw: raw + decoder.decode(), danger: null };
-  return { raw, danger: scan.found(true) };
+  return { raw, danger: scan.found(true, broken) };
 }
