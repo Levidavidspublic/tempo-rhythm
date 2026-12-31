@@ -124,15 +124,24 @@ daily.push({
 daily.push({
   name: "queue a saved task with notes and wake the server",
   async run({ flow, rows, user, page, button, tick, api }) {
+    // As on the first day: no time zone anywhere. The Today screen of an earlier step has saved one.
+    const old = await rows`update user_preferences set deleted_at=1 where user_id=${user.id} and deleted_at is null returning id`;
+    await rows`update outreach_settings set timezone=null where user_id=${user.id}`;
+    await rows`delete from zone_seen where user_id=${user.id}`;
+    const zone = async () => (await rows`select timezone from outreach_settings where user_id=${user.id}`)[0]?.timezone;
     await flow("tasks");
     await button("Studio 2").click();
     await page.getByText("Remind me", { exact: true }).click();
     await expect(page.getByText(/Notifications off or unverified/)).toBeVisible();
+    await expect(button("Save reminder")).toBeEnabled();
+    assert.equal(await zone(), null);
     await button("Save reminder").click();
     await expect(page.getByText(/Saved for .* at 08:30/)).toBeVisible();
     await inspect(page, "reminder");
     const [job] = await rows`select id, due_at, body from coach_outreach where user_id=${user.id} and once_key like 'task:%'`;
     assert.equal(job.body, "Studio 2\nBring paper");
+    // Without a time zone the timer sends nothing, so saving a reminder saves the zone too.
+    assert.equal(await zone(), await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
     await flow("tasks");
     // Keep the morning plan out of the same delivery batch.
     assert.equal((await api("reach", "settings", { change: { morningAt: "09:00" } })).status, 200);
@@ -140,6 +149,8 @@ daily.push({
     assert.equal((await tick(now)).data.reach, "ok");
     const inbox = await api("reach", "inbox");
     assert(inbox.data.items.some((item: { id: string; body: string }) => item.id === job.id && item.body === job.body));
+    // It came without any preferences. The later steps use the saved ones again.
+    for (const { id } of old) await rows`update user_preferences set deleted_at=null where id=${id}`;
     await rows`update coach_outreach set due_at=1 where id=${job.id}`;
     await flow("tasks");
     await expect(page.getByText(/Missed or unopened reminder/)).toBeVisible();
