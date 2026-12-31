@@ -8,6 +8,7 @@ import {
   type SourceContext,
   searchContext,
 } from "../../../sources/search";
+import { helpFor } from "../../help-door";
 import type { Input, Rpc } from "../connect";
 
 async function fingerprint(text: string) {
@@ -39,8 +40,11 @@ export function webAddress(raw: unknown) {
 }
 
 export async function answers(u: string, a: Input, db: Rpc) {
+  // The reason is read first. Whatever is refused for its length, its id or its words brings the help line along.
+  const help = a.reason === undefined ? null : helpFor(JSON.stringify(a.reason));
+  const refused = { ok: false, ...(help && { help }) };
   const id = a.id;
-  if (!isChatId(id)) return { ok: false };
+  if (!isChatId(id)) return refused;
   if (a.op === "answerVote") {
     const { vote, reason = "" } = a;
     if (
@@ -50,13 +54,13 @@ export async function answers(u: string, a: Input, db: Rpc) {
       (reason && vote !== -1) ||
       concern(reason) === "clear"
     )
-      return { ok: false };
+      return refused;
     const saved = await db("part_answers", {
       u,
       op: "vote",
       a: { id, vote, reason: reason || null },
     });
-    return { ok: saved.ok === true };
+    return saved.ok === true ? { ok: true } : refused;
   }
   if (a.op !== "answerSources") return { ok: false };
   const data = await db("part_answers", { u, op: "sources", a: { id } });

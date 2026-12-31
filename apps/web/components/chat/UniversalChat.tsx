@@ -40,6 +40,8 @@ import { answerWords, parseChips, type SourceChip } from "@/lib/sources/search";
 import { LazyArtifact } from "./LazyArtifact";
 import { CoachThread, type CoachTools, VoiceUnavailable } from "./CoachThread";
 import { ChatHistory } from "./ChatHistory";
+import { type Place, StopLink } from "@/components/flow/StopLink";
+import { readStop } from "@/lib/ai/stops";
 import {
   playAnswer,
   ReadAloudButton,
@@ -297,6 +299,8 @@ export type UniversalChatViewProps = {
   onIntensity: (value: Intensity) => void;
   onInput: (text: string, reason: "edited" | "message") => void;
   onSend: (tempoOnce?: boolean) => void;
+  /** The setting that stopped the last answer. */
+  stopped?: Place;
   ownFailed?: boolean;
   /** P07: files added to this chat. */
   uploads?: readonly UploadChip[];
@@ -521,6 +525,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
           </div>
         </div>
         {error && props.ownFailed && <button type="button" onClick={() => props.onSend(true)}>Use Tempo this time</button>}
+        {error && <StopLink stop={props.stopped} />}
         {error && props.answerFailed && <HelpDoor failure />}
         {error ? (
           <p role="alert" className="tp-small" style={{ color: "var(--tp-danger)" }}>
@@ -674,6 +679,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
   const practice = !!coach?.mock;
   const [announcement, announce] = useState("");
   const [failureCode, setFailureCode] = useState("");
+  const [stopped, setStopped] = useState<Place>();
   const [limited, setLimited] = useState(false);
   const [phase, setPhase] = useState("");
   // A preview never becomes an assistant turn or model history.
@@ -953,6 +959,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     if (!voice) show?.("");
     announce("");
     setFailureCode("");
+    setStopped(undefined);
     setPhase("Waiting for Coach…");
     const previous = turns.at(-1);
     const retry = previous?.role === "user" && previous.content === text;
@@ -1066,6 +1073,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
         session?.completed(false);
         setPhase("Answer failed.");
         const reason = typeof out.error === "string" ? out.error : "";
+        setStopped(readStop(out.stop));
         setFailureCode(out.retryable === false ? "setup" : typeof out.code === "string" ? out.code : "");
         // The server uses the same provider code for missing setup and temporary failures.
         const guidance = out.code === "provider" && reason === "No AI model is set up yet."
@@ -1198,7 +1206,8 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
         onIntensity={setIntensity}
         onInput={editDraft}
         onSend={once => void send(undefined, once)}
-        ownFailed={failureCode === "own_key"}
+        ownFailed={failureCode === "own_key" || (!!stopped && stopped.place !== "controls")}
+        stopped={stopped}
         uploads={uploads}
         uploading={uploading}
         onUpload={(file) => void upload(file)}
@@ -1254,7 +1263,8 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
             if (error) setError(null);
           }}
           onSend={once => void send(undefined, once)}
-        ownFailed={failureCode === "own_key"}
+        ownFailed={failureCode === "own_key" || (!!stopped && stopped.place !== "controls")}
+        stopped={stopped}
           uploads={uploads}
           uploading={uploading}
           onUpload={(file) => void upload(file)}

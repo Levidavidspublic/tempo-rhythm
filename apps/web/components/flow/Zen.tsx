@@ -54,7 +54,7 @@ const groups = {
   ],
   calendar: ["plan", "calendar", "tracking", "movement", "breathwork"],
   notes: ["notes", "page", "newPage", "study"],
-  coach: ["coach", "chat", "jobs", "rooms", "room", "needsYou", "agentMap", "guide", "history"],
+  coach: ["coach", "chat", "jobs", "rooms", "lifeRooms", "room", "needsYou", "agentMap", "guide", "history"],
   templates: [
     "templates",
     "sketch",

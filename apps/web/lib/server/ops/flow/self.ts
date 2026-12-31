@@ -7,6 +7,7 @@ import { contextWithoutRetired } from "../../../ai/coach-memory";
 import { conversationDose, conversationRoute } from "../../../ai/crisis";
 import { markedAnswer, medicineFree } from "../../../ai/dose";
 import { KeyFailure } from "../../../ai/job-provider";
+import { stopOf } from "../../../ai/stops";
 import { MarkError } from "../../../ai/dose-lines";
 import { withFakePlan, withFakeStep } from "../../../ai/fakes/self";
 import { type ChatMessage, isFakeMode, ProviderError } from "../../../ai/provider";
@@ -200,7 +201,7 @@ export const self: AreaHandler = async ({ u, op, input, db }) => {
         return await planDay(db, u, input);
       } catch (error) {
         if (error instanceof MarkError) return { own: markedAnswer(error.code, String(input.text ?? "")) };
-        if (error instanceof KeyFailure) throw error;
+        if (error instanceof KeyFailure || stopOf(error)) throw error;
         const code = reason(error);
         return fail(code === "validation" ? code : "unavailable");
       }

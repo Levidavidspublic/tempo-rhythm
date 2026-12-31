@@ -5,6 +5,7 @@ import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square, Settings, History, MessagesSquare, SquarePen } from "lucide-react";
 import { lazy, Suspense, type ReactNode, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { StopLink } from "@/components/flow/StopLink";
 import { Button, Context, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
@@ -281,7 +282,7 @@ export function CoachThread({
         <div className="line" role="alert" style={budgetText}>
           {props.error}
           {phase && failureCode === "first_words" && <a href="#first-words">Review how AI works</a>}
-          {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
+          {phase && failureCode === "budget" && (props.stopped ? <StopLink stop={props.stopped} /> : <To screen="aiKeys">Add your own key</To>)}
           {!busy && phase && props.ownFailed && <Button onClick={() => onSend(true)}>Use Tempo this time</Button>}
           {!busy && phase && retryable && (
             <Button onClick={() => {

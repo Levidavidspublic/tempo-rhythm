@@ -50,9 +50,7 @@ function Rooms() {
   const { screen, id, mock } = useFlow();
   if (mock) return <Empty>Rooms are off in practice.</Empty>;
   if (screen === "needsYou") return <NeedsYouScreen />;
-  // Next passes only the pathname to the workspace, including on Back.
-  if (LifeRooms && (screen === "lifeRooms" ||
-    (screen === "rooms" && typeof location !== "undefined" && location.search === "?life=1")))
+  if (LifeRooms && screen === "lifeRooms")
     return <Suspense fallback={<output>Opening rooms…</output>}><LifeRooms /></Suspense>;
   return screen === "room" ? <RoomScreen key={id} id={id} /> : <RoomsScreen />;
 }

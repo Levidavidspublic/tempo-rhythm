@@ -15,6 +15,7 @@
 // When the retired wordings cannot be read, nothing saved goes to the AI and a search shows no chats.
 import type { NextRequest } from "next/server";
 import type { Receipt, chatAccount } from "../../parts/accounts/chat";
+import { placeOf, type Stop, stopOf } from "../../ai/stops";
 import { NoticeRequired } from "../first-words";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { ByokError, userEndpointResolver } from "../../ai/byok";
@@ -130,7 +131,10 @@ export type ChatReply =
       proposals?: Proposal[] | null;
       forget?: Fact[];
     }
-  | { error: string; code: "own_key" | "bad_input" | "bad_model" | "first_words" | "budget" | "provider" | "unavailable" };
+  | { error: string; code: "own_key" | "bad_input" | "bad_model" | "first_words" | "budget" | "provider" | "unavailable"; stop?: Omit<Stop, "text"> };
+
+const accountsOn = () => process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+const builtInOptions = (deps: ChatDeps) => modelOptions([deps.env.TEMPO_DEFAULT_MODEL?.trim() || DEFAULT_MODEL_ID], []);
 
 /** Built-in model first, then the models on the user's own keys. A failed key lookup keeps the built-in. */
 export async function listModels(u: string, deps: ChatDeps): Promise<ModelOption[]> {
@@ -408,7 +412,12 @@ async function answerOp(
   a: Record<string, unknown>,
   deps: ChatDeps
 ): Promise<ChatReply> {
-  if (a.op === "models") return { models: await listModels(u, deps) };
+  if (a.op === "models") {
+    if (!accountsOn()) return { models: await listModels(u, deps) };
+    // Who answers is chosen in Settings. The menu names that one, so nobody pays without having saved it.
+    const own = await (await import("../../parts/accounts/chat")).chatChoice(deps.db, u).catch(() => undefined);
+    return { models: own ? [own] : builtInOptions(deps) };
+  }
   if (a.op === "threads" || a.op === "open" || a.op === "archive" || a.op === "unarchive")
     return historyOp(u, a, deps);
   if (a.op !== "ask") return { error: "Unknown request.", code: "bad_input" };
@@ -453,11 +462,14 @@ async function answerOp(
   history = mixed ? [] : (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => isPerson(turn) ? !about.has(turn.content) : !emergencyAnswer(turn.content));
   // Local help precedes model validation, including a stale choice in an older tab.
   const own = conversationRoute(text, talk.words).own ?? (checked === null ? markedAnswer("help", text) : undefined);
-  const models = own !== undefined || a.tempoOnce === true || !a.model || a.model === DEFAULT_MODEL_ID
-    ? modelOptions([deps.env.TEMPO_DEFAULT_MODEL?.trim() || DEFAULT_MODEL_ID], []) : await listModels(u, deps);
+  const builtIn = builtInOptions(deps);
+  const models = own !== undefined || a.tempoOnce === true || !a.model || a.model === DEFAULT_MODEL_ID || accountsOn()
+    ? builtIn : await listModels(u, deps);
   // The browser sends DEFAULT_MODEL_ID until its list of models has come: no choice was made.
   const chosen = own === undefined && a.tempoOnce !== true && typeof a.model === "string" && a.model !== DEFAULT_MODEL_ID ? a.model : "";
-  const pick = chosen ? models.find((m) => m.id === chosen) : models[0];
+  // With accounts, any other model is one of a key. The saved choice below decides whether that key pays.
+  const pick = !chosen ? models[0] : models.find((m) => m.id === chosen) ??
+    (accountsOn() ? { id: chosen.slice(0, 200), byok: true } : undefined);
   if (!pick)
     return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
 
@@ -496,12 +508,12 @@ async function answerOp(
     };
     const controls = process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS === "1"
       ? await (await import("./parts/controls")).prepareCoach(question, deps.db)
-        .catch(() => { throw new BudgetError(true); })
+        .catch((e) => { throw new BudgetError(true, false, stopOf(e)); })
       : undefined;
     const base = deps.ledger ?? rpcLedger(deps.db);
     async function before(maximum?: number) {
       await account?.check(maximum);
-      await controls?.reserve(maximum).catch(() => { throw new BudgetError(true); });
+      await controls?.reserve(maximum).catch((e) => { throw new BudgetError(true, false, stopOf(e)); });
     }
     const ledger: Ledger = !account && !controls ? base : {
       ...base,
@@ -510,10 +522,10 @@ async function answerOp(
         if (!base.reserve) throw new BudgetError(true);
         return base.reserve(id, usd, site);
       },
-      async reserveOwn(id, app, company, model, maximum) {
+      async reserveOwn(id, app, company, model, maximum, key) {
         await before(maximum);
         if (!base.reserveOwn) throw new BudgetError(false, true);
-        return base.reserveOwn(id, app, company, model, maximum);
+        return base.reserveOwn(id, app, company, model, maximum, key);
       },
       async record(row, extra) {
         if (extra?.estimate !== undefined) await before(0.01);
@@ -661,7 +673,8 @@ async function answerOp(
         code: "own_key",
       };
       if (e instanceof NoticeRequired) return { error: e.message, code: "first_words" };
-      if (e instanceof BudgetError) return { error: e.message, code: "budget" };
+      if (e instanceof BudgetError)
+        return { error: e.message, code: "budget", ...(e.stop && { stop: placeOf(e.stop) }) };
       return { error: plainError(e), code: "provider" };
     }
     // The person named no medicine, but the answer did. So the AI gets one more try, in one request.

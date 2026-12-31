@@ -1,6 +1,7 @@
 "use client";
 import { WritingInput } from "@/components/coach-crisis/WritingField";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { Context } from "../../flow/ui";
 import { TASK_DRAFT_TTL_MS } from "../../../lib/task-draft-session";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
 import {
@@ -26,11 +27,12 @@ const errors: Record<string, string> = {
   busy: "Another job is running. Wait for it to finish.",
   plan: "You can still read, stop and export.",
   changed: "This changed. Open the list again.",
-  refused: "The practice check could not confirm this key. Check your key and AI settings.",
+  refused: "The check could not confirm this key. Check your key and AI settings.",
   duplicate: "Choose another name. This one is in use.",
   fallback: "Choose a ready account with a different company.",
   invalid: "Check the name, word and limits.",
   missing: "This choice is no longer available.",
+  person: "Somebody else is signed in now. Reload this page. Nothing was changed.",
   unavailable: "Check the list before trying again. Your edits are still here.",
 };
 type Save = (change: Change, undo?: Change) => Promise<void>;
@@ -354,6 +356,7 @@ function usage(today: number, month: number, l: { daily: number; monthly: number
   );
 }
 export default function Accounts() {
+  const uid = useContext(Context)?.uid;
   const [book, setBook] = useState<Book>();
   const [edit, setEdit] = useState("");
   const [room, setRoom] = useState("");
@@ -371,7 +374,7 @@ export default function Accounts() {
     return fetch("/api/parts/accounts", {
       method: "POST",
       headers: { "content-type": "application/json", "x-tempo-session": "1" },
-      body: JSON.stringify({ ...change, revision: book?.revision }),
+      body: JSON.stringify({ ...change, revision: book?.revision, expectedUser: uid }),
       cache: "no-store",
       redirect: "error",
     });
@@ -411,9 +414,7 @@ export default function Accounts() {
       setUndo(back);
       if (change.op !== "read")
         setNote(
-          change.op === "save"
-            ? "Saved. The practice check passed."
-            : change.op === "stop"
+          change.op === "stop"
               ? "Jobs stopped."
               : "Saved."
         );
@@ -593,7 +594,7 @@ export default function Accounts() {
                   ))}
                 {!book.accounts.length && (
                   <p dir="auto">
-                    No accounts yet. {paid ? "Add a practice key in AI providers first." : ""}
+                    No accounts yet. {paid ? "Add a key in Settings, Who answers? first." : ""}
                   </p>
                 )}
                 {book.accounts.map((a, i) => (
@@ -644,7 +645,7 @@ export default function Accounts() {
                     </button>
                   ))}
                 {paid && (
-                  <p dir="auto">Practice keys only. Add a key below, then refresh this list.</p>
+                  <p dir="auto">Add a key in Settings, Who answers?, then refresh this list.</p>
                 )}
                 {book.rooms.map((r) => (
                   <article key={r.id}>
@@ -667,7 +668,10 @@ export default function Accounts() {
                     )}
                   </article>
                 ))}
-                <p dir="auto">Days follow {book.zone}. Amounts include money set aside.</p>
+                <p dir="auto">
+                  Days follow {book.zone}. Amounts count chat, reading aloud, lists, jobs and rooms, with money set aside.
+                  Where a model’s price isn’t known, Tempo counts $0.002 for 1,000 tokens, so your provider’s bill can differ.
+                </p>
                 <details>
                   <summary>History</summary>
                   {!book.history.length && <p dir="auto">No answers yet.</p>}

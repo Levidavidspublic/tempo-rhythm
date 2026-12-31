@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchChrome } from "./launch-chrome";
 
@@ -325,3 +326,190 @@ test("workspace dispatch, keyboard, touch, result count, drafts and help before 
     await browser.close();
   }
 }, 60000);
+
+// The real workspace. Like the app router, the page around it hands over the path without the query.
+const workspace = `
+import {createRoot} from "react-dom/client";
+import {useSyncExternalStore} from "react";
+import {ThemeProvider} from "${web}/components/providers/ThemeProvider";
+import {LocaleProvider} from "${web}/components/providers/LocaleProvider";
+import {Workspace} from "${web}/components/flow/App";
+import {practice} from "${web}/lib/insforge/flow/practice";
+import {AppRouterContext} from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {empty} from "${web}/lib/parts/rooms/state";
+import {example} from "${web}/lib/parts/rooms/policy";
+window.fetch = async (path, init) => {
+  const {op, expectedUser} = JSON.parse(init?.body || "{}");
+  (window.sent ??= []).push([path, expectedUser]);
+  const own = window.given?.[path + " " + op];
+  if (own) return Response.json(own.body, {status: own.status ?? 200});
+  if (path === "/api/rooms/life") return Response.json({owner:"one",revision:1,book:example,existing:[],state:empty()});
+  if (path === "/api/rooms") return Response.json(op === "options" ? {tools:[],fake:false} : {rooms:[]});
+  return Response.json({error:"unavailable"}, {status:503});
+};
+const {account, client} = practice();
+account.user.id = "one";
+account.profile = {name:"One", onboardedAt:1};
+account.access = {status:"approved", isAdmin:false, isAgent:false};
+client.list = async () => [];
+client.connectionStatus = async () => null;
+const heard = new Set();
+for (const name of ["pushState", "replaceState"]) {
+  const given = history[name].bind(history);
+  history[name] = (...args) => { given(...args); heard.forEach(tell => tell()); };
+}
+const watch = tell => { heard.add(tell); addEventListener("popstate", tell); return () => heard.delete(tell); };
+const session = {account, client, status:"approved"};
+function Page() {
+  const path = useSyncExternalStore(watch, () => location.pathname);
+  return <Workspace session={session} path={path} mock={false} exit={() => {}} invalidate={() => {}} />;
+}
+createRoot(document.querySelector("main")).render(<AppRouterContext.Provider value={{push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}, forward() {}}}>
+  <LocaleProvider><ThemeProvider><Page /></ThemeProvider></LocaleProvider></AppRouterContext.Provider>);
+`;
+
+/** Bundles the workspace once for each set of switches. */
+async function workspaceBuilds() {
+  const scratch = mkdtempSync(join(tmpdir(), "workspace-"));
+  symlinkSync(join(web, "node_modules"), join(scratch, "node_modules"));
+  await Bun.write(join(scratch, "entry.tsx"), workspace);
+  return (parts: Record<string, string>) => {
+    const env = Object.fromEntries(Object.entries(parts).map(([name, flag]) => ["NEXT_PUBLIC_TEMPO_PART_" + name, flag]));
+    const result = Bun.spawnSync([process.execPath, "build", join(scratch, "entry.tsx"), "--target", "browser", "--format", "iife",
+      "--tsconfig-override", join(web, "tsconfig.json"), "--loader", ".css:text",
+      "--define", "process.env=" + JSON.stringify({ NODE_ENV: "production", ...env })], { cwd: web });
+    if (!result.success) throw new Error(result.stderr.toString());
+    // The hosted build has this object. Optional destinations look for it.
+    return "window.process={env:{}};\n" + result.stdout.toString();
+  };
+}
+const blank = (route: import("@playwright/test").Route) => route.request().resourceType() === "document"
+  ? route.fulfill({ contentType: "text/html", body: "<!doctype html><main></main>" }) : route.abort();
+
+test("Life rooms keeps its own name on a click, by its address, after a reload and on Back", async () => {
+  const build = await workspaceBuilds();
+  const scripts = { on: build({ ROOMS: "1" }), off: build({ ROOMS: "01" }) };
+  const browser = await launchChrome({ args: ["--no-sandbox"] });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", blank);
+    const start = async (load: () => Promise<unknown>, js = scripts.on) => {
+      await load();
+      await page.addScriptTag({ content: js });
+      await page.locator("main h1").first().waitFor();
+    };
+    const at = async (address: string, name: string, screen: string) => {
+      await page.locator(`[data-screen="${screen}"]`).waitFor();
+      expect((await page.locator("main h1").first().innerText()).trim()).toBe(name);
+      expect(await page.evaluate("location.pathname + location.search")).toBe(address);
+      const own = page.getByRole("button", { name: "Make my own", exact: true });
+      if (screen === "lifeRooms") await own.waitFor();
+      else expect(await own.count()).toBe(0);
+    };
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await start(() => page.goto("https://tempo.test/rooms"));
+      await at("/rooms", "Agent rooms", "rooms");
+      // From one list of rooms to the other: the path stays the same, only the query changes.
+      await page.keyboard.press("Control+k");
+      await page.getByPlaceholder("Find a screen, task or page").fill("Life rooms");
+      await page.getByRole("option", { name: "Life rooms" }).first().click();
+      await at("/rooms?life=1", "Life rooms", "lifeRooms");
+      await start(() => page.reload());
+      await at("/rooms?life=1", "Life rooms", "lifeRooms");
+      await start(() => page.goto("https://tempo.test/command"));
+      await page.getByRole("button", { name: "Life rooms", exact: true }).click();
+      await at("/rooms?life=1", "Life rooms", "lifeRooms");
+      await page.evaluate(() => history.back());
+      await page.locator('[data-screen="command"]').waitFor();
+      await page.evaluate(() => history.forward());
+      await at("/rooms?life=1", "Life rooms", "lifeRooms");
+      await start(() => page.goto("https://tempo.test/rooms?life=1"));
+      await at("/rooms?life=1", "Life rooms", "lifeRooms");
+    }
+    await start(() => page.goto("https://tempo.test/rooms?life=1"), scripts.off);
+    await at("/rooms?life=1", "Agent rooms", "rooms");
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 60000);
+
+test("a setting that stopped an answer opens from the answer, and Who answers? shows the saved Tempo", async () => {
+  const js = (await workspaceBuilds())({ CONTROLS: "1", ACCOUNTS: "1" });
+  const key = { id: "10000000-0000-4000-8000-000000000001", provider: "google", label: "Work", version: 1,
+    models: ["gemini-helium"], hint: "abcd", base_url: "https://example.invalid", created_at: 1 };
+  const given = {
+    "/api/chat models": { body: { models: [] } },
+    "/api/chat threads": { body: { chats: [] } },
+    "/api/chat ask": { status: 429, body: { code: "budget", error: "“Use it” (Coach) is off.", stop: { place: "controls", setting: "AI-COACH-ON" } } },
+    "/api/flow/controls read": { body: { version: 1, values: { "AI-ALL-ON": "on", "AI-COACH-ON": "off" } } },
+    "/api/ai-keys list": { body: { keys: [key] } },
+    "/api/ai-keys settings": { body: { fresh: [], choices: { chat: { id: null, version: null, provider: "tempo", model: "deep" } } } },
+  };
+  const browser = await launchChrome({ args: ["--no-sandbox"] });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", blank);
+    const start = async (path: string, answers: object = given) => {
+      await page.goto("https://tempo.test" + path);
+      await page.evaluate((value) => { Object.assign(window, { given: value }); }, answers);
+      await page.addScriptTag({ content: js });
+      await page.locator("main h1").first().waitFor();
+    };
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    for (const place of ["/coach", "/chat"]) {
+      await start(place);
+      const box = page.locator("textarea").first();
+      await box.fill("Plan a picnic");
+      await box.press("Enter");
+      await page.getByText("“Use it” (Coach) is off.").first().waitFor();
+      await button("Open this setting").click();
+      await page.locator('[data-screen="settings"]').waitFor();
+      const panel = page.getByRole("region", { name: "Feature controls" });
+      await panel.getByText("Switches the AI in \"Coach\" on or off, and everything you made stays.").waitFor();
+      await panel.getByText("Your real answers follow this.").waitFor();
+      expect(await panel.innerText()).not.toMatch(/practice/i);
+    }
+    // A key that is paused leads to its account, and Tempo can answer for one time.
+    await start("/coach", { ...given, "/api/chat ask": { status: 429, body: { code: "budget", error: "This key is paused.", stop: { place: "accounts" } } } });
+    await page.locator("textarea").first().fill("Plan a picnic");
+    await page.locator("textarea").first().press("Enter");
+    await button("Use Tempo this time").waitFor();
+    await button("Open Accounts").click();
+    await page.getByRole("region", { name: "Accounts" }).waitFor();
+    // The same way from a list or a plan. Its question stands over the page until the person answers.
+    await start("/today");
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("tempo-stopped", { cancelable: true, detail: {
+      message: "“Use it” (Plan my day) is off.", stop: { place: "controls", setting: "AI-PLAN-ON" } } })));
+    const question = page.getByRole("dialog", { name: "A setting stopped this answer" });
+    await question.getByText("“Use it” (Plan my day) is off.").waitFor();
+    expect(await question.getByRole("button", { name: "Use Tempo this time" }).count()).toBe(0);
+    await question.getByRole("button", { name: "Open this setting" }).click();
+    await page.getByRole("region", { name: "Feature controls" }).getByText("Your real answers follow this.").waitFor();
+    // What is saved is what the editor shows, also when a key lies ready.
+    await start("/settings/ai-keys");
+    const row = page.locator(".who-row").filter({ hasText: "Chat" });
+    expect(await row.innerText()).toContain("Tempo · Deep");
+    await row.click();
+    expect(await page.getByRole("combobox", { name: "Provider" }).innerText()).toBe("Tempo");
+    expect(await page.getByRole("combobox", { name: "Model" }).innerText()).toBe("Deep");
+    // Keys and accounts are asked for in the name of the person whose screen this is.
+    await start("/settings");
+    await button("Accounts").click();
+    await page.waitForFunction(() => (window as unknown as { sent: string[][] }).sent.some(([path, person]) => path === "/api/parts/accounts" && person === "one"));
+    await start("/settings/ai-keys");
+    await row.waitFor();
+    const sent = await page.evaluate(() => (window as unknown as { sent: string[][] }).sent.filter(([path]) => path === "/api/ai-keys"));
+    expect(sent).toEqual([["/api/ai-keys", "one"], ["/api/ai-keys", "one"]]);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 120000);

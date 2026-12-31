@@ -6,7 +6,7 @@ const fields = new Set([
 ]);
 
 export function metered(provider: unknown, value: string) {
-  if (/^(?:sk-ant-oat|sk-ant-sid|sess-|eyJ[^.]+\.|oauth|bearer|session|refresh_token)/i.test(value))
+  if (/^(?:sk-ant-oat|sk-ant-sid|sess-|ya29\.|eyJ[^.]+\.|oauth|bearer|session|refresh_token)/i.test(value))
     return false;
   if (value.startsWith("tempo-practice-")) return true;
   if (provider === "anthropic") return value.startsWith("sk-ant-api");

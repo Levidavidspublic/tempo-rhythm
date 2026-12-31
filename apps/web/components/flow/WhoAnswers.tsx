@@ -1,8 +1,8 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AudioLines, ChevronDown, ListChecks, MessagesSquare, Workflow } from "lucide-react";
 import { answerName, available, jobs, services, type Choices, type Job } from "@/lib/ai/answers";
 import type { AiKeyView } from "@/lib/server/ops/ai-keys";
-import { callKeys, why } from "./AiKeys";
+import { keysOf, why } from "./AiKeys";
 import { Drafts } from "./Pages";
 import { Button, Field, Select, To, useFlow, value } from "./ui";
 
@@ -43,8 +43,13 @@ function options(name: Job) {
   return Object.fromEntries(Object.entries(list).filter(([id]) => name !== "voice" || available(name, id).length));
 }
 
+/** A refusal of the person's own settings brings its own words. */
+const said = (out: Record<string, unknown>, model = "") =>
+  typeof out.message === "string" ? out.message : why(out.reason ?? out.code, model);
+
 export function WhoAnswers() {
-  const { mock, account } = useFlow();
+  const { mock, account, uid } = useFlow();
+  const callKeys = useMemo(() => keysOf(uid), [uid]);
   const session = useContext(Drafts);
   const tab = ownFirst ? session : null;
   // Only public labels, provider and model selections go in the account's tab draft.
@@ -96,7 +101,7 @@ export function WhoAnswers() {
     const next = { keys: list.keys as AiKeyView[], choices: settings.choices as Choices, fresh: settings.fresh as string[] };
     setData(next);
     return next;
-  }, [mock]);
+  }, [mock, callKeys]);
   useEffect(() => { void load().catch(() => setFailed(true)); }, [load]);
 
   async function run(action: () => Promise<string>) {
@@ -130,7 +135,7 @@ export function WhoAnswers() {
   }
   const refresh = (id: string, version: number) => run(async () => {
     const out = await callKeys("discover", { id, version });
-    if (!out.models) return why(out.code ?? out.reason);
+    if (!out.models) return said(out);
     await load();
     return "The model list is up to date.";
   });
@@ -164,7 +169,8 @@ export function WhoAnswers() {
             const first = keys.find(k => Object.hasOwn(list, k.provider));
             if (pending && Object.hasOwn(list, pending.provider)) {
               chooseProvider(pending.provider, pending.keyId, pending.model, true);
-            } else if (ownFirst && (!current || current.provider === "tempo")) {
+            } else if (ownFirst && !current) {
+              // Nothing is saved, or the key is gone. A saved choice, also Tempo, opens as it is.
               chooseProvider(first?.provider ?? Object.keys(list)[0], first?.id, "", true);
             } else {
               chooseProvider(current?.provider ?? "tempo", current?.id ?? undefined, current?.model, true);
@@ -197,7 +203,7 @@ export function WhoAnswers() {
                     label: value(fields, "label"),
                     ...(custom ? { baseUrl: value(fields, "address"), discover: true } : { models: available("chat", provider) }) });
                   if (out.code === "changed") return "This key was changed or removed in another tab. Your entry is still here.";
-                  if (typeof out.id !== "string") return why(out.code ?? out.reason);
+                  if (typeof out.id !== "string") return said(out);
                   await load();
                   drafts.current.delete(formId);
                   remember("settings:label:" + formId);
@@ -241,7 +247,7 @@ export function WhoAnswers() {
               {key && <>
                 <Button aria-description={ownFirst ? "A test sends a short request that your provider may charge for." : undefined} disabled={busy || !valid} onClick={() => run(async () => {
                   const out = await callKeys("test", { ...ref, job, model: selected });
-                  return out.ok ? "Your key works with " + selected + "." : why(out.reason ?? out.code, selected);
+                  return out.ok ? "Your key works with " + selected + "." : said(out, selected);
                 })}>Test key</Button>
                 <RemoveKey key={key.id} busy={busy} remove={() => run(async () => {
                   const out = await callKeys("remove", ref);

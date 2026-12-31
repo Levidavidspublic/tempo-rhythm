@@ -1,6 +1,7 @@
 // The shared door for POST /api/flow/<area>, and the proposal operations every area can use
 // (docs/contracts/tempo-wave.md sections 5 and 6).
 // SQL: insforge/migrations/20261223100000_lead-proposals.sql. It checks payloads and saves in one transaction.
+import { placeOf, stopOf } from "../../../ai/stops";
 import { type AnswerContext, answerRequest, KeyFailure, withSource } from "../../../ai/job-provider";
 import type { NextRequest } from "next/server";
 import {
@@ -136,7 +137,10 @@ async function areaRoute(
       return reply({ ...result, answeredBy: label });
     return reply(result, 200, label ? { "x-tempo-answer": encodeURIComponent(label) } : {});
   } catch (error) {
-    if (error instanceof KeyFailure) return reply({ error: "own_key", message: error.message }, 502);
+    const stop = stopOf(error);
+    if (error instanceof KeyFailure)
+      return reply({ error: "own_key", message: error.message, ...(stop && { stop: placeOf(stop) }) }, 502);
+    if (stop) return reply({ error: "rate-limit", message: stop.text, stop: placeOf(stop) }, 429);
     // Only our own codes leave the server, never a message.
     const code = reason(error);
     return refuse(failureCodes.includes(code) ? code : "unavailable");

@@ -33,8 +33,11 @@ async function request(op: string, id: string, data = {}) {
     body: JSON.stringify({ op, id, ...data }),
     signal: AbortSignal.timeout(12000),
   });
+  const result = await response.json().catch(() => ({}));
+  // The server found words of danger in what it refused. WritingContacts shows the numbers.
+  if (typeof result.help === "string" && typeof document !== "undefined")
+    document.dispatchEvent(new Event("tempo:help-asked"));
   if (!response.ok) throw Error(response.status === 403 ? "access" : "offline");
-  const result = await response.json();
   if (!result.ok) throw Error("access");
   return result;
 }

@@ -15,6 +15,7 @@ import {
   type Plans,
 } from "../../../parts/accounts";
 
+import type { KeyStop } from "../../../ai/stops";
 import type { Rpc } from "../connect";
 import { readWords, takesWords } from "../../help-door";
 
@@ -36,18 +37,22 @@ async function planBook(db: Rpc, u: string) {
   } };
 }
 
+const stops = { "Check key": "untested", Paused: "paused", "Day limit reached": "day", "Month limit reached": "month" } as const;
+
 export async function chatAccess(db: Rpc, u: string, key?: { id: string; version?: number }):
-  Promise<{ monthly?: number; name?: string } | null> {
+  Promise<{ monthly?: number; name?: string; stop?: KeyStop } | null> {
   const book = await planBook(db, u);
   if (!key) {
     const { included, monthly } = entitlement(book.plan, book.allowances);
     return included && monthly !== null && Number.isSafeInteger(monthly) && monthly > 0 ? { monthly } : null;
   }
-  if (!allows(book.plan, "ownKey")) return null;
+  if (!allows(book.plan, "ownKey")) return { stop: "plan" };
   const account = book.accounts.find(row => row.id === key.id);
   if (!account) return {};
-  if (!allows(book.plan, "severalAccounts") || account.version !== key.version || state(account) !== "Ready")
-    return null;
+  if (!allows(book.plan, "severalAccounts")) return { stop: "plan" };
+  if (account.version !== key.version) return { stop: "removed" };
+  const now = state(account);
+  if (now !== "Ready") return { stop: stops[now] };
   return { name: account.name };
 }
 
@@ -212,8 +217,11 @@ async function answerAccounts(
     if (!u) return reply({}, 403);
     const raw = await readWords(request, 8192);
     if (!raw) return reply({}, 413);
-    const input = JSON.parse(raw);
-    if (!input || typeof input.op !== "string") return reply({}, 400);
+    const body = JSON.parse(raw);
+    if (!body || typeof body.op !== "string") return reply({}, 400);
+    // A tab that was left open through a sign-in change changes nothing for the next person.
+    const { expectedUser, ...input } = body;
+    if (expectedUser !== undefined && expectedUser !== u) return reply({ error: "person" }, 403);
     const { PRESETS } = await import("../../../ai/byok");
     const out = await accounts(u, input, db, undefined, {
       acceptsOwnKey: provider => PRESETS.some(p => p.id === provider),

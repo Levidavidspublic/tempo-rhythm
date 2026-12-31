@@ -131,13 +131,14 @@ export default function PartSettings({ local = false }: { local?: boolean }) {
     {personal && Play && <Entry name="Play settings" note="Choose what counts toward your journey."><Play /></Entry>}
     {!mock && Skills && <Entry name="Skills" note="Find a coaching skill to practise."><Skills /></Entry>}
     {local && Local && <Entry name="Local" note="Choose a model that runs on this device."><Local /></Entry>}
-    {personal && Accounts && <Entry name="Accounts" initial={id === "accounts"} note="Choose which of your accounts to use for each room."><Accounts /></Entry>}
+    {personal && Accounts && <Entry key={id === "accounts" ? "open" : "accounts"} name="Accounts" initial={id === "accounts"} note="Choose which of your accounts to use for each room."><Accounts /></Entry>}
     {personal && process.env.NEXT_PUBLIC_TEMPO_PART_PLANS === "1" && <Entry
       name="Plans" note="Check your current plan without making a purchase.">
       <p>{account.premium ? "Premium active" : "Basic plan"}. Purchases are unavailable.</p>
     </Entry>}
     {!account.access?.isAgent && Looks && <Entry name="Looks" note="Adjust reading, colours and sound for your account or this device."><Looks /></Entry>}
-    {personal && Controls && <Entry name="Controls" note="Choose how much detail to see and how your coach responds."><Controls /></Entry>}
+    {personal && Controls && <Entry key={id.startsWith("controls") ? id : "controls"} name="Controls" initial={id.startsWith("controls")}
+      note="Choose how much detail to see and how your coach responds."><Controls setting={id.split(":")[1]} /></Entry>}
     {personal && process.env.NEXT_PUBLIC_TEMPO_PART_OWNER === "1" && <OwnerLink />}
     {!mock && Medicine && <Entry name="Medicine times" note="Set the times you want reminders."><Medicine /></Entry>}
   </div>;

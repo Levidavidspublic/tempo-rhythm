@@ -7,8 +7,13 @@ import { chatWithBudget, rpcLedger, type Ledger } from "../../apps/web/lib/ai/bu
 import { aiKeys, aiKeysRoute } from "../../apps/web/lib/server/ops/ai-keys";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
+import { KeyFailure } from "../../apps/web/lib/ai/job-provider";
+import { liveChat } from "../../apps/web/lib/server/ops/rooms";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
+import { accountsRoute } from "../../apps/web/lib/server/ops/parts/accounts";
 import { change } from "../../apps/web/lib/server/ops/parts/ways";
+import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
+import { callFlow } from "../../apps/web/lib/insforge/flow/operations";
 import { providerRows } from "../../apps/web/lib/server/ops/flow/keys";
 
 acknowledgedAccounts();
@@ -102,9 +107,13 @@ function setup() {
   });
   const add = (provider = "google", key = practice(), model = "sample") =>
     keys({ op: "add", provider, label: provider + " work", key, models: [model], baseUrl: "https://example.invalid/v1" });
+  /** What the person saves in Settings, Who answers? */
+  const choose = (row: Input, provider = "google", model = "sample") => {
+    data.choice = { id: row.id, version: 1, provider, model };
+  };
   const ask = (input: Input = {}, u = owner) => chatOp(u, { op: "ask", text: "Plan a picnic", ...input },
     { db, env, ledger, provider: { env, fetch, sleep: async () => {} } });
-  return { events, data, keys, add, rows, ask, db, env, ledger, fetch };
+  return { events, data, keys, add, choose, rows, ask, db, env, ledger, fetch };
 }
 
 test("every preset checks before storing and returns only a short hint", async () => {
@@ -143,9 +152,9 @@ test("replacement must pass, old versions and removed choices cannot pay", async
 });
 
 test("personal default, explicit choice and another owner have separate receipts", async () => {
-  const { ask, add, data, events } = setup();
+  const { ask, add, choose, data, events } = setup();
   const { id } = await add("anthropic", practice(), "claude-haiku-5-5");
-  await add("groq");
+  choose(await add("groq"), "groq");
   expect(await ask()).toMatchObject({ meta: { byok: true, receipt: {
     account: "groq work", tokensIn: 10, tokensOut: 3, costUsd: null, calls: 1, model: "sample",
   } } });
@@ -164,9 +173,9 @@ test("personal default, explicit choice and another owner have separate receipts
 });
 
 for (const status of [401, 402, 429]) test("personal refusal keeps payer " + status, async () => {
-  const { ask, add, data, events } = setup();
+  const { ask, add, choose, data, events } = setup();
   const secret = practice();
-  await add("google", secret);
+  choose(await add("google", secret));
   data.status = status;
   const out = await ask();
   expect(out).toMatchObject({ code: "own_key" });
@@ -176,9 +185,9 @@ for (const status of [401, 402, 429]) test("personal refusal keeps payer " + sta
 });
 
 test("a removed connection cannot send and a reply cannot include its credential", async () => {
-  const { ask, add, data, events } = setup();
+  const { ask, add, choose, data, events } = setup();
   const secret = practice();
-  await add("google", secret);
+  choose(await add("google", secret));
   data.echo = true;
   const out = await ask();
   expect(JSON.stringify(out).includes(secret)).toBe(false);
@@ -219,6 +228,32 @@ test("hosted forms reject subscription sign-in before storage or provider use", 
     }
   }
   expect(reads).toBe(0);
+});
+
+test("a tab that was left open through a sign-in change tries and stores nothing for the next person", async () => {
+  const calls: string[] = [];
+  const db: Rpc = async (name, args) => { calls.push(name + "." + args.op); return { keys: [], accounts: [] }; };
+  const post = (path: string, body: Input) => new Request("https://example.invalid" + path, {
+    method: "POST", headers: { "x-tempo-session": "1", "content-type": "application/json" }, body: JSON.stringify(body),
+  }) as NextRequest;
+  const add = { op: "add", key: practice(), models: ["sample"], label: "Work", provider: "google", expectedUser: other };
+  const key = await aiKeysRoute(post("/api/ai-keys", add), db, async () => owner);
+  expect(key.status).toBe(403);
+  expect(await key.json()).toMatchObject({ code: "session" });
+  const named = await accountsRoute(post("/api/parts/accounts", { op: "stop", expectedUser: other }), db, async () => owner);
+  expect(named.status).toBe(403);
+  expect(await named.json()).toEqual({ error: "person" });
+  expect(calls).toEqual([]);
+  expect((await aiKeysRoute(post("/api/ai-keys", { op: "list", expectedUser: owner }), db, async () => owner)).status).toBe(200);
+  expect((await accountsRoute(post("/api/parts/accounts", { op: "read", expectedUser: owner }), db, async () => owner)).status).toBe(200);
+  expect(calls).toEqual(["ai_key.list", "part_accounts.read"]);
+});
+
+test("a sign-in of Google is no key either", async () => {
+  const { add, rows, events } = setup();
+  expect((await add("google", "ya29.invented-" + crypto.randomUUID())).code).toBe("bad_input");
+  expect(rows.size).toBe(0);
+  expect(events).not.toContain("send");
 });
 
 test("help is local even without a plan or key", async () => {
@@ -449,4 +484,197 @@ test("paid tier selection is delegated to the reservation, never taken from the 
   process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = "true";
   await ledger.reserve!(owner, 0.01, { app: "tempo", cap: 1 });
   expect(requests[1]).not.toHaveProperty("plans");
+});
+
+test("a key pays only after the person saved that choice, and a saved Tempo is kept", async () => {
+  const { ask, add, choose, data, events } = setup();
+  const models = () => ask({ op: "models" });
+  const saved = await add("groq");
+  await add("mistral");
+  for (const choice of [undefined, { id: null, version: null, provider: "tempo", model: "quick" }]) {
+    data.choice = choice;
+    events.length = 0;
+    expect(await ask()).toMatchObject({ meta: { byok: false, receipt: { account: "Tempo" } } });
+    expect(events).not.toContain("personal");
+    expect(await models()).toMatchObject({ models: [{ id: builtin, byok: false }] });
+    // An older page still names a model of a key.
+    const old = await ask({ model: "sample", ownOnly: true });
+    expect(old).toMatchObject({ code: "own_key" });
+    expect("error" in old && old.error).toContain("Who answers?");
+    expect(events.filter(e => e === "send")).toHaveLength(1);
+    expect(await ask({ model: "sample", tempoOnce: true })).toMatchObject({ meta: { byok: false } });
+  }
+  choose(saved, "groq");
+  expect(await models()).toEqual({ models: [{ id: "sample", label: "sample", byok: true }] });
+  expect(await ask({ model: "sample", ownOnly: true })).toMatchObject({ meta: { byok: true, provider: "groq" } });
+  data.choice = { id: null, version: null, provider: "missing", model: "sample" };
+  expect(await models()).toMatchObject({ models: [{ label: "Key removed or changed" }] });
+  expect(await ask()).toMatchObject({ code: "own_key" });
+});
+
+// The real ledger of the server, over a database that answers a reservation as given.
+function paying() {
+  const at = setup();
+  const budget: Input[] = [];
+  const state = { why: undefined as string | undefined };
+  const db: Rpc = async (name, args) => {
+    if (name !== "ai_budget") return at.db(name, args);
+    budget.push({ op: args.op, ...(args.a as Input) });
+    if (args.op === "reserve_own" && state.why) return { ok: false, why: state.why };
+    return { ok: true, hold: "personal" };
+  };
+  const ledger = () => Object.assign(rpcLedger(db, async () => null), { readReceipt: async (u: string) => current(u) });
+  const ask = (input: Input = {}) => chatOp(owner, { op: "ask", text: "Plan a picnic", ...input },
+    { db, env: at.env, ledger: ledger(), provider: { env: at.env, fetch: at.fetch, sleep: async () => {} } });
+  return { ...at, db, budget, state, ledger, ask };
+}
+
+test("chat counts toward the limits of its key, also when the price is not known", async () => {
+  const { add, choose, ask, budget, data } = paying();
+  const { id } = await add("groq");
+  choose({ id }, "groq");
+  expect(await ask()).toHaveProperty("text");
+  const [held, spent] = budget;
+  expect(held).toMatchObject({ op: "reserve_own", provider: "groq", key: { id, version: 1 } });
+  const usd = Number((held.key as Input).usd);
+  expect(usd).toBeGreaterThan(1800 * 0.002 / 1000);
+  expect(spent).toMatchObject({ op: "record", byok: true, counted_usd: 0.000026 });
+  // Without a count of the provider, all that was set aside stays counted.
+  data.count = false;
+  await ask();
+  expect(budget.at(-1)?.op).toBe("record");
+  expect(budget.at(-1)).not.toHaveProperty("counted_usd");
+});
+
+for (const [why, place, words] of [["day", "accounts", "limit per day"], ["month", "accounts", "limit per month"],
+  ["paused", "accounts", "paused"], ["removed", "aiKeys", "removed or changed"], ["untested", "accounts", "last check"]]) {
+  test(`a key that is ${why} sends nothing in chat, reading aloud, lists, jobs and rooms, and says where to change it`, async () => {
+    const { add, choose, ask, state, events, data, db, env, ledger, fetch } = paying();
+    const { id } = await add();
+    choose({ id });
+    state.why = why;
+    events.length = 0;
+    const out = await ask();
+    expect(out).toMatchObject({ code: "budget", stop: { place } });
+    expect("error" in out && out.error).toContain(words);
+    for (const feature of ["capture", "jobs", "rooms"]) {
+      const work = chatWithBudget({ userId: owner, intensity: "fast", messages: [{ role: "user", content: "{}" }] }, {
+        feature, ledger: ledger(), deps: { env, fetch, sleep: async () => {}, resolveUserEndpoint: async () => ({
+          byok: true, provider: "google", baseUrl: "https://example.invalid", apiKey: practice(), key: { id: String(id), version: 1, label: "Work" },
+        }) },
+      });
+      // Jobs and rooms can take Tempo for one time after a failure of the key.
+      await expect(work).rejects.toMatchObject({ code: "own_key", stop: { place } });
+    }
+    data.choice = { id, version: 1, provider: "google", model: "gemini-3.8-flash-tts" };
+    const db2: Rpc = async (name, args) => name === "answer_settings" && args.op === "list"
+      ? { choices: { voice: data.choice } } : db(name, args);
+    expect(await aiKeys(owner, { op: "voice", text: "Pack lunch." }, { db: db2, env, fetch }))
+      .toMatchObject({ reason: "limit", stop: { place } });
+    expect(events).not.toContain("send");
+  });
+}
+
+test("a room asks with the key and its version, so the limits see it", async () => {
+  const { add, db, budget, env, state } = paying();
+  const { id } = await add("deepseek", practice(), "deepseek-flash");
+  state.why = "paused";
+  const room: Rpc = async (name, args) => name === "answer_settings" && args.op === "list"
+    ? { choices: { agents: { id, version: 1, provider: "deepseek", model: "deepseek-flash" } } } : db(name, args);
+  await expect(liveChat(room, env)({ userId: owner, intensity: "fast", messages: [{ role: "user", content: "Hello" }] }))
+    .rejects.toMatchObject({ code: "own_key" });
+  expect(budget.at(-1)).toMatchObject({ op: "reserve_own", key: { id, version: 1 } });
+});
+
+test("reading aloud sets money aside by its length before a word goes out", async () => {
+  const { add, db, env, data, budget, events } = paying();
+  const { id } = await add("google", practice(), "gemini-3.8-flash-tts");
+  const voice: Rpc = async (name, args) => name === "answer_settings" && args.op === "list"
+    ? { choices: { voice: { id, version: 1, provider: "google", model: "gemini-3.8-flash-tts" } } } : db(name, args);
+  const sound = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WAVE")]).toString("base64");
+  const read = (text: string, send: () => Promise<Response>) => aiKeys(owner, { op: "voice", text }, { db: voice, env,
+    fetch: async () => { events.push("send"); return send(); } });
+  const play = async () => Response.json({ steps: [{ type: "model_output", content: [{ type: "audio", data: sound }] }] });
+  budget.length = events.length = 0;
+  expect(await read("Pack lunch. ".repeat(10), play)).toMatchObject({ audio: sound });
+  expect(await read("Pack lunch. ".repeat(1000), play)).toMatchObject({ audio: sound });
+  const [short, , long] = budget.map(row => Number((row.key as Input | undefined)?.usd ?? row.counted_usd));
+  expect(budget.map(row => row.op)).toEqual(["reserve_own", "record", "reserve_own", "record"]);
+  expect(short).toBe(0.000952);
+  expect(long).toBe(0.095992);
+  expect(events.indexOf("part_controls_op.reserve")).toBeLessThan(events.indexOf("send"));
+  expect(await read("Pack lunch.", async () => new Response("", { status: 429 }))).toMatchObject({ reason: "limit" });
+  expect(budget.at(-1)?.op).toBe("release_own");
+  data.plan = 0;
+  budget.length = events.length = 0;
+  expect(await read("Pack lunch.", play)).toMatchObject({ reason: "limit", stop: { place: "accounts" } });
+  expect(budget).toEqual([]);
+  expect(events).not.toContain("send");
+});
+
+test("a control that stops an answer is named, with the way to it", async () => {
+  const { ask, data, db, env, ledger, fetch, events } = setup();
+  const values: Input = {};
+  let reserve: Input = { error: "rate-limit", setting: "AI-COACH-DAY" };
+  const own: Rpc = async (name, args) => {
+    if (name !== "part_controls_op") return db(name, args);
+    return args.op === "read" ? { version: 1, values } : reserve;
+  };
+  const go = () => chatOp(owner, { op: "ask", text: "Plan a picnic" },
+    { db: own, env, ledger, provider: { env, fetch, sleep: async () => {} } });
+  const cases: [Input, string, string][] = [
+    [{}, "AI-ALL-ON", "Use AI in Tempo"],
+    [{ "AI-ALL-ON": "on", "AI-COACH-ON": "off" }, "AI-COACH-ON", "Coach"],
+    [{ "AI-ALL-ON": "on", "AI-COACH-DAY": "1.00" }, "AI-COACH-DAY", "Most money in one day here"],
+  ];
+  for (const [given, setting, words] of cases) {
+    for (const key of Object.keys(values)) delete values[key];
+    Object.assign(values, given);
+    const out = await go();
+    expect(out).toMatchObject({ code: "budget", stop: { place: "controls", setting } });
+    expect("error" in out && out.error).toContain(words);
+    expect("error" in out && out.error).toContain("Settings, Controls");
+  }
+  reserve = { error: "stale" };
+  const odd = await go();
+  expect(odd).toMatchObject({ code: "budget" });
+  expect(odd).not.toHaveProperty("stop");
+  expect(events).not.toContain("send");
+  data.controls = false;
+  expect(await ask()).toMatchObject({ stop: { setting: "AI-ALL-ON" } });
+});
+
+test("a list that a setting stops leads the page to that setting, for a control and for a key", async () => {
+  const { run, values, events } = job();
+  values["AI-PLAN-ON"] = "off";
+  // The real address of an area and the real call of the page, without a network between them.
+  const send = (async (path: string, init: RequestInit) => flowRoute(
+    new Request("https://example.invalid" + path, init) as NextRequest,
+    async ({ op }) => {
+      if (op === "control") await run("today");
+      throw new KeyFailure({ stop: { text: "This key is paused.", place: "accounts" } });
+    }, (async () => ({})) as Rpc, async () => owner)) as unknown as typeof fetch;
+  const page = Object.assign(new EventTarget(), {});
+  const heard: Input[] = [];
+  page.addEventListener("tempo-stopped", e => { heard.push((e as CustomEvent).detail); });
+  page.addEventListener("tempo-key-failure", e => {
+    e.preventDefault();
+    const { done, ...detail } = (e as CustomEvent).detail;
+    heard.push(detail);
+    done(false);
+  });
+  const before = globalThis.window;
+  try {
+    Object.assign(globalThis, { window: page });
+    await expect(callFlow("today", "control", {}, send)).rejects.toMatchObject({ code: "rate-limit" });
+    await expect(callFlow("today", "key", {}, send)).rejects.toBeTruthy();
+  } finally {
+    if (before === undefined) Reflect.deleteProperty(globalThis, "window");
+    else Object.assign(globalThis, { window: before });
+  }
+  expect(heard).toEqual([
+    { message: expect.stringContaining("Settings, Controls"), stop: { place: "controls", setting: "AI-PLAN-ON" } },
+    { message: "This key is paused.", stop: { place: "accounts" } },
+  ]);
+  expect(events).not.toContain("send");
 });

@@ -1,10 +1,13 @@
-import { fail } from "../../../insforge/flow/contract";
+import { fail, failureCodes } from "../../../insforge/flow/contract";
 import {
   actions,
   ai,
   type AI,
   normalize,
   payer,
+  readSelection,
+  resolve,
+  rowFor,
   type Access,
   type Funding,
   type Saved,
@@ -18,6 +21,7 @@ import { MEMORY_PROMPT } from "../../../ai/coach-memory";
 import { DATA_NOT_INSTRUCTIONS } from "../../../sources/search";
 import type { ChatInput, ChatMessage } from "../../../ai/provider";
 import { dialMessage, readDial } from "../../../ai/coach-dial";
+import type { Stop } from "../../../ai/stops";
 import type { Rpc } from "../connect";
 import { type AreaHandler, flowSql } from "../flow/proposals";
 
@@ -27,6 +31,35 @@ async function read(db: Rpc, u: string): Promise<Saved> {
   const data = await flowSql(db, name, u, "read", {});
   if (typeof data.version !== "number") return fail("unavailable");
   return { version: data.version, values: normalize(data.values) };
+}
+/** A refusal names the setting that asked for it. The code stays one of the known ones. */
+function stopped(setting: string, why: "off" | "limit" | "price" | "allow"): never {
+  const row = rowFor(setting);
+  const name = `“${row.name}” (${row.feature})`;
+  const text = {
+    off: `${name} is off. You can switch it on in Settings, Controls.`,
+    limit: `This answer would go over your limit ${name}. You can change it in Settings, Controls.`,
+    price: `The price of this model isn’t known, so your limit ${name} can’t cover it. You can change the limit in Settings, Controls.`,
+    allow: `Your choice for ${name} doesn’t allow this. You can change it in Settings, Controls.`,
+  }[why];
+  const stop: Stop = { text, place: "controls", setting };
+  const code = why === "limit" || why === "price" ? "rate-limit" as const : "unavailable" as const;
+  throw { code, retryable: true, stop };
+}
+const own = (feature: AI, key: string) => "AI-" + feature + "-" + key;
+/** The feature's own row when the person changed it there, otherwise the one for all AI. */
+const changedIn = (values: Values, feature: AI, key: string) =>
+  values[own(feature, key)] === undefined ? "AI-ALL-" + key : own(feature, key);
+/** Which of the two lists of sources leaves this one out. */
+function readRow(values: Values, feature: AI, source: string) {
+  const all = rowFor("AI-ALL-READ");
+  return readSelection(all, resolve(values, all)).includes(source) ? own(feature, "READ") : all.id;
+}
+const caps = (feature: AI) => ["ALL", feature].flatMap((code) => [`AI-${code}-DAY`, `AI-${code}-MONTH`]);
+/** A limit in money cannot be kept without a price. */
+export function unpriced(values: Values, feature: AI) {
+  const cap = caps(feature).find((key) => values[key] !== undefined);
+  if (cap) stopped(cap, "price");
 }
 type Request = {
   input?: ChatInput;
@@ -46,6 +79,16 @@ export function permits(values: Values, feature: AI, request: Request) {
     return false;
   if (request.sources.some((source) => !p.READ.split("|").includes(source))) return false;
   return request.action === "answer" || (request.action === "propose" && p.ALONE !== actions[0]);
+}
+/** Why `permits` said no. */
+function refuse(values: Values, feature: AI, request: Request): never {
+  if (values["AI-ALL-ON"] !== "on") stopped("AI-ALL-ON", "off");
+  const p = settings(values, feature);
+  if (p.ON !== "on") stopped(own(feature, "ON"), "off");
+  const source = request.sources.find((item) => !p.READ.split("|").includes(item));
+  if (source) stopped(readRow(values, feature, source), "allow");
+  if (request.remember) stopped(changedIn(values, feature, "KEEP"), "allow");
+  return stopped(values["AI-ALL-ALONE"] === actions[0] ? "AI-ALL-ALONE" : own(feature, "ALONE"), "allow");
 }
 // Only guard AI suggestions. The shared crisis and medicine responses never depend on this read.
 export async function maySuggestMemory(db: Rpc, u: string) {
@@ -70,7 +113,7 @@ export async function authorize(
   if (!ai.includes(feature) && feature !== "ROOM") return fail("validation");
   const saved = await read(db, u);
   // A preference blocks this request. "forbidden" invalidates the entire screen.
-  if (!permits(saved.values, feature, request)) return fail("unavailable");
+  if (!permits(saved.values, feature, request)) return refuse(saved.values, feature, request);
   const p = settings(saved.values, feature);
   if (service && (feature === "JOBS" || feature === "ROOM")) {
     const access = await service.access(u);
@@ -86,11 +129,12 @@ export async function authorize(
 
 async function reserve(db: Rpc, u: string, feature: AI, saved: Saved, cents: number) {
   const p = settings(saved.values, feature);
-  const usage = await flowSql(db, name, u, "reserve", {
-    version: saved.version,
-    feature,
-    cents,
-  });
+  const usage = await db(name, { u, op: "reserve", a: { version: saved.version, feature, cents } });
+  if (usage.error === "rate-limit") {
+    const limit = typeof usage.setting === "string" ? usage.setting : caps(feature).find((key) => saved.values[key] !== undefined);
+    return limit ? stopped(limit, "limit") : fail("rate-limit");
+  }
+  if ("error" in usage) return fail(failureCodes.find((code) => code === usage.error) ?? "unavailable");
   const all = settings(saved.values, "ALL");
   const warning =
     nearing(all.WARN, Number(usage.totalDay), all.DAY) ||
@@ -115,7 +159,7 @@ function checkTarget(messages: ChatMessage[], feature: AI, read: string, values:
     // The standard covers just the page selected for this edit. Respect
     // both an explicit writing restriction and the global pages switch.
     const grant = values["AI-WRITE-READ"] === undefined ? settings(values, "ALL").READ : read;
-    if (!grant.split("|").includes("pages")) return fail("unavailable");
+    if (!grant.split("|").includes("pages")) return stopped(changedIn(values, "WRITE", "READ"), "allow");
   }
   if (read.split("|").includes("tasks")) return;
   const breakdown =
@@ -128,7 +172,7 @@ function checkTarget(messages: ChatMessage[], feature: AI, read: string, values:
     (feature === "PLAN" && subject?.content.startsWith("[")) ||
     (stuckRequest(messages) && !subject?.own)
   )
-    return fail("unavailable");
+    return stopped(readRow(values, feature, "tasks"), "allow");
 }
 // Context is assembled by the callers before the budget gate. Keep the current
 // words, and only pass through data blocks covered by both read grants.
@@ -261,8 +305,8 @@ export async function controlled(
 
 export async function prepareCoach(input: ChatInput, db: Rpc) {
   const saved = await read(db, input.userId);
-  if (!permits(saved.values, "COACH", { sources: [], remember: false, action: "answer" }))
-    return fail("unavailable");
+  const asked: Request = { sources: [], remember: false, action: "answer" };
+  if (!permits(saved.values, "COACH", asked)) return refuse(saved.values, "COACH", asked);
   const p = settings(saved.values, "COACH");
   const filtered = applyPreferences(input, "COACH", p, saved.values, stub);
   // Who answers is pinned separately. Never send a display label as a model ID.
@@ -270,9 +314,7 @@ export async function prepareCoach(input: ChatInput, db: Rpc) {
   return {
     input: filtered,
     async reserve(maximum?: number) {
-      const capped = ["AI-ALL-DAY", "AI-ALL-MONTH", "AI-COACH-DAY", "AI-COACH-MONTH"]
-        .some(key => saved.values[key] !== undefined);
-      if (maximum === undefined && capped) return fail("rate-limit");
+      if (maximum === undefined) unpriced(saved.values, "COACH");
       // Check the same preferences version under the row lock on every attempt.
       await reserve(db, input.userId, "COACH", saved, Math.max(1, Math.ceil((maximum ?? 0) * 100)));
     },

@@ -32,7 +32,7 @@ export const PRESETS: readonly Preset[] = [
 /** Hosts that are gateways or resellers. TRD 5 Oct bans them. */
 const BANNED_HOSTS = /(^|\.)openrouter\.ai$/i;
 
-export type ByokErrorCode = "no_server_key" | "bad_url" | "bad_input" | "sealed_broken" | "missing" | "stale" | "changed";
+export type ByokErrorCode = "no_server_key" | "bad_url" | "bad_input" | "sealed_broken" | "missing" | "stale" | "changed" | "not_chosen";
 
 const PLAIN: Readonly<Record<ByokErrorCode, string>> = {
   no_server_key: "Your own keys can't be saved yet. The server key is not set up.",
@@ -41,6 +41,7 @@ const PLAIN: Readonly<Record<ByokErrorCode, string>> = {
   sealed_broken: "This saved key can't be opened. Remove it and add it again.",
   missing: "That key is no longer here.",
   stale: "This key changed since you opened it. Look at it again, then try once more.",
+  not_chosen: "This key isn’t chosen for Chat. Choose it in Settings, Who answers?, and save.",
   changed: "What this form saved before was changed since. Nothing was saved now.",
 };
 
