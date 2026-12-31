@@ -977,7 +977,7 @@ function PrivatePlace() {
                               say("Moved to Private.");
                               if (typeof BroadcastChannel !== "undefined") {
                                 const channel = new BroadcastChannel("tempo-page-tasks");
-                                channel.postMessage("refresh");
+                                channel.postMessage("move");
                                 channel.close();
                               }
                             })

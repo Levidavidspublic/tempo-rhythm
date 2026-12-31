@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Button, useFlow } from "./ui";
 
@@ -19,19 +19,54 @@ export function EditHistory() {
   const [error, failed] = useState(false);
   const [busy, loading] = useState(false);
   const [older, more] = useState(false);
+  const generation = useRef(0);
+  const panel = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (mock) return;
+    function refresh() {
+      if (!panel.current?.open) return;
+      if (document.hidden) {
+        generation.current++;
+        set(undefined);
+        more(false);
+      } else void load();
+    }
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("tempo-page-tasks");
+    if (channel) channel.onmessage = event => { if (event.data === "move") refresh(); };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      channel?.close();
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [mock]);
   if (mock) return null;
   async function load(before?: string) {
+    const request = ++generation.current;
+    if (!before) {
+      set(undefined);
+      more(false);
+    }
     loading(true);
     failed(false);
     try {
       const result = await callFlow<{ items: Version[] }>("pages", "versions", { before });
+      if (generation.current !== request) return;
       set(previous => before ? [...(previous ?? []), ...result.items] : result.items);
       more(result.items.length === 10);
-    } catch { failed(true); }
-    finally { loading(false); }
+    } catch { if (generation.current === request) failed(true); }
+    finally { if (generation.current === request) loading(false); }
   }
   return (
-    <details onToggle={event => { if (event.currentTarget.open) void load(); }}>
+    <details ref={panel} onToggle={event => {
+      if (event.currentTarget.open) void load();
+      else {
+        generation.current++;
+        set(undefined);
+        more(false);
+      }
+    }}>
       <summary>Edit history</summary>
       <p>Earlier text from pages, tasks, events, habits and goals. Restoring text also keeps a copy of the current words.</p>
       {items?.map(({ id, changed, kind, words }) => (
