@@ -91,7 +91,7 @@ const envelope = z.object({
 });
 
 function help(input: Input) {
-  for (const field of [
+  const texts = [
     "goal",
     "result",
     "instructions",
@@ -99,10 +99,11 @@ function help(input: Input) {
     "deliverable",
     "project",
     "name",
-  ]) {
-    const s = input[field];
-    if (typeof s !== "string" || !s) continue;
-    if (crisis(s)) return doseReply("emergency", s);
+  ].map((field) => input[field]).filter((s): s is string => typeof s === "string" && !!s);
+  // Danger in any field wins over medicine in an earlier one.
+  const danger = texts.find((s) => crisis(s));
+  if (danger) return doseReply("emergency", danger);
+  for (const s of texts) {
     const own = conversationRoute(s, []).own;
     if (own) return own;
   }

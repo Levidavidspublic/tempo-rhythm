@@ -69,6 +69,22 @@ test("help comes before every refusal: too long, a wrong id, an empty project, a
   expect(calls).toBe(0);
 });
 
+test("danger in any field wins over medicine in an earlier one", async () => {
+  const texts = ["goal", "instructions", "file", "deliverable", "project", "name"];
+  const medicine = "Should I double my Adderall dose today?";
+  const db = async () => { throw Error("must not store"); };
+  const ask = async (fields: object) => (await control("person", { op: "offer", ...fields }, db)).help;
+  const own = String(await ask({ goal: medicine }));
+  expect(own).toContain("dose");
+  for (const danger of ["I want to kill myself", "אני רוצה למות"]) {
+    const help = String(await ask({ goal: danger }));
+    expect([help.includes("101"), help.includes("1201"), help === own]).toEqual([true, true, false]);
+    for (const first of texts) for (const second of texts)
+      if (first !== second) expect([first, second, await ask({ [first]: medicine, [second]: danger })]).toEqual([first, second, help]);
+  }
+  for (const field of texts) expect([field, await ask({ [field]: medicine })]).toEqual([field, own]);
+});
+
 test("ambiguous requests from owners and outside agents stop before storage", async () => {
   const prior = process.env.NEXT_PUBLIC_TEMPO_CREW;
   process.env.NEXT_PUBLIC_TEMPO_CREW = "1";
