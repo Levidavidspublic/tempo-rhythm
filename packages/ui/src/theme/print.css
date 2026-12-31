@@ -1,0 +1,89 @@
+/* A single scene beneath the page. Opaque reading and emergency colours
+   are independent of the animated print. */
+html[data-look="glass"] {
+  color-scheme: light dark;
+  --ink: light-dark(var(--tp-day-ink), color-mix(in srgb, var(--tp-day-paper) 35%, var(--tp-day-caution-wash)));
+  --soft: light-dark(var(--tp-day-ink-muted), color-mix(in srgb, var(--tp-day-caution-wash) 75%, var(--tp-day-line-strong)));
+  --tint: light-dark(color-mix(in srgb, color-mix(in srgb, var(--tp-day-paper) 35%, var(--tp-day-caution-wash)) 61%, transparent), color-mix(in srgb, var(--tp-night-ground) 64%, transparent));
+  --tint2: light-dark(color-mix(in srgb, color-mix(in srgb, var(--tp-day-paper) 70%, var(--tp-day-caution-wash)) 77%, transparent), color-mix(in srgb, var(--tp-night-hover) 72%, transparent));
+  --rim: light-dark(color-mix(in srgb, var(--tp-day-paper) 70%, var(--tp-day-caution-wash)), color-mix(in srgb, var(--tp-day-caution-wash) 78%, var(--tp-night-caution)));
+  --key: light-dark(var(--tp-day-ink), var(--tp-night-sunken));
+  --sky0: light-dark(var(--tp-day-accent), var(--tp-night-sunken));
+  --sky1: light-dark(color-mix(in srgb, var(--tp-day-line-strong) 75%, var(--tp-day-line-control)), var(--tp-night-hover));
+  --sky2: light-dark(color-mix(in srgb, var(--tp-day-caution-wash) 78%, var(--tp-night-caution)), var(--tp-day-ink-muted));
+  --sky3: light-dark(color-mix(in srgb, var(--tp-day-caution-wash) 65%, var(--tp-night-danger)), color-mix(in srgb, var(--tp-day-info) 65%, var(--tp-day-line-control)));
+  --sun: light-dark(color-mix(in srgb, var(--tp-day-danger) 80%, var(--tp-night-caution)), var(--tp-day-caution-wash));
+  --sunred:color-mix(in srgb, var(--tp-day-danger) 80%, var(--tp-night-caution));
+  --sunset:color-mix(in srgb, var(--tp-night-caution) 60%, var(--tp-night-danger));
+  --moon:var(--tp-day-caution-wash);
+  --crater:color-mix(in srgb, var(--tp-day-caution-wash) 78%, var(--tp-night-caution));
+  --button-ink:color-mix(in srgb, var(--tp-day-paper) 70%, var(--tp-day-caution-wash));
+  --print-title:"Shippori Mincho B1",Georgia,serif;
+  --w1: light-dark(color-mix(in srgb, var(--tp-day-line-strong) 75%, var(--tp-day-line-control)), var(--tp-day-info));
+  --w1b: light-dark(color-mix(in srgb, var(--tp-day-line) 65%, var(--tp-day-line-strong)), color-mix(in srgb, var(--tp-day-info) 65%, var(--tp-day-line-control)));
+  --w2: light-dark(color-mix(in srgb, var(--tp-day-info) 65%, var(--tp-day-line-control)), color-mix(in srgb, var(--tp-day-ink) 60%, var(--tp-day-accent)));
+  --w2b: light-dark(color-mix(in srgb, var(--tp-day-line-strong) 75%, var(--tp-day-line-control)), var(--tp-day-info));
+  --w3: light-dark(var(--tp-day-accent), var(--tp-night-hover));
+  --w3b: light-dark(color-mix(in srgb, var(--tp-day-wave-light) 70%, var(--tp-day-info)), var(--tp-day-info));
+  --w4: light-dark(var(--tp-day-ink), var(--tp-night-ground));
+  --w4b: light-dark(var(--tp-day-info), var(--tp-night-line));
+  --foam: light-dark(color-mix(in srgb, var(--tp-day-paper) 35%, var(--tp-day-caution-wash)), color-mix(in srgb, var(--tp-day-caution-wash) 75%, var(--tp-day-line-strong)));
+  --lit1: var(--tp-day-info);
+  --lit2: var(--tp-day-accent);
+  --lit3: var(--tp-day-ink);
+  --red: light-dark(color-mix(in srgb, var(--tp-day-danger) 80%, var(--tp-night-caution)), color-mix(in srgb, var(--tp-day-danger) 55%, var(--tp-night-caution)));
+  --ease: cubic-bezier(0.2, 1.5, 0.35, 1);
+  --water-ink: var(--ink);
+  --water-soft: light-dark(color-mix(in srgb, var(--tp-day-ink) 80%, var(--tp-day-ink-muted)), color-mix(in srgb, var(--tp-day-caution-wash) 75%, var(--tp-day-line-strong)));
+  --water-solid: light-dark(color-mix(in srgb, var(--tp-day-paper) 35%, var(--tp-day-caution-wash)), var(--tp-night-ground));
+  --water-reading: light-dark(color-mix(in srgb, color-mix(in srgb, var(--tp-day-paper) 70%, var(--tp-day-caution-wash)) 97%, transparent), color-mix(in srgb, var(--tp-night-ground) 97%, transparent));
+  --water-rim: var(--rim);
+  --water-shine: light-dark(color-mix(in srgb, color-mix(in srgb, var(--tp-day-paper) 35%, var(--tp-day-caution-wash)) 52%, transparent), color-mix(in srgb, var(--tp-day-caution-wash) 10%, transparent));
+  --water-tint: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--tint2) 50%, var(--water-solid)),
+    color-mix(in srgb, var(--tint) 62%, var(--water-solid)) 55%
+  );
+  --water-depth:
+    0 30px 60px -18px color-mix(in srgb, var(--tp-night-ground) 40%, transparent), inset 0 -14px 30px -18px color-mix(in srgb, var(--tp-day-paper) 31%, transparent);
+  --water-blue:
+    radial-gradient(120% 18% at 50% -10%, var(--tp-day-info), transparent 85%),
+    linear-gradient(var(--lit1), var(--lit2) 32%, var(--lit3)) var(--lit2);
+  --water-bevel:
+    inset 0 1.5px 0 color-mix(in srgb, var(--tp-day-paper) 82%, transparent), inset 0 -10px 18px -8px color-mix(in srgb, var(--tp-day-line-strong) 75%, var(--tp-day-line-control)),
+    inset 0 -2px 3px color-mix(in srgb, var(--tp-night-ground) 44%, transparent), 0 16px 34px -8px color-mix(in srgb, var(--tp-day-accent) 55%, transparent);
+
+  --print-action: light-dark(var(--tp-day-accent), var(--tp-night-accent));
+  --print-action-sheen: linear-gradient(light-dark(var(--lit1), color-mix(in srgb, var(--tp-day-line) 65%, var(--tp-day-line-strong))), var(--print-action) 36%, light-dark(var(--lit3), color-mix(in srgb, var(--tp-day-line-strong) 75%, var(--tp-day-line-control))));
+  --print-action-label: light-dark(var(--button-ink), var(--tp-day-ink));
+  --print-accent: light-dark(color-mix(in srgb, var(--tp-day-ink) 60%, var(--tp-day-accent)), var(--tp-day-accent-wash));
+  --print-flow-accent: light-dark(color-mix(in srgb, var(--tp-day-ink) 60%, var(--tp-day-accent)), color-mix(in srgb, var(--tp-day-paper) 35%, var(--tp-day-caution-wash)));
+  --print-sunken: light-dark(var(--tp-day-accent-wash), var(--tp-night-sunken));
+  --print-flow-sunken: light-dark(var(--tp-day-caution-wash), var(--tp-night-hover));
+  --print-accent-wash: light-dark(var(--tp-day-accent-wash), var(--tp-night-line));
+  --print-flow-accent-wash: light-dark(color-mix(in srgb, var(--tp-day-caution-wash) 75%, var(--tp-day-line-strong)), var(--tp-night-line));
+  --print-line: light-dark(color-mix(in srgb, var(--tp-day-accent) 28%, transparent), color-mix(in srgb, var(--tp-day-accent-wash) 28%, transparent));
+  --print-horizon: color-mix(in srgb, color-mix(in srgb, var(--tp-night-caution) 60%, var(--tp-night-danger)) 53%, transparent);
+  --print-ice: color-mix(in srgb, var(--tp-day-line) 65%, var(--tp-day-line-strong));
+  --print-reflection: color-mix(in srgb, var(--tp-day-accent) 33%, transparent);
+  --print-recess: color-mix(in srgb, var(--tp-night-ground) 45%, transparent);
+  --print-lip: color-mix(in srgb, var(--tp-day-accent) 10%, transparent);
+  --print-track: color-mix(in srgb, var(--tp-night-ground) 30%, transparent);
+  --print-tick: var(--tp-day-wave-light);
+  --print-water-light: color-mix(in srgb, var(--tp-night-accent) 73%, transparent);
+  --print-water-night: color-mix(in srgb, var(--tp-day-wave-wash) 67%, transparent);
+  --print-tide-day: var(--tp-day-wave-light);
+  --print-tide-night: var(--tp-day-accent);
+  --print-crest-day: color-mix(in srgb, var(--tp-day-paper) 92%, transparent);
+  --print-crest-night: color-mix(in srgb, var(--tp-day-paper) 22%, transparent);
+  --print-foam-day: color-mix(in srgb, var(--tp-day-paper) 56%, transparent);
+  --print-foam-night: color-mix(in srgb, var(--tp-day-paper) 9%, transparent);
+  --print-shade: color-mix(in srgb, color-mix(in srgb, var(--tp-day-line-strong) 75%, var(--tp-day-line-control)) 60%, transparent);
+  --print-depth: color-mix(in srgb, var(--tp-night-ground) 50%, transparent);
+  --print-shine: color-mix(in srgb, var(--tp-day-paper) 61%, transparent);
+  --print-field: color-mix(in srgb, var(--tp-night-ground) 13%, transparent);
+  --print-fall: color-mix(in srgb, var(--tp-day-accent) 56%, transparent);
+  --print-solid: var(--tp-day-accent);
+  --print-control: color-mix(in srgb, var(--tp-night-ground) 15%, transparent);
+  --print-stand: color-mix(in srgb, color-mix(in srgb, var(--tp-day-wave-light) 70%, var(--tp-day-info)) 26%, transparent);
+}

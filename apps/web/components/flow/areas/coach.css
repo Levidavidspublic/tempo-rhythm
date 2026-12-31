@@ -559,6 +559,15 @@
   overscroll-behavior: contain;
 }
 
+/* The glass sheet rounds the page corners and raises alerts over sibling controls.
+   Keep the phone row clear of both while the draft is open. */
+html[data-look="glass"] .tf[data-tempo-flow] #flow-content:has(.coach-contacts) {
+  border-radius: 0;
+}
+html[data-look="glass"] .tf [role="dialog"]:has(> .writing-phones) > form {
+  isolation: isolate;
+}
+
 /* Reserve one editable line above the phone row on a short keyboard viewport. */
 .tf[data-tempo-flow] main[data-quick-help] > section.writing-phones[role="alert"] {
   padding: 2px 12px;

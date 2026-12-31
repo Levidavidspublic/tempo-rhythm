@@ -1,3 +1,4 @@
+import { Orb } from "./glass/Orb";
 import { AnswerText } from "@/components/coach-crisis/Help";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { crisis } from "@/lib/ai/crisis";
@@ -306,9 +307,9 @@ function Tracking() {
         {timer ? (
           <>
             <h2 dir="auto">{timer.label ?? "Focus"}</h2>
-            <strong className="feature" dir="ltr">
+            <Orb elapsed={duration} paused={timer.pausedAt != null}>
               {display(duration)}
-            </strong>
+            </Orb>
             {duration > 28800000 && (
               <p>Sessions can be up to eight hours.</p>
             )}

@@ -1076,8 +1076,12 @@ export const steps: AreaStep[] = [
       await page.getByText("Time moved.", { exact: true }).waitFor();
       for (const reload of [false, true]) {
         if (reload) await page.reload();
+        const row = page.locator("[data-move-id='" + made.id + "']"), folded = page.locator("[data-more~='" + made.id + "']");
+        await expect(row.or(folded).first()).toBeVisible();
+        if (!await row.isVisible() && await folded.isVisible()) await folded.click();
         await expect(page.locator("[data-move-id='" + made.id + "']")).toContainText("today " + await displayedTime(page, target, preference));
       }
+      await page.keyboard.press("Escape");
       const [saved] = await rows`select starts_at_ms,ends_at_ms,start_minute,local_date::text as day from time_blocks where id=${made.id}`;
       assert.equal(Number(saved.starts_at_ms), target);
       assert.equal(Number(saved.ends_at_ms), target + 1500000);

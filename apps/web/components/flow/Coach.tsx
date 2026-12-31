@@ -1,6 +1,7 @@
 import type { DraftReason } from "../chat/CoachThread";
 import { TaskReview, useReviewHelp } from "./TaskReview";
 import { earlierRows, invalidPlan, planItems, readRows, replan, type ReviewRow } from "./task-review";
+import { Companion } from "./glass/Companion";
 import { ChevronDown } from "lucide-react";
 import { restoredItems } from "../chat/checklist";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -668,11 +669,15 @@ function Conversation({ storageKey }: { storageKey: string }) {
     </div>
   );
   return (
+    <>
+    <Companion storageKey={storageKey} options={() => show("options")}
+      append={(words) => updateDraft(text + (text && !/\s$/.test(text) ? " " : "") + words, "edited")} />
     <UniversalChat
       embedded
       coach={{ storageKey, mock, text, write: updateDraft, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp: stepWarning }}
       cards={(state) => <Cards {...state} />}
     />
+    </>
   );
 }
 
