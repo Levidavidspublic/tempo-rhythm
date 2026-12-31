@@ -112,7 +112,11 @@ function beside(response: Response, body: object) {
 }
 /** JSON-RPC has two places for it, and strict clients drop an answer with any other field. */
 function inRpc(body: Record<string, unknown>, help: string) {
-  if (body.error && typeof body.error === "object") return { ...body, error: { ...body.error, data: { help } } };
+  if (body.error && typeof body.error === "object") {
+    // What the refusal says itself stays, like the fixed help of a request that is too large.
+    const { data } = body.error as { data?: unknown };
+    return { ...body, error: { ...body.error, data: { ...(data && typeof data === "object" ? data : {}), help } } };
+  }
   const result = body.result as { content?: unknown[] } | undefined;
   return { ...body, result: { ...result, content: [...(result?.content ?? []), { type: "text", text: help }] } };
 }

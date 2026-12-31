@@ -16,7 +16,8 @@ const DUMP_HELP = {
   resources: crisisCardText(CRISIS_CARD),
 };
 
-// Words that were not read may hold danger, so the refusal carries the fixed help.
+// Such words are not looked at here, so the refusal always carries the fixed help. The help door reads them as far as
+// it can, and adds the line with the numbers when they hold danger.
 function tooLarge() {
   const message = `The request is too large and was not read.\n\n${DUMP_HELP.resources}`;
   return reply(rpcError(null, -32600, message, DUMP_HELP), 413);

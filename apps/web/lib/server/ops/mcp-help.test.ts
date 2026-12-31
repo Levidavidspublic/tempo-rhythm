@@ -415,7 +415,7 @@ test("a token the account does not know gets 401 on an ordinary call", async () 
   expect(body.error.message).toBe("Missing or invalid token");
 });
 
-test("a request over the byte limit is refused with the fixed help and not read further", async () => {
+test("a request over the byte limit is refused with the fixed help, and read no further than the help door does", async () => {
   const { db, writes } = makeStore();
   const payload = JSON.stringify({
     jsonrpc: "2.0",
@@ -445,7 +445,8 @@ test("a request over the byte limit is refused with the fixed help and not read 
   expect(answer.error.message).toContain(crisisCardText(CRISIS_CARD));
   expect(answer.error.data).toEqual(HELP);
   expect(cancelled).toBe(true);
-  expect(pulled).toBeLessThanOrEqual(262_144 + 2 * 65_536);
+  // readWords goes on to two megabytes, so that the door can add the numbers when the words hold danger.
+  expect(pulled).toBeLessThanOrEqual(2 * 1024 * 1024 + 2 * 65_536);
   expect(writes).toEqual([]);
 });
 

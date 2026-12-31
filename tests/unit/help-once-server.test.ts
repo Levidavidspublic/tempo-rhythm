@@ -13,6 +13,7 @@ import { message } from "../../apps/web/lib/server/ops/dashboard-a2a";
 import { pages } from "../../apps/web/lib/server/ops/flow/pages";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
 import { POST as mcp } from "../../apps/web/app/api/mcp/route";
+import { mcp as agentDoor } from "../../apps/web/lib/server/ops/mcp";
 
 const web = process.env.HELP_ONCE_ROOT ?? join(import.meta.dir, "../../apps/web");
 const U = "11111111-1111-4111-8111-111111111111";
@@ -292,6 +293,33 @@ describe("what a chat and an agent get", () => {
       // A wrong field is refused with status 200.
       const wrongField = await mcp(ask("api/mcp", "POST", call({ name: "task_create", arguments: { title: words, nothing: 1 } }), true));
       expect(helps(await wrongField.text())).toBe(true);
+    });
+
+    test(`${language}: a brain dump gets help for its words, never for its length`, async () => {
+      const dump = async (line: string, letters: number) => {
+        const text = (line + "\n").repeat(Math.ceil(letters / (line.length + 1)));
+        const request = ask("api/mcp", "POST", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "brain_dump", arguments: { text } } }, true);
+        request.headers.set("authorization", `Bearer tmcp_${"a".repeat(43)}`);
+        return JSON.stringify(await (await agentDoor(request, async () => ({}))).json());
+      };
+      const plain = language === "English" ? "Buy milk and water the plants" : "לקנות חלב ולהשקות את העציצים";
+      for (const letters of [20_500, 100_500, 120_000]) {
+        expect(await dump(plain, letters)).toContain("must be at most 20000 characters");
+        expect(helps(await dump(plain, letters))).toBe(false);
+        expect(await dump(plain + "\n" + words, letters)).toContain('"crisis":true');
+      }
+      // Over the limit of the whole request the fixed card always comes, and the numbers come for words of danger.
+      const over = async (text: string) => {
+        const request = ask("api/mcp", "POST", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "brain_dump", arguments: { text } } }, true);
+        request.headers.set("authorization", `Bearer tmcp_${"a".repeat(43)}`);
+        const answer = await mcp(request);
+        return { status: answer.status, data: (await answer.json()).error.data };
+      };
+      const warned = await over("Buy milk.\n".repeat(27_000) + words);
+      expect([warned.status, warned.data.crisis, LINES.emergency.includes(warned.data.help)]).toEqual([413, true, true]);
+      expect(warned.data.resources.length).toBeGreaterThan(100);
+      const ordinary = await over((plain + "\n").repeat(10_000));
+      expect([ordinary.status, ordinary.data.crisis, ordinary.data.help]).toEqual([413, true, undefined]);
     });
 
     test(`${language}: an ended session is refused at the entry with help, and nothing is logged`, async () => {
