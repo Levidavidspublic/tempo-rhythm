@@ -12,6 +12,8 @@ import "./next.css";
 
 const EVERY = 30000;
 const LONG = 240;
+/** The list where a person says yes or no to an agent. Without it, every part has its own place for that. */
+const yesList = process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_YES === "1";
 
 /** One card: the one thing from the agents that comes next. `small`: a small day shows only what needs the person. */
 export default function AgentNext({ place, small = false }: { place: "today" | "agents"; small?: boolean }) {
@@ -153,11 +155,12 @@ function Next({ uid, place, small }: { uid: string; place: "today" | "agents"; s
 }
 
 /** The place can still be loading, or wait behind "Agent settings and jobs". Looks for it for five seconds. */
-function reach(place: string, tries = 25) {
+function reach(place: string, otherwise?: () => void, tries = 25) {
   const found = document.querySelector(place);
   if (found) return found.scrollIntoView({ block: "start" });
   if (place === ".crew") window.dispatchEvent(new Event("tempo:agent-controls"));
-  if (tries) setTimeout(reach, 200, place, tries - 1);
+  if (tries) setTimeout(reach, 200, place, otherwise, tries - 1);
+  else otherwise?.();
 }
 
 function One({ item, quiet, busy, act, heading }: {
@@ -167,6 +170,13 @@ function One({ item, quiet, busy, act, heading }: {
   const { go } = useFlow();
   const { key, kind, about, words, source, id } = item;
   function open() {
+    if (yesList && kind === "yes" && source !== "job") {
+      go("agentMap");
+      return reach('[aria-label="Agent requests"] h3', own);
+    }
+    own();
+  }
+  function own() {
     if (source === "job") return go("jobs", id);
     if (source === "room" || source === "tool") return go("needsYou");
     go("agentMap");

@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { fail } from "../../../insforge/flow/contract";
-import type { RequestCard } from "../../../parts/agent-yes/request";
-import { inbox } from "../../../parts/rooms/door";
-import { type Book, RoomNotice } from "../../../parts/rooms/policy";
-import { session, type Store } from "../../../parts/rooms/session";
-import { submit } from "../../../parts/rooms/state";
+import { fail } from "../../insforge/flow/contract";
+import type { RequestCard } from "../../parts/agent-yes/request";
+import { inbox } from "../../parts/rooms/door";
+import { type Book, RoomNotice } from "../../parts/rooms/policy";
+import { session, type Store } from "../../parts/rooms/session";
+import { submit } from "../../parts/rooms/state";
 
 type Decision = { id: string; stamp: string; yes: boolean; edit?: string };
 

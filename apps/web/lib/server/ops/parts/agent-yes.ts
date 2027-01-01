@@ -45,7 +45,7 @@ export const agentYes: AreaHandler = async ({ u, input, db, request }) => {
     process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
   async function inbox(answer?: { id: string; stamp: string; yes: boolean; edit?: string }) {
     if (!rooms) return fail("forbidden");
-    const { handoffs } = await import("./agent-yes-inbox");
+    const { handoffs } = await import("../agent-yes-inbox");
     const { accounts } = await import("./rooms");
     const book = await accounts(u, db);
     if (book?.plan !== 50) return fail("forbidden");

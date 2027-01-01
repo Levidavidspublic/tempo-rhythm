@@ -84,7 +84,7 @@ test("a tool only receives the decision for the version shown, with the original
   expect(claims[0]).toMatchObject({ u: uid, op: "no", a: { kind: "app", id, stamp } });
 });
 
-import { handoffs } from "../../apps/web/lib/server/ops/parts/agent-yes-inbox";
+import { handoffs } from "../../apps/web/lib/server/ops/agent-yes-inbox";
 import { example } from "../../apps/web/lib/parts/rooms/policy";
 import { empty, submit } from "../../apps/web/lib/parts/rooms/state";
 import type { Store } from "../../apps/web/lib/parts/rooms/session";
