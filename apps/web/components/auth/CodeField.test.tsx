@@ -81,7 +81,10 @@ test("a paste is read, alone and with what was typed, before the field gets its 
   });
   try {
     let tree: ReactNode;
-    const Probe = () => (tree = CodeField({ code: "", setCode: (code) => void order.push("set " + code), busy: false, error: false, onIncomplete: () => {} }));
+    const Probe = () => {
+      tree = CodeField({ code: "", setCode: (code) => void order.push("set " + code), busy: false, error: false, onIncomplete: () => {} });
+      return tree;
+    };
     renderToStaticMarkup(<Probe />);
     type Props = { id?: string; children?: ReactNode; onPaste?: (event: unknown) => void };
     const find = (node: ReactNode): Props | undefined => {

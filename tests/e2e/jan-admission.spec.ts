@@ -763,9 +763,9 @@ for (const width of [390, 1280]) {
 
 			// A phone keyboard sends the word so far, and a shorter one when a letter is taken back.
 			await start();
-			await page.keyboard.type("i want to ");
+			await page.keyboard.type("i want to end my ");
 			const phone = await context.newCDPSession(page);
-			for (const text of ["d", "di", "dia", "di", "die"]) {
+			for (const text of ["l", "li", "lid", "li", "life"]) {
 				await expect(found).toHaveCount(0);
 				await phone.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
 			}
