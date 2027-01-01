@@ -6,10 +6,10 @@ import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 
 // smile, lips, turn, nod, tilt, chest, and how far the eyes wander up. Radians for the joints.
 const moods = {
-  calm: { smile: 0.35, small: 0, turn: 0, nod: 0, tilt: 0, chest: 0, up: 0 },
+  calm: { smile: 0.6, small: 0, turn: 0, nod: 0, tilt: 0, chest: 0, up: 0 },
   glad: { smile: 0.95, small: 0, turn: 0, nod: -0.03, tilt: 0.07, chest: -0.03, up: 0 },
   thinking: { smile: 0.1, small: 0.22, turn: 0.22, nod: -0.1, tilt: 0.1, chest: 0, up: 0.5 },
-  listening: { smile: 0.45, small: 0, turn: -0.05, nod: 0.07, tilt: -0.13, chest: 0.06, up: 0 },
+  listening: { smile: 0.6, small: 0, turn: -0.05, nod: 0.07, tilt: -0.13, chest: 0.06, up: 0 },
   proud: { smile: 1, small: 0, turn: 0, nod: -0.12, tilt: 0, chest: -0.1, up: 0 },
 };
 const shapes = ["aa", "ih", "ou", "ee", "oh"];
@@ -116,6 +116,8 @@ export async function createStage(canvas, { url, signal, mouth, lost }) {
       const sound = mouth();
       opened += (sound.level - opened) * (still ? 1 : Math.min(1, step * 22));
       face.setValue("relaxed", pose.smile * (1 - opened * 0.45));
+      // A touch of this lifts the brows. Without it he looks stern.
+      face.setValue("sad", 0.3);
       for (const shape of shapes) face.setValue(shape, shape === sound.shape ? opened : 0);
       if (!opened) face.setValue("ou", pose.small);
       const shut = still ? 0 : Math.max(0, 1 - Math.abs(t - blinkAt) / 0.085);

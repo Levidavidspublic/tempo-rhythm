@@ -371,7 +371,7 @@ function Living({ lang, still: asked, go }: GuideProps) {
       <div ref={corner} className="tavi-corner" data-guide="" data-still={still || undefined}
         style={spot ? { left: spot.left, top: spot.top, width: small.width * spot.scale, height: small.height * spot.scale } : { visibility: "hidden", width: small.width, height: small.height }} />
       {createPortal(
-        <section className="tavi" data-size={tour.on ? "tour" : large ? "large" : "small"} data-alone={alone || undefined} aria-label="Tavi" lang={lang}
+        <section className="tavi" data-size={tour.on ? "tour" : large ? "large" : "small"} data-alone={alone || undefined} data-panel={panel === "hello" && !answer ? undefined : "open"} aria-label="Tavi" lang={lang}
           dir={lang === "he" ? "rtl" : "ltr"}>
           {large ? <>
             {!alone && figure}
