@@ -130,7 +130,7 @@ export function CoachThread({
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
   const flow = useContext(Context);
-  const fresh = useNewLook();
+  const fresh = useNewLook() && !coach.stepHelp;
   const [expanded, expand] = useState<Set<string>>(() => new Set());
   const continuing = useRef<string | null>(null);
   const { turns, input, busy, onSend, onInput, onUpload } = props;

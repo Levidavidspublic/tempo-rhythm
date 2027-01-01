@@ -87,6 +87,10 @@ for (const fresh of [true, false]) test("Coach reading and writing, new look " +
       if (fresh) {
         await button("New chat").click({ trial: true });
         await button("Your chats").click({ trial: true });
+        await button("I’m stuck").click();
+        await check(page.locator(".coach-stuck")).toBeVisible();
+        await button("Send").click({ trial: true });
+        await button("Back to messages").click();
         await button("Add").click();
         await check(button("New chat")).toBeVisible();
         await check(button("Add a file")).toBeVisible();
@@ -101,6 +105,14 @@ for (const fresh of [true, false]) test("Coach reading and writing, new look " +
       await button("Send").click();
       await check(thread).toContainText("The rest can wait.");
       await picture("short");
+      if (fresh) {
+        await send("איך להתחיל לכתוב?");
+        const hebrew = thread.locator('.tp-msg[data-role="user"]').last();
+        await check(hebrew).toContainText("איך להתחיל לכתוב?");
+        await check(hebrew).toHaveCSS("direction", "rtl");
+        await check(field).toBeEditable();
+        await picture("hebrew");
+      }
       mode = "long";
       await send("What comes next?");
       await check(thread).toContainText("Then close the book.");

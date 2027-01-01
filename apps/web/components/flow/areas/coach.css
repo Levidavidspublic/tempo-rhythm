@@ -633,6 +633,14 @@ html[data-look="glass"] .tf [role="dialog"]:has(> .writing-phones) > form {
 
 /* Keep the writing area in the normal flow. Help owns its own viewport. */
 html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
+  /* The contact pane measures the available space above the controls itself. */
+  .content:has(.coach-contacts) {
+    > .page-head { display: none; }
+    > fieldset { padding: 2px; min-height: 0; flex: 1 1 0; }
+  }
+  @media (max-width: 920px) {
+    .content:has(.coach-contacts) { overflow: clip; }
+  }
   .content:has([data-reading-chat]) {
     max-width: none;
     > .page-head { display: none; }
