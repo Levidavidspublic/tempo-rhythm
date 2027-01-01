@@ -2,7 +2,7 @@
 # Run only against the private rollback fixture, after applying the schema.
 set -euo pipefail
 [[ $PGHOST == /* && -S $PGHOST/.s.PGSQL.$PGPORT ]]
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 if result=$(psql -X -qwAt -v ON_ERROR_STOP=1 -c 'begin; set local role project_admin' \
     -f insforge/undo/20261231210400_connect_retry.sql \
     -f insforge/undo/connect_executor.sql \
