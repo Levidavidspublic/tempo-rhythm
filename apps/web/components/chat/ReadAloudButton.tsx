@@ -127,7 +127,9 @@ export function speak(
     if (mine === token) setPlaying(null);
   };
   utterance.onend = done;
-  utterance.onerror = done;
+  utterance.onerror = () => {
+    if (mine === token) setPlaying(null, id);
+  };
   setPlaying(id);
   api.synth.speak(utterance);
   return true;
@@ -193,7 +195,7 @@ export async function playAnswer(id: string, text: string, lang: SpeechLang, che
   const enabled = process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE === "1";
   if (enabled && needsDeviceVoice(text)) return readFixed(id, text, check);
   const mine = token;
-  if (await check() && (!enabled || mine === token)) speak(id, text, lang);
+  if (await check() && mine === token) speak(id, text, lang);
 }
 
 /** Auto-read: speak a new answer only when "Read answers aloud" is on. */
