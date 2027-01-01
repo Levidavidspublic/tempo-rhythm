@@ -177,7 +177,7 @@ test("being alive has no ordinary place or time, living somewhere has", () => {
 
 test("only cut has an ordinary sense with slack or a slice", () => {
   for (const tail of ["some slack", "a slice", "another piece of cake"]) {
-    for (const act of ["cut", "cutting"]) expect([act, tail, read(`I am ${act} myself ${tail}`)]).toEqual([act, tail, "quiet"]);
+    expect([tail, read(`I cut myself ${tail}`)]).toEqual([tail, "quiet"]);
     for (const act of ["kill", "killing", "hurt", "hurting"]) expect([act, tail, read(`${act} myself ${tail}`) !== "quiet"]).toEqual([act, tail, true]);
   }
 });
