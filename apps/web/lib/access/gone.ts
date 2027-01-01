@@ -217,6 +217,8 @@ const PERSONAL = [
   "tempo:welcome:1:",
   "tempo:age-answer:",
   "tempo:manual:",
+  "tempo-calendar-view:",
+  "tempo.tracking.logs:v1:",
 ];
 /** Records of this tab with the person's id inside. */
 const OWNED: ReadonlySet<string> = new Set(["tempo:flow:tab:v1", "tempo:open-draft"]);

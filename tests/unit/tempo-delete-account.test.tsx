@@ -647,6 +647,7 @@ test("nothing of a person stays in the browser's storage, only how the device lo
   const kept = (who: string) => [
     `tempo:page:${who}:page:1`, `tempo:planner:${who}:form:task:1`, `tempo:removed-event:${who}:2027-01-02:1`,
     `tempo:coach:live:${who}:name:1`, `tempo:welcome:1:${who}`, `tempo:age-answer:${who}`, `tempo:manual:${who}:1`,
+    `tempo-calendar-view:${who}`, `tempo.tracking.logs:v1:${who}`,
   ];
   const all = (...keys: string[]) => store(Object.fromEntries(keys.map((key) => [key, "Words"])));
   const tabOf = (who: unknown) => store({
