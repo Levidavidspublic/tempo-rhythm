@@ -81,6 +81,8 @@ export function createFlow(send: Send, timeZone: string) {
     const fallback = response.status === 401 || response.status === 403 ? "session" : "unavailable";
     const data = await response.json().catch(() => null);
     if (!data || typeof data !== "object" || Array.isArray(data)) return fail(fallback);
+    if (response.ok && "overlap" in data && data.overlap && (op === "move" || op === "proposals.accept"))
+      return fail("conflict");
     if (response.ok) return data as T;
     if (area === "chat" && "error" in data && typeof data.error === "string" && "code" in data)
       return data as T;

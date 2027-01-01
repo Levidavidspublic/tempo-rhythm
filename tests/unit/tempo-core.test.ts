@@ -180,3 +180,9 @@ test("chat sends the last twenty turns in order and returns a structured error",
   expect(body).toMatchObject({ history: history.slice(5), chatId: "chat", cards: true });
   expect(history).toHaveLength(25);
 });
+
+test("an overlap is a conflict for both scheduling writes", async () => {
+  const flow = createFlow(async () => ({ ok: true, json: async () => ({ overlap: {} }) }), "UTC");
+  await expect(flow.move({ id: "x", kind: "event", version: 1, startsAtMs: 1, endsAtMs: 2 })).rejects.toMatchObject({ code: "conflict" });
+  await expect(flow.accept("today", "x")).rejects.toMatchObject({ code: "conflict" });
+});
