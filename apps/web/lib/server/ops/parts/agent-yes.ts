@@ -15,7 +15,7 @@ const command = z.discriminatedUnion("decision", [
   z.strictObject({
     decision: z.enum(["yes", "no"]),
     uid: z.uuid(),
-    kind: z.enum(["room", "app", "tool", "step", "crew", "proposal"]),
+    kind: z.enum(["room", "app", "tool", "step", "handoff", "crew", "proposal"]),
     id: z.uuid(),
     stamp: z.string().regex(/^[0-9a-f]{64}$/),
     edit: z.string().max(200000).optional(),
@@ -41,15 +41,34 @@ export const agentYes: AreaHandler = async ({ u, input, db, request }) => {
   if (u !== uid) return fail("session");
   const crew = process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
   const list = () => flowSql(db, "part_agent_yes", u, "list", { crew });
+  const rooms = process.env.NEXT_PUBLIC_TEMPO_PART_ROOMS === "1" &&
+    process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+  async function inbox(answer?: { id: string; stamp: string; yes: boolean; edit?: string }) {
+    if (!rooms) return fail("forbidden");
+    const { handoffs } = await import("./agent-yes-inbox");
+    const { accounts } = await import("./rooms");
+    const book = await accounts(u, db);
+    if (book?.plan !== 50) return fail("forbidden");
+    return handoffs(async (_, expected, next_body) => {
+      const row = await flowSql(db, "part_agent_yes", u, "inbox", { expected, next_body });
+      return row as unknown as import("../../../parts/rooms/session").Snapshot;
+    }, u, book, answer);
+  }
   if (parsed.data.decision === "list") {
     const out = await list();
     if (out.access === false) return { uid, access: false, items: [] };
     if (out.access !== true || !Array.isArray(out.items)) return fail("unavailable");
-    return { uid, access: true, items: out.items };
+    const items = out.items as RequestCard[];
+    if (rooms) items.push(...await inbox());
+    return { uid, access: true, items: items.sort((a, b) => Date.parse(a.since) - Date.parse(b.since)) };
   }
   const { id, kind, edit, stamp, decision } = parsed.data;
   const yes = decision === "yes";
   if (edit !== undefined && (!yes || !edit.trim())) return fail("validation");
+  if (kind === "handoff") {
+    await inbox({ id, stamp, yes, edit });
+    return { uid, ok: true };
+  }
   const decide = (extra: Input = {}) => flowSql(db, "part_agent_yes", u, decision, { id, kind, edit, stamp, crew, ...extra });
   if (kind === "crew" || kind === "step" || kind === "proposal") {
     if (kind === "crew" && !crew) return fail("forbidden");

@@ -15,7 +15,7 @@ test("Review the exact words on a phone and send one answer for two taps", async
     what: "Publish", stamp: "c".repeat(64), words: "Show the flowers" };
   await page.addInitScript(() => {
     Object.defineProperty(window, "process", {
-      get: () => ({ env: { NEXT_PUBLIC_TEMPO_PART_AGENT_YES: "1" } }), set() {},
+      get: () => ({ env: { NEXT_PUBLIC_TEMPO_PART_AGENT_YES: "1", NEXT_PUBLIC_TEMPO_PART_AGENTROOM: "1" } }), set() {},
     });
   });
   await page.route("**/*", route => {
@@ -24,6 +24,9 @@ test("Review the exact words on a phone and send one answer for two taps", async
       return route.fulfill({ contentType: "text/html", body: "<body></body>" });
     if (req.method() !== "POST") return route.abort();
     const data = req.postDataJSON();
+    if (req.url().endsWith("/api/flow/agentroom"))
+      return route.fulfill({ json: { owner: "00000000-0000-4000-8000-000000000003",
+        at: Date.now(), self: false, cards: [], missing: [], more: false } });
     if (data.op === "first_words")
       return route.fulfill({ json: { allowed: true, owner: data.owner, version: data.version } });
     if (data.op === "agent_yes") {

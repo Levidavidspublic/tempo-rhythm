@@ -20,9 +20,9 @@ type Profile = {
   today: number;
   month: number;
 };
-async function accounts(u: string): Promise<Book | null> {
+export async function accounts(u: string, db = rpc): Promise<Book | null> {
   if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS !== "1") return null;
-  const data = await rpc("part_accounts", { u, op: "read", a: {} });
+  const data = await db("part_accounts", { u, op: "read", a: {} });
   if (data.error || ![0, 20, 50].includes(data.plan as number) || !Array.isArray(data.accounts))
     throw Error("Account information unavailable");
   const profiles = data.accounts as Profile[];

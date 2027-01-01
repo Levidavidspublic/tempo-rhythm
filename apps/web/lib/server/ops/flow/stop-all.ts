@@ -15,7 +15,11 @@ export async function stopEverything(db: Rpc, u: string, crew: boolean) {
   const outside: Record<string, unknown> = crew
     ? await twice(() => db("crew", { u, h: null, op: "stopAll", a: { op: "stopAll" } })).catch(() => ({ status: 503 }))
     : {};
-  const { jobs, connected, rooms } = await twice(() => flowSql(db, "flow_jobs", u, "stopAll", {}));
+  const { jobs, connected, rooms } = await twice(() =>
+    process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_YES === "1"
+      ? flowSql(db, "part_agent_yes", u, "stopAll", { rooms: process.env.NEXT_PUBLIC_TEMPO_PART_ROOMS === "1" })
+      : flowSql(db, "flow_jobs", u, "stopAll", {})
+  );
   // 403: this account has no outside agents.
   const failed = typeof outside.status === "number" && outside.status !== 403 ? outside.status : undefined;
   const stopped = {

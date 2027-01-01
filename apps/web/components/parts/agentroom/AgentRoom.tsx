@@ -2,6 +2,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnswerText, Help } from "../../coach-crisis/Help";
 import { Button, useFlow } from "../../flow/ui";
+import { AgentRequests } from "../agent-yes/Door";
 import { concern } from "../../../lib/ai/crisis";
 import { readRoom, RoomError, stopAll } from "../../../lib/parts/agentroom/client";
 import { type Card, type Door, fixedWords, kindWords, settle, type Shown, sorted, sourceWords, type View } from "../../../lib/parts/agentroom/model";
@@ -26,6 +27,7 @@ export default function AgentRoom({ controls }: { controls: ReactNode }) {
 
 function Room({ uid, controls }: { uid: string; controls: ReactNode }) {
   const [managing, manage] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const { cal } = useFlow();
   const [view, setView] = useState<View>();
   const [cards, setCards] = useState<Shown[]>([]);
@@ -107,7 +109,7 @@ function Room({ uid, controls }: { uid: string; controls: ReactNode }) {
   const top = (
     <header>
       <h2 id="agentroom-title" ref={heading} tabIndex={-1}>{managing ? "Agent settings and jobs" : "All agents"}</h2>
-      <Stop own={!!view?.self} done={load} />
+      <Stop own={!!view?.self} done={load} busy={stopping} lock={setStopping} />
     </header>
   );
   if (managing)
@@ -121,6 +123,7 @@ function Room({ uid, controls }: { uid: string; controls: ReactNode }) {
   return (
     <section className="agentroom" aria-labelledby="agentroom-title">
       {top}
+      {view && !view.self && trouble !== "closed" && <AgentRequests stopping={stopping} />}
       <p className="agentroom-quiet">
         {offline
           ? view ? `You are offline. This list is from ${said(view.at)}.` : "You are offline. Your agents show here once you are back."
@@ -192,9 +195,10 @@ function Controls({ children }: { children: ReactNode }) {
 }
 
 /** Always one: the Stop all of the Agents page. An agent account has the Stop beside each job instead. */
-function Stop({ own, done }: { own: boolean; done: () => Promise<void> }) {
+function Stop({ own, done, busy, lock }: {
+  own: boolean; done: () => Promise<void>; busy: boolean; lock: (busy: boolean) => void;
+}) {
   const { go } = useFlow();
-  const [busy, lock] = useState(false);
   const [told, tell] = useState("");
   if (own) return <Button data-stop="" onClick={() => go("jobs")}>Stop a job in Jobs</Button>;
   async function stop() {

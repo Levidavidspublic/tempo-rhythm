@@ -1,4 +1,5 @@
 import { AgentControl } from "./AgentControl";
+import { AgentRequests } from "../parts/agent-yes/Door";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import type { AgentNow, Update, UpdateSettings, Who } from "@/lib/updates/types";
@@ -132,6 +133,7 @@ function Agents() {
         {collaboration ? "Stop all jobs and repeats" : "Stop all"}
       </Button>
       <output>{said}</output>
+      {process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM !== "1" && <AgentRequests stopping={stopping} />}
     </div>
   );
   const rows = listed(now?.agents ?? [], resting);
