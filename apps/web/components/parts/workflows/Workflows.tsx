@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { emergencyAnswer } from "../../../lib/ai/crisis";
 import type { Command, Run, Step, View, Workflow } from "../../../lib/parts/workflows/contract";
 import {
@@ -13,6 +13,9 @@ import { AnswerText, Help, ReplyHelp, useHelpGate } from "../../coach-crisis/Hel
 import { Button } from "../../flow/ui";
 import { Editor } from "./Editor";
 import "./workflows.css";
+
+const ScheduleControl = process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN === "1"
+  ? lazy(() => import("./Schedule")) : null;
 
 const when = (time: string) =>
   new Date(time).toLocaleString("en", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -114,7 +117,8 @@ export default function Workflows({ uid, send = request }: { uid: string; send?:
       window.removeEventListener("online", again);
     };
   }, [load]);
-  const running = view?.runs.some(({ state }) => state === "working") ?? false;
+  const running = !!view?.runs.some(({ state }) => state === "working") ||
+    Object.values(view?.schedules ?? {}).some(({ due }) => !!due);
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => {
@@ -166,7 +170,7 @@ export default function Workflows({ uid, send = request }: { uid: string; send?:
   }
 
   const draft = mine.draft;
-  const words = draft ? [draft.name, ...draft.steps.map((step) => step.words)] : [];
+  const words = draft ? [draft.name, ...draft.steps.flatMap((step) => [step.words, step.cents])] : [];
   const typed = words.filter((line) => line.trim());
   const closed = !!draft?.closed && draft.closed === closing(draft.name, draft.steps);
   const read = editing && typed.length
@@ -269,6 +273,7 @@ export default function Workflows({ uid, send = request }: { uid: string; send?:
       {advice && (urgent && !risk
         ? <Help close={() => advise("")} hint="If this is about something else, use other words." />
         : !urgent && <p role="alert" className="wf-answer"><AnswerText text={advice} /></p>)}
+      {editing && draft && view?.schedules?.[draft.id]?.due && <p>Saving changes turns off this schedule.</p>}
       <output>{busy ? "One moment…" : notice}</output>
       {!busy && undo && !editing && (
         <Button onClick={() => void act(undo, "Undone.")}>Undo</Button>
@@ -349,6 +354,7 @@ export default function Workflows({ uid, send = request }: { uid: string; send?:
           {view && !list.length && <p>A workflow is a short list of steps that you start with one tap. You have none yet.</p>}
           {draft && <Button onClick={() => begin()}>Go on with {draft.name.trim() ? <bdi>{draft.name}</bdi> : "your unsaved workflow"}</Button>}
           {list.map((workflow) => {
+            const state = view?.schedules?.[workflow.id];
             const on = active.some((run) => run.workflow === workflow.id);
             const lost = workflow.steps.some(({ agent }) => agent && !view?.agents.some(({ id }) => id === agent));
             const stop = on ? "It is running now." : lost ? refusals.agent : "";
@@ -360,6 +366,14 @@ export default function Workflows({ uid, send = request }: { uid: string; send?:
                   <ol>{workflow.steps.map((step, i) => <li key={i}><bdi>{step.words}</bdi>{step.ask && " · Asks you first"}</li>)}</ol>
                 </details>
                 <p>{stop || startLine(workflow.steps, view?.agents ?? [], view?.cap ?? 0)}</p>
+                {ScheduleControl && state && view?.crew && (
+                  <Suspense fallback={null}>
+                    <ScheduleControl key={workflow.version + "-" + state.revision} workflow={workflow} state={state}
+                      zone={view.zone} allowed={view.plan && !lost} busy={busy}
+                      save={(schedule) => act({ op: "schedule", uid, id: workflow.id, version: workflow.version,
+                        revision: state.revision, schedule }, schedule ? "Schedule on." : "Schedule off.")} />
+                  </Suspense>
+                )}
                 <div className="wf-row">
                   {!stop && view?.plan && view.crew && (
                     <Button
