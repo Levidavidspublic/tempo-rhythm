@@ -121,6 +121,16 @@ describe("one sentence", () => {
     expect((await rows(page)).filter((row) => row.title === "Dentist").length).toBe(2);
     await page.close();
   });
+  test("closing the form keeps what was typed in it", async () => {
+    const page = await show();
+    await button(page, "New event").click();
+    await page.getByLabel("What is it", { exact: true }).fill("Choir");
+    await button(page, "Close").click();
+    await seen(told(page)).toContainText("Your words are kept.");
+    await button(page, "New event").click();
+    await seen(page.getByLabel("What is it", { exact: true })).toHaveValue("Choir");
+    await page.close();
+  });
   test("Change opens the form with everything in it", async () => {
     const page = await show();
     await say(page).fill("dentist at Weizmann Street Thursday at 3");

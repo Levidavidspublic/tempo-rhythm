@@ -130,10 +130,9 @@ export function Grid({ dates, entries, quiet, cal, phone, scale, letters, most, 
                       aria-keyshortcuts={fixed ? undefined : "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Alt+ArrowUp Alt+ArrowDown"}
                       aria-label={[name, time, place, sort && kindWords[sort], item.localDate && "in your plan", item.status === "done" && "done", item.status === "skipped" && "skipped", fixed && "read only"].filter(Boolean).join(", ")}
                       {...(fixed ? { onClick: () => open(item) } : { ...drag.bind({ item }, () => open(item)), onKeyDown: drag.keys(item) })}>
-                      <b>{name}</b>
-                      <span className="cal-when">{before && "… "}{height < 62 || !wide ? clock.time(from) : time}{after && " …"}</span>
+                      <span className="cal-name"><b>{name}</b><KindSign kind={sort} item={item} /></span>
+                      <span className="cal-when"><bdi dir="ltr">{before && "… "}{height < 62 || !wide ? clock.time(from) : time}{after && " …"}</bdi></span>
                       {place && <small><bdi>{place}</bdi></small>}
-                      <KindSign kind={sort} item={item} />
                     </button>
                     {!fixed && !after && height >= 40 && <span className="cal-edge" aria-hidden="true" {...drag.bind({ item, stretch: true }, () => open(item))} />}
                   </div>

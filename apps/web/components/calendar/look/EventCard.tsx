@@ -43,13 +43,13 @@ export function EventCard({ item, cal, kind, source, busy, message, undo, move, 
   const start = item.startsAtMs;
   const length = duration(item);
   const step = (label: string, Sign: typeof ArrowUp, at: number | undefined, next = length) => (
-    <Choice aria-label={label} disabled={at === undefined || next < (item.localDate ? 5 : 15) || (!!item.localDate && next > 720)} onClick={() => at !== undefined && move(item, at, next)}><Sign aria-hidden="true" size={17} />{label}</Choice>
+    <Choice aria-label={label} disabled={at === undefined || next < (item.localDate ? 5 : 15) || (!!item.localDate && next > 720)} onClick={() => at !== undefined && move(item, at, next)}><Sign aria-hidden="true" size={17} /><bdi>{label}</bdi></Choice>
   );
   return (
     <Sheet close={close} label="Event">
       <div className="cal-card" data-kind={kind}>
         <h3 className="look-title" dir="auto">{name}</h3>
-        <p><Clock3 aria-hidden="true" size={19} />{sayWhen(item, cal)}</p>
+        <p><Clock3 aria-hidden="true" size={19} /><bdi>{sayWhen(item, cal)}</bdi></p>
         {place && <p><MapPin aria-hidden="true" size={19} /><bdi>{place}</bdi></p>}
         {source ? <p className="cal-note">From <bdi>{source}</bdi>. Tempo can only read it, so it can be changed there and not here.</p> : (
           <>
@@ -61,7 +61,7 @@ export function EventCard({ item, cal, kind, source, busy, message, undo, move, 
                   {step("15 min earlier", ArrowUp, start - 15 * minute)}{step("15 min later", ArrowDown, start + 15 * minute)}
                   {step("Day before", ArrowLeft, nextDay(cal, start, -1))}{step("Day after", ArrowRight, nextDay(cal, start, 1))}
                 </div>
-                <h4>How long: {length < 60 ? length + " min" : Math.floor(length / 60) + " h" + (length % 60 ? " " + (length % 60) + " min" : "")}</h4>
+                <h4><bdi>How long: {length < 60 ? length + " min" : Math.floor(length / 60) + " h" + (length % 60 ? " " + (length % 60) + " min" : "")}</bdi></h4>
                 <div className="look-choices">{step("15 min shorter", Minus, start, length - 15)}{step("15 min longer", Plus, start, length + 15)}<Quiet onClick={exact}>Choose a day and time</Quiet></div>
               </div>
             )}

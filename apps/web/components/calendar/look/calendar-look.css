@@ -112,12 +112,13 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
   .cal-sign { flex: none; opacity: 0.85; }
   .cal-slot { position: absolute; z-index: 2; padding: 1px 0; &:hover, &:focus-within { z-index: 5; } &[data-held] { opacity: 0.42; } }
   .cal-event {
-    position: relative; display: flex; flex-flow: column wrap; align-content: flex-start; align-items: stretch; justify-content: flex-start; gap: 0 48px; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 6px 10px; padding-inline-end: 30px; overflow: hidden; font: 450 0.875rem/1.28 var(--look-text); border-radius: 12px;
-    > :not(.cal-sign) { width: 100%; }
+    position: relative; display: flex; flex-flow: column wrap; align-content: flex-start; align-items: stretch; justify-content: flex-start; gap: 0 48px; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 6px 10px; overflow: hidden; font: 450 0.875rem/1.28 var(--look-text); border-radius: 12px;
+    > * { width: 100%; }
+    /* The sign stands at the end of the name, whichever way the name is read. */
+    .cal-name { display: flex; flex: none; align-items: flex-start; gap: 6px; min-width: 0; > b { flex: 1; min-width: 0; } .cal-sign { margin-top: 3px; } }
     b { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 1rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
     .cal-when { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
     small { flex: none; margin: 0; font-size: inherit; line-height: inherit; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .cal-sign { position: absolute; top: 9px; inset-inline-end: 9px; }
   }
   .cal-slot[data-size] .cal-event {
     flex-flow: row nowrap; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 10px;
@@ -125,12 +126,12 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
     b { flex: 0 1 auto; display: block; padding: 0; white-space: nowrap; text-overflow: ellipsis; }
     .cal-when { flex: none; }
     small { flex: 0 1 auto; min-width: 0; }
-    .cal-sign { position: static; order: -1; }
+    .cal-name { flex: 0 1 auto; align-items: center; > b { flex: 0 1 auto; } .cal-sign { order: -1; margin: 0; } }
   }
-  .cal-slot[data-size]:not([data-wide]) .cal-event { gap: 5px; padding-inline: 7px; b { flex: 1 1 auto; font-size: 0.9375rem; } small { display: none; } }
+  .cal-slot[data-size]:not([data-wide]) .cal-event { gap: 5px; padding-inline: 7px; b { font-size: 0.9375rem; } small { display: none; } }
   .cal-slot[data-size]:not([data-wide]) .cal-when { display: none; }
   /* Two beside each other in a week: the name takes the width, the sign stands below it. */
-  .cal-slot[data-narrow]:not([data-size]) .cal-event { padding: 5px 5px 20px 6px; b { font-size: 0.875rem; -webkit-line-clamp: 3; } .cal-when, small { display: none; } .cal-sign { top: auto; bottom: 5px; inset-inline-end: 6px; } }
+  .cal-slot[data-narrow]:not([data-size]) .cal-event { padding: 5px 5px 5px 6px; b { flex: none; font-size: 0.875rem; } .cal-name { flex-direction: column; gap: 2px; } .cal-when, small { display: none; } }
   .cal-slot[data-before] .cal-event { border-start-start-radius: 3px; border-start-end-radius: 3px; }
   .cal-slot[data-after] .cal-event { border-end-start-radius: 3px; border-end-end-radius: 3px; }
   /* A short event is higher to the finger than to the eye, where nothing else is. */
@@ -206,7 +207,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
     .cal-new { min-height: max(600px, 42rem); }
     main:has(> .mode-bar:not([data-bar="hidden"])) .cal-top { margin-inline-end: 0; }
   }
-  @media (max-width: 1400px) { .cal-key { display: none; } }
+  @media (max-width: 1400px) { .cal-key { display: none; } .cal-title { font-size: 1.9375rem; } }
   @media (max-width: 1180px) and (min-width: 921px) { .cal-top { flex-wrap: wrap; > .look-segment { margin-inline-start: 0; } } .cal-talk { flex-wrap: wrap; } .cal-says { max-width: calc(100% - 84px); } }
   @media (max-width: 920px) {
     /* An open window stands above the dock. */

@@ -285,6 +285,7 @@ function EventEditor({
   start: begin,
   saved: told,
   removeIt,
+  ask,
 }: EventProps) {
   const { cal, run, remove, create, update, uid, mock, client, prefs } = useFlow();
   const fresh = useNewLook();
@@ -369,6 +370,13 @@ function EventEditor({
     close();
   };
   function dismiss() {
+    // In the new look closing never throws words away, so it has nothing to ask.
+    if (fresh && !removed) {
+      const kept = drafts?.pages.has(key);
+      close();
+      if (kept) tell("Your words are kept. Open it again to go on.");
+      return;
+    }
     if (drafts?.pages.has(key)) {
       const discard = window.confirm(
         removed
@@ -488,9 +496,8 @@ function EventEditor({
               const hi = event.endsAtMs ?? (all ? cal.startOfDay(fields.endDate ?? end) : lo + 1800000);
               return bands(quiet.settings.rules, lo, hi);
             });
-            if (overlap.length && !window.confirm(
-              "This event overlaps " + overlap[0].names.join(" and ") + ". Save anyway?"
-            )) throw new ScheduleNotice("Your event is still here.");
+            const question = overlap.length ? "This event overlaps " + overlap[0].names.join(" and ") + ". Save anyway?" : "";
+            if (question && !(ask ? await ask(question) : window.confirm(question))) throw new ScheduleNotice("Your event is still here.");
             const creating = version.current === undefined;
             const current = await verifyDraft(
               async () => {

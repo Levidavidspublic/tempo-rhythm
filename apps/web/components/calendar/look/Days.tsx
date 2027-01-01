@@ -45,7 +45,7 @@ export function DayList({ dates, entries, cal, today, kind, open, pick, add }: S
                   <button key={item.id} type="button" className="cal-entry" data-event={item.id} data-kind={sort} data-fixed={fixed || undefined} data-done={item.status === "done" || item.status === "skipped" || undefined} onClick={() => open(item)}>
                     <KindSign kind={sort} item={item} />
                     <b dir="auto">{name}</b>
-                    <small><span>{time}</span>{place && <> · <bdi>{place}</bdi></>}{fixed && " · Read only"}{sort && <span className="sr-only"> · {kindWords[sort]}</span>}</small>
+                    <small><bdi dir="ltr">{time}</bdi>{place && <> · <bdi>{place}</bdi></>}{fixed && " · Read only"}{sort && <span className="sr-only"> · {kindWords[sort]}</span>}</small>
                   </button>
                 );
               })}

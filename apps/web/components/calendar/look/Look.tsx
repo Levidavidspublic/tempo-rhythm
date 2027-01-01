@@ -126,7 +126,7 @@ export default function Look(p: LookProps) {
         <>
           <ul className="cal-loose">{tasks.map((task) => (
             <li key={task._id}><button type="button" {...drag.bind({ task }, () => { show(undefined); p.plan(task, day < today ? today : day); })} aria-label={"Find a place for " + task.title}>
-              <GripVertical aria-hidden="true" size={17} /><bdi>{task.title}</bdi>{task.timeEstimate ? <small>{task.timeEstimate} min</small> : null}
+              <GripVertical aria-hidden="true" size={17} /><bdi>{task.title}</bdi>{task.timeEstimate ? <small><bdi>{task.timeEstimate} min</bdi></small> : null}
             </button></li>
           ))}</ul>
           <p className="cal-note">{phone ? "Press one to find a free time for it." : "Drag one into the day, or press it to find a free time."}</p>
@@ -152,11 +152,11 @@ export default function Look(p: LookProps) {
         change={(what, title) => p.event(null, what.day, what.startsAtMs ?? undefined, { what, title })} answer={(key) => answer((all) => new Set(all).add(key))} />
       <section className="cal-sheet" aria-label={title}>
         <div className="cal-line">
-          {summary && <p className="cal-sum">{summary}</p>}
+          {summary && <p className="cal-sum"><bdi>{summary}</bdi></p>}
           <ul className="cal-key" aria-label="Colours">{kinds.map((one) => { const Sign = signs[one]; return <li key={one} data-kind={one}><Sign aria-hidden="true" size={15} />{kindWords[one]}</li>; })}</ul>
           <div className="cal-tools cal-acts">
             {p.others && <Quiet onClick={() => show("others")}>My other calendars</Quiet>}
-            {!phone && mode !== "Day" && <Quiet onClick={() => show("tasks")}>Not planned yet{tasks.length ? " · " + tasks.length : ""}</Quiet>}
+            {!phone && mode !== "Day" && <Quiet onClick={() => show("tasks")}><bdi>Not planned yet{tasks.length ? " · " + tasks.length : ""}</bdi></Quiet>}
           </div>
           <Menu label="More for the calendar" items={[
             ...(phone ? [{ label: "Not planned yet" + (tasks.length ? " · " + tasks.length : ""), icon: <ListTodo />, onSelect: () => show("tasks") }] : []),

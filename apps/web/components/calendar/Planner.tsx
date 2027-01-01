@@ -129,6 +129,7 @@ export type EventProps = {
   start?: { at?: number; what?: Understood; title?: string };
   saved?: (change: { ids: string[]; before?: EventRow; after: EventRow }) => void;
   removeIt?: () => void;
+  ask?: (text: string) => Promise<boolean>;
 };
 type Block = Row<"time_blocks">;
 function blockBase(block?: Block) {
@@ -316,7 +317,9 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   };
   // Somebody else can read these events, so moving one asks first.
   const [shared, setShared] = useState(false);
-  const [question, pose] = useState<{ text: string; yes: () => void }>();
+  const [question, pose] = useState<{ text: string; yes: () => void; no?: () => void }>();
+  /** A question in the look of the page. It waits for the person, and closing it is a no. */
+  const inquire = (text: string) => new Promise<boolean>((done) => pose({ text, yes: () => done(true), no: () => done(false) }));
   const [outsideFailed, failOutside] = useState(false);
   async function readOutside() {
     failOutside(false);
@@ -539,6 +542,12 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       throw new ScheduleNotice("The time is unchanged.");
   }
   const onDay = (at: number) => clock.day(cal.date(at)) + " at " + clock.time(at);
+  /** The same before anything is sent. In the new look it is asked on the page. */
+  async function askQuiet(at: number, length: number) {
+    if (!fresh) return checkQuiet(at, length);
+    if (bands(quiet.settings.rules, at, at + length * minute).length && !(await inquire("This is in a quiet time. Put it there anyway?")))
+      throw new ScheduleNotice("Nothing has changed.");
+  }
   function move(
     item: Item,
     at: number,
@@ -561,7 +570,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         if (item.id.startsWith("feed:") || item.id.startsWith("quiet:"))
           throw new ScheduleNotice("This time stays as it is.");
         const input = moveInput(item, at, length);
-        if (!restoring) checkQuiet(at, length);
+        if (!restoring) await askQuiet(at, length);
         if (!mock) {
           if (item.localDate) {
             const sourceZone = zone(item.localDate);
@@ -681,7 +690,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         const at = await checkDays("event:" + id, fields.startDate, fields.endDate!);
         if (at != null) { fields.startDate = cal.date(at); fields.endDate = shift(fields.startDate, what.days); }
       }
-      if (fields.startsAtMs != null) checkQuiet(fields.startsAtMs, (fields.endsAtMs! - fields.startsAtMs) / minute);
+      if (fields.startsAtMs != null) await askQuiet(fields.startsAtMs, (fields.endsAtMs! - fields.startsAtMs) / minute);
       const there = (await client.list(uid, "calendar_events")).some((row) => row._id === id);
       if (!there) await createRow("calendar_events", fields, id);
       sending.current = { key: "", id: "" };
@@ -779,7 +788,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               ". That time falls on a different day there. Choose another time."
           );
         const { startMinute } = local;
-        checkQuiet(at, length);
+        await askQuiet(at, length);
         if (d.task && !mock) {
           const blocks = await client.list(uid, "time_blocks");
           if (
@@ -1059,7 +1068,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             )
           }
           day={fresh && validDay(event.scope.slice("event:".length)) ? event.scope.slice("event:".length) : day}
-          {...(fresh && { saved: (change) => { edited.current = change; }, removeIt: () => { const item = all.find((one) => one.id === event.event?._id); if (item) takeAway(item, () => openEvent(undefined)); } })}
+          {...(fresh && { ask: inquire, saved: (change) => { edited.current = change; }, removeIt: () => { const item = all.find((one) => one.id === event.event?._id); if (item) takeAway(item, () => openEvent(undefined)); } })}
           {...event}
           close={() => openEvent(undefined)}
         />
@@ -1197,9 +1206,9 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           </Suspense>
         ) : undefined}>
         {forms}
-        {question && <Sheet label="One question" close={() => pose(undefined)}>
+        {question && <Sheet label="One question" close={() => { pose(undefined); question.no?.(); }}>
           <p dir="auto">{question.text}</p>
-          <div className="cal-do"><Lit size="small" onClick={() => { pose(undefined); question.yes(); }}>Yes</Lit><Quiet onClick={() => pose(undefined)}>No, leave it</Quiet></div>
+          <div className="cal-do"><Lit size="small" onClick={() => { pose(undefined); question.yes(); }}>Yes</Lit><Quiet onClick={() => { pose(undefined); question.no?.(); }}>No, leave it</Quiet></div>
         </Sheet>}
       </Look>
     </Suspense>
