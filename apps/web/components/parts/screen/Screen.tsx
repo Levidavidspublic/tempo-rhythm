@@ -217,7 +217,7 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
       gate.reset();
       if (risk) {
         reset();
-        setWarning(risk.hint ? risk : { key: "" });
+        setWarning(risk.hint ? risk : { key: JSON.stringify([]) });
         return;
       }
       const ctx = frame.getContext("2d")!;
@@ -249,7 +249,7 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
       gate.reset();
       if (risk) {
         reset();
-        setWarning(risk.hint ? risk : { key: "" });
+        setWarning(risk.hint ? risk : { key: JSON.stringify([]) });
         return;
       }
       setStep(reply);

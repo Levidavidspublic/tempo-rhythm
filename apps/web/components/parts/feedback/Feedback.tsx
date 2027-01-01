@@ -134,7 +134,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
           if (result.refused === "help") {
             if (!dialog.current?.open) open();
             review(false);
-            warn({ key: report.id });
+            warn({ key: JSON.stringify([report.words]) });
           }
           continue;
         }

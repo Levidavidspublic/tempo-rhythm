@@ -291,6 +291,30 @@ describe("the real form, the real address", () => {
     expect(arrived).toEqual([]);
   });
 
+  for (const way of ["Close", "Escape"])
+    test(`the help for a message the address refused goes with ${way}, and Send works again`, async () => {
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.evaluate(
+        ([key, item]) => localStorage.setItem(key, item),
+        ["feedback:" + uid + ":" + report.id, JSON.stringify({ ...report, words: danger })]
+      );
+      await page.reload();
+      const help = page.locator("[data-feedback] [role=alert]");
+      await help.locator('[href="tel:101"]').focus();
+      if (way === "Close") await help.getByRole("button", { name: "Close", exact: true }).click();
+      else await page.keyboard.press("Escape");
+      await see(help).toHaveCount(0);
+      expect(errors).toEqual([]);
+      // The refused words stay on this device.
+      expect((await waiting()).map(({ words }) => words)).toEqual([danger]);
+      if (!(await note().isVisible())) await page.locator(".feedback-launch").click();
+      await see(shown(danger)).toBeVisible();
+      await write("The date moved.");
+      await see.poll(() => [...kept.values()].map(({ words }) => words)).toEqual(["The date moved."]);
+      expect(errors).toEqual([]);
+    });
+
   test("a picture goes only after a yes, and a change asks again", async () => {
     await note().fill("Look at this.");
     await button("Add picture").click();
