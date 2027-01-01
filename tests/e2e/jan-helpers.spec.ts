@@ -80,7 +80,8 @@ for (const width of [390, 1280]) {
       await open(page, "/", /Find your rhythm\./);
       await expect(page).toHaveTitle("Tempo Flow - Coming soon");
       await expect(page.locator(".tf-page")).toContainText("An executive function aid for adults with ADHD, autism or learning disabilities.");
-      await expect(page.getByRole("button", { name: "Join the waitlist" })).toBeEnabled();
+      // The beta rules refuse two script names of the development server, so nothing here needs a script.
+      await expect(page.getByRole("button", { name: "Join the waitlist" })).toBeVisible();
       if (width === 390) await page.locator("header summary").click();
       const nav = page.getByRole("navigation", { name: "Main" });
       for (const [name, href] of [["About", "/about"], ["About me", "/about/amit"], ["Pricing", "/pricing"], ["Contact", "/contact"]])

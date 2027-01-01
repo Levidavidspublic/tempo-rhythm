@@ -272,7 +272,7 @@ test("the example in the demo has only the boxes of the live page", async ({ pag
       "ugh. dentist call, Dana's email, groceries, the tax form thing, I promised mum I'd call… also gym?",
       "That's a lot for one head. Let's put it all down here first.",
     ],
-    2: ["10:00Call the dentist5 min", "11:30Email Dana · I drafted it10 min", "16:00Groceries on the walk home20 min"],
+    2: ["Six things. Let's not do six at once. Here's a medium-energy day:", "10:00Call the dentist5 min", "11:30Email Dana · I drafted it10 min", "16:00Groceries on the walk home20 min"],
     3: [
       "✓Call the dentistDone",
       "11:30Email DanaNext up",
