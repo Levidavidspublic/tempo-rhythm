@@ -230,11 +230,13 @@ if (socket) {
     const before = await messages();
     const [{ def }] = await db`select pg_get_functiondef('public.room_before_once(uuid,text,jsonb)'::regprocedure) as def`;
     await db`select room(${u},'set_status',jsonb_build_object('room',${room}::text,'handle','coach','status','working','turn_id',gen_random_uuid()))`;
+    await sql("insforge/undo/room_handover.sql");
     await sql("insforge/undo/rooms_once.sql");
     const [{ restored }] = await db`select pg_get_functiondef('public.room(uuid,text,jsonb)'::regprocedure) as restored`;
     assert.equal(restored, def.replace("public.room_before_once(", "public.room("));
     assert.deepEqual(await messages(), before);
     await sql(migration);
+    await sql("insforge/migrations/20270103127200_room-handover.sql");
     assert.deepEqual(await messages(), before);
     await sql("insforge/tests/rooms-once.sql");
     console.log("SQL, Updates, migration / undo / migration and existing messages verified");
