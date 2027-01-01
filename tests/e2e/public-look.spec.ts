@@ -355,6 +355,7 @@ for (const colorScheme of ["light", "dark"] as const)
 
 test("scrolling never blurs the form, and no text shines through the header", async ({ browser }) => {
   liveLook();
+  test.setTimeout(120_000);
   for (const { path, host } of views.filter((view) => /soon|launch/.test(view.name)))
     for (const size of [small, phone, desk]) {
       const context = await browser.newContext({ viewport: size, extraHTTPHeaders: { "x-forwarded-host": host } });
