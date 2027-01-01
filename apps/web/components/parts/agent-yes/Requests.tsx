@@ -137,10 +137,12 @@ export default function Requests({ stopping = false }: { stopping?: boolean }) {
       if (document.visibilityState === "visible") void load();
     };
     document.addEventListener("visibilitychange", refresh);
+    document.addEventListener("tempo:request-added", refresh);
     const timer = setInterval(refresh, 30000);
     return () => {
       generation.current++;
       document.removeEventListener("visibilitychange", refresh);
+      document.removeEventListener("tempo:request-added", refresh);
       clearInterval(timer);
     };
   }, [load, stopping, busy]);

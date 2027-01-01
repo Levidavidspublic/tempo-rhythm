@@ -19,8 +19,10 @@ export function MakeTask(props: ComponentProps<typeof Make>) {
 export function useMessageLink(origin: Origin, open: (id: string) => void) {
   const visited = useRef("");
   useEffect(() => {
-    if (!on || location.pathname !== "/" + origin) return;
-    const match = /^#give\/([\w:-]{1,160})\/([\w:-]{1,160})$/.exec(location.hash);
+    if (location.pathname !== "/" + origin) return;
+    const box = origin === "coach" && process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_BOX === "1"
+      ? /^#box\/([\w:-]{1,160})$/.exec(location.hash) : null;
+    const match = box ?? (on ? /^#give\/([\w:-]{1,160})\/([\w:-]{1,160})$/.exec(location.hash) : null);
     if (!match || visited.current === match[0]) return;
     visited.current = match[0];
     open(match[1]);
