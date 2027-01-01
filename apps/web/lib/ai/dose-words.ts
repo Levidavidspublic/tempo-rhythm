@@ -151,6 +151,7 @@ const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; taste
     other: all(
       "\\b(?:steam|cast|curling|soldering|waffle|flat|wrought|corrugated|travel|clothes) irons?\\b",
       `\\birons? ${FREE}${CLOTHES}\\b`,
+      "\\biron (?=(?:a|the|one) (?:small )?patch\\b)",
       "\\biron (?:man|maiden|gate|roof|door|bar|rod|pan|fence|railing|bed|stair|board|ore|fist|curtain|bridge|table|chair|ladder|frame|handrail|hook|grate|stove|pot)s?\\b", "\\biron-on\\b",
     ),
     thing: all(
