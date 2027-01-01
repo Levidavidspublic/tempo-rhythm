@@ -693,6 +693,7 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
       .look-hero { min-height: 230px; }
       .look-title { font-size: clamp(2rem, 5cqi, 2.75rem); }
     }
+    fieldset.line { display: flex; flex-flow: row wrap; gap: 0 20px; > legend { margin-bottom: 4px; } > label { flex: none; justify-content: flex-start; } }
     /* What lies behind Add: one thing under the other, all from the same edge. */
     .coach-options {
       display: grid;

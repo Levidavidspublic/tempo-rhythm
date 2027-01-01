@@ -1136,7 +1136,8 @@ export const steps: AreaStep[] = [
 				assert(call.includes("never tell the person to take, skip, double"));
 				assert.equal(call.split(JSON.stringify(DOSE_RULE)).length, 2);
 			}
-			assert("text" in other && other.text === LINES.any[0] + "\n" + MORE[0]);
+			assert("text" in other);
+			assert.equal(other.text, LINES.any[0] + "\n" + MORE[0]);
 
 			const late = await ask(said);
 			assert.equal(calls.length, 2);
