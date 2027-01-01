@@ -1,14 +1,19 @@
-import { useState } from "react";
-import type { Schedule, ScheduleState, Workflow } from "../../../lib/parts/workflows/contract";
+import { lazy, useState } from "react";
+import type { EventState, WorkflowEvent, Schedule, ScheduleState, Workflow } from "../../../lib/parts/workflows/contract";
 import { highest, money } from "../../../lib/parts/workflows/rules";
 import { Button } from "../../flow/ui";
+
+const EventControl = process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_IF === "1"
+  ? lazy(() => import("./Event")) : null;
 
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const every = weekdays.map((_, i) => i + 1);
 const names = (days: number[]) => days.length === 7 ? "Every day" : days.map((d) => weekdays[d - 1]).join(", ");
 
-export default function ScheduleControl({ workflow, state, zone, allowed, busy, save }: {
+export default function ScheduleControl({ workflow, state, zone, allowed, busy, save, event, arm }: {
   workflow: Workflow;
+  event?: EventState;
+  arm: (event: WorkflowEvent) => Promise<boolean>;
   state: ScheduleState;
   zone: string | null | undefined;
   allowed: boolean;
@@ -31,11 +36,13 @@ export default function ScheduleControl({ workflow, state, zone, allowed, busy, 
 
   return (
     <div>
-      <div className="wf-row">
+      {!(EventControl && event?.on) && <div className="wf-row">
         <p>Start by itself · {summary}</p>
         {due ? <Button disabled={busy} onClick={() => void save(null)}>Turn off</Button> :
           allowed && !open && <Button disabled={busy} onClick={() => setOpen(true)}>Choose a time</Button>}
-      </div>
+      </div>}
+      {EventControl && event && <EventControl state={event} choose={allowed && !open && !due}
+        cost={cost} busy={busy} arm={arm} off={() => save(null)} />}
       {note === "missed" && <p>It missed once. Missed runs are skipped.</p>}
       {note === "limit" && <p>It didn’t start. Your daily limit had no room for this run.</p>}
       {open && allowed && !due && (

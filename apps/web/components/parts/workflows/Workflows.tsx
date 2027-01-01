@@ -118,7 +118,7 @@ export default function Workflows({ uid, send = request }: { uid: string; send?:
     };
   }, [load]);
   const running = !!view?.runs.some(({ state }) => state === "working") ||
-    Object.values(view?.schedules ?? {}).some(({ due }) => !!due);
+    Object.values(view?.schedules ?? {}).some(({ due }) => !!due) || Object.values(view?.events ?? {}).some((event) => event.on);
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => {
@@ -273,7 +273,7 @@ export default function Workflows({ uid, send = request }: { uid: string; send?:
       {advice && (urgent && !risk
         ? <Help close={() => advise("")} hint="If this is about something else, use other words." />
         : !urgent && <p role="alert" className="wf-answer"><AnswerText text={advice} /></p>)}
-      {editing && draft && view?.schedules?.[draft.id]?.due && <p>Saving changes turns off this schedule.</p>}
+      {editing && draft && (view?.schedules?.[draft.id]?.due || view?.events?.[draft.id]?.on) && <p>Saving changes turns off this schedule.</p>}
       <output>{busy ? "One moment…" : notice}</output>
       {!busy && undo && !editing && (
         <Button onClick={() => void act(undo, "Undone.")}>Undo</Button>
@@ -369,6 +369,9 @@ export default function Workflows({ uid, send = request }: { uid: string; send?:
                 {ScheduleControl && state && view?.crew && (
                   <Suspense fallback={null}>
                     <ScheduleControl key={workflow.version + "-" + state.revision} workflow={workflow} state={state}
+                      event={view.events?.[workflow.id]}
+                      arm={(event) => act({ op: "event", uid, id: workflow.id, version: workflow.version,
+                        revision: state.revision, event }, "Start when this happens is on.")}
                       zone={view.zone} allowed={view.plan && !lost} busy={busy}
                       save={(schedule) => act({ op: "schedule", uid, id: workflow.id, version: workflow.version,
                         revision: state.revision, schedule }, schedule ? "Schedule on." : "Schedule off.")} />

@@ -55,13 +55,21 @@ export async function change(u: string, a: Command, db: Rpc,
   if (a.uid !== undefined && a.uid !== u) return { error: "session" };
   const crew = env.NEXT_PUBLIC_TEMPO_CREW === "1";
   const schedules = crew && env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS === "1" && env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN === "1";
+  const events = schedules && env.NEXT_PUBLIC_TEMPO_PART_AGENT_IF === "1";
+  if (a.op === "event" && !events) return { error: "crew" };
   if (a.op === "schedule" && !schedules) return { error: "crew" };
   if (a.op === "start" && !crew) return { error: "crew" };
   const { op, uid: _, ...rest } = a;
   const args = a.op === "save"
     ? { id: a.id, version: a.version, tap: a.tap, name: a.name.trim(), steps: settled(a.steps) }
     : rest;
-  const out = await db(schedules ? "workflow_clock" : "part_workflows", { u, op, a: args });
+  const out = await db(events ? "workflow_when" : schedules ? "workflow_clock" : "part_workflows", { u, op, a: args });
+  // Never send a risky name to the reason line, even in a shortened form.
+  if (events && out.events) {
+    for (const state of Object.values(out.events as Record<string, { title: string | null }>)) {
+      if (state.title && (state.title.length > 80 || concern(state.title) !== null)) state.title = null;
+    }
+  }
   return "error" in out ? out : { ...out, uid: u, crew };
 }
 
@@ -153,6 +161,9 @@ export async function handle(request: NextRequest, identify: (request: NextReque
     if (!u) return refuse("approval");
     if (broken) return refuse("unavailable");
     if (!whole) return refuse("validation", 413);
+    if (typeof raw === "object" && raw && "op" in raw && raw.op === "event" &&
+        (env.NEXT_PUBLIC_TEMPO_PART_AGENT_IF !== "1" || env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN !== "1" ||
+          env.NEXT_PUBLIC_TEMPO_CREW !== "1")) return new Response(null, { status: 404 });
     if (typeof raw === "object" && raw && "op" in raw && raw.op === "schedule" &&
         (env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN !== "1" || env.NEXT_PUBLIC_TEMPO_CREW !== "1"))
       return new Response(null, { status: 404 });
@@ -178,5 +189,5 @@ export async function tickWorkflows(db: Rpc = rpc, env: Record<string, string | 
   }
   const advanced = await processDue("part_workflows", "advance");
   if (env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN !== "1") return advanced;
-  return await processDue("workflow_clock", "tick") && advanced;
+  return await processDue(env.NEXT_PUBLIC_TEMPO_PART_AGENT_IF === "1" ? "workflow_when" : "workflow_clock", "tick") && advanced;
 }

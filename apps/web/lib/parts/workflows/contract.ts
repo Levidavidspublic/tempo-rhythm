@@ -33,6 +33,14 @@ export type ScheduleState = {
   due: string | null;
   note: "missed" | "limit" | null;
 };
+const event = z.enum(["task", "page", "goal"]);
+export type WorkflowEvent = z.infer<typeof event>;
+export type EventState = {
+  choice: WorkflowEvent | null;
+  on: boolean;
+  last: { kind: WorkflowEvent; at: string } | null;
+  title: string | null;
+};
 export const command = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("list"), uid: id.optional() }),
   z.strictObject({
@@ -47,6 +55,7 @@ export const command = z.discriminatedUnion("op", [
   }),
   z.strictObject({ op: z.literal("copy"), ...mine, id, from: id }),
   z.strictObject({ op: z.literal(["away", "restore"]), ...mine, id, version }),
+  z.strictObject({ op: z.literal("event"), ...mine, id, version, revision: version, event }),
   z.strictObject({ op: z.literal("schedule"), ...mine, id, version, revision: version, schedule: schedule.nullable() }),
   z.strictObject({ op: z.literal("start"), ...mine, id, version, tap: id }),
   z.strictObject({ op: z.literal("yes"), ...mine, id, n: z.number().int().min(1).max(most.steps) }),
@@ -94,6 +103,7 @@ export type View = {
   reserved: number;
   agents: Agent[];
   workflows: Workflow[];
+  events?: Record<string, EventState>;
   schedules?: Record<string, ScheduleState> | null;
   zone?: string | null;
   runs: Run[];
