@@ -59,7 +59,7 @@ function Make({ text, origin, thread, id, folded, view }: Message & { view: View
     : <Button className="link" onClick={make}>Make it a task</Button>;
   return <div id={anchor}>
     {folded && !saved ? <details><summary>More</summary>{action}</details> : action}
-    {error && <small role="status">Couldn’t confirm the save. Try again.</small>}
+    {error && <output>Couldn’t confirm the save. Try again.</output>}
   </div>;
 }
 
@@ -86,7 +86,7 @@ export function Give({ task, edited }: { task: Task; edited: boolean }) {
       </select>
     </label>
     <small>{edited ? "Save your edits first." : "Practice agents see only the saved title. No cost."}</small>
-    {latest && <div role="status">
+    {latest && <div aria-live="polite">
       <b>{latest.name}</b> · <bdi>{latest.answer}</bdi>
       {latest.name !== "Me" && <MessageTask origin="tasks" thread={task._id} id={String(earlier.length)} text={latest.answer} />}
     </div>}

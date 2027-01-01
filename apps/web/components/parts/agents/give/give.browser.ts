@@ -1,3 +1,4 @@
+import * as Bun from "bun";
 import assert from "node:assert/strict";
 import { launchChrome } from "../../../../../../tests/unit/launch-chrome";
 
