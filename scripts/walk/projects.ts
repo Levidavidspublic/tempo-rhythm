@@ -175,7 +175,10 @@ function quickSteps(project: boolean): AreaStep[] {
     };
     await open();
     const [note] = await rows`select id from notes where user_id=${user.id} and title=${kitchen}`;
-    const field = page.locator("[name=task]");
+    const field = page.locator("[name=task], [name=nextTask]").last();
+    // The box of the new look keeps its button, and it is off while there is nothing it may send.
+    const noAdd = () => look ? expect(walk.button("Add task")).toBeDisabled() : expect(walk.button("Add task")).toHaveCount(0);
+    const offered = async () => await walk.button("Add task").isVisible() && (!look || await walk.button("Add task").isEnabled());
     const onDay = (day: string) => expectDay(page, day);
     const today = await plannedDay(page);
     const day = shiftDay(today, today.endsWith("-28") ? -1 : 28 - Number(today.slice(-2)));
@@ -192,20 +195,26 @@ function quickSteps(project: boolean): AreaStep[] {
       return found[0].id;
     }
     async function locked(words: string) {
-      await expect(field).toHaveValue(words);
-      await expect(field).toBeDisabled();
+      if (look) {
+        // What was sent stands under the field. The field itself is free for the next task and never holds these words twice.
+        await expect(page.locator(".look-add")).toContainText(words);
+        await expect(field).toHaveValue("");
+      } else {
+        await expect(page.locator("[name=task]")).toHaveValue(words);
+        await expect(page.locator("[name=task]")).toBeDisabled();
+      }
       await onDay(day);
       await expect(project || look ? page.getByRole("button", { name: /Day to work on it/ }) : page.locator("input[name=do]")).toBeDisabled();
       await expect(walk.button("Add as a new task")).toHaveCount(0);
     }
     async function uncertain(words: string) {
-      await expect(page.getByText("I can't tell yet if this was saved.", { exact: true })).toBeVisible();
+      await expect(page.getByText("I can't tell yet if this was saved.", { exact: !look })).toBeVisible();
       await locked(words);
       await expect(check).toBeEnabled();
-      await expect(walk.button("Add task")).toHaveCount(0);
+      await noAdd();
       await expect(walk.button("Discard draft")).toHaveCount(0);
       await expect(walk.button("Discard")).toBeEnabled();
-      await expect(page.getByText("The task may have been saved.", { exact: true })).toBeVisible();
+      await expect(page.getByText("The task may have been saved.", { exact: !look })).toBeVisible();
     }
     async function submit(words: string) {
       await field.fill(words);
@@ -220,7 +229,7 @@ function quickSteps(project: boolean): AreaStep[] {
       await onDay(today);
       await expect(walk.button(words)).toBeVisible();
     }
-    return { open, field, onDay, today, day, check, title, read, locked, uncertain, submit, done };
+    return { open, field, noAdd, offered, onDay, today, day, check, title, read, locked, uncertain, submit, done };
   }
   return [
     scenario("a second delivery answered 429 keeps the committed ID", async (walk) => {
@@ -244,12 +253,12 @@ function quickSteps(project: boolean): AreaStep[] {
       await page.route(match, handler);
       try {
         await f.submit(words);
-        const wait = page.getByText("I couldn't check yet. Try Check again in a moment.", { exact: true });
+        const wait = page.getByText("I couldn't check yet. Try Check again in a moment.", { exact: !look });
         await expect(wait.or(page.getByText("Please wait before trying again."))).toBeVisible();
         const id = await f.read(words);
         assert.deepEqual(deliveries, [id, id]);
         const add = walk.button("Add task");
-        const offered = await add.isVisible();
+        const offered = await f.offered();
         if (offered) await add.click();
         else {
           await expect(wait).toBeVisible();
@@ -445,14 +454,14 @@ function quickSteps(project: boolean): AreaStep[] {
         await expect.poll(() => !!first).toBe(true);
         await f.locked(words);
         await page.reload();
-        const wait = page.getByText("I couldn't check yet. Try Check again in a moment.", { exact: true });
+        const wait = page.getByText("I couldn't check yet. Try Check again in a moment.", { exact: !look });
         const add = walk.button("Add task");
         await expect(wait.or(page.getByText("Please wait before trying again."))).toBeVisible();
         assert.ok(first);
         const id = first.request().postDataJSON().id;
         assert.deepEqual(posts, [id, id]);
         assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 0);
-        const offeredAdd = await add.isVisible();
+        const offeredAdd = await f.offered();
         assert.equal((await first.fetch({ ignoreHTTPSErrors: true })).status(), 200);
         assert.equal(await f.read(words), id);
         // Follow the offered action on the old form too, to expose a duplicate in SQL.
@@ -460,7 +469,7 @@ function quickSteps(project: boolean): AreaStep[] {
         else {
           await expect(wait).toBeVisible();
           await f.locked(words);
-          await expect(add).toHaveCount(0);
+          await f.noAdd();
           await f.check.click();
         }
         await f.done(words);
@@ -498,17 +507,17 @@ function quickSteps(project: boolean): AreaStep[] {
       await page.route(match, handler);
       try {
         await f.submit(words);
-        const wait = page.getByText("I couldn't check yet. Try Check again in a moment.", { exact: true });
+        const wait = page.getByText("I couldn't check yet. Try Check again in a moment.", { exact: !look });
         await expect(wait.or(page.getByText("Please wait before trying again."))).toBeVisible();
         assert.ok(throttled);
         assert.equal(await f.read(words), posts[0]);
         const add = walk.button("Add task");
-        const offeredAdd = await add.isVisible();
+        const offeredAdd = await f.offered();
         if (offeredAdd) await add.click();
         else {
           await expect(wait).toBeVisible();
           await f.locked(words);
-          await expect(add).toHaveCount(0);
+          await f.noAdd();
           await f.check.click();
         }
         await f.done(words);
@@ -700,7 +709,7 @@ function quickSteps(project: boolean): AreaStep[] {
         const retained = await page.evaluate(() => Object.keys(sessionStorage).some(k =>
           k.startsWith("tempo.projects.send.") || k === "tempo:flow:tab:v1"));
         await walk.signBackIn(true);
-        assert.equal(await page.locator("input").evaluateAll((fields, value) => fields.some(field => field.value === value), words), false);
+        assert.equal(await page.locator("input, textarea").evaluateAll((fields, value) => fields.some(field => (field as HTMLInputElement).value === value), words), false);
         await (await signOutButton(page)).click();
         await page.waitForURL(/\/sign-in/);
         await walk.signBackIn();
