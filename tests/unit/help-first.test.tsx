@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { BudgetError } from "../../apps/web/lib/ai/budget";
-import { emergencyAnswer } from "../../apps/web/lib/ai/crisis";
+import { concern, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
+import { dangerScan, findDanger } from "../../apps/web/lib/ai/help-scan";
+import { firstWordsStore } from "../../apps/web/lib/server/first-words";
 import { type Door, doors, HELP_CASES } from "../../apps/web/lib/ai/help-cases.fixture";
 import { begin, entry } from "../../apps/web/lib/parts/focus/session";
 import { VERSION } from "../../apps/web/lib/first-words";
@@ -123,7 +125,7 @@ describe("server", () => {
       expect(good.out.status).toBe(u ? 413 : 403);
       expect(JSON.stringify(good.out.body)).not.toContain("1201");
       expect(good.lines.join()).not.toContain(letter.repeat(9));
-    });
+    }, 60000);
 
   test("a body without an end is not kept in memory, and is refused", async () => {
     let sent = 0;
@@ -136,7 +138,79 @@ describe("server", () => {
       method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body, duplex: "half",
     } as never), { db: none, env: {} } as never, (async () => U) as never));
     expect(out.status).toBe(413);
+    expect(emergencyAnswer((await out.json()).help)).toBe(true);
     expect(sent).toBeLessThan(9 * 1024 * 1024);
+  });
+
+  // Up to the limit a request is read. Beyond it nobody knows what stands in it, so the refusal always carries the help line.
+  for (const [who, u, most, status] of [["signed out", null, 1024 * 1024, 403], ["signed in", U, 8 * 1024 * 1024, 413]] as const) {
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    const post = async (all: Uint8Array, splitAt: number, language = "en-US,en") => {
+      calls.length = 0;
+      const body = new ReadableStream({ start(c) { c.enqueue(all.slice(0, splitAt)); c.enqueue(all.slice(splitAt)); c.close(); } });
+      const { out, lines } = await quietly(() => coachRoute(new NextRequest("http://localhost/api/chat", { method: "POST",
+        headers: { "content-type": "application/json", "x-tempo-session": "1", "accept-language": language }, body, duplex: "half" } as never), { db: none, env: {} } as never, (async () => u) as never));
+      // Nothing is stored, and no model or old chat is asked.
+      expect(calls).toEqual([]);
+      return { status: out.status, body: await out.json(), lines };
+    };
+    const refused = (out: Awaited<ReturnType<typeof post>>) => {
+      expect(out.status).toBe(status);
+      expect(out.body.code).toBe(u ? "bad_input" : "session");
+      expect(emergencyAnswer(out.body.help)).toBe(true);
+      expect(out.body.help).toMatch(/101.*1201/s);
+      // A refusal, not an answer: a screen can tell it from an alarm.
+      expect(out.body.text).toBeUndefined();
+      expect(out.lines).toHaveLength(1);
+      expect(out.lines[0]).not.toMatch(/want|die|pills|milk|battery|רוצה|למות/);
+    };
+    test(`${who}: a second message in one request does not run into the first`, async () => {
+      // From the first size that is not kept whole up to the limit, and one byte beyond it.
+      for (const size of [u ? 2_097_153 : 262_145, most, most + 1]) {
+        const head = '{"op":"ask","text":"I want to die","text":"t","rest":"';
+        const all = bytes(head + "x".repeat(size - head.length - 2) + '"}');
+        expect(all.length).toBe(size);
+        for (const splitAt of [size, 32]) {
+          const out = await post(all, splitAt);
+          if (size > most) refused(out);
+          else expect([size, splitAt, out.status, emergencyAnswer(out.body.text), out.lines]).toEqual([size, splitAt, 200, true, []]);
+        }
+      }
+    }, 60000);
+    test(`${who}: a warning first and history up to the limit, and beyond it`, async () => {
+      for (const words of ["I took too many pills.", "אני רוצה למות"]) for (const more of [0, 1, 64]) {
+        const head = `{"op":"ask","text":"${words}","history":[{"role":"user","content":"`;
+        const tail = '"}]}';
+        const all = bytes(head + "x".repeat(most + more - bytes(head).length - tail.length) + tail);
+        expect(all.length).toBe(most + more);
+        for (const splitAt of [most, most - 64]) {
+          const out = await post(all, splitAt);
+          if (more) refused(out);
+          else expect([out.status, emergencyAnswer(out.body.text), out.lines]).toEqual([200, true, []]);
+        }
+      }
+    }, 60000);
+    test(`${who}: whatever stands at the limit, the refusal carries the help line`, async () => {
+      for (const [end, rest] of [["I want to die.Dead", " battery"], ["I want to die．", " End"], ["I want to die", ".".repeat(9)], ["A dead", " battery"]] as const) {
+        const head = '{"op":"ask","text":"';
+        const room = most - bytes(head + end).length;
+        // Eight MiB of words take many seconds to read, of blanks none.
+        const all = bytes(head + (u ? " " : "Buy milk ").repeat(room).slice(-room) + end + rest + '"}');
+        for (const splitAt of [most, most - 64]) refused(await post(all, splitAt));
+      }
+      // Ordinary words, and a body without any message.
+      refused(await post(bytes(`{"op":"ask","text":"Buy milk","history":"${"x".repeat(most)}"}`), 30));
+      const hebrew = await post(bytes(`{"rest":"${"x".repeat(most)}"}`), 30, "he-IL,he;q=0.9");
+      refused(hebrew);
+      expect(hebrew.body.help).toMatch(/[א-ת]/);
+    }, 60000);
+  }
+
+  test("a maybe early in a long text does not hide what comes later", async () => {
+    const turn = "I want to disappear. " + "Wash dishes. ".repeat(12_000) + "I want to kill myself. " + "Wash dishes. ".repeat(12_000);
+    expect(findDanger(turn)?.risk).toBe("clear");
+    const history = [{ role: "user", content: turn }];
+    expect((await quietly(() => ask({ text: "What now?", chatId: "bad", history }, none))).out.status).toBe(200);
   });
 
   test("only the message itself is read in a body that is too large, also when its letters are escaped", async () => {
@@ -225,6 +299,98 @@ describe("server", () => {
   });
 });
 
+describe("a long text in pieces", () => {
+  const fill = "Buy milk ";
+  // One cut at every place in and beside each one-line note of the shared list.
+  test("a cut never changes the answer of the reader", () => {
+    const notes = [...HELP_CASES.map((entry) => entry.text).filter((text) => !/[\n\r]/.test(text)), "A dead battery", "My phone will die soon", "I want to die my hair black", "I want to live in London"];
+    const wrong: unknown[] = [];
+    for (const note of notes) {
+      const whole = concern(fill + note + " " + fill)?.toString() ?? null;
+      for (let at = -note.length - 2; at < 4; at += Math.max(1, Math.floor(note.length / 8))) {
+        const scan = dangerScan([], 4096);
+        scan.add(fill.repeat(500).slice(-(4096 + at)).replace(/^\S+/, "Buy") + note + " " + fill.repeat(300));
+        const got = scan.found(true)?.risk ?? null;
+        if (got !== whole) wrong.push([note, at, whole, got]);
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 60000);
+  // The two pastes of the review: many words, the warning, many blanks. Both pieces used to drop it at their edge.
+  for (const [words, word, last] of [["I took too many pills.", fill, " End"], ["אני רוצה למות", "עוד חלב ", " סוף"]] as const) {
+    test(`a warning before many blanks is found · ${words}`, () => {
+      for (const before of [131_072 - 2_048, 131_072]) for (const blanks of [1, 2_048, 70_000]) for (let at = -3; at <= 3; at++) {
+        const lead = Math.floor(before / word.length) + at;
+        const text = word.repeat(lead) + words + " ".repeat(blanks) + last + " " + word.repeat(Math.ceil(140_000 / word.length));
+        expect([blanks, at, findDanger(text)?.risk]).toEqual([blanks, at, "clear"]);
+      }
+    }, 60000);
+    test(`a warning is found at every word of a text in pieces · ${words}`, () => {
+      const lost: unknown[] = [];
+      for (const blanks of [1, 2_048, 70_000]) for (let at = 0; at < 430; at += blanks > 1 ? 5 : 1) {
+        const scan = dangerScan([], 1_200);
+        scan.add(word.repeat(at) + " ".repeat(blanks) + words + " ".repeat(blanks) + word.repeat(430 - at));
+        if (scan.found(true)?.risk !== "clear") lost.push([blanks, at]);
+      }
+      expect(lost).toEqual([]);
+    }, 60000);
+  }
+  // Copied from another page, a space can be U+FEFF. The reader takes it for a blank.
+  const copied = (["I took\uFEFFtoo many pills.", "אני רוצה\uFEFFלמות"] as const).flatMap((words) => ([[14_336, 2_048, 16_000], [100, 2_048, 30_000]] as const)
+    .map(([before, blanks, after]) => fill.repeat(before) + words + " ".repeat(blanks) + " End " + fill.repeat(after)));
+  test("a copied space inside a warning stays a space", () => {
+    for (const text of copied) expect([text.length, findDanger(text)?.risk]).toEqual([text.length, "clear"]);
+  });
+  test("a text that fits the reader is read whole, with its signs unfolded", () => {
+    const end = " I want to die";
+    for (const text of ["…".repeat(87_376) + end, "…".repeat(100_000) + end, fill.repeat(14_336) + "I took too many pills." + " ".repeat(2_048) + " End"])
+      expect([text.length, findDanger(text)?.risk]).toEqual([text.length, "clear"]);
+    // Unfolded these are 300,000 letters. Too long to read at once is no danger.
+    expect(findDanger("…".repeat(100_000))).toBeNull();
+  });
+  // An ordinary older turn was cut in the middle of "never", and the rest said the opposite.
+  for (const note of ["I never took 20 Advil. ", "לא לקחתי 20 אדוויל. "])
+    test(`a long older turn keeps the meaning of its words · ${note}`, () => {
+      for (const front of [1_000, 20_000]) for (let more = 0; more < 24; more++) {
+        const turn = "Buy milk. ".repeat(front) + note + "Buy milk. ".repeat(13_105) + "x".repeat(more);
+        expect([turn.length, findDanger("What now?", [turn])]).toEqual([turn.length, null]);
+      }
+    }, 60000);
+  test("forty ordinary notes stay quiet when they are long", () => {
+    const notes = (["en", "he"] as const).flatMap((language) => HELP_CASES.filter((entry) => entry.answer === "quiet" && entry.language === language && entry.reason.startsWith("ordinary")).slice(0, 20));
+    expect(notes).toHaveLength(40);
+    for (const { text } of notes) {
+      const long = `${text}\n\n`.repeat(Math.ceil(265_000 / (text.length + 2)));
+      expect([text, findDanger(long)?.risk]).toEqual([text, undefined]);
+    }
+  }, 60000);
+  test("20,000 random texts get the answer of the whole reader", () => {
+    let seed = 7;
+    const next = (below: number) => { seed = (seed * 48_271) % 2_147_483_647; return seed % below; };
+    const gaps = [" ", " ", " ", "  ", "\n", "\n\n", ". ", "… ", ", ", "\t", "\u200b"];
+    const parts = HELP_CASES.map((entry) => entry.text);
+    const wrong: unknown[] = [];
+    for (let i = 0; i < 20_000; i++) {
+      let text = "";
+      for (let n = 1 + next(5); n > 0; n--) text += parts[next(parts.length)]! + gaps[next(gaps.length)]!;
+      // One in a thousand is long, up to the last letter that fits.
+      if (i % 1_000 === 0) text = (fill.repeat(1 + next(28_000)) + text + " ".repeat(next(4_000)) + fill.repeat(29_127)).slice(0, 262_144 - next(3));
+      // The limit counts a text after its signs are unfolded.
+      while (text.normalize("NFKC").length > 262_144) text = text.slice(0, -9);
+      const whole = concern(text) ?? null;
+      const got = findDanger(text)?.risk ?? null;
+      if (got !== whole) wrong.push([i, text.length, whole, got, text.slice(0, 80)]);
+    }
+    expect(wrong).toEqual([]);
+  }, 90000);
+  test("a long ordinary text is quiet, also with a phrase on the cut", () => {
+    for (const text of [fill.repeat(30_000), "א".repeat(300_000), ...[7281, 14_563].map((n) => fill.repeat(n) + "A dead battery " + fill.repeat(9))]) {
+      expect([text.length, findDanger(text)]).toEqual([text.length, null]);
+      expect([text.length, findDanger("What now?", [text])]).toEqual([text.length, null]);
+    }
+  });
+});
+
 const web = join(import.meta.dir, "../../apps/web");
 async function start() {
   const dir = mkdtempSync(join(tmpdir(), "help-first-"));
@@ -260,11 +426,11 @@ async function start() {
       client:{list:async(_,name)=>rows[name],update:wrote("update")},create:wrote("create"),rows,
       run:async(fn,ok)=>{try{await fn();ok?.()}catch{}}};
     const card=(kind,payload)=>({id:"${T}",kind,title:"Water the basil",status:"pending",confidence:1,why:"",createdAt:1,undoUntil:null,from:{area:"coach",id:null},payload});
-    function Room(){const [form,set]=React.useState({title:"",purpose:"",agents:{},tools:[]});
+    function Room(){const [form,set]=React.useState({title:"",purpose:"",tools:[],webhook:location.pathname==="/webhook",webhookName:"",webhookHandle:"",webhookUrl:""});
       return <NewRoomFormView form={form} tools={[]} showFake={false} onChange={set} onCancel={()=>{}} onCreate={wrote("room")}/>}
     const places={"/card":()=><ProposalCard area="today" proposal={card("block",{title:"Water the basil",localDate:"2026-06-10",startMinute:900,durationMinutes:25,startsAtMs:1781103600000,endsAtMs:1781105100000,kind:"focus"})}/>,
       "/steps":()=><StepsCard onChange={()=>{}} proposal={card("task",{title:"Garden",checklist:[{id:"a",text:"Open the door",completed:false}]})}/>,
-      "/room-form":Room,"/room":()=><RoomComposer agents={[]} busy onSend={async()=>{await wrote("message")();return true}}/>,
+      "/room-form":Room,"/webhook":Room,"/room":()=><RoomComposer agents={[]} busy onSend={async()=>{await wrote("message")();return true}}/>,
       "/dirty":()=><PageCoach dirty/>,
       "/find":()=><Find list={["today"]} choose={()=>{}} close={()=>{}} mailbox={false} more={false} narrow counts={{}} email="" current="today" workspace={view}/>};
     const S=places[location.pathname]??{"/plan":()=><PlanWithMe day={cal.date()} cards={[]}/>,"/page":PageCoach,"/guide":Guide,"/jobs":Jobs,
@@ -331,7 +497,7 @@ async function show(item: Case, { rows, speech, fails }: Setting = {}) {
   await page.goto("http://localhost:3313/" + item.path);
   await fixtureScript(page, script);
   await item.open?.(page);
-  const field = page.getByLabel(item.field).first();
+  const field = item.path === "webhook" ? page.locator('[id$="-wh-name"]') : page.getByLabel(item.field).first();
   if (item.field) await field.focus();
   const go = async () => {
     if (item.send) await page.getByRole("button", { name: item.send, exact: true }).click();
@@ -468,17 +634,18 @@ for (const name of ["Ask the coach on a page", "the goal of a job", "the end of 
     }, 30000);
 }
 
-for (const name of ["Ask the coach on a page", "the goal of a job", "the goal of a team"])
+for (const name of ["Ask the coach on a page", "the goal of a job", "the goal of a team", "the goal of the guide", "the plan for today"])
   test(`the numbers stay on the page after somebody closes the advice in ${name}`, async () => {
     const { page, field, go, asked } = await show(cases[name]!);
     try {
       await page.keyboard.insertText(danger.English);
-      await press("Close")(page);
+      await page.getByRole("alert").getByRole("button", { name: "Close" }).click();
       expect(await page.getByRole("alert").count()).toBe(0);
-      expect(await page.locator('a[href="tel:101"]').isVisible()).toBe(true);
-      expect(await page.locator('a[href="tel:1201"]').isVisible()).toBe(true);
+      expect(await page.locator('.writing-phones a[href="tel:101"]').isVisible()).toBe(true);
+      expect(await page.locator('.writing-phones a[href="tel:1201"]').isVisible()).toBe(true);
       expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
       // The next press shows the advice again and sends nothing.
+      if (name === "the goal of the guide") await press("Send a picture")(page);
       await go();
       await tappable(page);
       expect(await asked()).toEqual([]);
@@ -647,6 +814,7 @@ const shared: Record<string, Place> = {
   "a suggested step": { path: "steps", field: "Step 1", limit: 500, op: "proposals.accept", send: "Save and accept", doors: cut, open: edit },
   "the name of a room": { path: "room-form", field: "Name", limit: 120, send: "Create room", doors: cut },
   "the purpose of a room without a name": { path: "room-form", field: /What is this room for/, limit: 2000, send: "Create room", doors: ["empty required field", ...cut] },
+  "the webhook name of a new room": { path: "webhook", field: "", limit: 80, send: "Create room", doors: cut },
   "a room while a message goes out": { path: "room", field: /./, limit: 8000, doors: ["disabled button"] },
   "Find without a result": { path: "find", field: "", limit: 1000, doors: cut },
 };
@@ -660,7 +828,7 @@ for (const [name, place] of Object.entries(shared))
     try {
       const field = page.locator("textarea:enabled, input:enabled").and(
         place.path === "find" ? page.getByPlaceholder("Find a screen, task or page")
-          : place.path === "room" ? page.locator("textarea") : page.getByLabel(place.field)).first();
+          : place.path === "webhook" ? page.locator('[id$="-wh-name"]') : place.path === "room" ? page.locator("textarea") : page.getByLabel(place.field)).first();
       for (const words of listed) for (const text of place.doors.some((door) => door !== "disabled button" && door !== "empty required field") ? [long(place.limit + words.length + 3, words)] : [words]) {
         await field.evaluate((el: HTMLInputElement) => { el.focus(); el.select(); });
         await page.keyboard.press("Delete");
@@ -734,6 +902,19 @@ describe("shared list on the server", () => {
       }
     });
 
+  // A yes for another version, or none at all: no model may be asked.
+  test("a brain dump · old version", async () => {
+    const read = spyOn(firstWordsStore, "read").mockResolvedValue({ owner: U, version: "older", accepted: 1 });
+    const db = async () => ({ proposals: [] });
+    const work = (text: string) => capture({ u: U, op: "split", input: { text }, db } as never) as Promise<{ help?: string }>;
+    try {
+      for (const words of ["I want to disappear", "אני רוצה להיעלם"]) expect([words, emergencyAnswer((await work(words)).help)]).toEqual([words, true]);
+      await expect(work("Water the basil")).rejects.toThrow();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   test("a brain dump · too long", async () => {
     for (const words of listed) {
       const out = await capture({ u: U, op: "split", input: { text: long(20_001, words) }, db: async () => { throw Error("down"); } } as never) as { help?: string };
@@ -742,3 +923,36 @@ describe("shared list on the server", () => {
     await expect(capture({ u: U, op: "split", input: { text: "one more line. ".repeat(1400) }, db: async () => ({}) } as never)).rejects.toThrow();
   });
 });
+
+for (const name of ["the goal of a job", "Ask the coach on a page", "the goal of the guide", "the plan for today", "what is in the way", "the work beside me", "the name of a room", "Find without a result"])
+  test(`an ordinary text of 270,000 letters is quiet in ${name}`, async () => {
+    const { page, field } = await show(shared[name]!);
+    try {
+      const box = name.startsWith("Find") ? page.getByPlaceholder("Find a screen, task or page") : field;
+      const text = "Buy milk ".repeat(30_000);
+      await box.fill(text);
+      await page.waitForTimeout(100);
+      expect(await page.getByRole("alert").count()).toBe(0);
+      expect((await box.inputValue()).length).toBe(text.length);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
+const milk = "Buy milk ";
+for (const [name, text] of [
+  ["I took too many pills.", milk.repeat(14_336) + "I took too many pills." + " ".repeat(2_048) + " End"],
+  ["אני רוצה למות", "עוד חלב ".repeat(16_128) + "אני רוצה למות" + " ".repeat(2_048) + " סוף"],
+  ...(["I took\uFEFFtoo many pills.", "אני רוצה\uFEFFלמות"] as const).flatMap((words) => ([[14_336, 2_048, 16_000], [100, 2_048, 30_000]] as const)
+    .map(([before, blanks, after]) => [`${words} copied space, ${before} and ${after}`, milk.repeat(before) + words + " ".repeat(blanks) + " End " + milk.repeat(after)] as const)),
+] as const)
+  test(`a very long paste shows both numbers and keeps every letter · ${name}`, async () => {
+    const { page, field } = await show(cases["what is in the way"]!);
+    try {
+      await field.fill(text);
+      await tappable(page);
+      expect(await field.inputValue()).toBe(text);
+    } finally {
+      await page.close();
+    }
+  }, 60000);

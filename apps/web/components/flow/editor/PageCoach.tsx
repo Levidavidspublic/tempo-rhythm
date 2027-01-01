@@ -2,7 +2,7 @@ import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { useEffect, useRef, useState } from "react";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
 import { usePlannerText } from "../Pages";
 import { ProposalCard } from "../ProposalCard";
@@ -104,8 +104,9 @@ export function PageCoach({
           {noteId ? "Draft change" : "Draft page"}
         </Button>
       </div>
-      {worried && !closed && (
+      {worried && (
         <Help
+          folded={closed}
           hint={worried.hint}
           typing={!pressed}
           close={() => {
@@ -116,7 +117,6 @@ export function PageCoach({
         />
       )}
       {!worried && urgent && <Help close={() => { markRead(urgent.id); field.current?.focus(); }} />}
-      {worried && closed && <HelpLines />}
       <TooLong text={ask} limit={MAX_ASK} id="page-ask-long" />
       {draft.notice}
       {modelFailed && <HelpDoor failure />}

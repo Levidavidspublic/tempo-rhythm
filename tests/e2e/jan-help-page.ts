@@ -55,7 +55,7 @@ export async function open(page: Page, path: string, allowed = true, more: objec
   ));
   await mount(page);
   if (allowed) {
-    const screen = ({ "brain-dump": "dump", "notes/new": "newPage", focus: "beside", week: "weekly" } as Record<string, string>)[path] ?? path;
+    const screen = ({ "brain-dump": "dump", "notes/new": "newPage", focus: "beside", week: "weekly" } as Record<string, string>)[path] ?? path.replace(/^rooms\/.+/, "room");
     await expect(page.locator(`.tf[data-screen="${screen}"] fieldset[aria-busy=false]`).first()).toBeVisible();
     await page.waitForLoadState("networkidle");
     for (const [i, response] of (await Promise.all(responses)).entries()) {

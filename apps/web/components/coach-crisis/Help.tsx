@@ -6,12 +6,12 @@ import { answerWords, type SourceChip } from "@/lib/sources/search";
 import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
 import { dismissWriting, judgeWriting } from "./WritingContacts";
 import { emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
-import { concernIn } from "@/lib/server/help-scan";
+import { findDanger } from "@/lib/ai/help-scan";
 import { Advice, HelpLines, PhoneSentence, phoneStyle, target } from "./HelpLines";
 
 export { HelpLines };
 
-judgeWriting(text => concernIn(text));
+judgeWriting(text => findDanger(text)?.risk);
 
 const suffix = "\n" + MEDICINE_LINES;
 const originalAnswer = (text: string) => text.endsWith(suffix) ? text.slice(0, -suffix.length) : text;
@@ -36,10 +36,14 @@ export type Warning = { key: string; hint?: string };
 /** A dismissal belongs to one draft. An emergency always blocks another send. */
 export function useHelpGate() {
   const [allowed, allow] = useState<string>();
+  // A screen draws more often than its words change, and a long text takes time to read.
+  const last = useRef<{ of: string; risks: (string | undefined)[] }>(undefined);
   function read(text: string, earlier: readonly string[] = [], other?: string): Warning | null {
-    const parts = [concernIn(text, earlier)];
-    if (other) parts.push(concernIn(other), concernIn(other + "\n" + text));
     const key = JSON.stringify([text, other]);
+    const of = key + JSON.stringify(earlier.slice(-3));
+    if (last.current?.of !== of) last.current = { of, risks: [findDanger(text, earlier),
+      ...(other ? [findDanger(other), findDanger(other + "\n" + text)] : [])].map((danger) => danger?.risk) };
+    const parts = last.current.risks;
     if (parts.includes("clear")) return { key };
     if (!parts.includes("maybe") || allowed === key) return null;
     const hint = /[א-ת]/.test(key)
@@ -58,7 +62,7 @@ export function useHelpGate() {
 }
 
 /** Screens whose writing field shares a small window with the phone row. */
-const writing = "form.quick-add, .self-plan, .page-coach, .guide, .beside, .brief-words, [data-help-first], " +
+const writing = "form.quick-add, .self-plan, .page-coach, .guide, .beside, .brief-words, [data-help-first], [data-component=RoomComposer], " +
   ":is([data-screen=search], [data-screen=marketplace], [data-screen=command]) #flow-content";
 /** These scroll as one sheet, with the row over their end. */
 const sheets = "[data-help-sheet]";
@@ -174,9 +178,11 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
   return { section, host };
 }
 
-type Actions = { hint?: string; close?: () => void; clear?: () => void; typing?: boolean; children?: ReactNode };
+/** `folded`: the person closed the advice. Both numbers keep their row while the words stand there. */
+type Actions = { folded?: boolean; hint?: string; close?: () => void; clear?: () => void; typing?: boolean; children?: ReactNode };
 
-export function Help({ hint, close, clear, typing, children }: Actions) {
+export function Help({ folded, hint, close, clear, typing: writing, children }: Actions) {
+  const typing = writing || folded;
   const phone = useRef<HTMLAnchorElement>(null);
   const focus = !!close && !typing;
   const { section, host } = useAlertHost(typing, !!close);
@@ -201,15 +207,15 @@ export function Help({ hint, close, clear, typing, children }: Actions) {
     </>
   );
   const alert = (
-    <section ref={section} className={host ? "writing-phones" : undefined} role="alert" data-writing-help={typing || close ? "" : undefined} onKeyDown={(e) => {
-      if (close && e.key === "Escape") {
+    <section ref={section} className={host ? "writing-phones" : undefined} role={folded ? "group" : "alert"} aria-label={folded ? "Help is available" : undefined} data-writing-help={typing || close ? "" : undefined} onKeyDown={(e) => {
+      if (close && !folded && e.key === "Escape") {
         e.stopPropagation();
         close();
       }
     }}>
-      {!host && title}
+      {!host && !folded && title}
       <PhoneSentence phone={phone} />
-      {host ? <div>{details}</div> : details}
+      {!folded && (host ? <div>{details}</div> : details)}
     </section>
   );
   return host ? createPortal(alert, host) : alert;

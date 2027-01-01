@@ -127,8 +127,9 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
             readOnly={busy}
             onChange={(e) => write(e.target.value)}
           />
-          {worried && !closed && (
+          {worried && (
             <Help
+              folded={closed}
               hint={worried.hint}
               typing
               close={() => {

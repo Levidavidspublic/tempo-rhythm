@@ -128,8 +128,9 @@ export function CoachThread({
   const flow = useContext(Context);
   const { turns, input, busy, onSend, onInput, onUpload } = props;
   const avatars = process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1";
-  const contacts = !props.help && (inlineHelp || coach.stepHelp);
-  const voice = !!DeviceVoice && !mock && (!busy || panel === "voice") && !props.uploading && !props.help && !inlineHelp;
+  // The advice of an open step goes before numbers that were folded in the message.
+  const contacts = !props.help && ((props.folded && coach.stepHelp) || inlineHelp || coach.stepHelp);
+  const voice = !!DeviceVoice && !mock && (!busy || panel === "voice") && !props.uploading && !props.help && (!inlineHelp || props.folded);
   const editor = useRangeEditor(input, value => {
     setConflict(false);
     onInput(value, "edited");
@@ -144,12 +145,13 @@ export function CoachThread({
   const wasHelping = useRef(false);
   const previousPanel = useRef(panel);
   useLayoutEffect(() => {
-    if (wasHelping.current && !props.help && !inlineHelp) box.current?.focus();
+    const asking = !!(props.help || inlineHelp) && !props.folded;
+    if (wasHelping.current && !asking) box.current?.focus();
     else if (previousPanel.current && !panel && document.activeElement === document.body)
       box.current?.focus({ preventScroll: true });
     previousPanel.current = panel;
-    wasHelping.current = !!(props.help || inlineHelp);
-  }, [panel, props.help, inlineHelp]);
+    wasHelping.current = asking;
+  }, [panel, props.help, inlineHelp, props.folded]);
   const bottom = useCallback(() => {
     const el = thread.current;
     if (el && getComputedStyle(el).overflowY === "visible")

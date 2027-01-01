@@ -1,5 +1,5 @@
 import { type ReactNode, type Ref, useRef, useState } from "react";
-import { Help, HelpLines, useHelpGate } from "@/components/coach-crisis/Help";
+import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { TooLong } from "./TooLong";
 
 /**
@@ -36,12 +36,11 @@ export function HelpFirst({ goal, doneWhen: more = "", limits = [], hold = false
         setTyping(false);
       }}
     >
-      {warning && !closed && <Help typing={typing} hint={warning.hint} close={() => {
+      {warning && <Help folded={closed} typing={typing} hint={warning.hint} close={() => {
         gate.close(warning);
         close(true);
         (returnTo.current ?? box.current?.querySelector<HTMLElement>("textarea, input"))?.focus();
       }} />}
-      {warning && closed && <HelpLines />}
       {limits[0] && <TooLong text={goal} limit={limits[0]} />}
       {limits[1] && <TooLong text={more} limit={limits[1]} />}
       {children}

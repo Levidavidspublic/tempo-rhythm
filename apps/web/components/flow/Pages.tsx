@@ -9,7 +9,7 @@ import { Eye, FileText, LayoutTemplate } from "lucide-react";
 import { Blocks, PageLinks } from "./editor/Blocks";
 import { PageCoach } from "./editor/PageCoach";
 import { HelpFirst } from "./HelpFirst";
-import { findDanger } from "@/lib/server/help-scan";
+import { findDanger } from "@/lib/ai/help-scan";
 import { dateWords, taskDay } from "@/lib/projects/board";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { useEffect, useRef, createContext, useContext, useLayoutEffect, useMemo, useState } from "react";

@@ -447,8 +447,8 @@ function SessionGuide() {
               {sharing ? "Stop sharing to change your goal." : busy ? waiting : reason}
             </small>
           )}
-          {worried && panel !== "closed" && (
-            <Help hint={worried.hint} close={closeHelp} typing={panel === "typing"} />
+          {worried && (
+            <Help folded={panel === "closed"} hint={worried.hint} close={closeHelp} typing={panel === "typing"} />
           )}
           <small id="guide-hint" lang={lang} dir="auto">
             {guideCopy[lang].hint}

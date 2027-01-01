@@ -22,7 +22,8 @@ import {
 } from "../../../insforge/flow/contract";
 import { calendar, shift, validDay } from "../../../insforge/flow/dates";
 import type { Input, Rpc } from "../connect";
-import { findDanger } from "../../help-scan";
+import { findDanger } from "../../../ai/help-scan";
+import { NoticeRequired } from "../../first-words";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const MAX_TEXT = 20000;
@@ -532,6 +533,8 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
   } catch (error) {
     // The model says that this is about a medicine. That is no answer that can be read.
     if (error instanceof MarkError) return error;
+    // An empty budget or an old version of the first words is no answer to worrying words.
+    if ((error instanceof BudgetError || error instanceof NoticeRequired) && findDanger(user)) return new MarkError("help");
     if (error instanceof KeyFailure || stopOf(error)) throw error;
     if (error instanceof BudgetError) return fail("rate-limit");
     return fail(error instanceof ProviderError && error.code === "rate_limited" ? "rate-limit" : "unavailable");
@@ -721,7 +724,7 @@ async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
     if (reply instanceof MarkError && reply.code === "help") throw reply;
     return reply instanceof MarkError ? "" : reply;
   }).catch(error => {
-    if (error instanceof MarkError || (error instanceof BudgetError && findDanger(text))) return null;
+    if (error instanceof MarkError) return null;
     throw error;
   });
   if (!sorted) return { proposals: [], already: [], later: [], help: doseSentence("emergency", text) };

@@ -81,7 +81,7 @@ import {
   searchContext,
 } from "../../sources/search";
 import { readWords, takesWords } from "../help-door";
-import { findDanger } from "../help-scan";
+import { findDanger } from "../../ai/help-scan";
 import { owner, type Rpc, reply, rpc } from "./connect";
 import { flowRoute, flowSql, propose } from "./flow/proposals";
 import { askWithWords, ownWords, self } from "./flow/self";
@@ -212,12 +212,7 @@ export function helpReply(a: Record<string, unknown>, words: string) {
 export function helpFirst(a: Record<string, unknown>) {
   if (typeof a.text !== "string") return null;
   const { words } = talkOf(chosenTurns(a.history), (turn) => turn.content, (turn) => turn.role === "user");
-  const earlier = words.slice(-3).map((turn) => {
-    if (turn.length <= LONG_TURN) return turn;
-    // Too long to read at once is not the same as danger.
-    return findDanger(turn)?.risk === "clear" ? markedAnswer("help", turn) : turn.slice(-LONG_TURN);
-  });
-  const danger = findDanger(a.text.trim(), earlier);
+  const danger = findDanger(a.text.trim(), words);
   return danger && { risk: danger.risk, reply: helpReply(a, danger.words) };
 }
 
@@ -381,8 +376,6 @@ async function historyOp(
   }
 }
 
-/** A turn of this size is read in pieces. */
-const LONG_TURN = 65_536;
 const HIDDEN_TURN = "(The person changed or forgot what this message said.)";
 /**
  * Hides the turns that tell a fact the person has corrected or forgotten since then. When that cannot be

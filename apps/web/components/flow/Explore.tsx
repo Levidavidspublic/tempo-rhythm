@@ -131,7 +131,9 @@ export function Explore() {
   if (screen === "activity")
     return <Stats period={period} choose={choose} />;
   const match = (s: string) => s.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+  const warning = query ? gate.read(query) : null;
   const search = (
+    <>
     <Field
       ref={input}
       label="Search"
@@ -144,9 +146,10 @@ export function Explore() {
         draft.title.onChange(e);
       }}
     />
+    {warning && closed && <Help folded />}
+    </>
   );
-  const warning = query && !closed && gate.read(query);
-  if (warning) return (
+  if (warning && !closed) return (
     <>
       {search}
       <Help typing hint={warning.hint} close={() => {
