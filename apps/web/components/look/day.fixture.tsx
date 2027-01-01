@@ -1,5 +1,5 @@
 // Today and Tasks with invented tasks, in the real workspace, for tests and pictures. Nothing in the app imports it.
-// `?tasks=full|none|many` chooses the list, `?locale=he` the language, `?small` a day with little strength. Every answer of the server is made here.
+// `?tasks=full|none|many|later` chooses the list, `?locale=he` the language, `?small` a day with little strength. Every answer of the server is made here.
 import { createRoot } from "react-dom/client";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
@@ -44,7 +44,8 @@ async function mount() {
     await client.create(uid, "tasks", { id, title, status: "todo", priority: "medium", timeEstimate: minutes, ...extra });
     memoryStore.task(id, { userId: uid, doOn, title, status: "todo" });
   }
-  if (kind !== "none") {
+  if (kind === "later") await add("Water the basil", 2, shift(day, 1));
+  else if (kind !== "none") {
     for (const [i, [title, minutes]] of plain.entries()) await add(title, minutes, i < 4 ? day : i === 4 ? shift(day, -2) : shift(day, 1));
     await add("Post the birthday card", 5, day, { status: "done", completedAt: Date.now() - 3600000 });
   }

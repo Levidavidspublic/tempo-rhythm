@@ -73,6 +73,12 @@ describe("Today", () => {
     await on("/today?tasks=none", 390, async (page) => {
       await page.getByRole("heading", { name: "A quiet page" }).waitFor();
     });
+    await on("/today?tasks=later", 390, async (page) => {
+      await page.getByRole("heading", { name: "Nothing planned for today" }).waitFor();
+      expect(await page.locator(".look-hero").innerText()).toContain("1 more thing is in your tasks");
+      await page.getByRole("button", { name: "See your tasks" }).click();
+      await line(page, "Water the basil").waitFor();
+    });
     await on("/today", 390, async (page) => {
       for (const name of ["Water the basil", "Call the library", "Book the dentist", "Send the kiln photos to Dana"]) {
         await page.getByRole("button", { name: "Done: " + name }).click();
