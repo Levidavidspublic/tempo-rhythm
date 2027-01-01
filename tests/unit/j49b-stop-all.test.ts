@@ -194,11 +194,16 @@ test("the agents screen has exactly one Stop all, whatever works or loads", asyn
         await page.locator("output", { hasText: "Stopped 1 job." }).waitFor();
         expect(sent).toEqual(["stopAll"]);
         // A stop that nobody confirmed is not called stopped, and the button stays for the next try.
+        await Bun.sleep(600);
         up = false;
         await stop.click();
         await page.locator("output", { hasText: "Not everything is confirmed as stopped." }).waitFor();
         expect(await page.getByText("Stopped 1 job.").count()).toBe(0);
         expect(sent).toEqual(["stopAll", "stopAll"]);
+        up = true;
+        await stop.click();
+        await page.locator("output", { hasText: "Stopped 1 job." }).waitFor();
+        expect(sent).toHaveLength(3);
         expect(await stop.count()).toBe(1);
         if (form) expect(await typed.inputValue()).toBe("Half a na");
         await page.close();
@@ -423,13 +428,14 @@ test("two fast taps on Stop all are one stop, and the count stays", async () => 
       await settle();
       expect([sent.length, await said.innerText()]).toEqual([1, "Stopped 2 jobs."]);
       // The second click or touch lands after the answer.
-      for (const touch of [false, true]) {
+      for (const touch of [false, true, "apart"]) {
         n = 0;
         sent.length = 0;
         await Bun.sleep(700);
         const box = (await button.boundingBox())!;
         const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
         const tap = async (clickCount: number) => {
+          if (touch === "apart") return page.touchscreen.tap(x + (clickCount === 1 ? -25 : 25), y);
           if (touch) return page.touchscreen.tap(x, y);
           await page.mouse.move(x, y);
           await page.mouse.down({ clickCount });
