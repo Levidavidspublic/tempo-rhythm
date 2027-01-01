@@ -1,0 +1,100 @@
+import { useState } from "react";
+import { callFlow } from "../../lib/insforge/flow/operations";
+import type { Saved } from "../../lib/dashboards/definition";
+import { accessWords as w, words } from "../../lib/dashboards/words";
+import { Button, Select } from "./ui";
+
+type Access = {
+  agents: { id: string; name: string }[];
+  grants: { id: string; agent: string; board: string; lastUsed: number | null }[];
+};
+export function DashboardAccess({ board, boards }: { board?: Saved; boards: Saved[] }) {
+  const [access, set] = useState<Access>();
+  const [choice, choose] = useState("");
+  const [busy, wait] = useState(false);
+  const [notice, say] = useState("");
+  const [uncopied, retry] = useState("");
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      retry("");
+      say(w.copied);
+    } catch {
+      retry(value);
+      say(w.unavailable);
+    }
+  }
+  async function request(op: "access" | "issue" | "revoke", input = {}) {
+    wait(true);
+    say("");
+    retry("");
+    try {
+      const { agents, grants, token } = await callFlow<Access & { token?: string }>(
+        "dashboards",
+        op,
+        input
+      );
+      set({ agents, grants });
+      if (token) await copy(token);
+    } catch {
+      say(w.failed);
+    } finally {
+      wait(false);
+    }
+  }
+  const agents = Object.fromEntries(access?.agents.map((a) => [a.id, a.name]) ?? []);
+  const agent = agents[choice] ? choice : access?.agents[0]?.id;
+  return (
+    <details
+      onToggle={(e) => {
+        if (e.currentTarget.open) void request("access");
+        else retry("");
+      }}
+    >
+      <summary>{w.title}</summary>
+      <fieldset className="grid gap-3" disabled={busy}>
+        <p>{w.intro}</p>
+        <a href="/.well-known/agent-card.json" target="_blank" rel="noreferrer">
+          {w.card}
+        </a>
+        {access && (
+          <>
+            {board && agent ? (
+              <>
+                <Select
+                  label={w.agent}
+                  value={agent}
+                  items={agents}
+                  onChange={(e) => choose(e.target.value)}
+                />
+                {!access.grants.some((g) => g.board === board.id && g.agent === agent) && (
+                  <Button onClick={() => request("issue", { board: board.id, agent })}>
+                    {w.issue} · {board.definition.name}
+                  </Button>
+                )}
+              </>
+            ) : (
+              <p>{w.first}</p>
+            )}
+            {!access.grants.length && <p>{w.empty}</p>}
+            {access.grants.map((g) => {
+              const name = boards.find((b) => b.id === g.board)?.definition.name;
+              return (
+                <div key={g.id} className="flex flex-wrap items-center gap-3">
+                  <span>
+                    {name && agents[g.agent] ? w.connected : w.inactive} · {agents[g.agent]} ·{" "}
+                    {name}
+                  </span>
+                  <Button onClick={() => request("revoke", { id: g.id })}>{w.revoke}</Button>
+                </div>
+              );
+            })}
+          </>
+        )}
+        <output>{notice}</output>
+        {uncopied && <Button onClick={() => copy(uncopied)}>{w.copy}</Button>}
+        {notice === w.failed && <Button onClick={() => request("access")}>{words.retry}</Button>}
+      </fieldset>
+    </details>
+  );
+}

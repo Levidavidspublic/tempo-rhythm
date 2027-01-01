@@ -1,0 +1,82 @@
+.tf .beside {
+  inline-size: 100%;
+  padding-inline: 8px;
+  max-inline-size: 38rem;
+  margin-inline: auto;
+  padding-block: 1rem 3rem;
+  color: var(--tp-ink);
+  overflow-wrap: anywhere;
+}
+.tf .beside :is(form, .beside-body, label), .tf .beside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.tf[data-tempo-flow] .beside .beside-body :is(label, input),
+.tf .beside :is(p, button, input, select, label), .tf .beside {
+  font-size: max(18px, 1.125rem);
+  line-height: 1.45;
+}
+.tf .beside label { gap: .35rem; font-weight: 600; }
+.tf .beside :is(input:not([type=checkbox]), select) {
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  border: 1px solid var(--tp-accent);
+  border-radius: .5rem;
+  padding: .65rem;
+  min-inline-size: 0;
+  inline-size: 100%;
+  font-weight: 400;
+}
+.tf .beside .beside-row, .tf .beside .beside-toggle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+.tf .beside-row label { flex: 1 1 8rem; min-width: 0; }
+.tf .beside .beside-toggle { flex-wrap: nowrap; font-weight: 400; }
+.tf .beside-toggle input { flex: none; width: 1.5rem; height: 1.5rem; accent-color: var(--tp-accent); }
+.tf .beside button {
+  min-height: 48px;
+  height: auto;
+  white-space: normal;
+  justify-self: start;
+  padding: .55rem .9rem;
+  border-radius: .5rem;
+  border: 1px solid var(--tp-line);
+  background: var(--tp-paper);
+  color: var(--tp-accent);
+}
+.tf .beside button.primary { color: var(--tp-paper); background: var(--tp-accent); }
+.tf .beside :focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 3px; }
+.tf .beside :is(h2, p) { margin: 0; white-space: pre-wrap; }
+.tf .beside h2 { font: 600 2rem/1.2 var(--tp-font-serif, Georgia, serif); }
+.tf .beside-clock { font: 500 3.25rem/1 var(--tp-font-serif, Georgia, serif); font-variant-numeric: tabular-nums; }
+.tf .beside-face {
+  display: flex;
+  justify-content: center;
+  background: url("../../flow/art/mountains.svg") bottom center / cover no-repeat;
+  padding-block: .5rem;
+}
+.tf .beside-face .mascot { width: 3.75rem; transform-origin: bottom; }
+@media (prefers-reduced-motion: no-preference) {
+  .tf .beside-face[data-working=true] .mascot { animation: beside-work 6s ease-in-out infinite alternate; }
+}
+@keyframes beside-work { from { transform: rotate(4deg); } to { transform: rotate(-4deg); } }
+.tf .beside-body[data-help=true] :is(button, .beside-face, .beside-clock, h2) { display: none; }
+.tf .beside-mini { gap: .45rem; padding: .6rem; }
+.tf .beside-mini .mascot { width: 2rem; }
+
+/* A previous save must not cover an action or suggest that help text was saved. */
+.tf[data-screen="beside"] main:has(> .writing-phones) > .content > .saved,
+.tf[data-screen="beside"] .content:has(.beside [role="alert"]) > .saved {
+  display: none;
+}
+@media (max-width: 640px) {
+  .tf[data-screen="beside"] .content > .saved {
+    position: static;
+    justify-self: start;
+    translate: none;
+  }
+}

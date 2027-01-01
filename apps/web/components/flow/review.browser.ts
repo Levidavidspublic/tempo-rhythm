@@ -70,7 +70,8 @@ scenario("inline save preserves newer Markdown", "/note", async (page) => {
 scenario("running and stopped focus survive navigation", "/tracking", async (page) => {
   const back = async () => {
     await page.evaluate(() => window.reviewFixture.open("/calendar"));
-    await page.getByText("Add event", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("button", { name: "Add event", exact: true }).waitFor();
     await page.evaluate(() => window.reviewFixture.open("/tracking"));
     await page.locator("[data-screen=tracking] fieldset").waitFor();
   };
@@ -89,7 +90,7 @@ scenario(
     await page.getByLabel("Also keep the original as a note").check();
     for (const text of ["First", "Second"]) {
       await page.locator("textarea").fill(text);
-      await page.getByText("Review tasks").click();
+      await page.getByRole("button", { name: "Review tasks", exact: true }).click();
       await page.getByText("Add to plan (1)").click();
       if (text === "First") {
         await page.getByRole("alert").waitFor();
@@ -155,3 +156,116 @@ scenario(
     expect(new Set(ids).size).toBe(3);
   }
 );
+
+scenario("a deleted task cannot strand a stopped session", "/tracking", async (page) => {
+  const started = Date.now();
+  await page.clock.setFixedTime(started);
+  await page.getByLabel("Link task").click();
+  await page.getByRole("option", { name: "One", exact: true }).click();
+  await page.getByLabel("Focus on").fill("Reading");
+  await page.getByText("Start focus").click();
+  await page.clock.setFixedTime(started + 75432);
+  await page.getByText("Stop", { exact: true }).click();
+  await page.evaluate(() => window.reviewFixture.deleteOne());
+  await page.getByText("Save elapsed time").click();
+  await page.getByRole("alert").waitFor();
+  await page.getByText("Reload", { exact: true }).click();
+  const detached = page.getByText("Save without the task", { exact: true });
+  await detached.waitFor();
+  await page.evaluate(() => window.reviewFixture.rejectNextFocus());
+  await detached.click();
+  await page.getByRole("alert").waitFor();
+  await page.clock.setFixedTime(started + 140000);
+  expect(await page.locator(".hero .feature").innerText()).toBe("1:15");
+  expect(await page.evaluate(() => window.reviewFixture.sessions())).toHaveLength(0);
+  await detached.click();
+  await page.getByText("Start focus").waitFor();
+  const sessions = await page.evaluate(() => window.reviewFixture.sessions());
+  expect(sessions).toHaveLength(1);
+  expect(sessions[0]).toMatchObject({
+    startedAtMs: started,
+    durationMs: 75432,
+    label: "Reading",
+    taskId: null,
+  });
+});
+
+scenario("title edits are dirty until Save page or an inline toggle succeeds", "/note", async (page) => {
+  const title = page.getByLabel("Title", { exact: true });
+  const dirty = page.getByText("Unsaved changes");
+  await title.fill("First edit");
+  await dirty.waitFor();
+  await page.getByText("Save page").click();
+  expect(await dirty.isVisible()).toBe(true);
+  await page.evaluate(() => window.reviewFixture.release());
+  await dirty.waitFor({ state: "hidden" });
+  expect((await page.evaluate(() => window.reviewFixture.notes()))[0].title).toBe("First edit");
+  await title.fill("Second edit");
+  await dirty.waitFor();
+  await page.getByLabel("Toggle").click();
+  await dirty.waitFor({ state: "hidden" });
+  expect((await page.evaluate(() => window.reviewFixture.notes()))[0].title).toBe("Second edit");
+});
+
+scenario("Santiago's skipped midnight keeps the month and block counts usable", "/settings/preferences", async (page) => {
+  const zone = page.locator("[name=zone]");
+  await zone.fill("America/Santiago");
+  await zone.blur();
+  await page.locator("[data-setting]").filter({ has: zone }).getByText("Saved", { exact: true }).waitFor();
+  await page.locator('.content > fieldset[aria-busy="false"]').waitFor();
+  expect(await zone.inputValue()).toBe("America/Santiago");
+  const date = page.locator('input[type="date"]');
+  const month = async () => {
+    await page.evaluate(() => window.reviewFixture.open("/calendar"));
+    await page.locator(".cal-heading").click();
+    const picker = page.locator("[data-slot=calendar]");
+    const selected = await picker.locator('td[aria-selected="true"]').getAttribute("data-day");
+    const [year, month] = selected!.split("-").map(Number);
+    const offset = (2026 - year) * 12 + 9 - month;
+    const arrow = picker.getByRole("button", { name: offset < 0 ? /previous month/i : /next month/i });
+    for (let i = 0; i < Math.abs(offset); i++) await arrow.click();
+    await picker.locator('td[data-day="2026-09-01"] button').click();
+    await page.getByRole("button", { name: "Month", exact: true }).click();
+    await page.locator(".grid7 button").first().waitFor();
+    expect(await page.locator(".grid7 button").count()).toBe(42);
+  };
+  await month();
+  await page.getByRole("button", { name: /Sunday, 6 September 2026 · 0$/ }).click();
+  await page.getByText("No plans yet.").waitFor();
+
+  // The clock jumps from 23:59 to 01:00. Schedule at the first instant of the new day.
+  await page.evaluate(() => window.reviewFixture.open("/plan"));
+  await page.getByText("Schedule block").waitFor();
+  await date.fill("2026-09-06");
+  await page.getByText("Schedule block").click();
+  await page.getByLabel("Title", { exact: true }).fill("First hour");
+  await page.getByLabel("Start (America/Santiago)").fill("01:00");
+  await page.getByRole("dialog").getByText("Save", { exact: true }).click();
+  await page.getByText("First hour", { exact: true }).waitFor();
+  await month();
+  await page.getByRole("button", { name: /Saturday, 5 September 2026 · 0$/ }).click();
+  await page.getByText("No plans yet.").waitFor();
+  await page.getByRole("button", { name: /Sunday, 6 September 2026 · 1$/ }).click();
+  await page.getByText("First hour", { exact: true }).waitFor();
+});
+
+for (const width of [390, 1280]) {
+  scenario("keyboard task entry and Undo at " + width, "/tasks", async page => {
+    await page.setViewportSize({ width, height: 850 });
+    const field = page.getByLabel("Quick add", { exact: true });
+    await field.focus();
+    for (let i = 1; i <= 20; i++) {
+      await page.keyboard.type("Mint " + i);
+      await page.keyboard.press("Enter");
+      await page.getByRole("checkbox", { name: "Mint " + i, exact: true }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.matches("input[name=task]:enabled"));
+    }
+    const tick = page.getByRole("checkbox", { name: "Mint 1", exact: true });
+    await tick.check();
+    await page.getByText("Task completed", { exact: true }).waitFor();
+    await page.locator(".undo button:enabled").first().waitFor();
+    await page.keyboard.press("Control+z");
+    await page.locator(".undo").waitFor({ state: "hidden" });
+    expect(await tick.isChecked()).toBe(false);
+  });
+}

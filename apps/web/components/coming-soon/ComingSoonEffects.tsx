@@ -19,6 +19,12 @@ export function ComingSoonEffects() {
     if (!root) {
       return;
     }
+    // During startup the router can replace the URL after a native jump.
+    // The browser keeps :target. Restore only this page's known destination,
+    // preserving the click's history entry so Back still takes one step.
+    if (!window.location.hash && root.querySelector("#top:target")) {
+      window.history.replaceState(null, "", "#top");
+    }
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const cleanups: Array<() => void> = [];
 
@@ -96,7 +102,7 @@ export function ComingSoonEffects() {
     }
 
     const panels = root.querySelectorAll<HTMLElement>("[data-step]");
-    const tabs = root.querySelectorAll<HTMLElement>("[data-go]");
+    const tabs = root.querySelectorAll<HTMLButtonElement>("[data-go]");
     let step = 1;
     let manual = false;
     /** Shows one demo step and marks its tab as selected. */
@@ -116,6 +122,8 @@ export function ComingSoonEffects() {
         go(Number(tab.dataset.go));
       };
       tab.addEventListener("click", onClick);
+      // Until now the tab was off, so no press is lost.
+      tab.disabled = false;
       cleanups.push(() => tab.removeEventListener("click", onClick));
     }
     if (!reduce && panels.length > 0) {
