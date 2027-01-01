@@ -16,9 +16,9 @@ const shapes = ["aa", "ih", "ou", "ee", "oh"];
 
 /**
  * @param {HTMLCanvasElement} canvas
- * @param {{ url: string, signal: AbortSignal, mouth: () => { level: number, shape: string }, lost: () => void }} options
+ * @param {{ url: string, signal: AbortSignal, mouth: () => { level: number, shape: string }, lost: () => void, patient?: boolean }} options
  */
-export async function createStage(canvas, { url, signal, mouth, lost }) {
+export async function createStage(canvas, { url, signal, mouth, lost, patient = false }) {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
   renderer.outputColorSpace = SRGBColorSpace;
   let vrm;
@@ -127,13 +127,28 @@ export async function createStage(canvas, { url, signal, mouth, lost }) {
     vrm.update(still ? 0 : step);
     renderer.render(scene, camera);
   }
+  // Counted over whole screens, so a page that is slow because of him is noticed as well.
+  let pace = 1, seen = 0, since = 0, turns = 0;
+  function weigh(now) {
+    if (now - since < 3000) return;
+    const each = (now - since) / Math.max(1, turns);
+    if (since && seen++ > 0 && each > 90) {
+      if (pace < 3) pace += 1;
+      else if (!patient) broken();
+    }
+    since = now;
+    turns = 0;
+  }
   function tick(now) {
+    turns++;
     frame = 0;
-    if (ended || document.hidden) return;
+    if (ended || document.hidden) { since = 0; return; }
     const gone = (now - last) / 1000;
     if (still) return draw(1);
-    // Thirty pictures a second are enough and half the work.
-    if (gone >= 1 / 31) {
+    // Thirty pictures a second while he talks or is looked at, fifteen in his corner. Less when the device is slow.
+    const sound = mouth().level > 0 || opened > 0.02;
+    if (gone >= (large || sound ? 1 / 31 : 1 / 16) * pace) {
+      weigh(now);
       last = now;
       clock += Math.min(gone, 0.1);
       draw(Math.min(gone, 0.1));

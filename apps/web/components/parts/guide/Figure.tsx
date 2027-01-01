@@ -24,6 +24,15 @@ function weak() {
   }
 }
 
+/** A test machine draws in software and would always get the drawn version. It asks for patience. */
+function patience() {
+  try {
+    return localStorage.getItem("tempo:guide:patient") === "1";
+  } catch {
+    return false;
+  }
+}
+
 /** The figure itself. It can fail in every way it likes: then the drawn version stands there. */
 export function Figure({ mood, still, large, speaking, mouth, aim }: {
   mood: Mood;
@@ -53,7 +62,7 @@ export function Figure({ mood, still, large, speaking, mouth, aim }: {
     holder.append(canvas);
     void import("./stage.mjs")
       .then(({ createStage }) => signal.aborted ? undefined : createStage(canvas, {
-        url: "/guide/tavi.vrm", signal, mouth: () => now.current.mouth(), lost: () => { if (!signal.aborted) goFlat(true); },
+        url: "/guide/tavi.vrm", signal, patient: patience(), mouth: () => now.current.mouth(), lost: () => { if (!signal.aborted) goFlat(true); },
       }))
       .then((made) => {
         if (!made || signal.aborted) return;

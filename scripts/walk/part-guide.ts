@@ -43,6 +43,7 @@ async function speakers(page: Page) {
   });
 }
 async function here(page: Page) {
+  page.setDefaultTimeout(60_000);
   await expect(page.locator(".tavi-figure[data-kind=living]")).toBeAttached();
 }
 async function large(page: Page) {
@@ -65,6 +66,8 @@ export const steps: AreaStep[] = [{
   name: "he stands in the corner, covers nothing, goes with one tap and comes back from Settings",
   async run({ page, width, flow }) {
     await page.emulateMedia({ reducedMotion: "no-preference" });
+    page.setDefaultTimeout(60_000);
+    await page.evaluate(() => localStorage.setItem("tempo:guide:patient", "1"));
     await flow("today");
     await here(page);
     await page.waitForTimeout(900);
