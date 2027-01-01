@@ -73,7 +73,8 @@ export function EventCard({ item, cal, kind, source, busy, message, undo, move, 
             </div>
           </>
         )}
-        {message && <Notice undo={undo} busy={busy}>{message}</Notice>}
+        {/* Always the same height, so no button moves away under a finger when the notice comes. */}
+        {!source && <div className="cal-step-told">{message ? <Notice undo={undo} busy={busy}>{message}</Notice> : <p className="cal-note">Every step can be taken back.</p>}</div>}
         {!source && (
           <div className="cal-do">
             {edit && <Lit size="small" onClick={edit}>Change</Lit>}

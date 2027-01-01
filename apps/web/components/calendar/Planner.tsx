@@ -557,7 +557,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     checkForm?: (saved: Item) => void,
     done?: () => void
   ) {
-    const said = (to: number) => fresh ? splitPlace(item.title).name + ": " + onDay(to) + (duration(item) === length ? "" : ", " + length + " min") + "." : undefined;
+    const said = (to: number) => fresh ? splitPlace(item.title).name + ": " + onDay(to) + (duration(item) === length ? "" : ", " + (length < 60 ? "" : Math.floor(length / 60) + " h ") + (length % 60 ? (length % 60) + " min" : "")).trimEnd() + "." : undefined;
     save(
       async () => {
         offer(undefined);

@@ -45,7 +45,7 @@ async function start() {
     for (const title of ["Water the basil", "Answer Ronnie", "Buy flour"]) await client.create(uid, "tasks", { id: uuid(), title, status: "todo", priority: "medium", timeEstimate: 15 });
   }
   const { list } = client;
-  const state = { range: ask.get("range") ?? "", write: "", others: ask.get("others") ?? "", sent: [] as string[] };
+  const state = { range: ask.get("range") ?? "", write: "", late: 0, others: ask.get("others") ?? "", sent: [] as string[] };
   client.list = async (owner, key) => {
     // Only the calendar reads tasks here, so the page around it still opens.
     if (key === "tasks" && state.range === "fail") throw Error("unavailable");
@@ -74,8 +74,12 @@ async function start() {
     }
     if (at.endsWith("/today") && body.op === "move") {
       const key = body.kind === "block" ? "time_blocks" : "calendar_events";
+      const before = (await list(uid, key as "calendar_events")).find((row) => row._id === body.id);
+      if (before?.updatedAt !== body.version) return answer({ error: "stale" }, 409);
       await client.update(uid, key as "calendar_events", body.id, { startsAtMs: body.startsAtMs, endsAtMs: body.endsAtMs });
       const one = (await list(uid, key as "calendar_events")).find((row) => row._id === body.id);
+      // The server has saved it, and its answer is still on the way.
+      if (state.late) await new Promise((done) => setTimeout(done, state.late));
       return answer({ item: { ...one, id: body.id, version: one?.updatedAt } });
     }
     if (at.endsWith("/reach")) return answer({ error: "unavailable" }, 503);

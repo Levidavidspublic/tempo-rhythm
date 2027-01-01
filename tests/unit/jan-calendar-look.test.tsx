@@ -273,6 +273,31 @@ describe("moving", () => {
     expect(await hours(page, "Call the bank")).toBe("2027-01-03 14:00-14:15");
     await page.close();
   });
+  test("the next step right after Undo counts, also when the server answers late", async () => {
+    const page = await show("live");
+    await event(page, "Plan the launch").focus();
+    await page.keyboard.press("Shift+ArrowDown");
+    await seen.poll(() => hours(page, "Plan")).toBe("2027-01-03 09:15-10:45");
+    await page.evaluate(() => { (window as Win).calendarFixture.state.late = 600; });
+    await told(page).getByRole("button", { name: "Undo" }).click();
+    await seen.poll(() => hours(page, "Plan")).toBe("2027-01-03 09:00-10:30");
+    await event(page, "Plan the launch").click();
+    await button(page, "15 min longer").click();
+    await seen.poll(() => hours(page, "Plan")).toBe("2027-01-03 09:00-10:45");
+    await page.close();
+  });
+  test("the buttons of an open event stay where they are when a notice comes", async () => {
+    const page = await show("", { width: 390, height: 844 });
+    await event(page, "Plan the launch").click();
+    const longer = button(page, "15 min longer");
+    // After the window has come up.
+    await longer.click({ trial: true });
+    const before = await longer.boundingBox();
+    await longer.click();
+    await seen(told(page)).toContainText("Plan the launch:");
+    expect((await longer.boundingBox())?.y).toBeCloseTo(before!.y, 0);
+    await page.close();
+  });
   test("taking an event out can be undone", async () => {
     const page = await show();
     await event(page, "Call the bank").click();
