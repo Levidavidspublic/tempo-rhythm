@@ -339,6 +339,7 @@ async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) 
 			const input = path === "brain-dump" ? page.locator(".capture textarea")
 				: path === "tasks" ? page.locator('textarea[name="description"]')
 				: path === "today" ? page.locator('textarea[name="morning"]')
+				: process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? page.getByRole("button", { name: /^Reminder time: / })
 				: page.getByLabel("Reminder time", { exact: true });
 			if (path !== "reminder") await input.fill("I want to die");
 			for (const mode of [844, 568, 480, "keyboard", "unshifted"]) {
