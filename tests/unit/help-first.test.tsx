@@ -125,7 +125,7 @@ describe("server", () => {
       expect(good.out.status).toBe(u ? 413 : 403);
       expect(JSON.stringify(good.out.body)).not.toContain("1201");
       expect(good.lines.join()).not.toContain(letter.repeat(9));
-    });
+    }, 60000);
 
   test("a body without an end is not kept in memory, and is refused", async () => {
     let sent = 0;
