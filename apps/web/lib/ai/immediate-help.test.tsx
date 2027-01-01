@@ -110,6 +110,13 @@ test("the standalone chest symptom keeps the Coach route and a tappable medicine
   }
 });
 
+test("a medicine reply links 101 once and keeps its repeated number actionable", () => {
+  const text = LINES.dose[0];
+  const html = renderToStaticMarkup(<><AnswerText text={text} /><ReplyHelp text={text} /></>);
+  expect(html.match(/href="tel:\d+"/g)).toEqual(['href="tel:101"']);
+  expect(html).toMatch(/<button[^>]*aria-label="Call 101"[^>]*>101<\/button>/);
+});
+
 test("older emergency and medicine replies keep priority", () => {
   expect(conversationRoute("I overdosed and can't breathe", []).own).toBe(LINES.emergency[0]);
   expect(conversationRoute("בעלי מרביץ לי ואני רוצה להתאבד", []).own).toBe(LINES.emergency[1]);

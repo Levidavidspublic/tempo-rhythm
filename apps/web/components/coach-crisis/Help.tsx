@@ -13,8 +13,8 @@ export { HelpLines };
 const suffix = "\n" + MEDICINE_LINES;
 const originalAnswer = (text: string) => text.endsWith(suffix) ? text.slice(0, -suffix.length) : text;
 
-function MedicineLines() {
-  return <span lang="en" dir="ltr" style={{ display: "block", whiteSpace: "pre-line" }}><LinkedLine line={MEDICINE_LINES} /></span>;
+function MedicineLines({ repeat = false }: { repeat?: boolean }) {
+  return <span lang="en" dir="ltr" style={{ display: "block", whiteSpace: "pre-line" }}><LinkedLine line={MEDICINE_LINES} repeat={repeat} /></span>;
 }
 
 /** A model reply can follow a fixed line. Only the fixed line gets links. */
@@ -188,6 +188,6 @@ export function ReplyHelp({ text, quoted }: { text?: string | null; quoted?: boo
   if (!urgent && !medicine) return null;
   return <>
     {urgent && <Help line={urgent} />}
-    {medicine && <MedicineLines />}
+    {medicine && <MedicineLines repeat={original.split("\n").some(phoneLine)} />}
   </>;
 }

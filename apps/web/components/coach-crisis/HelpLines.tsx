@@ -6,11 +6,16 @@ export const phoneStyle = { ...target, display: "inline-flex", alignItems: "cent
 type Phones = { phone?: React.Ref<HTMLAnchorElement>; line?: string | null };
 
 /** Only Tempo's complete, fixed lines may supply phone links. */
-export function LinkedLine({ line, phone }: Phones) {
+export function LinkedLine({ line, phone, repeat }: Phones & { repeat?: boolean }) {
   if (!line || !phoneLine(line)) return line;
-  return line.split(/\b(100|101|118|1201)\b/g).map((part, i) => i % 2
-    ? <a key={i} ref={i === 1 ? phone : undefined} href={`tel:${part}`} style={phoneStyle}>{part}</a>
-    : part);
+  return line.split(/\b(100|101|118|1201)\b/g).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const href = `tel:${part}`;
+    // The main reply already lists this link. Keep the repeated number callable.
+    if (repeat) return <button key={i} type="button" aria-label={`Call ${part}`} style={phoneStyle}
+      onClick={() => window.location.assign(href)}>{part}</button>;
+    return <a key={i} ref={i === 1 ? phone : undefined} href={href} style={phoneStyle}>{part}</a>;
+  });
 }
 
 export const specificHelp = (text?: string | null) =>
