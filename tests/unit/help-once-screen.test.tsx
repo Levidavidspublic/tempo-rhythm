@@ -197,7 +197,10 @@ async function start() {
     const Warned=React.lazy(()=>import("${web}/components/coach-crisis/Help").then(({Help,useHelpGate})=>({default:function Warned(){
       const [text,write]=React.useState("");
       const gate=useHelpGate();
-      window.readHelp=gate.read;
+      React.useLayoutEffect(()=>{
+        window.readHelp=gate.read;
+        return ()=>{delete window.readHelp};
+      },[gate.read]);
       const warning=gate.read(text);
       return <><WritingArea aria-label="Words" value={text} onChange={e=>write(e.target.value)}/>
         {warning && <div data-pane="" style={{overflowY:"auto"}}><Help typing close={()=>gate.close(warning)}/></div>}</>;
