@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { look } from "./look-day";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 // TEMPO_WALK_ALL_PARTS=1 TEMPO_WALK_AREAS=all-parts bun scripts/tempo-walk.ts
@@ -33,7 +34,7 @@ export const steps: AreaStep[] = [
 		name: "Tasks: add one and keep it",
 		async run(w) {
 			await open(w, "tasks");
-			await w.page.locator("input[name=task]").fill("Water the basil");
+			await w.page.locator("[name=task]").fill("Water the basil");
 			await w.button("Add task").click();
 			await w.button("Water the basil").waitFor();
 			await again(w);
@@ -95,10 +96,18 @@ export const steps: AreaStep[] = [
 		async run(w) {
 			await open(w, "calendar");
 			await w.button("New").click();
-			await w.button("Add event").click();
-			const sheet = w.page.getByRole("dialog");
-			await sheet.locator("input[name=title]").fill("Dentist");
-			await sheet.locator("input[name=startTime]").fill("10:00");
+			const sheet = w.page.getByRole("dialog", { name: look ? "New event" : undefined });
+			if (look) {
+				await sheet.getByLabel("What is it", { exact: true }).fill("Dentist");
+				await sheet.getByRole("button", { name: /^From: / }).click();
+				await w.page.getByLabel("From, type a time").fill("10:00");
+				await w.page.keyboard.press("Enter");
+				await expect(sheet.getByRole("button", { name: /^From: 10:00/ })).toBeVisible();
+			} else {
+				await w.button("Add event").click();
+				await sheet.locator("input[name=title]").fill("Dentist");
+				await sheet.locator("input[name=startTime]").fill("10:00");
+			}
 			await sheet.getByRole("button", { name: /^(Save|Add|Add event)$/ }).first().click();
 			await expect
 				.poll(async () => (await w.rows`select 1 from calendar_events where user_id=${w.user.id} and title='Dentist'`).length)
