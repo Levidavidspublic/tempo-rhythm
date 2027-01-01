@@ -160,7 +160,7 @@ export default function Personal({
     try {
       await task();
     } catch (e) {
-      if (e === 422) warn({ key: "server" });
+      if (e === 422) warn({ key: JSON.stringify([]) });
       else fail(Number(e) || 503);
     } finally {
       wait(false);

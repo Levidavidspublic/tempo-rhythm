@@ -63,3 +63,14 @@ test("the failure table and CSV distinguish unmeasured chats from zero failed li
     expect(csv(s.head,s.rows)).toContain('"Opening links","'+linkFailures+'"');
   }
 });
+
+test("the feedback table says how many messages wait in Tell us",()=>{
+  const row={kind:"Problem",page:"plan",total:2};
+  const note=(feedback:typeof example.feedback)=>sheets({...example,feedback}).find(s=>s.name==="Feedback")!.note;
+  const rest="Tester reports by page and state. Private text stays out.";
+  expect(note([{...row,state:"new"},{...row,page:"today",state:"new",total:1},{...row,state:"looking",total:4}])).toBe("3 waiting in Tell us. "+rest);
+  expect(note([{...row,state:"looking"}])).toBe("0 waiting in Tell us. "+rest);
+  expect(note([])).toBe("0 waiting in Tell us. "+rest);
+  // Tell us is off.
+  expect(note(null)).toBe(rest);
+});

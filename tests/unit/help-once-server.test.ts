@@ -248,13 +248,15 @@ describe("what a chat and an agent get", () => {
       ["Ended session", 403, await betaProxy(request(), async () => null)],
       ["Agent", long ? 413 : 400, await message(ask("api/a2a/message:send", "POST",
         { message: { role: "ROLE_USER", parts: [{ text }] } }, true), down)],
-      ["Tell us", long ? 413 : 400, await feedback(ask("api/parts/feedback", "POST",
+      // Its form has the lines itself. Clear words bring the one sign for them, whatever else is refused.
+      ["Tell us", long ? 422 : 400, await feedback(ask("api/parts/feedback", "POST",
         { op: "send", uid: U, report: { id: "bad", words: text } }), identify, down)],
       ["Rate limit", 429, await flowRoute(request(), async () => { throw { code: "rate-limit" }; }, down, identify)],
     ] as const;
     for (const [door, status, response] of rows) {
       expect(response.status, door).toBe(status);
-      expect(await response.text(), door).toContain(JSON.stringify(LINES.emergency[0]));
+      if (door === "Tell us" && long) expect(await response.json(), door).toEqual({ help: true });
+      else expect(await response.text(), door).toContain(JSON.stringify(LINES.emergency[0]));
     }
   });
 
@@ -491,8 +493,10 @@ describe("the same reading at every refusal", () => {
       ["Capture", await flowRoute(ask("api/flow/capture", "POST", { text }), capture, down, absent)],
       ["Tell us", await feedback(ask("api/parts/feedback", "POST", { report: { words: text } }), absent, down)],
     ] as const) {
-      expect(response.status, door).toBe(403);
-      expect(helps(await response.text()), door + " " + label).toBe(!!single);
+      const sign = door === "Tell us" && single === "clear";
+      expect(response.status, door).toBe(sign ? 422 : 403);
+      if (sign) expect(await response.json(), door + " " + label).toEqual({ help: true });
+      else expect(helps(await response.text()), door + " " + label).toBe(!!single);
     }
   }
 

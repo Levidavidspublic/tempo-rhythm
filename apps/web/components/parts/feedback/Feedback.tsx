@@ -64,7 +64,9 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
   const [items, show] = useState<Item[]>([]);
   const [pending, queue] = useState<Waiting[]>([]);
   const [manager, manage] = useState(false);
+  const [waiting, count] = useState(0);
   const [inbox, review] = useState(false);
+  const [pictureYes, allowPicture] = useState(false);
   const [filter, select] = useState("all");
   const [ask, promptDay] = useState(0);
   const [quiet, mute] = useState(false);
@@ -109,6 +111,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
       if (request !== latest.current) return;
       show(result.items ?? []);
       manage(!!result.manager);
+      count(result.manager ? result.waiting ?? 0 : 0);
     } catch {
       say("Could not check for replies. Try again when online.");
     }
@@ -131,7 +134,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
           if (result.refused === "help") {
             if (!dialog.current?.open) open();
             review(false);
-            warn({ key: report.id });
+            warn({ key: JSON.stringify([report.words]) });
           }
           continue;
         }
@@ -141,8 +144,12 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
         say("Sent. Thank you.");
         await load(false);
       }
-    } catch {
-      say("Waiting to send. Check your connection or sign in again.");
+    } catch (reason) {
+      say(
+        reason instanceof Error && reason.message === "limit"
+          ? "You sent many messages. This one waits here. Try again later."
+          : "Not sent. Your words are still here."
+      );
     } finally {
       sending.current = false;
       wait(false);
@@ -265,16 +272,24 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
       return;
     }
     if (!meta || !words.trim() || busy || words.length > 1000) return;
-    const report = {
+    if (picture.length && !pictureYes) {
+      say("Look at the picture, then say yes to send it.");
+      return;
+    }
+    const report: Report = {
       ...meta,
       kind,
       words: words.trim(),
       consent,
-      picture: masked(picture),
+      picture: pictureYes ? masked(picture) : [],
       id: crypto.randomUUID(),
     };
     try {
-      outbox(localStorage, uid).add(report);
+      const box = outbox(localStorage, uid);
+      // The same message typed again keeps its first id, so it can arrive only once.
+      const mark = (item: Report) =>
+        JSON.stringify([item.words, item.kind, item.consent, item.picture]);
+      if (!box.list().some((item) => !item.refused && mark(item) === mark(report))) box.add(report);
     } catch {
       say("No space to save. Your words are still here.");
       return;
@@ -282,6 +297,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
     write("");
     agree(false);
     draw([]);
+    allowPicture(false);
     dismiss();
     gate.reset();
     await flush();
@@ -323,6 +339,16 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
         </div>
         {!inbox && (
           <>
+            {warning && (
+              <Help
+                typing={warning.typing}
+                hint={warning.hint}
+                close={() => {
+                  gate.close(warning);
+                  warn(null);
+                }}
+              />
+            )}
             {ask > 0 && (
               <p>
                 {ask === 3 ? "How is Tempo so far?" : "What could be better?"}{" "}
@@ -347,7 +373,6 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
               dir="auto"
               rows={3}
               value={words}
-              maxLength={1000}
               readOnly={listening}
               onChange={(e) => {
                 write(e.target.value);
@@ -356,16 +381,6 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
                 say("");
               }}
             />
-            {warning && (
-              <Help
-                typing={warning.typing}
-                hint={warning.hint}
-                close={() => {
-                  gate.close(warning);
-                  warn(null);
-                }}
-              />
-            )}
             <div className="feedback-row">
               <button type="button" onClick={listening ? stop : speak}>
                 {listening ? "Stop listening" : "Speak"}
@@ -373,18 +388,37 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
               <button
                 type="button"
                 onClick={() => {
-                  if (picture.length) draw([]);
-                  else if (meta) {
+                  if (picture.length) {
+                    draw([]);
+                    allowPicture(false);
+                  } else if (meta) {
                     const blocks = layout(document, meta.width, meta.height);
-                    if (blocks.length) draw(blocks);
-                    else say("Could not take a picture.");
+                    if (blocks.length) {
+                      draw(blocks);
+                      allowPicture(false);
+                    } else say("Could not take a picture.");
                   }
                 }}
               >
                 {picture.length ? "Remove picture" : "Add picture"}
               </button>
             </div>
-            {meta && picture.length > 0 && <Picture {...meta} picture={picture} change={draw} />}
+            {meta && picture.length > 0 && (
+              <Picture
+                {...meta}
+                picture={picture}
+                change={(blocks) => {
+                  draw(blocks);
+                  allowPicture(false);
+                }}
+              />
+            )}
+            {picture.length > 0 && !pictureYes && (
+              <button type="button" onClick={() => allowPicture(true)}>
+                Yes, send this picture
+              </button>
+            )}
+            {picture.length > 0 && pictureYes && <p>This picture will go with the message.</p>}
             {meta && <Info data={meta} />}
             <label>
               <input type="checkbox" checked={consent} onChange={(e) => agree(e.target.checked)} />{" "}
@@ -393,7 +427,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
             <button
               type="button"
               className="feedback-send"
-              disabled={!words.trim() || busy || listening || (!!warning && !warning.typing) || words.length > 1000}
+              disabled={!words.trim() || busy || listening || (!!warning && !warning.typing) || words.length > 1000 || (picture.length > 0 && !pictureYes)}
               onClick={send}
             >
               Send
@@ -431,7 +465,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
               void load(!inbox);
             }}
           >
-            {inbox ? "My messages" : "Owner inbox"}
+            {inbox ? "My messages" : waiting ? "Owner inbox · " + waiting + " waiting" : "Owner inbox"}
           </button>
         )}
         {inbox && (
@@ -467,6 +501,10 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
                             const state = String(data.get("state")) as State;
                             const original = String(data.get("answer"));
                             const answer = original.trim();
+                            if (answer.length > 1000) {
+                              say("Shorten to 1,000 characters to save.");
+                              return;
+                            }
                             try {
                               if (!(await call({ op: "answer", id: item.id, state, answer })).ok)
                                 throw Error();
@@ -491,7 +529,6 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
                             <WritingArea
                               dir="auto"
                               name="answer"
-                              maxLength={1000}
                               defaultValue={draft(item.id) ?? item.answer}
                               onChange={(e) => remember(e.target.value, item.id)}
                             />

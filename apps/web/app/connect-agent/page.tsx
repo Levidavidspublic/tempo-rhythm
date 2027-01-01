@@ -351,7 +351,8 @@ function Activity({ link, refresh, ask }: { link: Link; refresh: () => void; ask
       {letters.map((e) => (
         <article key={e.id}>
           {needsHelp(e) ? <Help /> : namesMedicine(e) && <AnswerText text={MEDICINE_LINES} />}
-          <strong>{activityNames[e.kind] ?? e.kind}</strong> · {e.job?.slice(0, 8)}{" "}
+          {/* Finished without words: Stop all ended it. An agent always finishes with words. */}
+          <strong>{e.kind === "done" && e.words === null ? "Stopped by you" : activityNames[e.kind] ?? e.kind}</strong> · {e.job?.slice(0, 8)}{" "}
           {new Date(e.sent).toLocaleString()}
           <p dir="auto">{e.words}</p>
           {e.kind === "asks" && compose(e)}

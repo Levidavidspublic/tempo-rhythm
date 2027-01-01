@@ -51,6 +51,16 @@
   gap: 8px;
   margin-block-end: 14px;
 }
+/* The line with 101 and 1201 stays in sight while the person types on, also with large text. */
+[data-feedback] dialog [role="alert"] {
+  display: contents;
+}
+[data-feedback] dialog [role="alert"] > :is(h2, h3) + p {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--tp-paper);
+}
 [data-feedback] [role="alert"] + .feedback-row {
   margin-block-start: 14px;
 }

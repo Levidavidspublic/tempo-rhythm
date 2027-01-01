@@ -367,16 +367,24 @@ function roomTools(ctx: RunCtx) {
 
 type Turn = { handle: string; turn_id: string };
 
+/** A turn that another agent started: how often this one was stopped when that answer was saved. */
+type Handed = { stops: number; refused?: boolean };
+/** The counts of every agent in the room, as they were saved with an answer. */
+const stopsAt = new WeakMap<RoomMessage, Record<string, number>>();
+
 // The local controller only saves work. Postgres owns the turn, including
 // when Stop or a new question reached another server.
-async function beginTurn(ctx: RunCtx, agent: RoomAgent, reserved?: string) {
+async function beginTurn(ctx: RunCtx, agent: RoomAgent, reserved?: string, handed?: Handed) {
   const { u, deps, snap } = ctx;
   const room = snap.room.id;
   const turn = { handle: agent.handle, turn_id: reserved ?? newTurn(ctx.message.request_id ?? ctx.message.id) };
   const renew = () => deps.db("room", { u, op: "heartbeat", a: { room, ...turn } });
-  const initial = { room, ...turn, agent_id: agent.id, status: "working" };
+  const initial = { room, ...turn, agent_id: agent.id, status: "working", ...(handed && { stops: handed.stops }) };
   const start = reserved ? await renew() : await roomCall(u, "set_status", initial, deps.db);
-  if (start.ok === false) return null;
+  if (start.ok === false) {
+    if (handed && start.error === "stopped") handed.refused = true;
+    return null;
+  }
   const control = new AbortController();
   const untrack = track(room, { u, control, handle: agent.handle, turnId: turn.turn_id });
   const beat = setInterval(() => {
@@ -489,7 +497,8 @@ async function runAgent(
   agent: RoomAgent,
   skip: Skip = {},
   reserved?: string,
-  tempo = false
+  tempo = false,
+  handed?: Handed
 ): Promise<TargetOutcome> {
   const { u, snap, message, sender, hop, deps } = ctx;
   const { db } = deps;
@@ -529,8 +538,8 @@ async function runAgent(
   const adapter = deps.adapterFor ? deps.adapterFor(agent) : deps.adapters[agent.kind];
   // 6. Working; call with the brief and the last 20 messages.
   const stopped: TargetOutcome = { handle, outcome: "stopped", text: "Stopped." };
-  const active = await beginTurn(ctx, agent, reserved);
-  if (!active) return reserved ? stopped : removed();
+  const active = await beginTurn(ctx, agent, reserved, handed);
+  if (!active) return reserved || handed?.refused ? stopped : removed();
   const { control, turn, close, report } = active;
   const fail = async (
     text: string,
@@ -642,6 +651,7 @@ async function runAgent(
     );
     if (posted.error === "unknown_sender") return removed();
     if (posted.error === "stopped") return stopped;
+    if (posted.message && posted.stops) stopsAt.set(posted.message as RoomMessage, posted.stops as Record<string, number>);
     return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply,
       ...(receipt.source && { label: receipt.source.label }) };
   } catch (error) {
@@ -676,7 +686,11 @@ async function dispatch(
   const targets = pickTargets(snap, known, sender);
   if (sender.kind === "human" && !targets.length && !known.length)
     await roomTools(ctx).system("Nobody was asked. Use @ to choose.");
-  const results = await Promise.all(targets.map((a) => runAgent(ctx, a, {}, turns?.[a.id])));
+  const results = await Promise.all(targets.map((a) => {
+    // Only an answer has counts. Stop since then, for this agent, wins.
+    const stops = stopsAt.get(message)?.[a.id];
+    return runAgent(ctx, a, {}, turns?.[a.id], false, stops === undefined ? undefined : { stops });
+  }));
   const followUps = await passOn(u, snap, results, deps);
   const talk = talkUpTo(snap.messages, message);
   const own = conversationRoute(talk.at(-1) ?? "", talk.slice(0, -1)).own !== undefined;

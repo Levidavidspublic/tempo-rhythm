@@ -6,10 +6,13 @@ import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
+import { TooLong } from "./TooLong";
 import { Button, useFlow } from "./ui";
 
 type Agent = { id: string; kind: string; name: string; delegate: boolean };
@@ -67,6 +70,7 @@ const actions: Record<string, string> = {
   finish: "submitted a result",
   release: "approved the result",
   cancel: "stopped the job",
+  correct: "changed a daily job",
   stopRepeat: "stopped a daily repeat",
   stopAll: "stopped all jobs and repeats",
   cap: "set the spending limit",
@@ -141,6 +145,10 @@ function Draft({ answer, format }: { answer: string; format: string }) {
   );
 }
 class CrewAdvice extends Error {}
+/** The written fields, and how much of each can be sent. No field has a maxLength: that cuts a paste before anybody reads it. */
+const limits = { name: 60, goal: 4000, project: 100, instructions: 2000, file: 4000, deliverable: 200 };
+type Written = keyof typeof limits;
+const written = Object.keys(limits) as Written[];
 
 async function request(command: object) {
   const response = await fetch("/api/connect/agents", {
@@ -159,29 +167,91 @@ async function request(command: object) {
     );
   return out;
 }
-export function AgentControl() {
+/** The page around it owns the one Stop all button. `stop` places it here, and gets the way to refresh this board. */
+export function AgentControl({ stop }: { stop?: (refresh: (confirmed: boolean) => Promise<void>) => ReactNode }) {
   const { go } = useFlow();
   const [board, set] = useState<Board>();
   const gate = useHelpGate();
-  const [help, showHelp] = useState<{ form: HTMLFormElement; advice?: string }>();
-  function assistance(op: string) {
-    if (!help || help.form.querySelector<HTMLInputElement>("[name=op]")?.value !== op) return null;
+  const [help, showHelp] = useState<{ form: HTMLFormElement; at?: Written; typing?: boolean; advice?: string }>();
+  const [texts, setTexts] = useState<Partial<Record<Written, string>>>({});
+  const helped = useRef<HTMLDivElement>(null);
+  // While somebody writes, the caret stays in the field. The numbers come into view beside it.
+  useEffect(() => {
+    if (!help) return;
+    const view = window.visualViewport;
+    const fit = () => {
+      const first = helped.current?.querySelector("a");
+      if (!first) return;
+      first.scrollIntoView({ block: "center" });
+      // A software keyboard can shrink just the visual viewport.
+      if (view && view.height < innerHeight) {
+        const { top, bottom } = first.getBoundingClientRect();
+        window.scrollBy(0, (top + bottom - view.height) / 2 - view.offsetTop);
+      }
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    view?.addEventListener("resize", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      view?.removeEventListener("resize", fit);
+    };
+  }, [help]);
+  const without = (form?: HTMLFormElement | null) => showHelp((old) => (old?.form === form ? undefined : old));
+  /** Reads the whole form, before any limit, empty field or button that is off. True: it cannot be sent now. */
+  function look(form: HTMLFormElement, from?: EventTarget) {
+    const data = new FormData(form);
+    const found: Partial<Record<Written, string>> = {};
+    for (const key of written) {
+      const value = data.get(key);
+      if (typeof value === "string") found[key] = value;
+    }
+    setTexts((old) => ({ ...old, ...found }));
+    const danger = written.filter((key) => found[key] && gate.read(found[key]));
+    if (danger.length) {
+      const here = danger.find((key) => from === form.elements.namedItem(key));
+      showHelp({ form, at: here ?? danger[0], typing: !!from });
+      return true;
+    }
+    without(form);
+    const long = written.find((key) => (found[key]?.length ?? 0) > limits[key]);
+    if (long && !from) form.querySelector<HTMLElement>(`[name=${long}]`)?.focus();
+    return !!long;
+  }
+  /** Stands under a written field: the help for its words, and a text that is too long. */
+  const under = (key: Written) => (
+    <>
+      <TooLong text={texts[key] ?? ""} limit={limits[key]} id={"crew-long-" + key} />
+      {help?.at === key && assistance()}
+    </>
+  );
+  function assistance(op?: string) {
+    if (!help || (op && (help.at || help.form.querySelector<HTMLInputElement>("[name=op]")?.value !== op))) return null;
     if (help.advice && !emergencyAnswer(help.advice))
       return <p role="alert">{help.advice}</p>;
     return (
-      <div onFocusCapture={(event) => {
+      <div ref={helped} onFocusCapture={(event) => {
         if (event.target instanceof HTMLAnchorElement)
           event.target.scrollIntoView({ block: "center" });
       }}>
-        <Help close={() => {
+        <Help typing={help.typing} close={() => {
           showHelp(undefined);
-          help.form.querySelector<HTMLElement>("[name=goal], [name=name]")?.focus();
+          help.form.querySelector<HTMLElement>(help.at ? `[name=${help.at}]` : "[name=goal], [name=name]")?.focus();
         }} />
       </div>
     );
   }
   const [refreshFailed, failRefresh] = useState(false);
   const [notice, say] = useState("");
+  const [done, tell] = useState("");
+  const stops = useRef(0);
+  const told = useRef<HTMLOutputElement>(null);
+  const scrollToNotice = useEffectEvent(() => {
+    if (!help) told.current?.scrollIntoView({ block: "center" });
+  });
+  useEffect(() => {
+    if (done) scrollToNotice();
+  }, [done]);
   const [token, show] = useState("");
   const [project, pick] = useState("");
   const [busy, working] = useState(false);
@@ -193,17 +263,31 @@ export function AgentControl() {
     if (!field) return;
     try {
       const items = Array.from(files);
-      if (items.reduce((n, f) => n + f.size, 0) > 16000) throw Error();
-      const decode = new TextDecoder("utf-8", { fatal: true });
-      const parts = await Promise.all(
-        items.map(
-          async (f) => f.name + "\n" + decode.decode(await f.arrayBuffer()),
-        ),
-      );
+      const size = items.reduce((n, f) => n + f.size, 0);
+      // Scan even rejected files, keeping split UTF-8 characters and context across slices.
+      let danger = items.some((file) => gate.read(file.name));
+      const chunk = 64 * 1024;
+      for (const file of items) {
+        const loose = new TextDecoder();
+        let tail = "";
+        for (let start = 0; !danger && start < file.size; start += chunk) {
+          const bytes = await file.slice(start, start + chunk).arrayBuffer();
+          if (field !== attachments.current) return;
+          const text = tail + loose.decode(bytes, { stream: start + chunk < file.size });
+          danger = !!gate.read(text);
+          tail = text.slice(-1000);
+        }
+      }
+      if (field.form && danger) showHelp({ form: field.form, at: "file" });
+      if (size > 16000) throw Error();
+      const bytes = await Promise.all(items.map((f) => f.arrayBuffer()));
       if (field !== attachments.current) return;
+      const decode = new TextDecoder("utf-8", { fatal: true });
+      const parts = items.map((f, i) => f.name + "\n" + decode.decode(bytes[i]));
       const combined = [field.value, ...parts].filter(Boolean).join("\n");
-      if (combined.length > 4000 || combined.includes("\0")) throw Error();
+      if (combined.length > limits.file || combined.includes("\0")) throw Error();
       field.value = combined;
+      setTexts((old) => ({ ...old, file: combined }));
       say("");
     } catch {
       say(
@@ -241,16 +325,19 @@ export function AgentControl() {
     // Keep edits made while the server is accepting the submitted version.
     const snapshot = () => form && JSON.stringify(Array.from(new FormData(form)));
     const submitted = snapshot();
+    const before = stops.current;
     working(true);
     say("");
+    tell("");
     try {
       const out = await request(command);
       if (out.token) show(out.token);
+      if (before === stops.current && typeof out.message === "string") tell(out.message);
       if (form && submitted === snapshot()) form.reset();
       await load();
     } catch (e) {
       if (form && e instanceof CrewAdvice) {
-        showHelp({ form, advice: e.message });
+        showHelp((current) => current ?? { form, advice: e.message });
         return;
       }
       say(
@@ -268,14 +355,8 @@ export function AgentControl() {
     const data = Object.fromEntries(new FormData(form));
     // Like HelpFirst, intercept before sending. Crew also forwards the project
     // and attached text, and the server blocks ambiguous drafts on every try.
-    for (const key of ["name", "goal", "project", "instructions", "file", "deliverable"]) {
-      const value = data[key];
-      if (typeof value === "string" && value && gate.read(value)) {
-        showHelp({ form });
-        return;
-      }
-    }
-    showHelp(undefined);
+    // The browser's own check of empty fields comes after it (noValidate).
+    if (look(form) || !form.reportValidity()) return;
     if (data.op === "register")
       void act({ ...data, delegate: !!data.delegate }, form);
     if (data.op === "cap") void act({ op: "cap", cap: Number(data.cap) });
@@ -373,6 +454,13 @@ export function AgentControl() {
         Agents draft work for your approval, and built-in agents use practice replies.
         When work is active or scheduled, choose “Stop all jobs and repeats” below.
       </p>
+      {stop?.(async (confirmed) => {
+        if (confirmed) {
+          stops.current++;
+          tell("");
+        }
+        await load();
+      })}
       {notice && <p role="alert">{notice}</p>}
       {refreshFailed && <p role="alert">Couldn’t refresh the agents. Try again.</p>}
       {!board ? (
@@ -393,11 +481,6 @@ export function AgentControl() {
             <strong>
               {board.agents.length} connected · {open.length} active
             </strong>
-            {(board.nextMorning || open.length > 0 || board.projects.some((p) => p.next_run)) && (
-              <Button disabled={busy} onClick={() => act({ op: "stopAll" })}>
-                Stop all jobs and repeats
-              </Button>
-            )}
           </div>
           {open.map(row)}
           <details open={!board.agents.length}>
@@ -417,12 +500,13 @@ export function AgentControl() {
                 </Button>
               </div>
             ))}
-            <form className="stack" onSubmit={submit} onInput={() => showHelp(undefined)}>
+            <form className="stack" noValidate onSubmit={submit} onInput={(event) => look(event.currentTarget, event.target)}>
               <input type="hidden" name="op" value="register" />
               <label>
                 Agent name
-                <WritingInput style={field} name="name" required maxLength={60} />
+                <WritingInput style={field} name="name" aria-describedby="crew-long-name" required />
               </label>
+              {under("name")}
               <label>
                 Agent type
                 <select name="kind" style={field}>
@@ -469,7 +553,8 @@ export function AgentControl() {
                       )
                     )
                       return;
-                    showHelp(undefined);
+                    without(attachments.current?.form);
+                    setTexts({ name: texts.name });
                     pick(e.target.value);
                   }}
                 >
@@ -488,27 +573,29 @@ export function AgentControl() {
                   Stop repeat for {p.brief.project}
                 </Button>
               ))}
-              <form key={project} onSubmit={submit} onInput={() => showHelp(undefined)} className="stack">
+              <form key={project} noValidate onSubmit={submit} onInput={(event) => look(event.currentTarget, event.target)} className="stack">
                 <input type="hidden" name="op" value="offer" />
                 <label>
                   Project name
                   <WritingInput
                     style={field}
                     name="project"
+                    aria-describedby="crew-long-project"
                     defaultValue={selected?.project}
                     required
-                    maxLength={100}
                   />
                 </label>
+                {under("project")}
                 <label>
                   Shared instructions
                   <WritingArea
                     style={field}
                     name="instructions"
+                    aria-describedby="crew-long-instructions"
                     defaultValue={selected?.instructions}
-                    maxLength={2000}
                   />
                 </label>
+                {under("instructions")}
                 <label>
                   Add text files
                   <input
@@ -528,10 +615,11 @@ export function AgentControl() {
                     ref={attachments}
                     style={field}
                     name="file"
-                    maxLength={4000}
+                    aria-describedby="crew-long-file"
                     defaultValue={selected?.file}
                   />
                 </label>
+                {under("file")}
                 <label>
                   Assign to
                   <select style={field} name="to">
@@ -548,18 +636,20 @@ export function AgentControl() {
                     style={field}
                     required
                     name="goal"
-                    maxLength={4000}
+                    aria-describedby="crew-long-goal"
                   />
                 </label>
+                {under("goal")}
                 <label>
                   Expected result
                   <WritingInput
                     style={field}
                     required
                     name="deliverable"
-                    maxLength={200}
+                    aria-describedby="crew-long-deliverable"
                   />
                 </label>
+                {under("deliverable")}
                 <label>
                   Skill
                   <select style={field} name="format">
@@ -588,6 +678,7 @@ export function AgentControl() {
                 <Button type="submit" disabled={busy}>
                   Prepare for review
                 </Button>
+                <output ref={told}>{done}</output>
               </form>
               <Button onClick={() => go("settings")}>
                 Manage saved skills

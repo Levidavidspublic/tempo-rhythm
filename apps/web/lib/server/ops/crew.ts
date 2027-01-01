@@ -8,6 +8,8 @@ import {
 import { crisis, conversationRoute } from "../../ai/crisis";
 import { doseReply } from "../../ai/dose";
 import type { Rpc, Input } from "./connect";
+import { CORRECTED, DEPTH, GAP, HALF } from "./crew-limits";
+import { stopEverything } from "./flow/stop-all";
 
 export function enabled() {
   return process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
@@ -89,7 +91,7 @@ const envelope = z.object({
 });
 
 function help(input: Input) {
-  for (const field of [
+  const texts = [
     "goal",
     "result",
     "instructions",
@@ -97,10 +99,11 @@ function help(input: Input) {
     "deliverable",
     "project",
     "name",
-  ]) {
-    const s = input[field];
-    if (typeof s !== "string" || !s) continue;
-    if (crisis(s)) return doseReply("emergency", s);
+  ].map((field) => input[field]).filter((s): s is string => typeof s === "string" && !!s);
+  // Danger in any field wins over medicine in an earlier one.
+  const danger = texts.find((s) => crisis(s));
+  if (danger) return doseReply("emergency", danger);
+  for (const s of texts) {
     const own = conversationRoute(s, []).own;
     if (own) return own;
   }
@@ -111,17 +114,26 @@ export async function control(
   raw: unknown,
   db: Rpc,
 ): Promise<Input> {
+  // Help comes first, also for a text that is too long or has a wrong field beside it.
+  const advice = help(raw && typeof raw === "object" ? (raw as Input) : {});
+  if (advice) return { status: 422, help: advice };
   const a = ownerCommand.safeParse(raw).data;
   if (!a) return { status: 400 };
-  const advice = help(a);
-  if (advice) return { status: 422, help: advice };
+  if (a.op === "stopAll") {
+    const { failed, jobs, message } = await stopEverything(db, u, true);
+    return failed ? { status: failed, help: HALF } : { jobs, message };
+  }
   const token = a.op === "register" ? generateToken() : undefined;
+  // One spelling for one project. The database compares the names and refuses an empty one.
+  const command = a.op === "offer" ? { ...a, project: a.project.normalize().replace(/\s+/g, " ").trim() } : a;
   const out = await db("crew", {
     u,
     h: null,
     op: a.op,
-    a: token ? { ...a, digest: await digest(token) } : a,
+    a: token ? { ...command, digest: await digest(token) } : command,
   });
+  if (a.op === "offer" && out.status === 409 && out.gap) return { status: 409, help: GAP };
+  if (a.op === "offer" && out.corrected) return { ...out, message: CORRECTED };
   return token && out.id ? { ...out, token } : out;
 }
 const headers = {
@@ -177,13 +189,16 @@ export async function exchange(
   const advice = help(a);
   if (advice) return error(422, advice);
   try {
+    const hashed = await digest(token);
     const out = await db("crew", {
       u: null,
-      h: await digest(token),
+      h: hashed,
       op: a.op,
       a: { ...a, messageId: msg?.messageId, contextId: msg?.contextId },
     });
-    if (typeof out.status === "number")
+    if (typeof out.status === "number") {
+      // Only the last agent of a full chain gets this sentence.
+      if (out.status === 409 && out.depth) return error(409, DEPTH);
       return error(
         out.status,
         "Task unavailable",
@@ -191,6 +206,7 @@ export async function exchange(
           ? "https://a2a-protocol.org/errors/task-not-found"
           : "about:blank",
       );
+    }
     if (a.op === "inbox")
       return json({
         message: {

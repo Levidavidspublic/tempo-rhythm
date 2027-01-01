@@ -41,6 +41,7 @@ export const steps: AreaStep[] = [
       await ui.locator("svg").focus();
       await page.keyboard.press("Space");
       await ui.getByText("Undo brush").click();
+      await ui.getByText("Yes, send this picture").click();
       if (process.env.TEMPO_WALK_PICTURES)
         await page.screenshot({
           path: process.env.TEMPO_WALK_PICTURES + "/feedback-" + width + ".png",
@@ -176,6 +177,7 @@ export const steps: AreaStep[] = [
       await expect(ui.getByText("Undo send")).toBeVisible();
       await expect(ui.getByText(/Check the report/)).toBeVisible();
       await ui.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+      await expect(ui.getByRole("alert")).toHaveCount(0);
       expect(await rows`select id from part_feedback where user_id=${user.id}`).toHaveLength(1);
       await ui.locator("textarea").fill("I could die on this hill");
       await ui.getByText("Send", { exact: true }).click();

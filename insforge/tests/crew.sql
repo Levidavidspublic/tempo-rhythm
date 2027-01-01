@@ -50,7 +50,7 @@ begin
   if (select count(*) from public.crew_projects where uid=a and next_run is not null)<>1
     or not exists(select from public.crew_projects where uid=a and next_run is not null
       and crew_projects.brief->>'project'='Pond' and crew_projects.brief->>'goal'='Count leaves')
-    or (select count(*) from public.crew_tasks where uid=a and state='review')<>6
+    or (select count(*) from public.crew_tasks where uid=a and state='review')<>4
     then raise exception 'other schedule or jobs changed'; end if;
   for i in 1..10 loop
     job:=(public.crew(null,'fixture-seed','offer',brief||jsonb_build_object('messageId',i))->>'id')::uuid;

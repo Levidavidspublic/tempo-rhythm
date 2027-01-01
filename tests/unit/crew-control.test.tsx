@@ -1,4 +1,4 @@
-import { chromium } from "@playwright/test";
+import { launchChrome } from "./launch-chrome";
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 
@@ -35,7 +35,7 @@ async function controlBundle(journal = false) {
 
 test("the agent control keeps later edits and charts only finite numeric rows", async () => {
   const script = await controlBundle();
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage({ reducedMotion: "reduce" });
     const answer = ["Inventory", "Pine 0", "", "Oak 2.5", "3 trees", "Fir 4", "Elm " + "9".repeat(320)].join("\n");
@@ -127,7 +127,7 @@ test("the agent control keeps later edits and charts only finite numeric rows", 
 
 test("keyboard review recovers from an error and shows each job phase", async () => {
   const script = await controlBundle();
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
     const phases = ["review", "working", "waiting", "return", "completed", "failed", "canceled"];
@@ -185,7 +185,7 @@ test("keyboard review recovers from an error and shows each job phase", async ()
 
 test("keyboard and accessibility tree expose project history, review and refresh failures", async () => {
   const script = await controlBundle(true);
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
     const answer = "  Keep these words\n<em>as written</em>  ";
@@ -270,7 +270,7 @@ test("keyboard and accessibility tree expose project history, review and refresh
 
 test("keyboard users can page, read exact project materials and withdraw a proposal permission", async () => {
   const script = await controlBundle(true);
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
     const file = "  Pine\n<em>Oak</em>  ";
@@ -371,7 +371,7 @@ test("the journal rejects agent credentials, cross-site calls and missing owner 
 
 test("project search keeps keyboard focus and recipient changes require explicit confirmation", async () => {
   const script = await controlBundle(true);
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
     const commands: unknown[] = [];
@@ -436,7 +436,7 @@ test("project search keeps keyboard focus and recipient changes require explicit
 
 test("owner confirms each recipient edit and browses permission changes by keyboard", async () => {
   const script = await controlBundle(true);
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
     const edits: unknown[] = [];
@@ -501,7 +501,7 @@ test("owner confirms each recipient edit and browses permission changes by keybo
 
 test("the open Jobs journal leaves the page background visible", async () => {
   const script = await controlBundle(true);
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage();
     await page.setContent('<main class="tf" data-tempo-flow style="--tp-paper:white"></main>');
@@ -521,7 +521,7 @@ test("the open Jobs journal leaves the page background visible", async () => {
 
 async function verifyHelp(goals: string[]) {
   const script = await controlBundle();
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     for (const width of [390, 1280]) {
       const page = await browser.newPage({ viewport: { width, height: 750 } });
@@ -575,7 +575,7 @@ test("clear crisis help stays focused and visible after refresh failure", () =>
 
 test("stop one named repeat and keep the other", async () => {
   const script = await controlBundle();
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage();
     const commands: unknown[] = [];

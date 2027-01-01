@@ -28,6 +28,7 @@ export type Transport = (
 ) => Promise<{
   items?: Item[];
   manager?: boolean;
+  waiting?: number;
   counts?: Record<string, number>;
   ok?: boolean;
   refused?: Waiting["refused"];
@@ -44,6 +45,7 @@ export const tempo: Transport = async (uid, data) => {
   if (response.status === 422 && (await response.json()).help) return { refused: "help" };
   if (response.status === 400) return { refused: "invalid" };
   if (response.status === 413) return { refused: "large" };
+  if (response.status === 429) throw Error("limit");
   if (!response.ok) throw Error("Unavailable");
   return response.json();
 };

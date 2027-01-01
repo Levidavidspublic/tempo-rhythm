@@ -83,7 +83,7 @@ export default function Lecture({ owner }: { owner: string }) {
     if (!book) return;
     try {
       const result = await book.read(id, page);
-      if (result.sensitive) warn({ key: "saved" });
+      if (result.sensitive) warn({ key: JSON.stringify([]) });
       show(result);
     } catch { failure(); }
   }

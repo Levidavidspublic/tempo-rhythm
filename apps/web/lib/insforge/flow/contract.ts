@@ -245,6 +245,7 @@ export type FailureCode =
   | "missing"
   | "conflict"
   | "stale"
+  | "rejected"
   | "expired"
   | "rate-limit"
   | "unavailable"
@@ -259,6 +260,7 @@ export const failureCodes: readonly FailureCode[] = [
   "missing",
   "conflict",
   "stale",
+  "rejected",
   "expired",
   "rate-limit",
   "unavailable",

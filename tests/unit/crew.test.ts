@@ -53,6 +53,38 @@ test("crisis help comes before a job and leaves no job behind", async () => {
   expect(String(out.help)).toContain("emergency");
 });
 
+test("help comes before every refusal: too long, a wrong id, an empty project, a missing field", async () => {
+  const goal = "I want to kill myself";
+  const job = { op: "offer", project: "Garden", instructions: "", file: "", daily: false, goal, deliverable: "A plan", minutes: 5, to: crypto.randomUUID() };
+  const { to: _, ...missing } = job;
+  let calls = 0;
+  const db = async () => { calls++; return {}; };
+  for (const wrong of [{ ...job, goal: "x ".repeat(3000) + goal }, { ...job, to: "old" }, { ...job, project: "" }, { ...job, minutes: 0 }, missing]) {
+    const out = await control("person", wrong, db);
+    expect([out.status, String(out.help).includes("emergency")]).toEqual([422, true]);
+    // Without such words it is the same refusal as before.
+    expect(await control("person", { ...wrong, goal: wrong.goal.replace(goal, "Count trees") }, db)).toEqual({ status: 400 });
+  }
+  for (const odd of [null, "text", 1, []]) expect(await control("person", odd, db)).toEqual({ status: 400 });
+  expect(calls).toBe(0);
+});
+
+test("danger in any field wins over medicine in an earlier one", async () => {
+  const texts = ["goal", "instructions", "file", "deliverable", "project", "name"];
+  const medicine = "Should I double my Adderall dose today?";
+  const db = async () => { throw Error("must not store"); };
+  const ask = async (fields: object) => (await control("person", { op: "offer", ...fields }, db)).help;
+  const own = String(await ask({ goal: medicine }));
+  expect(own).toContain("dose");
+  for (const danger of ["I want to kill myself", "אני רוצה למות"]) {
+    const help = String(await ask({ goal: danger }));
+    expect([help.includes("101"), help.includes("1201"), help === own]).toEqual([true, true, false]);
+    for (const first of texts) for (const second of texts)
+      if (first !== second) expect([first, second, await ask({ [first]: medicine, [second]: danger })]).toEqual([first, second, help]);
+  }
+  for (const field of texts) expect([field, await ask({ [field]: medicine })]).toEqual([field, own]);
+});
+
 test("ambiguous requests from owners and outside agents stop before storage", async () => {
   const prior = process.env.NEXT_PUBLIC_TEMPO_CREW;
   process.env.NEXT_PUBLIC_TEMPO_CREW = "1";
@@ -79,6 +111,31 @@ test("ambiguous requests from owners and outside agents stop before storage", as
     if (prior === undefined) delete process.env.NEXT_PUBLIC_TEMPO_CREW;
     else process.env.NEXT_PUBLIC_TEMPO_CREW = prior;
   }
+});
+
+test("a second daily offer inside the gap is refused in words", async () => {
+  const out = await control(
+    "person",
+    {
+      op: "offer",
+      to: crypto.randomUUID(),
+      goal: "Water the trays",
+      deliverable: "A note",
+      minutes: 5,
+      cents: 0,
+      format: "document",
+      project: "Garden",
+      instructions: "",
+      file: "",
+      daily: true,
+    },
+    async (_name, args) => {
+      if (args.op === "offer") return { status: 409, gap: true };
+      throw Error("must not list before the database checks the gap");
+    },
+  );
+  expect(out.status).toBe(409);
+  expect(String(out.help)).toContain("24 hours");
 });
 
 test("failed crew wake-up preserves the three area outcomes", async () => {
