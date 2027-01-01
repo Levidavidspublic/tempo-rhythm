@@ -269,3 +269,11 @@ describe("Settings → AI keys screen", () => {
     expect(html).toContain("server is not set up");
   });
 });
+
+test("one pending key test holds both test buttons", () => {
+  const keys = ["first", "second"].map(id => ({
+    id, provider: "deepinfra", label: id, base_url: "", models: ["m1"], hint: "abcd",
+  }));
+  const html = view({ keys, test: { id: "first", state: "testing" } });
+  expect(html.match(/<button[^>]*aria-describedby=[^>]*aria-disabled="true"/g)).toHaveLength(2);
+});
