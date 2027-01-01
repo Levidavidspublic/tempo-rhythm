@@ -17,6 +17,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
   const lineGate = useHelpGate();
   const [warning, alert] = useState<{
     hint?: string;
+    line?: string;
     separate: Warning | null;
     joined: Warning | null;
   } | null>(null);
@@ -37,7 +38,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
     // A phrase can continue across a line break or into the second field.
     const joined = lineGate.read([next.yes, next.no].join(" ").replace(/\s+/g, " ").trim());
     const risk = separate && !separate.hint ? separate : joined ?? separate;
-    alert(risk && { hint: risk.hint, separate, joined });
+    alert(risk && { hint: risk.hint, line: risk.line, separate, joined });
     onHelp(!!risk);
     return risk;
   }
