@@ -18,7 +18,7 @@ function themeChoice(value: unknown) {
   return value === "light" || value === "dark" || value === "system";
 }
 
-export function readDisplay(store?: Store): Partial<Display> {
+export function readDisplay(store?: Store): Partial<Display> & { unavailable?: true } {
   const display: Partial<Display> = {};
   try {
     const source = store ?? window.localStorage;
@@ -31,7 +31,7 @@ export function readDisplay(store?: Store): Partial<Display> {
     const theme = source.getItem(THEME_STORAGE_KEY);
     if (themeChoice(theme)) display.theme = theme;
   } catch {
-    // Storage can be unavailable even when reading the window property.
+    return { ...display, unavailable: true };
   }
   return display;
 }
@@ -47,8 +47,9 @@ export function saveDisplay(change: Partial<Display>, store?: Store) {
     if (typeof change.reducedMotion === "boolean")
       target.setItem(MOTION_STORAGE_KEY, change.reducedMotion ? "on" : "off");
     if (themeChoice(change.theme)) target.setItem(THEME_STORAGE_KEY, change.theme);
+    return true;
   } catch {
-    // The switches still work in memory.
+    return false;
   }
 }
 

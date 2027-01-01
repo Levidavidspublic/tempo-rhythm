@@ -567,7 +567,12 @@ begin
   perform pg_temp.ok(cardinality(want) > 30 and seen = want, 'pages: ' || cardinality(seen) || ' of ' || cardinality(want));
   r := pg_temp.p('a', 'list', '{"limit":1}') #> '{updates,0}';
   perform pg_temp.ok((select array_agg(k order by k) from jsonb_object_keys(r) k) = array['at','body','id','kind','who'], 'list shape');
-  perform pg_temp.ok(not exists(select from jsonb_array_elements(pg_temp.p('a', 'list', jsonb_build_object('before', pg_temp.at(15)))->'updates')
+  r := pg_temp.p('a', 'list', jsonb_build_object('before', pg_temp.at(15)));
+  want := array(select id::text from public.agent_updates where user_id=pg_temp.id('a')
+    and deleted_at is null and at < pg_temp.at(15) order by seq desc limit 50);
+  perform pg_temp.ok((not (r ? 'error') and cardinality(want)>0 and
+    array(select value->>'id' from jsonb_array_elements(r->'updates'))=want) is true, 'older updates in order');
+  perform pg_temp.ok(not exists(select from jsonb_array_elements(r->'updates')
     where (value->>'at')::bigint >= pg_temp.at(15)), 'before a time');
   for bad in select value from jsonb_array_elements('[{"limit":0},{"limit":51},{"limit":"7"},{"before":"soon"},{"before":true},{"before":-1}]') loop
     perform pg_temp.ok(pg_temp.p('a', 'list', bad) = '{"error":"validation"}', 'refused: ' || bad::text);

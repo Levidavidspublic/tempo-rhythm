@@ -222,3 +222,17 @@ test("GPU failure falls back to the worker and requires separate permission for 
   expect(sent).toBe(1);
   await expect(connect(plan, { models: true, server: false })).rejects.toThrow("permission");
 });
+
+test("a later connection can load local hearing after a transient failure", async () => {
+  const { engine } = fixture("Plan my day");
+  let attempt = 0;
+  const connect = deviceEngine({
+    parakeet: async () => { if (!attempt++) throw Error(); return engine.hear; },
+    server: async () => "server", think: engine.think,
+    pocketGpu: async () => engine.speak, pocketWorker: async () => engine.speak,
+  });
+  const plan = { hear: "webgpu", speak: "webgpu" } as const;
+  const consent = { models: true, server: false };
+  await expect(connect(plan, consent)).rejects.toThrow("permission");
+  expect((await connect(plan, consent)).hear).toBe(engine.hear);
+});

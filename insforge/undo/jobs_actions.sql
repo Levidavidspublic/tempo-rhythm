@@ -8,5 +8,7 @@ drop function public.jobs_validate_plan();
 update public.harness_runs r set plan=(
   select jsonb_agg(step->'text' order by n)
   from jsonb_array_elements(r.plan) with ordinality p(step,n)
-) where jsonb_typeof(plan->0)='object';
+) where jsonb_typeof(plan->0)='object'
+  -- Stopped teams resume with their original actions. Older schemas lack both columns.
+  and to_jsonb(r)->>'team_key' is null and to_jsonb(r)->>'parent' is null;
 alter table public.harness_steps drop column action_id;

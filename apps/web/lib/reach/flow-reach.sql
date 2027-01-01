@@ -143,6 +143,17 @@ begin
   perform pg_temp.ok(jsonb_array_length(pg_temp.tick('2027-03-02 20:30')) = 1, 'the evening comes');
 end $$;
 
+-- Fix the answer clock before the fixture sends. The transaction restores the definition.
+do $$
+declare
+  fn regprocedure := coalesce(to_regprocedure('public.reach_clock_base(uuid,text,jsonb)'),
+                              'public.flow_reach(uuid,text,jsonb)'::regprocedure);
+  body text := pg_get_functiondef(fn);
+begin
+  if position('public.reach_ms(clock_timestamp())' in body) = 0 then raise exception 'Missing answer clock'; end if;
+  execute replace(body, 'public.reach_ms(clock_timestamp())', 'pg_temp.at(''2027-03-03 09:59'')');
+end $$;
+
 -- Snooze: the same message once more, and nothing twice.
 do $$
 declare id text; b uuid; sent jsonb;

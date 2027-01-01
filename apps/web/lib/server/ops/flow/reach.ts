@@ -42,11 +42,13 @@ export async function reachTick(now: number, db: Rpc = rpc, push = pushTo): Prom
   const sent = out.sent as (ReachItem & { subscriptions: PushTarget[] })[];
   const gone: string[] = [];
   let receiptMissing = false;
+  let failed = false;
   await Promise.all(
     sent.flatMap((item) =>
       item.subscriptions.map(async (target) => {
         const result = await push(target, item);
         if (result === "gone") gone.push(target.id);
+        if (result === "failed") failed = true;
         if (result === "sent") {
           try {
             const receipt = await db("coach_receipt", { kind: "push", ref: target.id });
@@ -61,7 +63,7 @@ export async function reachTick(now: number, db: Rpc = rpc, push = pushTo): Prom
   );
   if (gone.length) await work(db, "gone", { ids: gone });
   // Everyone else got their messages. The tick still says that something is wrong.
-  if (out.failed) throw Error("reach tick");
+  if (out.failed || failed) throw Error("reach tick");
   if (receiptMissing) return { receiptMissing: true };
 }
 
