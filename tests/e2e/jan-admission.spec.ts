@@ -962,6 +962,8 @@ test("coming back to a hidden tab shows the cover, and then the page as it was",
 	test.setTimeout(90_000);
 	const chrome = spawn(chromium.executablePath(), [
 		"--headless=new",
+		// Without it this Chrome can wait for the password store of the system, and then no page loads.
+		"--password-store=basic",
 		"--no-sandbox",
 		"--remote-debugging-port=0",
 		`--user-data-dir=${info.outputPath("profile")}`,
