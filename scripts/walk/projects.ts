@@ -1,5 +1,6 @@
 // Browser steps of the projects area. scripts/tempo-walk.ts runs them at 1280 and 390.
 // Run only this area: TEMPO_WALK_AREAS=projects bun scripts/tempo-walk.ts
+import { chooseDay, expectDay, look, more, plannedDay } from "./look-day";
 import { signOutButton } from "./part-looks";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -16,6 +17,7 @@ function shiftDay(day: string, days: number) {
 }
 
 async function pickDay(page: AreaWalk["page"], day: string) {
+  if (look) return chooseDay(page, day);
   const hidden = page.locator("input[name=do]");
   if (await hidden.count()) {
     const trigger = page.getByRole("button", { name: /Day to work on it/ });
@@ -174,8 +176,8 @@ function quickSteps(project: boolean): AreaStep[] {
     await open();
     const [note] = await rows`select id from notes where user_id=${user.id} and title=${kitchen}`;
     const field = page.locator("[name=task]");
-    const date = page.locator("input[name=do]");
-    const today = await date.inputValue();
+    const onDay = (day: string) => expectDay(page, day);
+    const today = await plannedDay(page);
     const day = shiftDay(today, today.endsWith("-28") ? -1 : 28 - Number(today.slice(-2)));
     const check = walk.button("Check");
     const saved = page.getByText("Saved", { exact: true }).first();
@@ -192,8 +194,8 @@ function quickSteps(project: boolean): AreaStep[] {
     async function locked(words: string) {
       await expect(field).toHaveValue(words);
       await expect(field).toBeDisabled();
-      await expect(date).toHaveValue(day);
-      await expect(project ? page.getByRole("button", { name: /Day to work on it/ }) : date).toBeDisabled();
+      await onDay(day);
+      await expect(project || look ? page.getByRole("button", { name: /Day to work on it/ }) : page.locator("input[name=do]")).toBeDisabled();
       await expect(walk.button("Add as a new task")).toHaveCount(0);
     }
     async function uncertain(words: string) {
@@ -215,10 +217,10 @@ function quickSteps(project: boolean): AreaStep[] {
       await expect(saved).toBeVisible();
       await expect(field).toHaveValue("");
       await expect(field).toBeEnabled();
-      await expect(date).toHaveValue(today);
+      await onDay(today);
       await expect(walk.button(words)).toBeVisible();
     }
-    return { open, field, date, today, day, check, title, read, locked, uncertain, submit, done };
+    return { open, field, onDay, today, day, check, title, read, locked, uncertain, submit, done };
   }
   return [
     scenario("a second delivery answered 429 keeps the committed ID", async (walk) => {
@@ -289,7 +291,7 @@ function quickSteps(project: boolean): AreaStep[] {
         await walk.button("Discard").click();
         await expect(f.field).toHaveValue("");
         await expect(f.field).toBeEnabled();
-        await expect(f.date).toHaveValue(f.today);
+        await f.onDay(f.today);
         await expect(f.check).toHaveCount(0);
         await f.open();
         await expect(f.field).toHaveValue("");
@@ -310,7 +312,7 @@ function quickSteps(project: boolean): AreaStep[] {
         await expect(walk.page.getByText("Check the task title and day.")).toBeVisible();
         await expect(f.field).toHaveValue(words);
         await expect(f.field).toBeEnabled();
-        await expect(f.date).toHaveValue(f.day);
+        await f.onDay(f.day);
         assert.equal(posts, 0);
         await f.field.fill("");
         await pickDay(walk.page, f.today);
@@ -600,21 +602,21 @@ function quickSteps(project: boolean): AreaStep[] {
         await f.open();
       } else await page.reload();
       await expect(warning).toBeVisible();
-      await expect(f.date).toHaveValue(f.day);
+      await f.onDay(f.day);
       await expect(f.field).toHaveValue(words);
       await expect(f.field).toBeEnabled();
       await expect(f.check).toHaveCount(0);
       await page.reload();
       await expect(f.field).toHaveValue(words);
       await expect(warning).toBeVisible();
-      await expect(f.date).toHaveValue(f.day);
+      await f.onDay(f.day);
       if (project) {
         await page.getByRole("tab", { name: "Board" }).click();
         await page.getByRole("tab", { name: "List" }).click();
       } else await walk.flow("today");
       await expect(warning).toBeVisible();
       await expect(f.field).toHaveValue(words);
-      await expect(f.date).toHaveValue(f.day);
+      await f.onDay(f.day);
       assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 0);
       if (!project) {
         await f.field.fill(words + " edited");
@@ -705,7 +707,7 @@ function quickSteps(project: boolean): AreaStep[] {
         assert.equal(retained, false);
         await f.open();
         await expect(f.field).toHaveValue("");
-        await expect(f.date).toHaveValue(f.today);
+        await f.onDay(f.today);
         await f.field.fill(next);
         await f.field.press("Enter");
         await f.done(next);
@@ -1121,7 +1123,7 @@ export const steps: AreaStep[] = [
       const project = "Kitchen " + width, title = "Choose paint " + width;
       await openProject(walk, project);
       await page.getByRole("tab", { name: "List" }).click();
-      const today = await page.locator("input[name=do]").inputValue();
+      const today = await plannedDay(page);
       const tomorrow = shiftDay(today, 1);
       await page.locator("[name=task]").fill(title);
       await walk.button("Add task").click();
@@ -1138,7 +1140,7 @@ export const steps: AreaStep[] = [
       assert.deepEqual(await read(), { ...task, day: tomorrow, due_at: null });
       await walk.flow("today");
       const line = page.locator('[data-task="' + task.id + '"]');
-      await expect(page.locator(".today-three")).toBeVisible();
+      await expect(page.locator(look ? ".look-hero" : ".today-three")).toBeVisible();
       await expect(line).toHaveCount(0);
 
       const saturday = shiftDay(today, -1 - new Date(today).getUTCDay());
@@ -1146,8 +1148,13 @@ export const steps: AreaStep[] = [
       await rows`update tasks set do_on=${saturday},due_at=${due},updated_at=updated_at+1 where id=${task.id}`;
       await walk.flow("today");
       await walk.button("Left over from before").click();
-      await line.getByRole("button", { name: "Tomorrow" }).click();
-      await expect(line).toHaveCount(0);
+      if (look) {
+        await more(page, title, "Tomorrow");
+        await expect.poll(async () => (await read()).day).toBe(tomorrow);
+      } else {
+        await line.getByRole("button", { name: "Tomorrow" }).click();
+        await expect(line).toHaveCount(0);
+      }
       await openProject(walk, project);
       await dates.click();
       await expect(dated.locator("small")).toHaveText(/^for tomorrow · by /);

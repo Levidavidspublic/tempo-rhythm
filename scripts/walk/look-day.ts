@@ -4,12 +4,39 @@ import { expect, type Page } from "@playwright/test";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep } from "../tempo-walk";
 
+/** Whether this run has the new look. Shared steps then follow a button to its new place. */
+export const look = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1";
 const ready = ".tf .content > fieldset[aria-busy=false]";
 const zoneOf = (page: Page) => page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
-const row = (page: Page, title: string) => page.locator(".look-row", { hasText: title });
-async function more(page: Page, title: string, action: string) {
+export const row = (page: Page, title: string) => page.locator(".look-row", { hasText: title });
+export async function more(page: Page, title: string, action: string) {
   await row(page, title).locator(".look-more").click();
   await page.getByRole("menuitem", { name: action, exact: true }).click();
+}
+const dayButton = (page: Page) => page.getByRole("button", { name: /^Day to work on it/ });
+const said = (day: string) => new Date(day + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" });
+/** The day that Quick add would plan. */
+export async function plannedDay(page: Page) {
+  if (!look) return page.locator("input[name=do]").inputValue();
+  const words = (await dayButton(page).getAttribute("aria-label"))!.split(": ")[1];
+  const at = new Date(words + " 12:00");
+  const day = [at.getFullYear(), String(at.getMonth() + 1).padStart(2, "0"), String(at.getDate()).padStart(2, "0")].join("-");
+  assert.equal(said(day), words);
+  return day;
+}
+export async function expectDay(page: Page, day: string) {
+  if (look) await expect(dayButton(page)).toHaveAttribute("aria-label", "Day to work on it: " + said(day));
+  else await expect(page.locator("input[name=do]")).toHaveValue(day);
+}
+/** Our own month: to the right month, then the day. */
+export async function chooseDay(page: Page, day: string) {
+  const from = await plannedDay(page);
+  await dayButton(page).click();
+  const months = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+  for (let left = months(day) - months(from); left; left -= Math.sign(left))
+    await page.getByRole("button", { name: left > 0 ? "Month after" : "Month before" }).click();
+  await page.getByRole("grid").getByRole("button", { name: said(day), exact: true }).click();
+  await expectDay(page, day);
 }
 const undo = (page: Page) => page.locator(".undo").getByRole("button", { name: "Undo", exact: true });
 

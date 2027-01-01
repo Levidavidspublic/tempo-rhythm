@@ -1,4 +1,5 @@
 import { signOutButton } from "./part-looks";
+import { look, more } from "./look-day";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
 import { expect } from "@playwright/test";
@@ -1437,9 +1438,14 @@ export const steps: AreaStep[] = [
 			await flow("today");
 			await button("Left over from before").click();
 			const line = page.locator(".day-later li").filter({ hasText: title });
-			await line.getByRole("button", { name: "Tomorrow" }).click();
-			await expect(line).toHaveCount(0);
-			const [saved] = await rows`select do_on::text as day,due_at from tasks where user_id=${user.id} and title=${title}`;
+			if (look) await more(page, title, "Tomorrow");
+			else {
+				await line.getByRole("button", { name: "Tomorrow" }).click();
+				await expect(line).toHaveCount(0);
+			}
+			const planned = () => rows`select do_on::text as day,due_at from tasks where user_id=${user.id} and title=${title}`;
+			await expect.poll(async () => (await planned())[0].day).toBe(shift(today, 1));
+			const [saved] = await planned();
 			expect(saved.day).toBe(shift(today, 1));
 			expect(Number(saved.due_at)).toBe(due);
 			await flow("daily-note");
