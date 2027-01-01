@@ -19,6 +19,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Progress } from "@/components/ui/progress";
 import { ChevronRight, ListChecks } from "lucide-react";
 import { DayRing, dayWords } from "../habits/DayRing";
+import { routes } from "./routes";
 import { Mascot } from "./Zen";
 
 import { Habits } from "../habits/Habits";
@@ -168,6 +169,7 @@ function OrdinaryGoals({ without }: { without: ReadonlySet<string> }) {
         {progress ? (
           <h2>{rows.goals.filter((g) => g.status === "completed").length} / {rows.goals.length} completed</h2>
         ) : <To className="link" screen="progress" />}
+        {routes.hobby && !progress && <To screen="hobby" />}
         {!rows.goals.length && (
           <Empty>What you add will show up here. {progress ? "Open Goals to add one." : "Give your first goal a name."}</Empty>
         )}

@@ -34,6 +34,8 @@ const tools = {
     route("/style", "Writing tools", "כלי כתיבה", "notes")),
   ...tool("play", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1",
     route("/play", "Play", "משחק", "tasks", "habits", "habit_check_ins", "focus_blocks")),
+  ...tool("hobby", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_HOBBY === "1",
+    route("/hobby", "Start something new", "להתחיל משהו חדש", "goals", "habits", "tasks")),
   ...tool("local", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_LOCAL === "1"
     && (process.env.NEXT_PUBLIC_TEMPO_SELF_HOST === "1" || process.env.NEXT_PUBLIC_TEMPO_DESKTOP === "1"),
     route("/local", "On this device", "במכשיר הזה")),

@@ -60,6 +60,7 @@ export const parts: readonly Part[] = [
   row(null, "Goal dashboard", "NEXT_PUBLIC_TEMPO_PART_GOALBOARD", account, false, "Tick one item, undo it and reload.", pending),
   row(null, "Offline", "NEXT_PUBLIC_TEMPO_PART_OFFLINE", account, false, "Save a task offline and reconnect.", pending),
   row(null, "Help voice", "NEXT_PUBLIC_TEMPO_PART_HELP_VOICE", account, false, "Play a help line and check the phone numbers.", pending),
+  row(null, "Start something new", "NEXT_PUBLIC_TEMPO_PART_HOBBY", account, false, "Make a path, say yes and undo it.", pending),
   row(null, "Roadmap", "NEXT_PUBLIC_TEMPO_PART_ROADMAP", account, false, "Save a path and reopen it.", pending),
 ];
 

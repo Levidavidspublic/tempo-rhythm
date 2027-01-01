@@ -38,6 +38,7 @@ const Search = searchEnabled ? lazy(() => import("../parts/search/Search")) : nu
 const LifeRooms = routes.lifeRooms ? lazy(() => import("../parts/rooms/Rooms")) : null;
 const Shelf = routes.addons ? lazy(() => import("../parts/addons/Shelf")) : null;
 const Play = routes.play ? lazy(() => import("../parts/play/Play")) : null;
+const Hobby = routes.hobby ? lazy(() => import("../parts/hobby/Hobby")) : null;
 const Local = routes.local ? lazy(() => import("../parts/local/Local")) : null;
 
 function SearchScreen() {
@@ -157,6 +158,8 @@ export function Content({ screen, writingTools }: { screen: Screen; writingTools
       return routes.style && <Suspense fallback={null}>{writingTools}</Suspense>;
     case "play":
       return Play && <Suspense fallback={null}><Play /></Suspense>;
+    case "hobby":
+      return Hobby && <Suspense fallback={null}><Hobby /></Suspense>;
     case "local":
       return Local && <Suspense fallback={null}><Local /></Suspense>;
     case "search":

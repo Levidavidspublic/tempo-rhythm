@@ -101,6 +101,8 @@ const PlayEvents = process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1"
   ? lazy(() => import("../parts/play/Events")) : null;
 const GoalCard = process.env.NEXT_PUBLIC_TEMPO_PART_GOALBOARD === "1"
   ? lazy(() => import("../parts/goalboard/TodayCard")) : null;
+const HobbyCard = process.env.NEXT_PUBLIC_TEMPO_PART_HOBBY === "1"
+  ? lazy(() => import("../parts/hobby/TodayCard")) : null;
 
 function Greeting() {
   const { account, uid, prefs } = useFlow();
@@ -536,6 +538,9 @@ function TodayContent() {
           <Safe what="your questions" key={uid}>
             <Suspense fallback={null}><StartDoor /></Suspense>
           </Safe>
+        )}
+        {HobbyCard && !mock && (
+          <Safe what="your new hobby" key={"hobby" + uid}><Suspense fallback={null}><HobbyCard /></Suspense></Safe>
         )}
         {PlayEvents && !mock && state?.plan.date === day && !isSmall && (state.plan.mood ?? 3) > 2 && (
           <Safe what="your journey" key={uid + day}>

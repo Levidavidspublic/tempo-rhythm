@@ -26,7 +26,7 @@ export function label(key: Entry) {
 }
 const groups: [string, LucideIcon, Entry[]][] = [
   ["Your day", Sun, ["notifications", "needsYou", "today", "dump", "calendar", "plan", "tasks", "reminders", "notes", "coach", "search"]],
-  ["Planning", CheckSquare, ["projects", "priority", "energy", "checklists", "tracking", "beside", "goals", "progress"]],
+  ["Planning", CheckSquare, ["projects", "priority", "energy", "checklists", "tracking", "beside", "goals", "hobby", "progress"]],
   ["Writing and study", BookOpen, ["newPage", "workshop", "style", "daily", "weekly", "journal", "study", "tutor", "templates", "builder", "sketch"]],
   ["Habits and reflection", CalendarDays, ["habits", "routines", "movement", "breathwork", "insights", "activity", "play"]],
   ["Coach and agents", MessageSquare, ["chat", "history", "jobs", "rooms", "lifeRooms", "agentMap", "updates", "guide", "memory", "importMemory"]],
