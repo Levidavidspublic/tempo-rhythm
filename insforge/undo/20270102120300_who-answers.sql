@@ -16,6 +16,15 @@ alter table public.messages drop column answer_source;
 alter table public.room_messages drop column answer_source;
 alter table public.flow_proposals drop column answer_source;
 alter table public.harness_runs drop column answer_source;
+-- A partial rollback can leave the later plan column in place.
+-- Detach its default before dropping the reader, keeping all recorded amounts.
+do $$
+begin
+  if exists(select from pg_attribute where attrelid='public.ai_usage'::regclass
+            and attname='plan_usd' and not attisdropped) then
+    alter table public.ai_usage alter column plan_usd drop default;
+  end if;
+end $$;
 drop function public.swap_transaction_note(text,jsonb);
 drop function public.transaction_note(text);
 drop table public.transaction_notes;
