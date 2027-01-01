@@ -7,3 +7,32 @@ begin
   if strpos(body,original)=0 then raise exception 'Unexpected skill import'; end if;
   execute replace(body,original,$q$values(k,u,'skill',s.id,was,jsonb_build_object('description',s.description,'body',s.body));$q$);
 end $$;
+
+do $$
+declare
+  edit record;
+  body text;
+begin
+  for edit in select * from (values
+    ('public.flow_dashboards(uuid,text,jsonb)'::regprocedure,
+      $old$'undoable',exists($old$,
+      $new$'undoable',b.previous is not null and exists($new$),
+    ('public.flow_dashboards(uuid,text,jsonb)'::regprocedure,
+      $old$'undoable',op='accept'$old$,
+      $new$'undoable',op='accept' and d.previous is not null$new$),
+    ('public.dashboard_message(text,text,jsonb)'::regprocedure,
+      $old$  select * into t from public.mcp_tokens where token_hash=h$old$,
+      $new$  -- Lock the gate first, then recheck the token under its row lock.
+  perform from public.account_gate g join public.mcp_tokens m on m.user_id=g.user_id
+    where m.token_hash=h and m.name like 'A2A:%' and m.deleted_at is null and m.revoked_at is null
+    for share of g;
+  if not found then return '{"status":401}'; end if;
+  select * into t from public.mcp_tokens where token_hash=h$new$)
+  ) edits(fn,replacement,original) loop
+    body := pg_get_functiondef(edit.fn);
+    if length(body)-length(replace(body,edit.original,'')) <> length(edit.original) then
+      raise exception 'Unexpected definition of %',edit.fn;
+    end if;
+    execute replace(body,edit.original,edit.replacement);
+  end loop;
+end $$;

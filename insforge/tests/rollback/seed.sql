@@ -13,6 +13,9 @@ begin
   insert into auth.users(email,email_verified) values('keeper@example.invalid',true) returning id into u;
   update public.account_gate set approval_status='approved',is_active=true where user_id=u;
   update public.profiles set onboarded_at=1 where user_id=u;
+  insert into public.saved_dashboards(user_id,definition,previous,version,created_at,updated_at)
+    values(u,'{"name":"Today","purpose":"Plan","layout":"stack","blocks":[{}]}',
+      '{"name":"Yesterday","purpose":"Plan","layout":"stack","blocks":[{}]}',2,1,2);
   habit := public.flow_habits(u,'create',jsonb_build_object('id',h,'name','Read','cadence','daily',
     'amount',5,'unit','pages','part','evening','days',4,'after','Dinner'));
   assert habit->>'id'=h::text;
