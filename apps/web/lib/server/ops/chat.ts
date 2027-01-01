@@ -205,7 +205,13 @@ export function helpFirst(a: Record<string, unknown>) {
   if (typeof a.text !== "string") return null;
   const { words } = talkOf(chosenTurns(a.history), (turn) => turn.content, (turn) => turn.role === "user");
   const danger = findDanger(a.text.trim(), words);
-  return danger && { risk: danger.risk, line: danger.line, reply: helpReply(a, danger.words, danger.line) };
+  if (!danger) return null;
+  // A normal turn may still answer on its own. Build the refusal only when used.
+  return {
+    risk: danger.risk,
+    line: danger.line,
+    get reply() { return helpReply(a, danger.words, danger.line); },
+  };
 }
 
 /** True when the chosen model or the old chat would be refused. It only reads, so a refused question is never stored. */
