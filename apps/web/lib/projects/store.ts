@@ -137,8 +137,9 @@ function sdk() {
 }
 
 export function liveStore(uid: string, mock: boolean): Live {
-  if (mock || !sdk()) return memoryLive(uid);
-  const db = sdk()!;
+  if (mock) return memoryLive(uid);
+  const db = sdk();
+  if (!db) throw Error("Project storage unavailable");
   const taskRow = (row: Record<string, unknown>) => ({
     id: String(row.id),
     title: String(row.title ?? ""),
