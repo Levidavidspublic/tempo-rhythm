@@ -47,6 +47,21 @@ function withSources(path: Saved): Saved {
   };
 }
 
+function Waiting({ hebrew }: { hebrew: boolean }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 20_000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <output lang={hebrew ? "he" : "en"} dir="auto" aria-live="polite" aria-atomic="true">
+      {slow
+        ? hebrew ? "עדיין מכינים את התשובה שלך." : "Still working on your answer."
+        : hebrew ? "מכינים את המסלול שלך. זה יכול לקחת דקה." : "Making your path. It can take a minute."}
+    </output>
+  );
+}
+
 function Page() {
   const { uid, day, client, run, go, create, update } = useFlow();
   const [draft, setDraft] = useState<Draft>(() => readDraft(uid) ?? { ask: noAsk, step: "subject" });
@@ -61,6 +76,7 @@ function Page() {
   const top = useRef<HTMLDivElement>(null);
   const turn = useRef(0);
   const { ask, step, plan } = draft;
+  const hebrew = /[א-ת]/.test(ask.subject.trim() || ask.syllabus);
 
   useEffect(() => {
     let live = true;
@@ -205,7 +221,7 @@ function Page() {
     </>
   );
   if (busy === "path")
-    return <>{head}<Loading>Making your path. It can take a minute.</Loading><Button onClick={() => { turn.current++; wait(""); }}>Stop</Button></>;
+    return <>{head}<Waiting hebrew={hebrew} /><Button onClick={() => { turn.current++; wait(""); }}>Stop</Button></>;
   // Words that were typed before a reload stand there at once, without waiting for the saved paths.
   if (!paths && !fresh) return <>{head}<Loading /></>;
   const saved = paths ?? [];
@@ -261,7 +277,14 @@ function Page() {
     return (
       <>
         {head}
-        {draft.general && !offer && <p>The coach’s answer did not fit, so this is a plain general path. You can ask again.</p>}
+        {draft.general && !offer && (
+          <div className="line">
+            <output dir="auto" lang={hebrew ? "he" : "en"}>
+              {hebrew ? "לא הצלחנו להכין מסלול מהתשובה. הנה מסלול פשוט." : "Coach couldn’t make a path from that answer. Here’s a plain path."}
+            </output>
+            <Button disabled={!!busy} disabledReason="" onClick={make}>{hebrew ? "לנסות שוב" : "Try again"}</Button>
+          </div>
+        )}
         <PathCard
           value={withSources(toSaved(ask, plan, !!draft.general, nobody, day))}
           syllabus={ask.syllabus}
@@ -270,7 +293,7 @@ function Page() {
         <p>Yes makes one goal with these stages, one daily habit, and today’s step on Today. You can undo it.</p>
         <div className="line">
           <Button className="primary" disabled={!!busy} disabledReason="" onClick={yes}>{busy ? "Saving…" : "Yes, start"}</Button>
-          <Button disabled={!!busy} disabledReason="" onClick={make}>Ask again</Button>
+          {!draft.general && <Button disabled={!!busy} disabledReason="" onClick={make}>Ask again</Button>}
           <Button disabled={!!busy} disabledReason="" onClick={() => to({ ...draft, step: "questions" })}>Change my answers</Button>
         </div>
       </>
@@ -286,7 +309,7 @@ function Page() {
           <form onSubmit={(e) => { e.preventDefault(); if (long) fail("Keep each answer under 500 letters."); else void make(); }}>
             <h2 dir="auto">{ask.subject}</h2>
             <p>Three short questions. Skip what you like.</p>
-            <Area label="What would “I can do this” look like?" rows={2} value={ask.can} onChange={(e) => edit({ can: e.target.value })} placeholder="I bake a loaf my friends finish" />
+            <Area label="What would “I can do this” look like?" rows={2} value={ask.can} onChange={(e) => edit({ can: e.target.value })} placeholder={hebrew ? "אני יכול להסביר את הצעד הראשון לחבר" : "I can explain the first step to a friend"} />
             <fieldset>
               <legend>How many minutes on a normal day?</legend>
               <div className="line">

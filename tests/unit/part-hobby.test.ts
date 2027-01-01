@@ -1,9 +1,12 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import {
   type Ask, generalPlan, habitName, hobbies, nextSmall, noAsk, readPlan, readWeek, safety, toSaved, unsafeStep, weekOver,
 } from "../../apps/web/lib/parts/hobby/model";
 import { samplePath, sampleWeek } from "../../apps/web/lib/parts/hobby/fixture";
 import { path as roadmapPath } from "../../apps/web/lib/parts/roadmap/model";
+import { expect as check, type Browser } from "@playwright/test";
+import { launchChrome } from "./launch-chrome";
+import { fixtureScript } from "./fixture-script";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
 import { askPath } from "../../apps/web/components/parts/hobby/client";
@@ -328,4 +331,169 @@ describe.serial("One request from the hobby form, through the budget to the wire
       expect(lines).toHaveLength(1);
     }
   });
+});
+
+// Both screens use their real form and draft store. The browser never leaves this fixture.
+describe.serial("Coach and hobby waiting screens", () => {
+  let browser: Browser | undefined;
+  let bundle: string;
+  afterAll(async () => { await browser?.close(); });
+
+  async function screen(kind: "hobby" | "coach", fallback = false, saved?: ReturnType<typeof toSaved>) {
+    if (!browser) {
+      const fixture = `
+        import {createRoot} from "react-dom/client";
+        import {Context} from "@/components/flow/ui";
+        import {Coach} from "@/components/flow/Coach";
+        import {Drafts,openDrafts} from "@/components/flow/Pages";
+        import Hobby from "@/components/parts/hobby/Hobby";
+        import {calendar} from "@/lib/insforge/flow/dates";
+        const cal=calendar("UTC");
+        const view={uid:"local",id:"",mock:false,cal,day:cal.date(),rows:{coach_settings:[]},client:{list:async()=>[]}};
+        createRoot(document.querySelector("main")).render(<Context.Provider value={view}>
+          <Drafts.Provider value={openDrafts(view.uid)}>{location.pathname==="/coach" ? <Coach/> : <Hobby/>}</Drafts.Provider>
+        </Context.Provider>);
+      `;
+      const built = Bun.spawnSync([process.execPath, "-e", String.raw`
+        const contents = await Bun.stdin.text();
+        const result = await Bun.build({
+          entrypoints:["./app/(tempo)/hobby/page.tsx"], target:"browser", minify:true, loader:{".css":"text"},
+          define:{"process.env": JSON.stringify({NODE_ENV:"production"})},
+          plugins:[{name:"forms",setup(b){b.onLoad({filter:/hobby\/page\.tsx$/},()=>({loader:"tsx",contents}))}}],
+        });
+        if (!result.success) throw Error(result.logs.join("\n"));
+        await Bun.write(Bun.stdout,result.outputs[0]);
+      `], { cwd: import.meta.dir + "/../../apps/web", stdin: Buffer.from(fixture) });
+      if (!built.success) throw Error(built.stderr.toString());
+      bundle = built.stdout.toString();
+      browser = await launchChrome({ args: ["--no-sandbox"] });
+    }
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(4000);
+    let sends = 0;
+    await page.route("**/*", route => {
+      if (route.request().isNavigationRequest()) return route.fulfill({ contentType: "text/html", body: "<main></main>" });
+      if (route.request().method() !== "POST") return route.abort();
+      const input = route.request().postDataJSON();
+      if (input.op === "ask" || input.op === "path") {
+        sends++;
+        if (!fallback) return;
+        return route.fulfill({ json: { general: true, plan: generalPlan(input) } });
+      }
+      return route.fulfill({ json: { items: saved ? [{ id: "path", revision: "1", content: saved }] : [], models: [], chats: [] } });
+    });
+    await page.clock.install({ time: new Date("2027-01-01T10:00:00Z") });
+    await page.clock.pauseAt(new Date("2027-01-01T10:01:00Z"));
+    await page.goto("https://example.invalid/" + kind);
+    await fixtureScript(page, bundle);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const field = page.getByLabel("What do you want to get into?");
+    const can = page.getByLabel("What would “I can do this” look like?");
+    return { page, button, field, can, sends: () => sends };
+  }
+
+  for (const kind of ["coach", "hobby"] as const) {
+    for (const [subject, line] of [["Karate", "Still working on your answer."], ["קראטה", "עדיין מכינים את התשובה שלך."]]) {
+      test(kind + " updates one live line at twenty seconds and Stop keeps " + subject, async () => {
+        const { page, button, field, can, sends } = await screen(kind);
+        try {
+          const box = kind === "coach" ? page.getByRole("textbox", { name: "Message", exact: true }) : can;
+          if (kind === "hobby") {
+            await field.fill(subject);
+            await button("Next").click();
+          }
+          await box.fill(subject);
+          await button(kind === "coach" ? "Send" : "Make my path").click();
+          await check(button("Stop")).toBeVisible();
+          const status = page.getByRole("status").filter({ hasText: line });
+          await page.clock.fastForward(19_999);
+          expect(await status.count()).toBe(0);
+          await page.clock.fastForward(1);
+          await check(status).toHaveCount(1, { timeout: 1200 });
+          await check(status).toBeVisible();
+          await status.evaluate(el => new MutationObserver(() => el.setAttribute("data-repeated", "yes"))
+            .observe(el, { childList: true, characterData: true, subtree: true }));
+          await page.clock.fastForward(20_000);
+          expect(await status.getAttribute("data-repeated")).toBeNull();
+          await button("Stop").click();
+          await check(box).toHaveValue(subject);
+          expect(await status.count()).toBe(0);
+          expect(sends()).toBe(1);
+        } finally { await page.close(); }
+      }, 20000);
+    }
+  }
+
+  test("new Coach text restarts the twenty seconds without losing that text", async () => {
+    const { page, button } = await screen("coach");
+    try {
+      await page.evaluate(() => {
+        const original = window.fetch;
+        window.fetch = (url, init) => {
+          if (!init?.body || JSON.parse(String(init.body)).op !== "ask") return original(url, init);
+          const body = new ReadableStream({
+            start(controller) {
+              window.addEventListener("preview", () => controller.enqueue(new TextEncoder().encode('{"preview":"Start here."}\n')));
+            },
+          });
+          return Promise.resolve(new Response(body, { headers: { "content-type": "application/x-ndjson" } }));
+        };
+      });
+      await page.getByRole("textbox", { name: "Message", exact: true }).fill("Karate");
+      await button("Send").click();
+      await check(page.getByText("Answering…")).toBeVisible();
+      await page.clock.fastForward(15_000);
+      await page.evaluate(() => window.dispatchEvent(new Event("preview")));
+      await check(page.getByText("Start here.")).toBeVisible();
+      await page.clock.fastForward(19_999);
+      const status = page.getByRole("status").filter({ hasText: "Still working on your answer." });
+      expect(await status.count()).toBe(0);
+      await page.clock.fastForward(1);
+      await check(status).toBeVisible({ timeout: 1200 });
+      await check(page.getByText("Start here.", { exact: true })).toBeVisible();
+      await button("Stop").click();
+    } finally { await page.close(); }
+  }, 15000);
+
+  test("a long list stays whole when the saved path reopens", async () => {
+    const lines = Array.from({ length: 10 }, (_, n) => "Lesson " + n + " " + "name ".repeat(45) + "end " + n);
+    const given = { ...ask, syllabus: lines.join("\n") };
+    const saved = toSaved(given, generalPlan(given), true, ids, "2027-01-01");
+    expect(roadmapPath.safeParse(saved).success).toBe(true);
+    const { page } = await screen("hobby", false, hobbies([{ content: saved }])[0].content);
+    try {
+      const road = page.locator(".hobby-road");
+      await check(road).toBeVisible();
+      const names = await road.locator("p").allTextContents();
+      expect(names.filter(s => s.includes("Lesson")).map(s => s.replace("From your list: ", ""))).toEqual(lines);
+    } finally { await page.close(); }
+  }, 15000);
+
+  test("the example fits any subject in both languages", async () => {
+    const { page, field, can, button } = await screen("hobby");
+    try {
+      for (const subject of ["Karate", "Psychology", "Japan", "יפן"]) {
+        await field.fill(subject);
+        await button("Next").click();
+        expect(await can.getAttribute("placeholder")).toBe(subject === "יפן" ? "אני יכול להסביר את הצעד הראשון לחבר" : "I can explain the first step to a friend");
+        await button("Back").click();
+      }
+    } finally { await page.close(); }
+  }, 15000);
+
+  test("an unusable answer explains the plain path and keeps the words for retry", async () => {
+    const { page, field, can, button, sends } = await screen("hobby", true);
+    try {
+      await field.fill("Karate");
+      await button("Next").click();
+      await can.fill("Show one kata");
+      await button("Make my path").click();
+      await check(button("Yes, start")).toBeVisible();
+      expect(await page.getByRole("status").allTextContents()).toContain("Coach couldn’t make a path from that answer. Here’s a plain path.");
+      await button("Try again").click();
+      await button("Change my answers").click();
+      await check(can).toHaveValue("Show one kata");
+      expect(sends()).toBe(2);
+    } finally { await page.close(); }
+  }, 15000);
 });
