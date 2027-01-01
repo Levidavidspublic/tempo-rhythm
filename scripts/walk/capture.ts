@@ -126,7 +126,7 @@ const steps: AreaStep[] = [
       assert.deepEqual(await counts(walk), { ...before, tasks: before.tasks + 1 });
       await button("Go to Today").click();
       await page.locator('.tf[data-screen="today"]').waitFor();
-      await page.locator("[data-task]").getByText("Buy masking tape", { exact: true }).waitFor();
+      await page.locator("[data-task], .look-hero").getByText("Buy masking tape", { exact: true }).waitFor();
       await fits(page);
     },
   },
