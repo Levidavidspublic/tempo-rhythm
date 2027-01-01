@@ -12,6 +12,14 @@ const hearing = (words: string) => `onmessage = ({ data }) => {
 };`;
 const sentence = "Call the dentist on Thursday at quarter past four.";
 
+/** The real files must be let through the entrance for a signed-in person. The packs are not built for a walk. */
+async function served(page: AreaWalk["page"]) {
+  for (const [file, type] of [["worker.js", "javascript"], ["microphone.js", "javascript"], ["tinyasr.wasm", "wasm"], ["tinyasr-relaxed.wasm", "wasm"]]) {
+    const reply = await page.request.get(new URL("/ear/" + file, page.url()).href);
+    expect([file, reply.status(), reply.headers()["content-type"]]).toEqual([file, 200, expect.stringContaining(type)]);
+  }
+  expect((await page.request.get(new URL("/ear/LICENSE.txt", page.url()).href)).status()).toBe(404);
+}
 async function prepare(page: AreaWalk["page"], words = " " + sentence) {
   await page.unroute("**/ear/worker.js").catch(() => {});
   await page.route("**/ear/worker.js", (route) => route.fulfill({ contentType: "text/javascript", body: hearing(words) }));
@@ -57,6 +65,7 @@ export const steps: AreaStep[] = [
     async run(walk) {
       const { page, flow, rows, user } = walk;
       await flow("tasks");
+      await served(page);
       const count = async () => Number((await rows`select count(*) as n from tasks where user_id=${user.id}`)[0].n);
       const before = await count();
       const form = page.locator("form.quick-add").first();
@@ -84,7 +93,7 @@ export const steps: AreaStep[] = [
     async run(walk) {
       const { page, flow, rows, user } = walk;
       await flow("coach");
-      const count = async () => Number((await rows`select count(*) as n from chat_messages where user_id=${user.id}`)[0].n);
+      const count = async () => Number((await rows`select count(*) as n from messages where user_id=${user.id}`)[0].n);
       const before = await count();
       const form = page.locator('form[data-component="Composer"]');
       await speak(walk, "coach", form, form.locator("textarea"));
@@ -108,7 +117,7 @@ export const steps: AreaStep[] = [
     name: "speak into a page: the words wait until they are put in",
     async run(walk) {
       const { page, flow } = walk;
-      await flow("daily");
+      await flow("daily-note");
       const daily = page.getByRole("button", { name: "Open daily page" });
       const open = page.getByRole("button", { name: "Speak into this page" });
       await daily.or(open).first().waitFor();
@@ -126,7 +135,7 @@ export const steps: AreaStep[] = [
     async run(walk: AreaWalk) {
       const { page, flow } = walk;
       await flow("journal");
-      const field = page.getByLabel("My words");
+      const field = page.locator(".journal-kit textarea").first();
       await field.fill("");
       await speak(walk, "journal", page.locator(".journal-kit"), field);
       await expect(page.getByText("Use my voice")).toHaveCount(0);
@@ -138,7 +147,9 @@ export const steps: AreaStep[] = [
       const { page, flow } = walk;
       await flow("today");
       const launch = page.locator(".feedback-launch");
-      if (!await launch.isVisible()) await page.locator(".topbar").locator(".avatar, [aria-haspopup]").last().click();
+      const person = page.locator(".look-person-button");
+      if (process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1") await person.waitFor();
+      if (await person.count()) await person.click();
       await launch.click();
       const window = page.locator("[data-feedback] dialog");
       await window.locator("#feedback-note").fill("");
