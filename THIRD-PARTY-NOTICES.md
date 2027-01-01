@@ -163,6 +163,14 @@ section here. Add the entry in the same PR that adds the dependency.
 - Used by: apps/web/package.json
 - Notes: Markdown grammar with the GFM extensions (tables, task lists, strikethrough).
 
+### @pixiv/three-vrm
+
+- Version: 3.7.0
+- License: MIT
+- Source: https://github.com/pixiv/three-vrm
+- Used by: apps/web/package.json
+- Notes: Copyright (c) 2019-2026 pixiv Inc. Loads the figure of the guide, only while it is shown.
+
 ### @polar-sh/nextjs
 
 - Version: 0.9.4
@@ -641,6 +649,14 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+### three
+
+- Version: 0.188.0
+- License: MIT
+- Source: https://github.com/mrdoob/three.js
+- Used by: apps/web/package.json
+- Notes: Copyright © 2010-2026 three.js authors. Draws the figure of the guide, only while it is shown.
 
 ### OpenMan
 

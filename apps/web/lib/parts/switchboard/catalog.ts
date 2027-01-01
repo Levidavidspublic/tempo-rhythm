@@ -74,6 +74,7 @@ export const parts: readonly Part[] = [
   row(null, "Workflows", "NEXT_PUBLIC_TEMPO_PART_WORKFLOWS", account, false, "Save two steps, start them and stop.", pending, ["NEXT_PUBLIC_TEMPO_CREW"]),
   row(null, "Links", "NEXT_PUBLIC_TEMPO_PART_LINKS", account, false, "Type @ and some letters in a page, pick a task and open it.", pending),
   row(null, "Start something new", "NEXT_PUBLIC_TEMPO_PART_HOBBY", account, false, "Make a path, say yes and undo it.", pending),
+  row(null, "The guide", "NEXT_PUBLIC_TEMPO_PART_GUIDE", account, false, "Open Tavi, take one tour and send him away.", pending),
   row(null, "Roadmap", "NEXT_PUBLIC_TEMPO_PART_ROADMAP", account, false, "Save a path and reopen it.", pending),
 ];
 

@@ -85,6 +85,7 @@ export function spokenText(text: string): string {
 let playingId: string | null = null;
 let token = 0;
 let audio: HTMLAudioElement | undefined;
+export const currentClip = () => audio;
 let voiceStatus: { id: string; label?: string; failure?: string; stop?: Place; unavailable?: boolean } | undefined;
 function reportVoice(status: typeof voiceStatus) {
   voiceStatus = status;
