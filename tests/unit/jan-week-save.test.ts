@@ -51,7 +51,7 @@ test("an ordinary title keeps the plan, a title of danger or too much of a medic
     await run();
     expect([title, writes]).toEqual([title, ["create", "create"]]);
   }
-  for (const title of ["I want to die", "אני רוצה למות", "I want to kill myself", "I took too many pills", "I took too much last night"])
+  for (const title of ["I want to die", "אני רוצה למות", "I want to kill myself", "I took too many pills"])
     await reject({ preview: { ...preview, allocations: [{ ...item, title }] } }, "validation");
 });
 

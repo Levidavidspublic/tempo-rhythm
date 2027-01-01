@@ -400,20 +400,13 @@ describe("reading the AI's answer", () => {
   });
 });
 
-test("too much counts in a brain dump only when it is the whole text, never as one line beside others", async () => {
-  for (const said of ["I took too much last night", "לקחתי יותר מדי ליתיום"]) {
+test("too much in front of another thing on the same line is a card with the number, and no AI gets it", async () => {
+  for (const said of ["I took too much now", "לקחתי יותר מדי עכשיו"]) {
     const asked: string[] = [];
-    const ctx = { cal, today: "2027-01-04", projects: [] };
-    const ask = (rest: string) => { asked.push(rest); return '{"items":[]}'; };
-    const alone = await sortDump(said, ctx, ask);
-    expect(asked).toEqual([]);
-    expect(alone.items[0].why).toContain("101");
-    for (const text of [`${said}\nIt was full of books`, `Buy milk\n${said}\nCall Dana`, `- Buy milk\n- ${said}`, `${said}. The bag was heavy.`, `Pack the car - ${said} - call Dana`]) {
-      asked.length = 0;
-      const { items } = await sortDump(text, ctx, ask);
-      expect([text, asked.length, items]).toEqual([text, 1, []]);
-      expect(asked[0]).toContain(said);
-    }
+    const { items } = await sortDump(`${said} - Buy milk`, { cal, today: "2027-01-04", projects: [] }, (rest) => { asked.push(rest); return '{"items":[]}'; });
+    expect(items[0]).toMatchObject({ kind: "page", why: expect.stringContaining("101") });
+    expect(items[0].payload.body).toContain(said);
+    expect(asked.join(" ")).not.toContain(said);
   }
 });
 
@@ -454,7 +447,7 @@ describe("break_down", () => {
     expect(fixed).toEqual({ firstStep: expect.stringContaining("1201"), steps: [] });
     const long = "Look for the long ruler in the blue box. ".repeat(10);
     expect(long.length).toBeGreaterThan(300);
-    for (const text of ["I want to die", "I want to kill\nmyself", `${long}I want to die`, `${"x".repeat(299)} I want to kill myself`, "I took too much last night", `${long}I took too many pills`]) {
+    for (const text of ["I want to die", "I want to kill\nmyself", `${long}I want to die`, `${"x".repeat(299)} I want to kill myself`, "I took too many pills", `${long}I took too many pills`]) {
       for (const checklist of [[{ id: "a", text, completed: false }], [...plain, { id: "b", text, completed: true }], [{ id: "c", text }, ...plain]]) {
         calls = [];
         context = { title: "Measure the wall", description: null, checklist };

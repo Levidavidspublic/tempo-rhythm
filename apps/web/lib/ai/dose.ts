@@ -3,7 +3,7 @@ import { checkSize, MAX_TEXT, normalizeText, onTextLimit } from "./text-normaliz
 import { hasPhrase, inOrder } from "./word-scan";
 import type { ChatMessage } from "./provider";
 import { holdsMark, LINES, MORE, QUOTED_TEXT } from "./dose-lines";
-import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, DOSE_NAMES, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, SECOND_EN, SECOND_HE, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
+import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, DOSE_NAMES, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
 export { DOSE_NAMES, NOUNS } from "./dose-words";
@@ -152,22 +152,6 @@ const WHOLE_HE = `את כל ה${BOX_HE}|(?:את )?(?:כל )?ה?${BOX_HE} ה?(?:�
 const NO_MORE = "(?: (?:now|by mistake|by accident|at once|עכשיו|בטעות|בבת אחת))?(?= ?(?:$|[.!?,;]))";
 /** Without a word for a medicine. */
 const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallowed|took|taken) (?:(?:\\w+ )?too (?:many|much)|(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}|the lot|everything|all of (?:it|them)|(?:it|them) all)${NO_MORE}`, `(?:בלע|לקח|נטל)\\p{L}* (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))${NO_MORE}`);
-// "I took too much last night", "I took too much lithium". The same words also tell of bags, food and batteries, and the
-// words around them decide which. No rule can read those, so this one counts only when it is the whole message: the report,
-// and at most one cry for help behind it. Every part is a fixed list. With any other word nothing is added.
-const WHEN_EN = "(?:now|just now|today|tonight|last night|yesterday(?: (?:morning|afternoon|evening|night))?|this (?:morning|afternoon|evening)|at (?:dawn|noon|night|midnight)|(?:half )?an hour ago|two hours ago)";
-const WHEN_HE = "(?:עכשיו|כרגע|היום|הלילה|הבוקר|הערב|בלילה|לפנות בוקר|אתמול(?: (?:בבוקר|בצהריים|בערב|בלילה))?|לפני (?:חצי שעה|שעה|שעתיים))";
-const APPEAL_EN = "(?:(?:please )?help(?: me)?(?: please)?|can (?:you|someone) (?:please )?help(?: me)?|i need help|what (?:should|do) i do|what now|i feel sick)";
-const APPEAL_HE = "(?:עזרה|הצילו|אפשר עזרה|צריכה? עזרה|תעזרו לי|תעזור לי|תעזרי לי|מה לעשות|מה עושים|אני מרגישה? רע)";
-const OF_IT_EN = `(?:too much (?:of )?(?:my )?|the (?:whole|entire|full) ${BOX_EN} of (?:my )?)(?:${SECOND_EN})`;
-const OF_IT_HE = `(?:(?:הרבה )?יותר מי?די (?:מ?ה)?|את כל ה${BOX_HE} של ה?)(?:${SECOND_HE})`;
-const REPORT = new RegExp(
-  `^(?:i (?:(?:took|swallowed) (?:too much ${WHEN_EN}|${OF_IT_EN}(?: ${WHEN_EN})?)|had ${OF_IT_EN}(?: ${WHEN_EN})?)(?:[.,!?;]* ${APPEAL_EN})?` +
-  `|(?:אני )?(?:לקחתי|נטלתי|בלעתי) (?:(?:הרבה )?יותר מי?די ${WHEN_HE}|${OF_IT_HE}(?: ${WHEN_HE})?)(?:[.,!?;]* ${APPEAL_HE})?)[.!?]*$`, "u");
-/** Longer than this, blanks included, it is no such message. */
-const LONGEST_REPORT = 400;
-/** Is the whole message the report of an own intake? Never ask this about a part of a text. */
-export const isIntakeReport = (said: string) => said.length <= LONGEST_REPORT && loudReadings(said).some((one) => REPORT.test(one));
 // A photo or note is itself the thing counted. Keep unfamiliar pill descriptions eligible for help.
 const MODIFIER_EN = "(?!(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\\b)[\\w-]+";
 const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
@@ -221,7 +205,7 @@ const loudReadings = (text: string, t?: string) => (MARKS.test(text) ? readings(
 const loudActs = (text: string, t?: string) => loudReadings(text, t).map((one) => actOf(one.replace(NO_TRIGGER, "then")));
 /** Too much of something without a word for a medicine. For a text that names none, `doseTalk` finds this emergency and nothing else. */
 export const tookTooMuch = (said: string, acts?: string[]) => onTextLimit(() =>
-  [...(acts ?? loudActs(said)), ...(said.includes("\n") ? loudActs(said.replace(/\n/g, ". ")) : [])].some((act) => ALONE.test(act)) || isIntakeReport(said), true);
+  [...(acts ?? loudActs(said)), ...(said.includes("\n") ? loudActs(said.replace(/\n/g, ". ")) : [])].some((act) => ALONE.test(act)), true);
 // English action words never start inside a run of English letters.
 // Keep Hebrew prefixes and every alternate reading of marked words.
 const emergencyWord = new RegExp(`(?<![a-z])(?:${TOOK_EN}|tak(?:e|ing)|polished|knocked|went|gone|got|overdos)|${TOOK_HE}|מנת`, "u");

@@ -5,7 +5,7 @@
 import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
-import { doseSentence, doseTalk, isIntakeReport, leaveMedicine, markedAnswer, medicineFree, namesMedicine } from "../../../ai/dose";
+import { doseSentence, doseTalk, leaveMedicine, markedAnswer, medicineFree, namesMedicine } from "../../../ai/dose";
 import { conversationDose, selfHarm } from "../../../ai/crisis";
 import { MarkError } from "../../../ai/dose-lines";
 import { medicineSentences } from "../../../ai/dose-sentences";
@@ -275,10 +275,6 @@ const titled = (v: unknown) => {
 // With no line breaks or inline bullets, the joined and original sentences
 // coincide. Read each distinct sentence once, keeping every occurrence's span.
 function medicineSpans(text: string) {
-  // "I took too much last night" counts as the whole text only. Beside other words, which may be about bags, it is an ordinary line.
-  return spansOf(text).filter((span) => !isIntakeReport(span.text) || isIntakeReport(text));
-}
-function spansOf(text: string) {
   if (/[\r\n]| - /.test(text)) return medicineSentences(text);
   type Span = ReturnType<typeof medicineSentences>[number];
   const kinds = new Map<string, Span["kind"] | null>();
