@@ -189,7 +189,7 @@ export function BriefCard({
         {words("needs.brief.before", before)}
         {words("needs.brief.after", after)}
       </div>
-      {help.panel}
+      {!typing && !unsent.length && help.panel && <div className="brief-words">{help.panel}</div>}
       {typing && draft && (
         <form
           id={`${id}-form`}
@@ -199,6 +199,7 @@ export function BriefCard({
             save();
           }}
         >
+          {help.panel}
           {PARTS.filter(([key]) => key in waits && draft[key] !== undefined).map(([key, label, hint]) => (
             <div className="tp-field" key={key}>
               <Label className="tp-label" htmlFor={`${id}-${key}`}>
@@ -244,6 +245,7 @@ export function BriefCard({
       )}
       {unsent.length > 0 && (
         <div className="brief-words grid gap-3">
+          {!typing && help.panel}
           {unsent.map(([key, label]) => (
             <div className="tp-field" key={key}>
               <Label className="tp-label" htmlFor={`${id}-unsent-${key}`}>
