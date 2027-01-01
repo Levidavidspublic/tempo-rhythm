@@ -1033,9 +1033,12 @@ test("switching project id keeps each project's words and view", async () => {
 		import { plannedTasks } from "@/lib/projects/store";
 		import { practice } from "@/lib/insforge/flow/practice";
 		import { Drafts, openDrafts } from "@/components/flow/Pages";
+		import { getAccessTokenCookieName } from "@insforge/sdk/ssr";
 		import { ProjectsArea } from "@/components/projects/Projects";
 		import { Context, type View } from "@/components/flow/ui";
 		const { client, account } = practice();
+		const expiry = btoa(JSON.stringify({ exp: 4_000_000_000 }));
+		document.cookie = getAccessTokenCookieName() + "=fixture." + expiry + ".fixture; path=/";
 		const uid = account.user.id;
 		account.profile = await client.updateProfile(uid, { onboardedAt: 1 });
 		const projectA = await client.create(uid, "notes", { id: uuid(), title: "Project A", body: "Saved A", pageType: "project" });
@@ -1064,7 +1067,7 @@ test("switching project id keeps each project's words and view", async () => {
 		createRoot(document.body).render(<LocaleProvider><ThemeProvider><Harness /></ThemeProvider></LocaleProvider>);
 		`,
 	);
-	const built = Bun.spawnSync([process.execPath, "build", file, "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
+	const built = Bun.spawnSync([process.execPath, "build", file, "--target", "browser", "--define", 'process.env={"NODE_ENV":"production","NEXT_PUBLIC_INSFORGE_URL":"http://127.0.0.1","NEXT_PUBLIC_INSFORGE_ANON_KEY":"fixture"}', "--loader", ".css:text"]);
 	rmSync(dir, { recursive: true });
 	if (!built.success) throw Error(built.stderr.toString());
 	const browser = await launchChrome({ executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync), args: ["--no-sandbox"] });
@@ -1076,6 +1079,13 @@ test("switching project id keeps each project's words and view", async () => {
 				? route.fulfill({ contentType: "text/html", body: "<body></body>" })
 				: route.abort()
 		);
+		// Project metadata is read separately from the practice client’s page rows.
+		const reads = new Set<string>();
+		await page.route(/^http:\/\/127\.0\.0\.1\/api\/database\/records\/(tasks|notes)\?/, (route) => {
+			if (route.request().method() !== "GET") return route.abort();
+			reads.add(new URL(route.request().url()).pathname);
+			return route.fulfill({ json: [] });
+		});
 		await page.goto("http://127.0.0.1/");
 		await page.addScriptTag({ type: "module", content: built.stdout.toString() });
 		await page.getByRole("heading", { level: 1, name: "Project A" }).waitFor();
@@ -1102,6 +1112,7 @@ test("switching project id keeps each project's words and view", async () => {
 		await page.getByRole("heading", { level: 1, name: "Project B" }).waitFor();
 		expect(await page.getByRole("tab", { name: "Board" }).getAttribute("aria-selected")).toBe("false");
 		expect(await page.getByRole("tab", { name: "List" }).getAttribute("aria-selected")).toBe("true");
+		expect([...reads].sort()).toEqual(["/api/database/records/notes", "/api/database/records/tasks"]);
 		const saved = await page.evaluate(() => window.projectSwitch.notes());
 		expect(saved.find((n: { title: string }) => n.title === "Project A").body).toBe("Saved A");
 		expect(saved.find((n: { title: string }) => n.title === "Project B").body).toBe("Saved B");
