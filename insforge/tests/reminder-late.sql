@@ -178,6 +178,12 @@ begin
   sent := public.flow_reach(server,'tick',jsonb_build_object('now',bundle_at+3600000+60000))->'sent';
   assert exists(select from jsonb_array_elements(sent) item where item->>'taskId'=t2::text),
     'a late bundle after a quiet block leaves room for the afternoon reminder';
+  insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+    values(p,'Late afternoon','todo','high',1,1) returning id into t3;
+  perform public.flow_reach(p,'remind',jsonb_build_object('taskId',t3,'dueAt',bundle_at+3720000));
+  sent := public.reach_person(p,bundle_at+7320001);
+  assert exists(select from jsonb_array_elements(sent) item where item->>'targetId'=t3::text),
+    'one more late reminder fits before evening';
   sent := public.reach_person(p,public.reach_ms((current_date+1+time '20:30') at time zone 'UTC'));
   assert exists(select from jsonb_array_elements(sent) item where item->>'kind'='evening'),
     'a late bundle after a quiet block leaves the evening notice';
