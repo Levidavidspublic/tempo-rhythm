@@ -468,8 +468,8 @@ const cases: Record<string, Case> = {
     open: (page) => page.getByLabel("What will you work on?").fill("Read") },
 };
 
-type Setting = { rows?: Record<string, object[]>; speech?: string; fails?: boolean };
-async function show(item: Case, { rows, speech, fails }: Setting = {}) {
+type Setting = { seed?: (page: Page) => Promise<void>; rows?: Record<string, object[]>; speech?: string; fails?: boolean };
+async function show(item: Case, { seed, rows, speech, fails }: Setting = {}) {
   const { browser, script } = await (running ??= start());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(5000);
@@ -497,6 +497,7 @@ async function show(item: Case, { rows, speech, fails }: Setting = {}) {
     return route.fulfill({ json: { ...(op === "start" ? { run } : {}), proposals: [], runs: [], rooms: [room], chats: [], available: true, settings: { voice: false } } });
   });
   await page.goto("http://localhost:3313/" + item.path);
+  await seed?.(page);
   await fixtureScript(page, script);
   await item.open?.(page);
   const field = item.path === "webhook" ? page.locator('[id$="-wh-name"]') : page.getByLabel(item.field).first();
@@ -689,6 +690,7 @@ const toTask = async (page: Page) => {
   for (const name of ["Gently", "Standard", "Keep it still", "Stay quiet"]) await press(name)(page);
 };
 const toStep = async (page: Page) => {
+  expect(await page.locator("main > *").count()).toBe(0);
   await page.evaluate((task) => localStorage.setItem("tempo:welcome:1:local", JSON.stringify({ stage: "step", task })), T);
 };
 for (const [stage, label, save, word, rows] of [
@@ -696,8 +698,7 @@ for (const [stage, label, save, word, rows] of [
   ["step", "First step", "Save step", "update", { tasks: [{ _id: T, title: "Read a book", updatedAt: 1, checklist: [] }] }],
 ] as const) {
   const welcome = async () => {
-    const shown = await show({ path: "welcome", field: label, limit: 500, send: save, open: stage === "task" ? toTask : toStep }, { rows });
-    if (stage === "step") await shown.reload();
+    const shown = await show({ path: "welcome", field: label, limit: 500, send: save, open: stage === "task" ? toTask : undefined }, { rows, seed: stage === "step" ? toStep : undefined });
     await shown.field.focus();
     return shown;
   };
