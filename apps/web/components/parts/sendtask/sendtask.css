@@ -1,0 +1,59 @@
+.sendtask {
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 40rem;
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  font: 400 1.125rem/1.5 var(--tp-font-sans, system-ui);
+  overflow-wrap: anywhere;
+}
+.sendtask button,
+.sendtask select,
+.sendtask textarea {
+  box-sizing: border-box;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  font: inherit;
+  color: inherit;
+}
+.sendtask :focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+.sendtask label {
+  display: block;
+  margin-block: 0.75rem;
+  font-weight: 600;
+}
+.sendtask textarea,
+.sendtask select {
+  display: block;
+  inline-size: 100%;
+  margin-block-start: 0.35rem;
+  padding: 0.5rem;
+  background: var(--tp-paper);
+  border: 1px solid var(--tp-line);
+  font-weight: 400;
+}
+.sendtask .state {
+  margin: 0;
+}
+.sendtask .sheet {
+  margin-block-start: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--tp-line);
+}
+.sendtask .plain {
+  white-space: pre-wrap;
+}
+@media (prefers-color-scheme: dark) {
+  .sendtask {
+    color: var(--tp-ink);
+    background: var(--tp-paper);
+  }
+}
+@media (max-width: 320px) {
+  .sendtask {
+    padding-inline: 0.25rem;
+  }
+}

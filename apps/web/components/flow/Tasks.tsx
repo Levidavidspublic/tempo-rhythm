@@ -48,6 +48,7 @@ import {
   useFlow,
   value,
 } from "./ui";
+import SendTask from "../parts/sendtask/Door";
 
 type Task = Row<"tasks">;
 type Note = Row<"notes">;
@@ -627,6 +628,7 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
       <WorkPage task={task} kind="Email" />
       <Button className="link" onClick={() => run(() => drop(task._id), close)}>Drop task</Button>
       {!mock && <Agents task={task._id} />}
+      <SendTask kind="task" id={task._id} />
       {!mock && <BreakDown task={task} />}
     </Sheet>
   );
