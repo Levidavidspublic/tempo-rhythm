@@ -323,6 +323,23 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     }
   });
 
+  test("unsent words stay after Cancel when another view answers the card, and Dismiss lets it go", async () => {
+    const t = await mount(width);
+    await t.press("Edit");
+    await t.card.getByLabel("Open questions", { exact: true }).fill("Which day?");
+    Object.assign(t.room, { suggested: rest("Paint the gate"), revision: 2 });
+    await look(t.page);
+    await t.says("This card changed meanwhile.");
+    await t.press("Cancel");
+    t.room.waiting = false;
+    await look(t.page);
+    await t.page.waitForTimeout(200);
+    expect(await t.card.getByLabel("Not sent: Open questions", { exact: true }).inputValue()).toBe("Which day?");
+    await t.press("Dismiss: Open questions");
+    await t.card.waitFor({ state: "detached" });
+    await t.close();
+  });
+
   test("an untouched line takes the new text and is sent as it stands on the card", async () => {
     const t = await mount(width, "/rooms", { ...suggestion, questions_add: ["Who waters it?", "Which beans?"], roles: { coach: "Counts", host: "Cooks" } });
     await t.press("Edit");
