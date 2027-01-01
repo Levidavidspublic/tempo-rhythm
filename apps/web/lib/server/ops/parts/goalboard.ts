@@ -1,4 +1,4 @@
-// The goal dashboard on the server. SQL: insforge/migrations/20270103123900_goalboard.sql.
+// The goal dashboard on the server. SQL: insforge/migrations/20270103127600_goalboard.sql.
 // It checks the owner in every call and answers "missing" for another person's goal.
 import { concern } from "../../../ai/crisis";
 import { isMedicineTask } from "../../../ai/dose";

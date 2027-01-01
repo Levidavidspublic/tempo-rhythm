@@ -99,6 +99,8 @@ const StartDoor = process.env.NEXT_PUBLIC_TEMPO_PART_START === "1"
     }) : null;
 const PlayEvents = process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1"
   ? lazy(() => import("../parts/play/Events")) : null;
+const GoalCard = process.env.NEXT_PUBLIC_TEMPO_PART_GOALBOARD === "1"
+  ? lazy(() => import("../parts/goalboard/TodayCard")) : null;
 
 function Greeting() {
   const { account, uid, prefs } = useFlow();
@@ -433,6 +435,7 @@ function TodayContent() {
             </ul>
           )}
         </section>
+        {GoalCard && <Suspense><GoalCard small={!!small} /></Suspense>}
         {(rest.length > 0 || earlier.length > 0) && (
           <div className="today-folds">
             {rest.length > 0 && (

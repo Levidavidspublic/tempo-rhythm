@@ -59,6 +59,7 @@ export const admissions: readonly Admission[] = [
   route("WAYS", "/api/mcp", "POST", "paid"),
   route("PLANS", "/plans", "GET", "paid"),
   route("PLANS", "/api/plans", "POST", "paid"),
+  route("GOALBOARD", "/api/flow/goals", "POST", "personal"),
   route("REPEAT", "/api/flow/repeat", "POST", "approved"),
   route("LOOKS", "/api/flow/looks", "POST", "personal"),
   route("CONTROLS", "/api/flow/controls", "POST", "personal"),

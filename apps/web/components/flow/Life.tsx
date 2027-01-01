@@ -9,7 +9,7 @@ import { reason, uuid, validId, type Fields, type Row } from "@/lib/insforge/flo
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { shift } from "@/lib/insforge/flow/dates";
 
-import { useContext, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, elapsed, useFlow, value } from "./ui";
 
 import { DeviceWords, Drafts, hasPageDraft, pageDrafts, RemovedDrafts, usePlannerText } from "./Pages";
@@ -137,7 +137,20 @@ function Routines() {
     </div>
   );
 }
+const Goalboard = process.env.NEXT_PUBLIC_TEMPO_PART_GOALBOARD === "1"
+  ? lazy(() => import("../parts/goalboard/Board"))
+  : null;
+const everyGoal: ReadonlySet<string> = new Set();
 function Goals() {
+  if (!Goalboard) return <OrdinaryGoals without={everyGoal} />;
+  return (
+    <Suspense fallback={<output>Opening goals…</output>}>
+      <Goalboard>{(without) => <OrdinaryGoals without={without} />}</Goalboard>
+    </Suspense>
+  );
+}
+/** `without`: goals that have their own dashboard are shown there. */
+function OrdinaryGoals({ without }: { without: ReadonlySet<string> }) {
   const { rows, screen, id, cal, run, go, create, update, remove } = useFlow();
   const goal = rows.goals.find((r) => r._id === id);
   const draft = usePlannerText("goal:" + (id || "new"), goal?.title, goal?.description ?? "", {
@@ -159,7 +172,7 @@ function Goals() {
           <Empty>What you add will show up here. {progress ? "Open Goals to add one." : "Give your first goal a name."}</Empty>
         )}
         {(["active", "completed", "archived"] as const).map(status => {
-          const group = rows.goals.filter(g => (g.status ?? "active") === status);
+          const group = rows.goals.filter(g => (g.status ?? "active") === status && !without.has(g._id));
           return group.length > 0 && (
             <div className="habit-group" key={status}>
               <h2>{{active:"Active", completed:"Completed", archived:"Archived"}[status]}</h2>
