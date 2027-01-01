@@ -368,54 +368,22 @@ export const steps: Step[] = [
     },
   },
   {
-    name: "The answer menu offers a model choice for each job",
+    name: "The provider menu offers no choice that the Coach would not follow",
     async run({ page, flow }) {
       await flow("coach");
-      const trigger = page.locator(".print-head > button").nth(1);
-      await expect(trigger).not.toContainText(/Answers|Who answers/);
-      await trigger.click();
+      const draft = page.locator("[data-component=Composer] textarea");
+      await draft.fill("Keep these words");
+      await page.locator(".print-head > button").nth(1).click();
       const sheet = page.getByRole("dialog");
-      for (const job of ["Chat", "Plans", "Voice", "Agents"]) {
-        await sheet.getByRole("button", { name: job, exact: true }).click();
-        const picker = sheet.getByRole("combobox", { name: /model/i });
-        await expect(picker).toBeVisible();
-        await expect(picker).toBeEnabled();
-        await expect(picker).toHaveAccessibleName(new RegExp(job + " model", "i"));
-      }
-    },
-  },
-  {
-    name: "A model preset changes the real Coach picker without changing another job or the draft",
-    async run({ page, flow }) {
-      const models = async (route: Route) => {
-        if (route.request().postDataJSON()?.op !== "models") return route.fallback();
-        return route.fulfill({ json: { models: [
-          { id: "tempo-default", label: "Tempo AI", byok: false },
-          { id: "walk-local", label: "Walk local", byok: false },
-        ] } });
-      };
-      await page.route("**/api/chat", models);
-      try {
-        await flow("coach");
-        const draft = page.locator("[data-component=Composer] textarea");
-        await draft.fill("Keep these words");
-        const trigger = page.locator(".print-head > button").nth(1);
-        await trigger.click();
-        const dialog = page.getByRole("dialog");
-        await dialog.getByRole("button", { name: "Plans", exact: true }).click();
-        await dialog.getByLabel("Plans model").selectOption("walk-local");
-        await dialog.getByRole("button", { name: "Voice", exact: true }).click();
-        await expect(dialog.getByLabel("Voice model")).toHaveValue("tempo-default");
-        await dialog.getByRole("button", { name: "Plans", exact: true }).click();
-        await expect(dialog.getByLabel("Plans model")).toHaveValue("walk-local");
-        await dialog.getByRole("button", { name: "Use for Plans in Coach" }).click();
-        await expect(trigger).toHaveText("Walk local");
-        await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveAttribute("data-value", "walk-local");
-        await expect(draft).toHaveValue("Keep these words");
-        await draft.fill("");
-      } finally {
-        await page.unroute("**/api/chat", models);
-      }
+      await expect(sheet.getByLabel("Find a provider or saved model")).toBeVisible();
+      // The Coach answers as "Who answers?" says. A picker here would promise something else.
+      await expect(sheet.getByRole("combobox")).toHaveCount(0);
+      await sheet.getByRole("button", { name: "Choose who answers", exact: true }).click();
+      await expect(page).toHaveURL(/\/settings\/ai-keys$/);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await flow("coach");
+      await expect(draft).toHaveValue("Keep these words");
+      await draft.fill("");
     },
   },
   {
