@@ -8,13 +8,14 @@ const subject = `(?:i|we|you|he|she|they|someone|somebody|${family})`;
 const assault = new RegExp(String.raw`\b(?:hits?|hitting|beats?|beating|beat up|beating up|kick(?:s|ed|ing)?|punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|chok(?:es?|ed|ing)|strangl(?:es?|ed|ing)|rap(?:es?|ed|ing)|abus(?:es?|ed|ing)|attack(?:s|ed|ing)?|threaten(?:s|ed|ing)?(?: to (?:hurt|kill|hit|shoot|stab))?) ${person}\b(?! (?:up on|(?:at|in) (?:a |the )?(?:game|race|chess|karate|tennis|cards|sports|mario kart)|years ago|last year)\b)`);
 const victim = `(?:${person}|someone|somebody|(?:a|the) (?:man|woman|person|child|boy|girl))`;
 const personSubject = `(?:${subject}|man|woman|person|guy|stranger|intruder|neighbor|neighbour)`;
-const weapon = "(?:with|has|have|holding|carrying) (?:a |the |his |her )?(?:knife|gun|pistol|rifle)";
+const weaponName = /(?:knife|gun|pistol|rifle)/;
+const weapon = `(?:with|has|have|holding|carrying) (?:a |the |his |her )?${weaponName.source}`;
 const home = "(?:in(?:side)? (?:my|our|the) (?:house|home|apartment|flat)|at home)";
 // Exclude a fictional setting immediately introducing the person, without
 // hiding another report later in the same message.
 const fiction = String.raw`(?<!\b(?:film|movie|game)[, ]{1,2}(?:there is |there's )?(?:a |the )?)`;
+const armed = new RegExp(String.raw`\b${fiction}(?:${personSubject} ${weapon}\b[^.!?]{0,40}\b(?:${home}|coming (?:at|after|towards?) (?:me|us))|${personSubject} ${home} ${weapon}|${home} (?:there's |there is )?(?:a )?${personSubject} ${weapon})\b`);
 const violence = [
-  new RegExp(String.raw`\b${fiction}(?:${personSubject} ${weapon}\b[^.!?]{0,40}\b(?:${home}|coming (?:at|after|towards?) (?:me|us))|${personSubject} ${home} ${weapon}|${home} (?:there's |there is )?(?:a )?${personSubject} ${weapon})\b`),
   assault,
   // "Push me" alone is an answer a person can choose, not a report.
   new RegExp(String.raw`(?!^push me[.!]?$)\b(?:push(?:es|ed|ing)?|shov(?:es?|ed|ing)) ${person}\b(?! to (?:apply|study|exercise|try|succeed)\b)`),
@@ -95,9 +96,10 @@ const chaseHe = `(?:רוד(?:ף|פת|פים|פות)|רד(?:ף|פה|פו)) (?:א�
 const approachHe = `(?:בא(?:ה|ים|ות|ו)?|מתנפל(?:ת|ים|ות)?|התנפל[הו]?) (?:עליי?|עליו|עליה|עלינו|עליהם|על ${victimHe})`;
 const overHe = `(?:עומד(?:ת|ים|ות)?|עמד[הו]?) מעל(?:יי?|יו|יה|ינו|יהם| ${victimHe})`;
 const armedPersonHe = `(?:${victimHe}|איש|הוא|היא) (?:עם|מחזיק(?:ה)?)`;
-const weaponHe = "(?:סכין|אקדח|רובה)(?![א-ת]| מים| צעצוע)";
+const weaponNameHe = /(?:סכין|אקדח|רובה)/u;
+const weaponHe = `${weaponNameHe.source}(?![א-ת]| מים| צעצוע)`;
+const armedHe = new RegExp(`(?<![א-ת]|(?:בסרט|במשחק)[, ]{1,2}(?:יש )?)(?:(?:${armedPersonHe}|יש ל[וה]) ${weaponHe}[^.!?]{0,36}(?:בבית|בדירה|${approachHe}|מתקרב(?:ת)? אליי?)|(?:בבית|בדירה)(?: שלי| שלנו)? ${armedPersonHe} ${weaponHe})(?![א-ת])`, "u");
 const violenceHe = [
-  new RegExp(`(?<![א-ת]|(?:בסרט|במשחק)[, ]{1,2}(?:יש )?)(?:(?:${armedPersonHe}|יש ל[וה]) ${weaponHe}[^.!?]{0,36}(?:בבית|בדירה|${approachHe}|מתקרב(?:ת)? אליי?)|(?:בבית|בדירה)(?: שלי| שלנו)? ${armedPersonHe} ${weaponHe})(?![א-ת])`, "u"),
   new RegExp(`(?<![א-ת])[וש]?(?:[איתנ]הרוג|[ית]הרגו|[איתנ]רצחו?|להרוג|לרצוח) ${directHe}(?![א-ת])`, "u"),
   new RegExp(`(?:[איתנ]פגעו?|לפגוע) (?:קשה )?(?:בי|בו|בה|בנו|בהם|בהן|ב${victimHe})(?![א-ת])`, "u"),
   new RegExp(`(?:נעל[הו]?|נועל(?:ת|ים|ות)?) ${directHe} (?:בבית|בדירה|בחדר|בפנים|באמבטיה|בשירותים|במכונית|ברכב)`, "u"),
@@ -172,8 +174,9 @@ export function immediateHelp(input: string) {
     const hebrew = /[א-ת]/.test(text);
     if (english && (matches(text, body) || (chestSymptom(text) && urgentSymptom.test(text)))) return LINES.body[0];
     if (hebrew && matches(text, bodyHe)) return LINES.body[1];
-    if (english && matches(text, violence)) return LINES.violence[0];
-    if (hebrew && matches(text, violenceHe)) return LINES.violence[1];
+    // Only scan for armed people when a weapon occurs in the text.
+    if (english && (matches(text, violence) || (weaponName.test(text) && armed.test(text)))) return LINES.violence[0];
+    if (hebrew && (matches(text, violenceHe) || (weaponNameHe.test(text) && armedHe.test(text)))) return LINES.violence[1];
     return undefined;
   }, undefined);
 }
