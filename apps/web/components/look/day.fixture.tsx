@@ -78,7 +78,6 @@ async function mount() {
       reminderTimes: [], coachOff: false, timer: true,
     }),
     "reach:quiet_read": async () => ({ rules: [], edge: "00:00", version: 1 }),
-    "agents:list": async () => ({ jobs: [], tools: [] }),
     "habits:": async () => ({ day, items: [], removed: [], mood: null, keep: null, seen: null, blocks: [] }),
     "capture:proposals.list": async () => ({ proposals: [] }),
   };
@@ -98,6 +97,7 @@ async function mount() {
   window.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const area = /\/api\/flow\/([\w-]+)/.exec(url)?.[1];
+    if (url.endsWith("/api/connect/agents")) return Response.json({ jobs: [], tools: [] });
     if (!area && !url.includes("/api/")) return real(input, init);
     const op = JSON.parse(String(init?.body || "{}")).op ?? "";
     sent.push(area + ":" + op);

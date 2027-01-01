@@ -49,7 +49,7 @@ export function TaskList({ tasks, select }: { tasks: Task[]; select: (id: string
       <QuickAdd list={list} />
       <div className="tasks-head">
         <p>{count ? `${count} open` : ""}</p>
-        {repeats && <Quiet onClick={() => use("repeat")}><Repeat2 aria-hidden="true" size={18} />Tasks that come back</Quiet>}
+        {repeats && <Quiet onClick={() => use("repeat")}><Repeat2 aria-hidden="true" size={18} /><span>Tasks that come back</span></Quiet>}
         <Menu label="More for your tasks" items={[
           { label: "Catch me up", icon: <History />, onSelect: () => use("brief") },
           { label: "Start a list", icon: <ListPlus />, onSelect: () => startList((n) => n + 1) },

@@ -284,6 +284,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       border: 0;
       border-radius: 12px;
       box-shadow: none;
+      > * { text-align: match-parent; }
     }
     button.look-row-words { cursor: pointer; }
     button.look-row-words:hover:not(:disabled) { background: var(--look-wash); }

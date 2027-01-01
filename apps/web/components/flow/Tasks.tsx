@@ -685,7 +685,7 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
   );
   const rest = <>
     {look && !mock && open(task) && <TaskReminder taskId={task._id} draftGate={gate} showingHelp={!!warning} />}
-    {look && repeats && <Quiet onClick={() => showRhythm(true)}><Repeat2 aria-hidden="true" size={18} />Tasks that come back</Quiet>}
+    {look && repeats && <Quiet onClick={() => showRhythm(true)}><Repeat2 aria-hidden="true" size={18} /><span>Tasks that come back</span></Quiet>}
     <CallPage task={task} title={workPageTitle("Call", task)} />
     <WorkPage task={task} kind="Call" />
     <MailDraft task={task} title={workPageTitle("Email", task)} />
@@ -696,7 +696,7 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
     <Mentioned kind="task" id={task._id} />
     {(!look || connecting) && <SendTask kind="task" id={task._id} />}
     {!mock && <BreakDown task={task} />}
-    {look && <Quiet danger onClick={() => run(() => drop(task._id), close)}><Trash2 aria-hidden="true" size={18} />Remove this task</Quiet>}
+    {look && <Quiet danger onClick={() => run(() => drop(task._id), close)}><Trash2 aria-hidden="true" size={18} /><span>Remove this task</span></Quiet>}
   </>;
   if (look && rhythm) return <Sheet close={close} label="Tasks that come back">
     <div className="look-repeat"><RepeatDoor only={task._id} hold={{ shown: true, show: showRhythm }} /></div>
