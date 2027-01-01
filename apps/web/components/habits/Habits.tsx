@@ -15,6 +15,7 @@ import { shift, validDay } from "@/lib/insforge/flow/dates";
 import { tabSessionStore } from "@/lib/task-draft-session";
 import { Button, Empty, Field, Loading, Missing, Sheet, To, useFlow } from "../flow/ui";
 import { HabitAction, type RecordAction } from "./HabitAction";
+import { Mentioned } from "@/components/parts/links/Door";
 import { HabitForm } from "./HabitForm";
 import { Progress, Week } from "./History";
 import "../flow/areas/habits.css";
@@ -84,6 +85,7 @@ function Detail({ habit, data, record, simple, touch, choose }: {
           : run(() => request("remove", {id:habit.id,version:habit.version}))}>
           Remove
         </Button>
+        <Mentioned kind="habit" id={habit.id} />
       </div>
       <aside>
         <h2>Last six weeks</h2>

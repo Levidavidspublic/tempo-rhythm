@@ -261,6 +261,7 @@ begin
     insert into public.part_feedback(id,user_id,report) values(gen_random_uuid(),u,'{}');
     insert into public.part_agenttalk(user_id,body) values(u,'{}');
     insert into public.part_sendtask(user_id,tap,kind,item) values(u,gen_random_uuid(),'task',gen_random_uuid());
+    insert into public.part_links(user_id,name,kind,target) values(u,'Tea','task',gen_random_uuid());
     with saved as (insert into public.workflows(user_id,id,name,steps,tap)
         values(u,gen_random_uuid(),'Plan','[{}]',gen_random_uuid()) returning id),
       started as (insert into public.workflow_runs(user_id,id,workflow,name) select u,gen_random_uuid(),id,'Plan' from saved returning id)

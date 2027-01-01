@@ -1,0 +1,91 @@
+.at-list {
+  box-sizing: border-box;
+  inline-size: min(100%, 26rem);
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  border: 1px solid var(--tp-line-control);
+  border-radius: 16px;
+  box-shadow: var(--tp-shadow-lift);
+}
+.at-list[data-floating] {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 20;
+}
+.at-list button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.at-list button > span {
+  flex: 1;
+}
+.at-list [aria-selected="true"],
+.at-list button:hover {
+  background: var(--tp-sunken);
+}
+.at-list small,
+.at-places small {
+  color: var(--tp-ink-muted);
+}
+.at-link,
+[data-at] {
+  color: var(--tp-accent-text, var(--tp-ink));
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+/* The screens give every button a box of its own. A link in a sentence has none. */
+.at-link,
+.tf[data-tempo-flow] button.at-link.at-link {
+  display: inline;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  text-align: start;
+}
+.at-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+.tf[data-tempo-flow] .at-row button.at-link.at-link,
+.tf[data-tempo-flow] .at-places button.at-link.at-link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+}
+.at-places > summary {
+  padding-block: 10px;
+  cursor: pointer;
+}
+.at-places ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.at-places li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}

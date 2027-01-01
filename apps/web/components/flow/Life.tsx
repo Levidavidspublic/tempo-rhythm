@@ -12,6 +12,7 @@ import { shift } from "@/lib/insforge/flow/dates";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, elapsed, useFlow, value } from "./ui";
 import SendTask from "../parts/sendtask/Door";
+import { Mentioned } from "../parts/links/Door";
 
 import { DeviceWords, Drafts, hasPageDraft, pageDrafts, RemovedDrafts, usePlannerText } from "./Pages";
 import { Item, ItemGroup } from "@/components/ui/item";
@@ -259,6 +260,7 @@ function Goals() {
                 Remove
               </Button>
             )}
+            {goal && <Mentioned kind="goal" id={goal._id} />}
             {goal && <SendTask kind="goal" id={goal._id} />}
           </Card>
         </aside>

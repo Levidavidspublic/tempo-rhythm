@@ -1,5 +1,6 @@
 import { crisis } from "@/lib/ai/crisis";
 import { talkOf } from "@/lib/ai/dose";
+import { AtPicker, AtWords } from "@/components/parts/links/Door";
 import { useRangeEditor } from "@/lib/i18n/ranges";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { MakeTask } from "@/components/parts/agent-give/Door";
@@ -445,7 +446,7 @@ export function CoachThread({
                   </AnswerTools>
                 </Suspense>
               ) : <><p className="tp-msg__text" dir="auto">
-                  {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
+                  {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : <AtWords text={turn.content} />}
                 </p>
                 {turn.role === "user" && keepTask(turn.content)}
                 {turn.role === "assistant" && (
@@ -496,6 +497,7 @@ export function CoachThread({
           else if (!off) press((n) => n + 1);
         }}
       >
+        <AtPicker box={box} />
         <Textarea
           ref={box}
           aria-label="Message"

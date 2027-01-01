@@ -4,6 +4,7 @@ import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import { callFlow } from "@/lib/insforge/flow/operations";
+import { Mentioned } from "../parts/links/Door";
 import { HelpFirst } from "./HelpFirst";
 import { JobSources, JobTeam, TeamForm, type TeamJob } from "./JobTeam";
 import { usePlannerText } from "./Pages";
@@ -300,6 +301,7 @@ function JobList() {
                       </div>
                     ))}
                   {status === "done" && <JobSteps plan={plan} completed={completed} status={status} />}
+                  <Mentioned kind="run" id={id} />
                   <JobSources answers={job.answers} />
                 </section>
               );

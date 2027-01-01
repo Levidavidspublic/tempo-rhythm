@@ -50,6 +50,7 @@ import {
 } from "./ui";
 import { TaskOwner } from "../parts/agent-give/Door";
 import SendTask from "../parts/sendtask/Door";
+import { AtPicker, AtRow, Mentioned, on as linksOn } from "../parts/links/Door";
 
 type Task = Row<"tasks">;
 type Note = Row<"notes">;
@@ -92,6 +93,13 @@ export function Tasks() {
   useEffect(() => {
     if (screen === "tasks" && id) setSelected(id);
   }, [screen, id]);
+  // A link to a task, tapped while this list is open already.
+  useEffect(() => {
+    if (!linksOn) return;
+    const show = (event: Event) => setSelected(String((event as CustomEvent).detail));
+    window.addEventListener("tempo:open-task", show);
+    return () => window.removeEventListener("tempo:open-task", show);
+  }, []);
   if (screen === "dump") return <Capture />;
   if (screen === "today") return <Today />;
   const tasks = rows.tasks.slice().sort(ordered);
@@ -537,6 +545,7 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
     project: current?._id ?? task.projectId ?? "",
   });
   const titleField = useRef<HTMLInputElement>(null);
+  const words = useRef<HTMLTextAreaElement>(null);
   const gate = useHelpGate();
   const warning = gate.read(text.description.value, [], text.title.value);
   if (text.review) return <Sheet close={close} label="Task details">{text.review}</Sheet>;
@@ -585,7 +594,9 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
           }}
           {...text.field("project")}
         />
-        <Area name="description" label="Description" {...text.description} />
+        <Area ref={words} name="description" label="Description" {...text.description} />
+        <AtPicker box={words} />
+        <AtRow text={text.description.value} />
         {warning && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
         <div className="tiles">
           <Select
@@ -634,6 +645,7 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
       <Button className="link" onClick={() => run(() => drop(task._id), close)}>Drop task</Button>
       {!mock && <Agents task={task._id} />}
       <TaskOwner task={task} edited={text.title.value !== task.title || text.description.value !== (task.description ?? "")} />
+      <Mentioned kind="task" id={task._id} />
       <SendTask kind="task" id={task._id} />
       {!mock && <BreakDown task={task} />}
     </Sheet>
