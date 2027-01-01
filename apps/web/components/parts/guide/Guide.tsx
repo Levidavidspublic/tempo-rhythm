@@ -1,7 +1,7 @@
 "use client";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Minus, X } from "lucide-react";
+import { Minus, Volume2, VolumeX, X } from "lucide-react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { currentClip, currentlyReading, playAnswer, speechApi, stopSpeaking } from "@/components/chat/ReadAloudButton";
 import { DeviceDictation } from "@/components/coach/voice/DeviceDictation";
@@ -16,7 +16,7 @@ import { asksWhatItIs, honest, type Lang } from "@/lib/parts/guide/honest";
 import { levelAt, loudness, mouthOf } from "@/lib/parts/guide/lips";
 import { loadRecordings, moment, play, playing, playRecording, recordingOf, stopPlaying } from "@/lib/parts/guide/player";
 import { type Box, choose, type Spot } from "@/lib/parts/guide/place";
-import { show, size, watch } from "@/lib/parts/guide/shown";
+import { letTalk, show, size, talks, watch } from "@/lib/parts/guide/shown";
 import { type Tour, tours } from "@/lib/parts/guide/tours";
 import { type Aim, Figure, type Mood } from "./Figure";
 import { useTour } from "./useTour";
@@ -120,7 +120,7 @@ export default function Guide(props: GuideProps) {
   return <NoticeOwner.Provider value={props.uid}><Living {...props} /></NoticeOwner.Provider>;
 }
 
-function Living({ lang, still: asked, go }: GuideProps) {
+function Living({ uid, lang, still: asked, go }: GuideProps) {
   const words = copy[lang];
   const still = useStill(asked);
   const check = useVoiceCheck();
@@ -144,10 +144,8 @@ function Living({ lang, still: asked, go }: GuideProps) {
   const gate = useHelpGate();
   const worried = gate.read(text, turns.current.filter((t) => t.role === "user").map((t) => t.content));
   const alone = !!worried || (!!answer && standsAlone(answer));
-  const tour = useTour(aim);
   const away = beside || alone;
 
-  // His voice never goes on beside help or a medicine line, nor after he was sent away.
   const saying = useRef(0);
   /** The voice of a person's own key for one answer. It is paid once and can be heard again. */
   const keyed = useRef({ text: "", address: "" });
@@ -158,6 +156,8 @@ function Living({ lang, still: asked, go }: GuideProps) {
     stopPlaying();
     if (currentlyReading()?.startsWith(MINE)) stopSpeaking();
   }, []);
+  const tour = useTour(aim, hush);
+  // His voice never goes on beside help or a medicine line, nor after he was sent away.
   useEffect(() => { if (away) hush(); }, [away, hush]);
   const stopTour = tour.stop;
   useEffect(() => { if (away) stopTour(); }, [away, stopTour]);
@@ -182,9 +182,6 @@ function Living({ lang, still: asked, go }: GuideProps) {
   const { at: tourAt, finished } = tour;
   useEffect(() => { if (tourAt > 0) feel("glad"); }, [tourAt]);
   useEffect(() => { if (finished) feel("proud"); }, [finished]);
-  // A sentence belongs to its step.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each of them is another sentence.
-  useEffect(() => hush, [hush, tourAt, finished, tour.lost]);
 
   // An answer starts at its first word, also where the card is taller than the phone.
   const slot = useRef<HTMLDivElement>(null);
@@ -270,6 +267,36 @@ function Living({ lang, still: asked, go }: GuideProps) {
     };
     let heard = false;
     listen();
+  }
+
+  // HE TALKS WHILE HE SHOWS. The tap on a tour was the yes to sound.
+  const talk = useSyncExternalStore(watch, () => talks(uid), () => true);
+  const stepNow = tour.tour && (finished ? words.done : tour.lost ? words.lost : tour.tour.steps[tourAt].say[lang]);
+  const stepKey = tour.tour ? [tour.tour.id, tourAt, finished, tour.lost].join(" ") : "";
+  /** The step whose sentence was begun. Each is begun once, and none after its step is over. */
+  const begun = useRef("");
+  useEffect(() => {
+    if (begun.current !== stepKey) hush();
+    if (!stepKey) begun.current = "";
+  }, [stepKey, hush]);
+  const shows = finished || tour.lost || !!tour.ring;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: say() is the same work in every drawing; `reading` tells that another voice has ended.
+  useEffect(() => {
+    if (!stepKey || !stepNow || !shows || !talk || away || begun.current === stepKey) return;
+    // Nothing starts by itself without a recording, nor while the app reads an answer aloud.
+    if (!recordingOf(stepNow) || currentlyReading()) return;
+    begun.current = stepKey;
+    void say("step", stepNow);
+  }, [stepKey, stepNow, shows, talk, away, reading]);
+  function switchSound() {
+    letTalk(uid, !talk);
+    hush();
+    setReading(null);
+    // Inside this tap, so that a phone lets it sound.
+    if (!talk && stepNow && recordingOf(stepNow)) {
+      begun.current = stepKey;
+      void say("step", stepNow);
+    }
   }
 
   async function ask() {
@@ -369,12 +396,28 @@ function Living({ lang, still: asked, go }: GuideProps) {
   const hear = (id: string, sentence: string) => !talking && (recordingOf(sentence) || keyed.current.text === sentence
     ? <button type="button" onClick={() => void say(id, sentence)}>{words.hear}</button>
     : <button type="button" onClick={() => void sayWithDevice(id, sentence)}>{words.device}</button>);
-  const begin = (one: Tour) => { tell(null); setAnswer(""); hush(); tour.start(one); };
+  const begin = (one: Tour) => {
+    tell(null);
+    setAnswer("");
+    hush();
+    tour.start(one);
+    // The first sentence starts inside the tap. A phone that let this one sound lets the next ones sound as well.
+    const sentence = one.steps[0].say[lang];
+    if (talk && recordingOf(sentence)) {
+      begun.current = [one.id, 0, false, false].join(" ");
+      void say("step", sentence);
+    }
+  };
 
   let card: ReactNode;
   if (tour.on) {
-    const step = tour.tour!.steps[tour.at];
-    const sentence = finished ? words.done : tour.lost ? words.lost : step.say[lang];
+    const sentence = stepNow ?? "";
+    // A recorded sentence has the one sound button. Any other is text, with the device's voice behind its own button.
+    const voice = recordingOf(sentence) ? (
+      <button type="button" className="tavi-sound" aria-label={words.sound} title={words.sound} aria-pressed={talk} onClick={switchSound}>
+        {talk ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+      </button>
+    ) : stopVoice || hear("step", sentence);
     card = (
       <div className="tavi-card" data-tour={tour.tour!.id}>
         {!finished && <small>{tour.tour!.name[lang]} · {words.step(tour.at + 1, tour.tour!.steps.length)}</small>}
@@ -384,16 +427,16 @@ function Living({ lang, still: asked, go }: GuideProps) {
           {finished ? <>
             <button type="button" className="tavi-main" onClick={() => { tour.stop(); show("small"); }}>{words.close}</button>
             <button type="button" onClick={() => { tour.stop(); show("large"); turn("tours"); }}>{words.more}</button>
-            {stopVoice || hear("done", sentence)}
+            {voice}
           </> : tour.lost ? <>
             <button type="button" className="tavi-main" onClick={tour.again}>{words.again}</button>
             <button type="button" onClick={tour.stop}>{words.end}</button>
-            {stopVoice || hear("lost", sentence)}
+            {voice}
           </> : <>
             <button type="button" disabled={tour.at === 0} onClick={tour.back}>{words.back}</button>
             <button type="button" onClick={tour.skip}>{words.skip}</button>
             <button type="button" onClick={tour.stop}>{words.end}</button>
-            {stopVoice || hear("step", sentence)}
+            {voice}
           </>}
         </div>
       </div>

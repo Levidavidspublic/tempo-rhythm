@@ -31,7 +31,7 @@ function visible(element: HTMLElement): DOMRect {
 }
 
 /** Shows one real button after the other and waits for the person. It never presses one. */
-export function useTour(aim: React.RefObject<Aim>) {
+export function useTour(aim: React.RefObject<Aim>, pressed: () => void) {
   const [tour, set] = useState<Tour | null>(null);
   const [at, move] = useState(0);
   const [finished, finish] = useState(false);
@@ -107,16 +107,19 @@ export function useTour(aim: React.RefObject<Aim>) {
       frame((old) => old && old.left === now.left && old.top === now.top && old.width === now.width && old.height === now.height ? old : now);
     }
     const tap = (event: Event) => {
+      // The shown button is pressed: his sentence is over. A field to write in is not, its sentence goes on.
+      if (shown && !shown.matches("textarea, input, [role=textbox]") && event.composedPath().includes(shown)) pressed();
       if (step.done.when === "tap" && shown && event.composedPath().includes(shown)) window.setTimeout(next, 350);
     };
     document.addEventListener("click", tap, true);
+    check();
     const timer = window.setInterval(check, 120);
     return () => {
       over = true;
       document.removeEventListener("click", tap, true);
       window.clearInterval(timer);
     };
-  }, [tour, at, finished, round, aim, forward]);
+  }, [tour, at, finished, round, aim, forward, pressed]);
 
   const ring = tour && box && !finished && !lost && createPortal(
     <div className="tavi-ring" aria-hidden="true" style={{ left: box.left - 7, top: box.top - 7, width: box.width + 14, height: box.height + 14 }} />,

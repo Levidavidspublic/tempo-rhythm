@@ -97,6 +97,9 @@
   background: var(--tp-paper);
   cursor: pointer;
 }
+.tavi-card button.tavi-sound { width: 44px; min-width: 44px; padding: 0; display: grid; place-items: center; }
+.tavi-sound svg { width: 20px; height: 20px; }
+.tavi-sound[aria-pressed="false"] { color: var(--tp-ink-muted); }
 .tavi-card button:disabled { opacity: 0.5; cursor: default; }
 .tavi-card button.tavi-main { background: var(--tp-accent); border-color: var(--tp-accent); color: var(--tp-on-accent); font-weight: 600; }
 .tf .tavi.tavi button.tavi-main:not(:disabled):is(:hover, :active, :focus-visible) { background: var(--tp-accent); color: var(--tp-on-accent); }

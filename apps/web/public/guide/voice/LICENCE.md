@@ -2,7 +2,7 @@
 
 The sound files in this folder are made by a computer. No person said these sentences.
 
-- Model: Pocket TTS by Kyutai, version 4.0.1, model english_2026-10. Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+- Model: Pocket TTS by Kyutai, version 4.0.1, model english_2026-10, 8 sampler steps. Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
   - Tool: https://github.com/kyutai-labs/pocket-tts (MIT)
   - Model page, "license: cc-by-4.0": https://huggingface.co/kyutai/pocket-tts-without-voice-cloning
 - Voice: "marius", file `voice-donations/Selfie.wav` of https://huggingface.co/kyutai/tts-voices

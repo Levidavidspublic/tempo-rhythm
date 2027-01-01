@@ -62,7 +62,7 @@ function listenIn() {
 const device = (page: Page) => page.evaluate(() => (window as unknown as Ears).device);
 const silent = (page: Page) => page.evaluate(() => (window as unknown as Ears).sounds.every((sound) => sound.paused));
 const last = (page: Page) => page.evaluate(() => (window as unknown as Ears).heard.at(-1)?.sha ?? "");
-const index: Recordings = recordings;
+const index: Recordings["files"] = (recordings as Recordings).files;
 /** The page plays the recording of exactly this sentence. */
 const hears = (page: Page, sentence: string) => expect.poll(() => last(page)).toBe(index[sentence].file);
 
@@ -280,13 +280,16 @@ export const steps: AreaStep[] = [{
             (!card || real.y > card.y || ring.y + ring.height <= card.y + 4);
         }).toBe(true);
         for (const name of [words.back, words.skip, words.end]) await expect(mine(page, name)).toBeVisible();
-        await mine(page, words.hear).click();
+        // By himself: the tap on the tour was the yes.
         await hears(page, step.say.en);
+        await expect(mine(page, words.sound)).toHaveAttribute("aria-pressed", "true");
         await page.waitForTimeout(500);
         await shot(page, `6-${tour.id}-${step_ + 1}`, width);
       },
     });
     await expect(page.locator(".tavi-says")).toHaveText(words.done);
+    // After the Coach's answer he waits until it has been read.
+    if (tour.id !== "coach") await hears(page, words.done);
     await page.waitForTimeout(500);
     await shot(page, `6-${tour.id}-end`, width);
     if (tour.id === "thought") assert((await rows`select 1 from tasks where user_id=${user.id} and title=${tour.steps[1].sample!.en} and deleted_at is null`).length >= 1, "missing task");
@@ -441,16 +444,14 @@ if (process.env.TEMPO_GUIDE_FILM) {
       await wait(500);
       await press(mine(page, tours[0].name.en));
       await runTour(page, tours[0], { slow: 40 * SLOW, async before(step, _index, spot) {
-        await wait(500);
-        await press(mine(page, words.hear));
         await hears(page, step.say.en);
-        await expect(mine(page, words.stop)).toHaveCount(0);
+        await expect.poll(() => silent(page)).toBe(true);
         await glide(spot);
       } });
       await expect(page.locator(".tavi-says")).toHaveText(words.done);
-      await press(mine(page, words.hear));
-      await expect(mine(page, words.stop)).toBeVisible();
-      await expect(mine(page, words.stop)).toHaveCount(0);
+      await hears(page, words.done);
+      await expect.poll(() => silent(page)).toBe(true);
+      await wait(500);
       await press(mine(page, words.more));
       await press(mine(page, words.ask));
       const field = page.locator(".tavi textarea");

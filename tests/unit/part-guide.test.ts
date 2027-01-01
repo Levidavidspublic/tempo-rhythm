@@ -107,7 +107,7 @@ test("the figure is the file its licence names, and small", () => {
 });
 
 describe("his recorded voice", () => {
-  const index: Recordings = recordings;
+  const { voice, files: index }: Recordings = recordings;
   const folder = join(web, "public/guide/voice");
   const sha = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
   // Red? Then record again: bun scripts/voice/record.ts <python with pocket-tts>
@@ -116,7 +116,7 @@ describe("his recorded voice", () => {
     for (const step of tours.flatMap((tour) => tour.steps)) expect(sentences).toContain(step.say.en);
     for (const line of [copy.en.hello, copy.en.done, copy.en.lost, copy.en.failed, copy.en.notice, copy.en.limit, truth.en]) expect(sentences).toContain(line);
     expect(Object.keys(index).sort()).toEqual([...sentences].sort());
-    for (const sentence of sentences) expect([sentence, index[sentence].sum]).toEqual([sentence, sumOf(sentence, sha)]);
+    for (const sentence of sentences) expect([sentence, index[sentence].sum]).toEqual([sentence, sumOf(voice, sentence, sha)]);
     expect(readdirSync(folder).filter((file) => file.endsWith(".mp3")).sort()).toEqual(sentences.map((s) => index[s].sum + ".mp3").sort());
   });
   test("each file is the one that was recorded, all are small, and the mouth line fits the sound", () => {

@@ -3,7 +3,7 @@ import { addressOf, mouthLine, type Recording, type Recordings } from "./recordi
 import recordings from "./recordings.json";
 
 // Plays what was recorded for him, or the voice of a person's own key. Never the device's own voice.
-const files: Recordings = recordings;
+const { files }: Recordings = recordings;
 export const recordingOf = (sentence: string): Recording | undefined =>
   Object.hasOwn(files, sentence) ? files[sentence] : undefined;
 
