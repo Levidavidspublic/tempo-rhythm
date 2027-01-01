@@ -1,6 +1,7 @@
 // Reads a text of any length for words of danger, one piece at a time, so memory stays bounded.
 // A piece that is only long is not a match. The screens read with it too.
 import { concern } from "../ai/crisis";
+import { MAX_TEXT } from "../ai/text-normalization";
 
 const PIECE = 65_536;
 /** Each piece begins with the end of the one before it, so words across a seam are read whole. */
@@ -31,9 +32,14 @@ export function dangerScan(earlier: readonly string[] = []) {
     add(words: string) {
       if (sure()) return;
       rest += words;
-      while (!sure() && rest.length > PIECE) {
+      while (!sure() && rest.length > MAX_TEXT) {
         const cut = cutAt(rest, PIECE);
-        look(rest.slice(0, cut));
+        // An artificial end can turn a qualified sentence into a warning.
+        // Confirm it with the following words before accepting it. The overlap
+        // reads that ending again even when the first reading was quiet.
+        const part = rest.slice(0, cut);
+        if (/[.!?;\n]$/.test(part)) look(part);
+        else if (concern(part, earlier)) look(rest.slice(0, cut + SEAM));
         rest = rest.slice(Math.max(1, cutAt(rest, cut - SEAM)));
       }
     },

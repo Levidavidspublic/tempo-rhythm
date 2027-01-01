@@ -4,7 +4,8 @@
 // tests/unit/help-once.test.tsx asks every address, and is red when one refuses words of danger without help.
 import { findDanger, readTurn } from "./help-scan";
 import { phoneLine } from "../ai/crisis";
-import { line, talkOf } from "../ai/dose";
+import { MAX_TEXT } from "../ai/text-normalization";
+import { doseTalk, line, talkOf } from "../ai/dose";
 import { readBodyLimited } from "./read-body";
 
 /** A body over its limit is refused, but still read for words of danger up to here. */
@@ -58,12 +59,24 @@ export function talkHelp(text: string, history: unknown): string | null {
   const turns = (Array.isArray(history) ? history : []).filter((turn): turn is { role: string; content: string } =>
     !!turn && typeof turn === "object" && typeof turn.content === "string" && ["user", "assistant"].includes(turn.role));
   const earlier = talkOf(turns.slice(-20), (turn) => turn.content, (turn) => turn.role === "user").words;
-  // The last three turns count. A long one is read in pieces as well, each beside the others.
-  const recent = earlier.slice(-3).map((turn) => [...pieces(turn)]);
-  const rounds = Math.max(1, ...recent.map((turn) => turn.length));
-  for (let round = 0; round < rounds; round++) {
-    const danger = findDanger(text.trim(), recent.map((turn) => turn[Math.min(round, turn.length - 1)]));
-    if (danger) return line("emergency", danger.words);
+  const recent = earlier.slice(-3);
+  const message = text.trim();
+  const context = recent.map((turn) => {
+    if (turn.length <= MAX_TEXT) return turn;
+    // Only a confirmed emergency can give an ordinary short question that meaning.
+    return findDanger(turn)?.risk === "clear" ? line("emergency", turn) : "";
+  });
+  const danger = findDanger(message, context);
+  if (danger) return line("emergency", danger.words);
+  if (recent.some((turn) => turn.length > MAX_TEXT)) {
+    // doseTalk checks for a dose and a repeat anywhere in its last three
+    // inputs. Keep the dose beside each piece, even if the repeat came first.
+    const parts = recent.flatMap((turn) => turn.length <= MAX_TEXT ? [turn] : [...pieces(turn)]);
+    const dose = parts.find((part) => doseTalk(part) === "dose");
+    if (dose) for (const part of parts.toReversed()) {
+      for (const words of message.length <= MAX_TEXT ? [message] : pieces(message))
+        if (doseTalk(words, [dose, part]) === "emergency") return line("emergency", words);
+    }
   }
   return null;
 }

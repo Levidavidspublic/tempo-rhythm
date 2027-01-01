@@ -263,6 +263,25 @@ describe("what a chat and an agent get", () => {
     expect(result.danger?.risk).toBe("clear");
   });
 
+  for (const n of [10_500, 30_000]) test(`medicine evidence across a turn of ${n} sentences`, async () => {
+    const content = "Can I take aspirin? " + "one line. ".repeat(n) + "I took it twice.";
+    const body = { chatId: "bad", text: "I feel dizzy", history: [{ role: "user", content }] };
+    const response = await coachRoute(ask("api/chat", "POST", { op: "ask", ...body }), { db: down, env: {} }, async () => U);
+    expect(response.status).toBe(n === 10_500 ? 400 : 413);
+    expect((await response.json()).help).toBe(LINES.emergency[0]);
+    expect(helpFor(JSON.stringify({ op: "ask", ...body }))).toBe(LINES.emergency[0]);
+  });
+
+  for (const cut of [100_000, 65_536]) test(`a qualifier beyond ${cut} belongs to the same sentence`, async () => {
+    const wish = "I don’t want to live";
+    const prefix = "a ".repeat(cut / 2 - 10);
+    const start = (cut === 100_000 ? prefix : prefix.slice(1)) + wish;
+    const tail = cut === 100_000 ? "" : " a".repeat(110_000);
+    const askAfter = (content: string) => chat({ chatId: "bad", text: "what now", history: [{ role: "user", content }] });
+    expect(helps(await askAfter(start + " in London." + tail))).toBe(false);
+    expect(helps(await askAfter(start + "." + tail))).toBe(true);
+  });
+
   const before = (words: string) => [{ role: "user", content: words }, { role: "assistant", content: LINES.emergency[0] }];
 
   for (const [language, words] of Object.entries(danger)) {
