@@ -5,6 +5,7 @@ import { dangerous } from "../../components/auth/HelpFound";
 import { conversationRoute, emergencyAnswer, needsDeviceVoice } from "./crisis";
 import { findDanger } from "./help-scan";
 import { LINES } from "./dose-lines";
+import { immediateHelp } from "./immediate-help";
 import { MEDICINE_LINES, medicineFree, medicineWords, withoutMedicineIn } from "./dose";
 import { voiceTurn } from "../voice-device";
 import { chatOp, helpFirst } from "../server/ops/chat";
