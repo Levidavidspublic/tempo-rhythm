@@ -218,6 +218,10 @@ begin
     insert into public.part_reminder_mail(user_id) values(u);
     insert into public.part_reminder_log(id,user_id,sent,body)
       select id,u,1,'Open notebook' from public.coach_outreach where user_id=u and once_key='once';
+    if to_regclass('public.agent_next_marks') is not null then
+      insert into public.agent_next_marks(user_id,key,later) values(u,'job:one',1);
+      insert into public.agent_next_days(user_id,upto) values(u,1);
+    end if;
     insert into public.push_subscriptions(user_id,endpoint,keys,created_at) values(u,'https://app.invalid/'||u,'{}',1);
     insert into public.harness_runs(user_id,goal,plan,created_at,updated_at)
       values(u,'Goal','[{"action":"order","text":"Put the steps in order"}]',1,1) returning id into job;
