@@ -165,7 +165,17 @@ const CLOSED_TO_AGENT =
 
 // Help stands here too, as in components/coach-crisis/HelpLines.tsx. The page needs no script and no session.
 const CALL = "display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:1.25rem";
-const CONNECTING_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Tempo Flow</title><body style="font-family:sans-serif;padding:1rem"><p>Connecting again...</p><p>In Israel, call <a href="tel:101" style="${CALL}">101</a> for an emergency or <a href="tel:1201" style="${CALL}">1201</a> for emotional support.</p><p>If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust.</p></body></html>`;
+const CONNECTING_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Tempo Flow</title>
+<body style="font-family:sans-serif;margin:0;height:100dvh;display:flex;flex-direction:column">
+<header style="display:flex;justify-content:space-evenly;padding:8px">
+<a href="tel:101" aria-label="101 for an emergency" style="${CALL}">101</a>
+<a href="tel:1201" aria-label="1201 for emotional support" style="${CALL}">1201</a>
+</header>
+<main style="overflow:auto;padding:0 1rem">
+<p>Connecting again...</p>
+<p>In Israel, call 101 for an emergency or 1201 for emotional support.</p>
+<p>If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust.</p>
+</main></body></html>`;
 
 /** The refusal with the fixed help line, when a request that is refused here holds words of danger. */
 async function refusedWithHelp(request: NextRequest): Promise<NextResponse | null> {

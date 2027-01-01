@@ -601,3 +601,40 @@ for (const [plan, stop, tempo] of [["without answers", { place: "accounts", sett
       await page.close();
     }
   }, 30_000);
+
+test("outage calls stay tappable above scrolling text with the keyboard open", async () => {
+  const { NextRequest } = await import("../../apps/web/node_modules/next/server");
+  const { betaProxy } = await import("../../apps/web/proxy");
+  const request = new NextRequest("https://local.example.invalid/today", { headers: { "sec-fetch-dest": "document" } });
+  request.cookies.set("insforge_access_token", crypto.randomUUID());
+  const response = await betaProxy(request, async () => null);
+  expect(response.status).toBe(503);
+  const html = await response.text();
+  const browser = await launchChrome({ args: ["--no-sandbox"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 220 }, hasTouch: true });
+    for (const colorScheme of ["light", "dark"] as const) for (const size of ["200%", "100%"]) {
+      await page.emulateMedia({ colorScheme });
+      await page.setContent(html);
+      await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
+      for (const scrolled of [false, true]) {
+        if (scrolled) await page.evaluate(() => {
+          const copy = document.querySelector("main") ?? document.scrollingElement!;
+          copy.scrollTop = copy.scrollHeight;
+        });
+        for (const number of ["101", "1201"]) {
+          const call = page.locator(`a[href="tel:${number}"]`);
+          const visible = await call.evaluate(link => {
+            const { x, y, width, height, bottom, right } = link.getBoundingClientRect();
+            return x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight && width >= 44 && height >= 44 &&
+              document.elementFromPoint(x + width / 2, y + height / 2) === link;
+          });
+          expect(visible, [colorScheme, size, number, scrolled].join(" ")).toBe(true);
+          await call.tap({ trial: true });
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}, 30_000);
