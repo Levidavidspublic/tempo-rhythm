@@ -221,12 +221,18 @@ for (const viewport of viewports) {
         ["Sign in on the web", "/sign-in"],
         ["Join the free beta", "/sign-up"],
       ] as const) {
+        // The older backend cannot keep the age statement, so its sign-up sends people to the sign-in form.
+        const closed = path === "/sign-up" && !insforge;
         test(`Download → ${label} reaches an editable form by keyboard`, async ({ page }) => {
           await download(page);
           const link = page.getByRole("main").getByRole("link", { name: label });
           await expect(link).toHaveAttribute("href", path);
           await enter(page, link);
-          await account(page, path);
+          if (closed) {
+            await expect(page.getByText("New accounts can’t be made on this site.")).toBeVisible();
+            await enter(page, page.getByRole("link", { name: "Sign in", exact: true }));
+          }
+          await account(page, closed ? "/sign-in?next=%2Ftoday" : path);
         });
       }
     }

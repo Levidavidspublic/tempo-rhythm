@@ -102,6 +102,9 @@ export async function seed(db: SQL, run: string): Promise<Account[]> {
 			const [made] = await tx`insert into auth.users(email, email_verified) values(${email}, true) returning id`;
 			if (name !== "pending") await tx`update public.account_gate set approval_status = 'approved' where user_id = ${made.id}`;
 			if (name === "admin") await tx`update public.account_gate set role = 'admin' where user_id = ${made.id}`;
+			// They signed up with the age statement. A folder that is older than that step has no place for it yet.
+			const [age] = await tx`select to_regclass('public.age_statements') is not null as there`;
+			if (age.there) await tx`insert into public.age_statements(user_id, confirmed_at) values(${made.id}, now())`;
 			await tx`delete from public.profiles where user_id = ${made.id}`; // The first sign-in makes it.
 			return made.id as string;
 		});
