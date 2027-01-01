@@ -29,7 +29,12 @@ const fixture = `
   import * as ui from "${flow}/ui";
   import { Combobox } from "${web}/components/ui/combobox";
   import { DatePicker } from "${web}/components/ui/date-picker";
-  const { Area, Button, Context, Empty, Field, Form, Links, Missing, Remove, Select, Sheet, To } = ui;
+  const { Area, Button, Context, Empty, Field, Form, Links, Missing, Select, Sheet, To } = ui;
+  // The app takes things away with useRemovalRows now. The plain red button is still one to look at.
+  function Remove({ onClick }) {
+    const { run } = ui.useFlow();
+    return <Button className="remove" onClick={() => run(onClick)}>Remove</Button>;
+  }
   window.log = []; window.sent = [];
   const levels = { "": "None", low: "Low", high: "High" };
   function All() {
