@@ -1,6 +1,6 @@
 // Browser steps of the projects area. scripts/tempo-walk.ts runs them at 1280 and 390.
 // Run only this area: TEMPO_WALK_AREAS=projects bun scripts/tempo-walk.ts
-import { chooseDay, expectDay, look, more, plannedDay } from "./look-day";
+import { chooseDay, circle, expectDay, look, more, plannedDay } from "./look-day";
 import { signOutButton } from "./part-looks";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -814,7 +814,9 @@ export const steps: AreaStep[] = [
       await walk.flow("today");
       // Today's task control is a named checkbox. All three new rows must be reachable.
       for (const title of ["Buy tape ", "Cover the floor ", "Measure the wall "]) {
-        await expect(page.getByRole("checkbox", { name: title + width, exact: true })).toBeVisible();
+        // The new look has the next one on its card, with Done as a button, and the later ones behind "… more".
+        if (look && !await page.getByLabel("Done: " + title + width, { exact: true }).isVisible()) await page.getByRole("button", { name: /^\d+ more$/ }).click();
+        await expect(look ? page.getByLabel("Done: " + title + width, { exact: true }) : circle(page, title + width)).toBeVisible();
       }
       const { rows, user } = walk;
       const [tape] = await rows`select status from tasks where user_id = ${user.id} and title = ${"Buy tape " + width}`;

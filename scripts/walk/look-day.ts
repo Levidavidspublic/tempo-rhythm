@@ -15,6 +15,8 @@ export async function more(page: Page, title: string, action: string) {
 }
 const dayButton = (page: Page) => page.getByRole("button", { name: /^Day to work on it/ });
 const said = (day: string) => new Date(day + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" });
+/** The circle that finishes a task, on Today and on Tasks. A line of the new look says what its circle does. */
+export const circle = (page: Page, title: string) => page.getByRole("checkbox", { name: (look ? "Done: " : "") + title, exact: true });
 /** The day that Quick add would plan. */
 export async function plannedDay(page: Page) {
   if (!look) return page.locator("input[name=do]").inputValue();

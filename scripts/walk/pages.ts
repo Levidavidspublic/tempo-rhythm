@@ -1,5 +1,5 @@
 import { signOutButton } from "./part-looks";
-import { look, more } from "./look-day";
+import { circle, look, more } from "./look-day";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
 import { expect } from "@playwright/test";
@@ -747,7 +747,7 @@ const keepSteps: AreaStep[] = [
 			await expect(page.locator("[data-page-draft]")).toBeVisible();
 			page.once("dialog", dialog => dialog.accept());
 			await flow("tasks");
-			await page.getByRole("checkbox", { name: title, exact: true }).click();
+			await circle(page, title).click();
 			await expect.poll(async () => (await read())[0].status).toBe("done");
 			await flow("daily-note");
 			await expect(page.getByRole("heading", { name: "Tasks for this day" })).toBeVisible();
@@ -1093,7 +1093,7 @@ export const steps: AreaStep[] = [
 			await save(area);
 			expect(await read()).toEqual(first);
 			await flow("tasks");
-			await expect(page.getByRole("checkbox", { name: title, exact: true })).toHaveCount(1);
+			await expect(circle(page, title)).toHaveCount(1);
 		},
 	},
 	{
