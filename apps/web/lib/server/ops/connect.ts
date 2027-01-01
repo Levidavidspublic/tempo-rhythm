@@ -42,6 +42,9 @@ export async function owner(request: NextRequest, disconnect = false,
   const identity = await read(request);
   const access = betaAccess(identity);
   if (!identity) return null;
+  // The screen says whose it is. This only takes a right away. Older tabs and agents do not say it.
+  const person = request.headers.get("x-tempo-person");
+  if (person !== null && person !== identity.user.id) return null;
   if (access === "approved") return identity.user.id;
   return disconnect && (access === "pending" || access === "revoked") &&
     !String(identity.gate?.legacy_convex_id).startsWith("agent:") ? identity.user.id : null;

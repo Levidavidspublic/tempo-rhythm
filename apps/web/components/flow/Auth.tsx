@@ -5,6 +5,7 @@ import { Activity, type ReactNode, useCallback, useEffect, useLayoutEffect, useR
 import { createPortal, flushSync } from "react-dom";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
+import { showPerson } from "@/lib/insforge/flow/operations";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
 import { sessionEndedChannel } from "@/lib/insforge/session-ended";
 import { heldDrafts, letGo } from "@/lib/self/morning";
@@ -367,6 +368,7 @@ export function LiveFlow({ path }: { path: string }) {
           if (leftSince(id, enteredUnder(id))) return check();
           setEnded(false);
           shown.current = true;
+          showPerson(id);
           setSession(next);
           void keepTicket(next.account.user.id);
         }
