@@ -27,11 +27,12 @@ async function workspace(fresh: boolean) {
       .replace('import { createRoot } from "react-dom/client";', "");
     const entry = join(dir, "coach.tsx");
     writeFileSync(entry, (source + frame).replace('from "react-dom/client"', 'from "' + root + '/../node_modules/react-dom/client"'));
-    return await serveFixture(entry, fresh ? ["NEWLOOK"] : []);
+    return await serveFixture(entry, fresh ? ["NEWLOOK", "MODES"] : []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 for (const fresh of [true, false]) test("Coach reading and writing, new look " + fresh, async () => {
+  // The bar of the views gives the conversation another height, so it is on here as it is for testers.
   const server = await workspace(fresh);
   const browser = await launchChrome({ headless: true });
   try {
@@ -200,7 +201,7 @@ for (const fresh of [true, false]) test("Coach reading and writing, new look " +
         });
       }
       expect(asks.length).toBe(before);
-      if (fresh && width === 390) expect(height).toBeGreaterThanOrEqual(844 * 2 / 3);
+      if (fresh) expect(height).toBeGreaterThanOrEqual(width === 390 ? 844 * 2 / 3 : 844 / 2);
       await page.close();
     }
   } finally {

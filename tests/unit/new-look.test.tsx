@@ -341,6 +341,37 @@ test("with help open and little room above the keyboard the field one writes in 
   })));
 }, 60_000);
 
+test("on a phone the sun comes up below the words, and the name of the app gives way to the two numbers", async () => {
+  for (const size of [100, 200]) await at(frame.url, 390, async (page) => {
+    await open(page, "/today");
+    await page.evaluate((letters) => { document.documentElement.style.fontSize = letters + "%"; }, size);
+    const sun = await page.evaluate(() => {
+      const head = document.querySelector(".page-head") as HTMLElement;
+      const top = head.getBoundingClientRect().bottom - parseFloat(getComputedStyle(head, "::after").height);
+      const words = [...head.querySelectorAll<HTMLElement>("h1, time, .help-link")].map((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect().bottom;
+      });
+      return { fixed: !!document.querySelector<SVGElement>(".look-disc")?.checkVisibility(), free: Math.max(...words) <= top + 4, high: getComputedStyle(head, "::after").height };
+    });
+    expect([size, sun]).toEqual([size, { fixed: false, free: true, high: "21px" }]);
+    await open(page, "/coach");
+    const name = page.locator(".topbar .print-wordmark");
+    expect(await name.isVisible()).toBe(true);
+    await page.locator("[data-component=Composer] textarea").click();
+    await page.locator("[data-writing-contacts] a[href='tel:101']").waitFor();
+    const shared = await page.evaluate(() => {
+      const row = (document.querySelector("[data-writing-contacts]") as HTMLElement).getBoundingClientRect();
+      const word = document.querySelector(".topbar .print-wordmark") as HTMLElement;
+      const box = word.getBoundingClientRect();
+      const apart = row.right <= box.left || row.left >= box.right || row.bottom <= box.top || row.top >= box.bottom;
+      return !apart && getComputedStyle(word).visibility !== "hidden";
+    });
+    expect([size, shared]).toEqual([size, false]);
+  });
+}, 60_000);
+
 test("nothing of the frame lies over a help number", async () => {
   const places = [["/tasks", "textarea, input:not([type=hidden], [type=date], [type=checkbox])"], ["/coach", "textarea"]];
   // The low window is a phone with its keyboard open.

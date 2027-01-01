@@ -4,7 +4,7 @@ import { signOutButton } from "./part-looks";
 import { reviewCases, reviewResponse } from "../../tests/unit/coach-review-cases";
 import assert from "node:assert/strict";
 import { launchChrome } from "../../tests/unit/launch-chrome";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { namesMedicine } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
@@ -114,6 +114,13 @@ async function scripted(w: AreaWalk, message: object) {
 
 type QuickPage = "today" | "tasks" | "projects";
 
+/** Whether Quick add takes one task or a list. Before the new look the field itself changed; in it the same field stays and its button changes. */
+async function oneOrList(page: Page, box: Locator, list: boolean) {
+	if (process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK !== "1") return expect(box).toHaveJSProperty("tagName", list ? "TEXTAREA" : "INPUT");
+	await expect(page.getByRole("button", { name: "Review tasks", exact: true })).toHaveCount(list ? 1 : 0);
+	await expect(page.getByRole("button", { name: "Add task", exact: true })).toHaveCount(list ? 0 : 1);
+}
+
 async function openQuick(w: AreaWalk, page: Page, screen: QuickPage) {
 	if (screen !== "projects") {
 		await page.goto(w.beta + "/" + screen);
@@ -164,7 +171,7 @@ async function quickPhones(walk: AreaWalk, screen: QuickPage = "today", keyboard
 		let index = 0;
 		for (const list of [false, true]) {
 			if (list) await box.press("Shift+Enter");
-			await expect(box).toHaveJSProperty("tagName", list ? "TEXTAREA" : "INPUT");
+			await oneOrList(page, box, list);
 			for (const w of [320, 360, 390, 430, 1280]) for (const theme of ["light", "dark"]) {
 				for (const zoom of [100, 200]) {
 					const sizes = [[844, 544], [844, 500], [844, 844], [568, 568]];
@@ -425,7 +432,7 @@ async function quickSwitch(w: AreaWalk, screen: QuickPage = "today") {
 	await expect(help).toBeVisible();
 	await box.press("End");
 	await box.press("Shift+Enter");
-	await expect(box).toHaveJSProperty("tagName", "TEXTAREA");
+	await oneOrList(page, box, true);
 	await expect(box).toBeFocused();
 	await box.evaluate(el => el.scrollIntoView({ block: "center" }));
 	await page.locator("main > .content").evaluate(pane => {
@@ -447,8 +454,8 @@ async function quickSwitch(w: AreaWalk, screen: QuickPage = "today") {
 	}, screen);
 	assert.ok(await stable());
 	await box.fill(text);
-	await w.button("One task").click();
-	await expect(box).toHaveJSProperty("tagName", "INPUT");
+	await w.button(process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? "Just one task" : "One task").click();
+	await oneOrList(page, box, false);
 	await expect(help).toBeVisible();
 	await box.evaluate(el => el.blur());
 	assert.ok(await stable());
@@ -1732,7 +1739,16 @@ steps.push({
 		const field = w.page.getByLabel("Quick add", { exact: true });
 		await expect(field).toHaveValue("");
 		await field.click();
-		await w.button("Start a list").click();
+		if (process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1") {
+			// On Today the keys begin a list. Its button is behind the three dots on Tasks.
+			await field.press("Shift+Enter");
+			await expect(field).toBeFocused();
+			await oneOrList(w.page, field, true);
+			await w.navigate("tasks");
+			await w.button("More for your tasks").click();
+			await w.page.getByRole("menuitem", { name: "Start a list", exact: true }).click();
+			await oneOrList(w.page, field, true);
+		} else await w.button("Start a list").click();
 		await expect(w.page.locator("textarea[name=task]")).toBeFocused();
 	},
 });
