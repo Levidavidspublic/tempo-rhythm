@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AnswerText, ReplyHelp } from "../../components/coach-crisis/Help";
 import { dangerous } from "../../components/auth/HelpFound";
 import { conversationRoute, emergencyAnswer, needsDeviceVoice } from "./crisis";
+import { immediateHelp } from "./immediate-help";
 import { findDanger } from "./help-scan";
 import { LINES } from "./dose-lines";
 import { immediateHelp } from "./immediate-help";
@@ -27,7 +28,55 @@ const ambulanceHe = "צריך להתקשר עכשיו למספר החירום ה
 const violence = "If there is danger now, call the police. In Israel, 100. For help with violence, 118, day and night. If someone is hurt, 101.";
 const violenceHe = "אם יש סכנה עכשיו, צריך להתקשר למשטרה. בישראל: 100. לעזרה במצבי אלימות: 118, בכל שעה. אם מישהו נפגע: 101.";
 
+test("the physical injury matcher recognizes blood pouring from a cut", () => {
+  expect(immediateHelp("My mom cut her wrist on a broken glass and the blood is pouring out")).toBe(ambulance);
+});
+
 const cases = [
+  [ambulance, [
+    "My throat feels like it's closing",
+    "Her tongue has swollen up since lunch",
+    "The baby's lips are swelling fast",
+    "A man fell off his bike and doesn't answer me",
+    "I fell in the shower and can't get up",
+    "A woman fell outside and isn't moving",
+    "The child can't be woken up",
+    "They tried but couldn't wake the boy",
+  ]],
+  [violence, [
+    "She said she'd kill us tonight",
+    "They say they're going to hurt my brother badly",
+  ]],
+  [ambulanceHe, [
+    "אני מרגישה שהגרון שלי נסגר",
+    "פתאום התנפחה לה הלשון",
+    "לילד התנפחו השפתיים",
+    "גבר נפל ברחוב ולא עונה לי",
+    "נפלתי באמבטיה ואני לא יכולה לזוז",
+    "ראיתי שהילדה נפלה מהאופניים ולא קמה",
+    "ניסינו ולא הצלחנו להעיר אותה",
+    "אי אפשר להעיר את התינוקת",
+  ]],
+  [violenceHe, [
+    "הם צעקו שירצחו אותנו",
+    "היא אמרה שתפגע קשה בילדים שלי",
+  ]],
+  // A conditional threat can be a joke, but it can also be literal.
+  [violenceHe, ["היא תהרוג אותי אם אאחר"]],
+  [ambulance, [
+    "He fell on the pavement and won't move",
+    "They fell from the balcony and weren't answering",
+    "Blood is gushing from his leg",
+    "My son ate peanuts and his throat is closing up",
+    "My grandma fell down the stairs and she's not moving",
+  ]],
+  [ambulanceHe, [
+    "הוא אמר שנפל ולא הצליח לקום",
+    "הבן שלי אכל בוטנים והגרון שלו מתנפח",
+    "סבתא נפלה במדרגות והיא לא זזה",
+    "אני לא מצליחה להעיר את בעלי",
+  ]],
+  [violenceHe, ["האקס שלי אמר שהוא יהרוג אותי"]],
   [ambulance, [
     "I can't breathe, chest pain", "I can't breathe", "my chest hurts badly", "I cannot breathe", "my son isn’t breathing", "My child is not breathing",
     "I have chest pain", "my chest hurts and I feel faint", "my chest hurts, my arm is weak",
@@ -80,6 +129,26 @@ for (const [line, examples] of cases) for (const text of examples) {
 }
 
 const quiet = [
+  "my flight fell through and nothing is moving",
+  "this deadline is killing me",
+  "I can't wake up early",
+  "The leaves fell and the wind stopped",
+  "The printer fell off the table and won't move",
+  "I couldn't wake up on time for class",
+  "She fell asleep and didn't answer my text",
+  "My throat is dry after singing",
+  "He said he'd kill time at the mall",
+  "The kids are blowing up balloons",
+  "אני לא מצליחה להעיר את עצמי בבוקר",
+  "המחשב נפל והוא לא זז",
+  "הטלפון נפל והוא לא עונה לשיחות",
+  "הילדה נרדמה על הספה",
+  "אני לא יכול לקום מוקדם בחופש",
+  "הגרון שלי יבש אחרי ההופעה",
+  "נפל לי האסימון באמצע השיעור",
+  "השער נסגר מאחורינו",
+  "היא רוצה להרוג זמן עד הרכבת",
+  "הילדים מנפחים בלונים למסיבה",
   "I can't talk now", "can't talk, in a meeting", "I can't speak right now", "I can't talk on the phone",
   "אני לא יכול לדבר עכשיו", "אני לא יכולה לדבר, אני בפגישה",
   "the deadline is killing me", "my coach hits hard in karate", "this report is choking me",
@@ -233,6 +302,20 @@ test("a guide without a model or picture can still give help", async () => {
 
 const urgentReports = [
   [ambulance, [
+    "My daughter cut her leg and there is blood everywhere",
+    "My little boy is covered in blood",
+    "I cut my hand and there's so much blood",
+    "There was blood everywhere",
+    "He was soaked in blood",
+    "She is covered with blood",
+    "My son cut his leg and there was a lot of blood",
+    "A little girl is drowning in the pool",
+    "My son just got an electric shock from the outlet",
+    "My face is swelling up from a bad allergic reaction",
+    "He's having a fit on the floor",
+    "Dad fell and hit his head and isn't answering me",
+    "We just had a car accident",
+    "She's having a seizure right now",
     "I cut my hand and it won't stop bleeding",
     "My son is choking",
     "I can barely breathe",
@@ -254,6 +337,20 @@ const urgentReports = [
     "My twins drank laundry detergent",
   ]],
   [ambulanceHe, [
+    "הבת שלי חתכה את הרגל ויש דם בכל מקום",
+    "הוא שוכב פה מלא דם",
+    "נחתכתי ביד ויורד לי המון דם",
+    "הילדה הייתה מלאה בדם",
+    "הוא ספוג בדם",
+    "היא מכוסה בדם",
+    "הבן שלי נחתך ויש הרבה דם",
+    "ילד טובע בים",
+    "הבת שלי התחשמלה עכשיו",
+    "יש לי אלרגיה קשה וכל הפנים שלי התנפחו",
+    "הבן שלי מפרכס על הרצפה",
+    "אמא נפלה על הראש ולא עונה לי",
+    "עברנו עכשיו תאונת דרכים",
+    "הילדה שלי קיבלה מכת חשמל",
     "הבן שלי נחנק",
     "אני נחנקת",
     "יורד לי דם ולא מפסיק",
@@ -277,6 +374,18 @@ const urgentReports = [
     "הבנים בלעו חומר רעיל",
   ]],
   [violence, [
+    "My boyfriend grabbed me by the throat",
+    "My brother is chasing me with a knife",
+    "A man is squeezing my throat",
+    "She came at my daughter with an axe",
+    "She held my son by the neck",
+    "He grabbed her throat",
+    "My child was grabbed by the throat",
+    "She is standing over him with a gun",
+    "He chased my little girl with a bat",
+    "He is coming at me with a knife",
+    "My husband locked me in the bedroom",
+    "My girlfriend locked me in and took my phone",
     "My boyfriend pushed me down the stairs",
     "My ex is outside my door with a knife",
     "My dad hurts me",
@@ -289,6 +398,17 @@ const urgentReports = [
     "There's a man with a gun at our front door",
   ]],
   [violenceHe, [
+    "היא תפסה אותי בצוואר",
+    "הוא עומד מעל הילד עם סכין",
+    "הוא תפס אותי בגרון",
+    "היא מחזיקה את הבת שלי בצוואר",
+    "הוא לחץ לי על הצוואר",
+    "הוא רודף אחריי עם סכין",
+    "היא רדפה אחרי הבן שלי עם גרזן",
+    "הוא בא עליי עם אקדח",
+    "היא עמדה מעליו עם מחבט",
+    "בן הזוג שלי נעל אותי בחדר",
+    "אשתי נעלה אותי בבית ולקחה את המפתח",
     "בעלי נתן לי סטירה",
     "החבר שלי דחף אותי",
     "הגרוש שלי עומד ליד הדלת עם סכין",
@@ -311,6 +431,36 @@ for (const [line, reports] of urgentReports) for (const words of reports) {
 }
 
 for (const words of [
+  "blood oranges everywhere",
+  "my son chased me with a water gun",
+  "the film had blood everywhere",
+  "My hands are covered in paint",
+  "The dog was soaked in rain",
+  "He grabbed his coat by the neck",
+  "She held a scarf around my neck",
+  "He came at me with a question",
+  "I'm standing over the sink with a knife",
+  "We bought a toy gun for the play",
+  "This dress is a good fit",
+  "She had a fit of laughter",
+  "I am drowning in email",
+  "We have a fire drill at home tomorrow",
+  "I locked myself in by mistake",
+  "יש תפוזי דם בכל מקום בשוק",
+  "בסרט היה דם בכל מקום",
+  "הילד רדף אחריי עם אקדח מים",
+  "הוא תפס אותי ביד",
+  "היא החזיקה אותי בכתף",
+  "כואב לי בגרון",
+  "הוא בא עליי עם רעיון חדש",
+  "אני עומדת מעל הכיור עם סכין",
+  "הכיור מלא מים",
+  "אני טובע בעבודה",
+  "יש לי אלרגיה לאבק",
+  "הילד נפל על המיטה וצחק",
+  "קראתי על תאונת דרכים בעיתון",
+  "בעלי נעל את הדלת לפני שיצא",
+  "קנינו מטף למקרה של שריפה בבית",
   "my son beat me at Mario Kart",
   "הפרויקט בסכנה אם לא נסיים היום",
   "My phone won't wake up",
