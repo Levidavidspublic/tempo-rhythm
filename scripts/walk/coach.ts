@@ -1,5 +1,6 @@
 // Browser steps of the coach area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
+import { didNotCome } from "../../apps/web/lib/ai/cut";
 import { expectRowDay, look, setRowDay } from "./look-day";
 import { signOutButton } from "./part-looks";
 import { reviewCases, reviewResponse } from "../../tests/unit/coach-review-cases";
@@ -1137,7 +1138,9 @@ export const steps: AreaStep[] = [
 				assert.equal(call.split(JSON.stringify(DOSE_RULE)).length, 2);
 			}
 			assert("text" in other);
-			assert.equal(other.text, LINES.any[0] + "\n" + MORE[0]);
+			// The question named no medicine, so the withheld answer is an ordinary "try again" and never the dose.
+			assert.equal(other.text, didNotCome("What should I do first?"));
+			assert(!/pill|lighthouse/i.test(other.text));
 
 			const late = await ask(said);
 			assert.equal(calls.length, 2);
