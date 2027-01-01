@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 
 import { launchChrome } from "./launch-chrome";
 import { MEDICINE_LINES } from "../../apps/web/lib/ai/dose";
@@ -530,6 +530,38 @@ test("the medicine lines stand beside what an agent says, and not beside anythin
   await close();
 });
 
+async function expectPhonesInReach(container: Locator, context: string) {
+  for (const number of ["101", "1201"]) {
+    const link = container.locator(`output [role=alert] a[href="tel:${number}"]`);
+    const tappable = await link.evaluate(async el => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth &&
+        el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    });
+    expect(tappable, `${number} ${context}`).toBe(true);
+  }
+}
+
+test("Connect brings both phone links into reach after a refusal", async () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    for (const size of ["200%", "100%"]) {
+      const { page, reply, close } = await openWays({ who: "one" });
+      await page.setViewportSize({ width: 390, height: 380 });
+      await page.emulateMedia({ colorScheme });
+      await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
+      const form = page.locator("form:has(input[name=address])");
+      await form.locator("input[name=address]").fill("https://one.example/new");
+      await form.locator("input[name=end]").fill(day);
+      const help = "Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support.";
+      reply.next = ({ op }) => op === "connect" ? { status: 400, json: { help } } : undefined;
+      await form.getByRole("button", { name: "Connect" }).click();
+      await expectPhonesInReach(form, `on Connect at ${size} in ${colorScheme}`);
+      await close();
+    }
+  }
+});
+
 test("a fresh help reply brings both phone links into reach", async () => {
   const help = "Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support.";
   const { page, reply, close } = await openWays({ who: "one" });
@@ -545,16 +577,7 @@ test("a fresh help reply brings both phone links into reach", async () => {
         await tool.getByRole("textbox").fill(JSON.stringify({ text: "Plan the week", status, size, colorScheme }));
         reply.next = ({ op }) => op === "call" ? { status, json: status === 200 ? { message: help } : { help } } : undefined;
         await tool.getByRole("button", { name: "Run tool" }).click();
-        for (const number of ["101", "1201"]) {
-          const link = tool.locator(`output [role=alert] a[href="tel:${number}"]`);
-          const tappable = await link.evaluate(async el => {
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            const r = el.getBoundingClientRect();
-            return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth &&
-              el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-          });
-          expect(tappable, `${number} at ${size} in ${colorScheme} after ${status}`).toBe(true);
-        }
+        await expectPhonesInReach(tool, `at ${size} in ${colorScheme} after ${status}`);
       }
     }
   }

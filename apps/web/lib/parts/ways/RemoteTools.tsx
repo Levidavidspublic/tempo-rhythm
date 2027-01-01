@@ -131,6 +131,7 @@ export default function RemoteTools({ owner, denied }: { owner?: string; denied?
     });
     return () => { current = false; };
   }, [ask]);
+  const emergency = emergencyAnswer(notice);
   return <section>
     <h2>Outside tools and agents</h2>
     <p>Connect a public endpoint that needs no password. Only send fields you want to share.</p>
@@ -149,7 +150,7 @@ export default function RemoteTools({ owner, denied }: { owner?: string; denied?
       <label>Full HTTPS endpoint<WritingInput name="address" type="url" maxLength={300} required /></label>
       <label>End date<input name="end" type="date" required /></label>
       <button type="submit" disabled={busy}>Connect</button>
-      <output>{emergencyAnswer(notice) ? <Help /> : notice}</output>
+      <output ref={emergency ? revealPhones : undefined}>{emergency ? <Help /> : notice}</output>
     </form>
     {items.map(item => <Conversation key={item.id} item={item} ask={ask}
       remove={() => { list(rows => rows.filter(row => row.id !== item.id)); show("Disconnected."); }} />)}
