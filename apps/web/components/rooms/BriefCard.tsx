@@ -14,6 +14,7 @@ import {
   type BriefSuggestion,
   draftToEdit,
   editFromInput,
+  refreshDraft,
   suggestionDraft,
   suggestionWords,
 } from "@/lib/rooms/brief";
@@ -52,6 +53,7 @@ export function BriefCard({
   primary = true,
   onDecide,
   onEdit,
+  onLeft,
 }: ApprovalCardProps & { suggestion: BriefSuggestion }) {
   const { t } = useLocale();
   const id = useId();
@@ -62,26 +64,52 @@ export function BriefCard({
   const settled = isSettled(outcome);
   // Typed words stay in sight until all of them are saved, also when the answer came from another device.
   const typing = draft !== null && (!settled || outcome === "already");
-  // The version of the card these words were typed for, and whether they were sent and not touched since.
+  // Typed for a part that is not asked any more. Never sent, and gone only when the person dismisses it.
+  const [left, setLeft] = useState<Partial<BriefDraft>>({});
+  const hasLeft = Object.keys(left).length > 0;
+  // `seen`: the version the person knows they answer. `based`: the one the form was last brought up to.
   const seen = useRef(item.revision);
+  const based = useRef(item.revision);
+  const offered = useRef<{ draft: Partial<BriefDraft>; done: string[] }>({ draft: {}, done: [] });
+  // True while the words in the form are those of the last tap.
   const sent = useRef(false);
-  const offered = useRef<Partial<BriefDraft>>({});
   const [moved, setMoved] = useState(false);
   const waits = suggestionDraft(suggestion);
   useEffect(() => {
-    if (item.revision === seen.current || draft === null || busy) return;
-    if (sent.current && outcome === "kept") {
-      // Our own yes was saved in part. All that was not saved is what the card holds now.
-      offered.current = suggestionDraft(suggestion);
-      setDraft(offered.current);
-      setTakeOut(suggestion.questions_done);
+    if (item.revision === based.current || draft === null || busy) return;
+    based.current = item.revision;
+    const next = { draft: suggestionDraft(suggestion), done: suggestion.questions_done };
+    const was = offered.current;
+    offered.current = next;
+    const answered = sent.current;
+    sent.current = false;
+    if (answered && outcome === "kept" && item.revision === (seen.current ?? 1) + 1) {
+      // Our own yes was saved in part, and nobody else came after it. All that was not saved is on the card now.
+      setDraft(next.draft);
+      setTakeOut(next.done);
       seen.current = item.revision;
-      sent.current = false;
-    } else if (outcome === "changed") seen.current = item.revision;
+      return;
+    }
+    const fresh = refreshDraft(was.draft, draft, next.draft);
+    setDraft(fresh.draft);
+    setTakeOut((ticked) => next.done.filter((q) => !was.done.includes(q) || ticked.includes(q)));
+    setLeft((old) => {
+      const all = { ...old };
+      for (const [key] of PARTS)
+        if (fresh.left[key]) all[key] = [old[key], fresh.left[key]].filter(Boolean).join("\n");
+      return all;
+    });
+    // A refused tap has told the person already. Otherwise the next tap only tells them.
+    if (answered && outcome === "changed") seen.current = item.revision;
     else setMoved(true);
   }, [item.revision, draft, busy, outcome, suggestion]);
+  const tell = useRef(onLeft);
+  tell.current = onLeft;
+  useEffect(() => tell.current?.(item.id, hasLeft), [item.id, hasLeft]);
   const { before, after } = suggestionWords(suggestion);
-  const help = useBriefHelp(Object.values(draft ?? {}).join("\n"));
+  const help = useBriefHelp(
+    [...Object.values((typing && draft) || {}), ...Object.values(left)].join("\n")
+  );
 
   const { refuse } = help;
   const latest = useRef(refuse);
@@ -109,7 +137,7 @@ export function BriefCard({
       setMoved(false);
       return setError(t("needs.brief.changed"));
     }
-    // Only what this card still asks about is sent. Other typed words stay in sight below.
+    // Only what this card still asks about is sent.
     const asked = Object.fromEntries(Object.entries(draft ?? {}).filter(([key]) => key in waits));
     const out = takeOut.filter((q) => suggestion.questions_done.includes(q));
     const parsed = draftToEdit({ purpose: "", roles: "", decisions: "", questions: "", ...asked });
@@ -174,7 +202,7 @@ export function BriefCard({
           }}
         >
           {help.panel}
-          {PARTS.filter(([key]) => key in waits ? draft[key] !== undefined : draft[key]?.trim() && draft[key] !== offered.current[key]).map(([key, label, hint]) => (
+          {PARTS.filter(([key]) => key in waits && draft[key] !== undefined).map(([key, label, hint]) => (
             <div className="tp-field" key={key}>
               <Label className="tp-label" htmlFor={`${id}-${key}`}>
                 {t(label)}
@@ -183,14 +211,14 @@ export function BriefCard({
                 id={`${id}-${key}`}
                 dir="auto"
                 rows={rowsFor(draft[key] ?? "", 2)}
-                aria-describedby={`${hint || !(key in waits) ? `${id}-${key}-hint ` : ""}${id}-leave`}
+                aria-describedby={`${hint ? `${id}-${key}-hint ` : ""}${id}-leave`}
                 value={draft[key]}
                 disabled={busy !== null}
                 onChange={(event) => type(key, event.target.value)}
               />
-              {(hint || !(key in waits)) && (
+              {hint && (
                 <span id={`${id}-${key}-hint`} className="tp-help">
-                  {t(key in waits && hint ? hint : "needs.brief.notAsked")}
+                  {t(hint)}
                 </span>
               )}
             </div>
@@ -217,6 +245,41 @@ export function BriefCard({
           )}
         </form>
       )}
+      {hasLeft && (
+        <div className="brief-words grid gap-3" data-part="left">
+          {!typing && help.panel}
+          {PARTS.filter(([key]) => left[key]).map(([key, label]) => (
+            <div className="tp-field" key={key}>
+              <Label className="tp-label" htmlFor={`${id}-left-${key}`}>
+                {t("needs.brief.notSent").replace("{part}", t(label))}
+              </Label>
+              <Textarea
+                id={`${id}-left-${key}`}
+                dir="auto"
+                readOnly
+                rows={rowsFor(left[key] ?? "", 2)}
+                aria-describedby={`${id}-left-${key}-hint`}
+                value={left[key]}
+              />
+              <span id={`${id}-left-${key}-hint`} className="tp-help">
+                {t("needs.brief.notAsked")}
+              </span>
+              <Button
+                type="button"
+                data-action="dismiss"
+                aria-label={`${t("needs.brief.dismiss")}: ${t(label)}`}
+                onClick={() => {
+                  const { [key]: _gone, ...rest } = left;
+                  setLeft(rest);
+                  if (!typing && !Object.keys(rest).length) onEdit?.(item, false);
+                }}
+              >
+                {t("needs.brief.dismiss")}
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
       <p
         className="tp-small"
         role={outcome === "error" ? "alert" : "status"}
@@ -226,7 +289,7 @@ export function BriefCard({
         {t(outcome ? OUTCOME_WORD[outcome] : "needs.brief.waiting")}
       </p>
       {settled && typing && (
-        <Button type="button" data-action="close" onClick={() => { edit(null); onEdit?.(item, false); }}>
+        <Button type="button" data-action="close" onClick={() => { edit(null); onEdit?.(item, hasLeft); }}>
           {t("needs.brief.close")}
         </Button>
       )}
@@ -248,12 +311,13 @@ export function BriefCard({
             disabled={busy !== null}
             onClick={() => {
               edit(typing ? null : waits);
-              offered.current = waits;
+              offered.current = { draft: waits, done: suggestion.questions_done };
               seen.current = item.revision;
+              based.current = item.revision;
               sent.current = false;
               setMoved(false);
               setTakeOut(suggestion.questions_done);
-              onEdit?.(item, !typing);
+              onEdit?.(item, !typing || hasLeft);
             }}
           >
             {t(typing ? "brief.cancel" : "needs.brief.edit")}

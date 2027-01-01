@@ -518,6 +518,49 @@ export function draftToEdit(
   };
 }
 
+/**
+ * An open form when its card comes back in a new version. `offered` is what the form began with, `typed` what
+ * stands in it, `next` what the card asks now. Every line the person did not touch takes the new text, or goes
+ * with its question. Their own lines stay. What they typed for a part, or a duty, that is not asked any more
+ * comes back in `left`: it is theirs to copy and is never sent.
+ */
+export function refreshDraft(
+  offered: Partial<BriefDraft>,
+  typed: Partial<BriefDraft>,
+  next: Partial<BriefDraft>
+): { draft: Partial<BriefDraft>; left: Partial<BriefDraft> } {
+  const draft: Partial<BriefDraft> = {};
+  const left: Partial<BriefDraft> = {};
+  const handleOf = (line: string) => ROLE_LINE.exec(line)?.[1];
+  for (const key of ["purpose", "roles", "decisions", "questions"] as const) {
+    const [was, mine, now] = [offered[key] ?? "", typed[key] ?? "", next[key]];
+    const lines = (text: string) => (key === "purpose" ? [text.trim()].filter(Boolean) : nonEmptyLines(text));
+    const [old, own] = [lines(was), lines(mine).filter((line) => !lines(was).includes(line))];
+    const untouched = lines(mine).join("\n") === old.join("\n");
+    if (now === undefined) {
+      if (own.length) left[key] = own.join("\n");
+    } else if (untouched) draft[key] = now;
+    else if (key === "purpose" || now === was) draft[key] = mine;
+    else {
+      // A duty belongs to its agent, any other line to its words.
+      const same = (a: string, b: string) =>
+        key === "roles" && handleOf(a) ? handleOf(a) === handleOf(b) : a === b;
+      const waiting = lines(now);
+      const settled = own.filter(
+        (line) => key === "roles" && old.some((o) => same(line, o)) && !waiting.some((w) => same(line, w))
+      );
+      const kept = lines(mine).flatMap((line) =>
+        own.includes(line) ? (settled.includes(line) ? [] : [line]) : waiting.filter((w) => same(line, w))
+      );
+      // New on the card. What the person took out of the form before stays out.
+      const fresh = waiting.filter((w) => ![...old, ...kept].some((line) => same(line, w)));
+      draft[key] = [...kept, ...fresh].join("\n");
+      if (settled.length) left[key] = settled.join("\n");
+    }
+  }
+  return { draft, left };
+}
+
 /** Only a person can resolve a field changed on both sides. */
 export function rebaseBrief(
   base: BriefDraft,

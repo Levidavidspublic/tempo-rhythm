@@ -20,6 +20,8 @@ import {
   editFromInput,
   normalizeBrief,
   parseBriefPatch,
+  refreshDraft,
+  suggestionDraft,
   suggestionWords,
 } from "../../apps/web/lib/rooms/brief";
 import { itemFromApproval } from "../../apps/web/lib/rooms/needs-you";
@@ -551,6 +553,58 @@ describe("purpose and open questions wait for a yes", () => {
     expect(await w.decide("approved", 0, { purpose: "Plan the garden", open_questions: ["Which day?"] })).toEqual({ ok: false, error: "changed" });
     expect(w.cards[0].status).toBe("pending");
     expect(await w.decide("approved")).toMatchObject({ same: true });
+  });
+
+  // The open form when the card comes back: part still asked or not, touched or not, same text or other text.
+  const Q = "Who waters it?";
+  for (const [cell, key, offered, typed, next, draft, left] of [
+    ["asked, untouched, same", "questions", Q, Q, Q, Q, undefined],
+    ["asked, untouched, other", "questions", Q, Q, "Which day?", "Which day?", undefined],
+    ["asked, touched, same", "questions", Q, "Who waters it?\nMine?", Q, "Who waters it?\nMine?", undefined],
+    ["asked, touched to the new text", "questions", Q, "Which day?", "Which day?", "Which day?", undefined],
+    ["asked, touched, other", "questions", Q, "Who waters it?\nMine?", "Which day?", "Mine?\nWhich day?", undefined],
+    ["asked, one line reworded", "questions", "A?\nB?\nC?", "A?\nB in May?\nC?", "A?\nD?", "A?\nB in May?\nD?", undefined],
+    ["asked, a line taken out stays out", "questions", "A?\nB?", "A?", "A?\nB?\nC?", "A?\nC?", undefined],
+    ["asked, emptied", "questions", Q, "", Q, "", undefined],
+    ["not asked, untouched", "questions", Q, Q, undefined, undefined, undefined],
+    ["not asked, touched, same", "questions", Q, " Who waters it? \n", undefined, undefined, undefined],
+    ["not asked, touched, other", "questions", Q, "Who waters it?\nMine?", undefined, undefined, "Mine?"],
+    ["not asked, emptied", "questions", Q, "", undefined, undefined, undefined],
+    ["decisions go the same way", "decisions", "A\nB", "A\nMine", "C", "Mine\nC", undefined],
+    ["purpose asked, untouched, same", "purpose", "Plan", "Plan", "Plan", "Plan", undefined],
+    ["purpose asked, untouched, other", "purpose", "Plan", "Plan", "Paint", "Paint", undefined],
+    ["purpose asked, touched, same", "purpose", "Plan", "Grow\nbeans", "Plan", "Grow\nbeans", undefined],
+    ["purpose asked, touched, other", "purpose", "Plan", "Grow\nbeans", "Paint", "Grow\nbeans", undefined],
+    ["purpose not asked, untouched", "purpose", "Plan", "Plan", undefined, undefined, undefined],
+    ["purpose not asked, touched", "purpose", "Plan", "Grow\nbeans", undefined, undefined, "Grow\nbeans"],
+    ["a part that is new on the card", "purpose", undefined, undefined, "Plan", "Plan", undefined],
+    ["duty asked, untouched, other", "roles", "@coach: Counts", "@coach: Counts", "@coach: Rests", "@coach: Rests", undefined],
+    ["duty asked, touched, other", "roles", "@coach: Counts\n@host: Cooks", "@coach: Sings\n@host: Cooks", "@coach: Rests\n@host: Bakes", "@coach: Sings\n@host: Bakes", undefined],
+    ["duty not asked, touched, another one is", "roles", "@coach: Counts\n@host: Cooks", "@coach: Sings\n@host: Cooks", "@host: Bakes", "@host: Bakes", "@coach: Sings"],
+    ["duty not asked, untouched, another one is", "roles", "@coach: Counts\n@host: Cooks", "@coach: Counts\n@host: Eats", "@host: Bakes", "@host: Eats", undefined],
+    ["duty taken out stays out, a new one comes", "roles", "@coach: Counts\n@host: Cooks", "@host: Cooks", "@coach: Rests\n@host: Bakes\n@cook: Stirs", "@host: Bakes\n@cook: Stirs", undefined],
+    ["no duty asked, touched", "roles", "@coach: Counts", "@coach: Sings", undefined, undefined, "@coach: Sings"],
+  ] as [string, string, string?, string?, string?, string?, string?][])
+    test(`a card that changed under an open form: ${cell}`, () => {
+      const one = (text?: string) => (text === undefined ? {} : { [key]: text });
+      expect(refreshDraft(one(offered), one(typed), one(next))).toEqual({ draft: one(draft), left: one(left) });
+    });
+
+  test("after the refresh an untouched line counts as Tempo's, a changed one as the person's", async () => {
+    const w = world({ purpose: null, open_questions: [] });
+    const old = { decisions_add: [], roles: { coach: "Counts", host: "Cooks" }, questions_add: ["Who waters it?", "Which beans?"] };
+    const now = { decisions_add: [], roles: { coach: "Rests", host: "Bakes" }, questions_add: ["Which day?", "Which beans?"] };
+    const draftOf = (s: object) => suggestionDraft(itemFromApproval({ id: "a", room_id: ROOM, reason: "plan", payload: { briefSuggestion: s } }).brief as BriefSuggestion);
+    const typed = { roles: "@coach: Counts\n@host: Eats", questions: "Who waters it?\nWhich beans in May?" };
+    const { draft } = refreshDraft(draftOf(old), typed, draftOf(now));
+    const parsed = draftToEdit({ purpose: "", roles: "", decisions: "", questions: "", ...draft });
+    if (!("edit" in parsed)) throw Error("unreadable");
+    w.cards.push({ id: "00000000-0000-4000-8000-000000000995", room_id: ROOM, reason: "plan", status: "pending", payload: { revision: 2, briefSuggestion: now } });
+    expect(await w.decide("approved", 0, parsed.edit as Row)).toMatchObject({ ok: true });
+    expect(w.row()).toMatchObject({
+      roles: [{ handle: "coach", duty: "Rests", by: "auto" }, { handle: "host", duty: "Eats", by: "user" }],
+      open_questions: [{ text: "Which beans in May?", by: "user" }, { text: "Which day?", by: "auto" }],
+    });
   });
 
   test("who wrote a line is kept for each part, not for each word", async () => {

@@ -111,6 +111,8 @@ export const en = {
   "needs.brief.empty": "Nothing is left to save. Reject the card if you don't want it.",
   "needs.brief.changed":
     "This card changed meanwhile. Nothing was saved by this tap. Look at it, then answer again.",
+  "needs.brief.notSent": "Not sent: {part}",
+  "needs.brief.dismiss": "Dismiss",
   "needs.brief.notAsked": "This card no longer asks about this, so these words are not sent. Copy them if you need them.",
   "needs.brief.help": "Nothing was saved. Help is available.",
   "needs.brief.close": "Close",

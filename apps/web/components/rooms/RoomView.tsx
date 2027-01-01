@@ -73,6 +73,7 @@ export type RoomViewBodyProps = {
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
   onDecide?: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
   onEdit?: (item: NeedsYouItem, open: boolean) => void;
+  onLeft?: (id: string, left: boolean) => void;
   /** The room is not there any more, but typed words for its brief still are. */
   gone?: boolean;
   /** The room brief (P16). Shown at the top when `onSaveBrief` is set. */
@@ -243,6 +244,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                 outcome={props.outcomeOf?.(item) ?? null}
                 onDecide={props.onDecide as NonNullable<typeof props.onDecide>}
                 onEdit={props.onEdit}
+                onLeft={props.onLeft}
               />
             ))}
           </section>
@@ -359,6 +361,13 @@ export function RoomScreen({ id }: { id: string }) {
     if (item.brief)
       setHeld((items) => [...items.filter((i) => i.id !== item.id), ...(open ? [item] : [])]);
   };
+  // Cards with typed words that were not sent. They stay also after the rest of the card was answered.
+  const [withWords, setWithWords] = useState<readonly string[]>([]);
+  const onLeft = useCallback((card: string, left: boolean) => {
+    setWithWords((ids) =>
+      ids.includes(card) === left ? ids : left ? [...ids, card] : ids.filter((other) => other !== card)
+    );
+  }, []);
   const [now, setNow] = useState(0);
   const { waiting, messages } = roomReceipts(data?.messages ?? [], now, seen);
   const working = data?.agents.some((a) => statusOf(a.status) === "working") ?? false;
@@ -464,7 +473,7 @@ export function RoomScreen({ id }: { id: string }) {
   const waitingWords = held.filter(
     (item) =>
       !data?.approvals.some((a) => a.id === item.id) &&
-      !["approved", "declined"].includes(outcomeOf(item) ?? "")
+      (withWords.includes(item.id) || !["approved", "declined"].includes(outcomeOf(item) ?? ""))
   );
   // Typed words, and why they were not saved, stay in sight when the room is deleted meanwhile.
   const gone = state === "missing" && data?.room.id === id && waitingWords.length > 0;
@@ -500,6 +509,7 @@ export function RoomScreen({ id }: { id: string }) {
         void decide(item, decision, edit);
       }}
       onEdit={hold}
+      onLeft={onLeft}
       brief={data.brief}
       onSaveBrief={saveBrief}
     />

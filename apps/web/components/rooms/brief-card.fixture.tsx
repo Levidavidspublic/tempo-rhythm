@@ -79,6 +79,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
+type Mounted = Awaited<ReturnType<typeof mount>>;
 type Answer = { status?: number; json: Record<string, unknown> };
 
 async function mount(width: number, path = "/rooms", suggested: object = suggestion) {
@@ -266,15 +267,101 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     await t.says("This card changed meanwhile.");
     await t.says("Purpose: Paint the gate");
     expect(await t.purpose.inputValue()).toBe("Grow beans");
-    // The other box holds words that nobody saved. They stay in sight and are not sent. An untouched one goes.
-    expect(await question.inputValue()).toBe("Which day?");
+    // The other box holds words that nobody saved. They stand apart, cannot be typed into, and are not sent.
+    const unsent = t.card.getByLabel("Not sent: Open questions", { exact: true });
+    expect(await unsent.inputValue()).toBe("Which day?");
+    expect(await unsent.getAttribute("readonly")).not.toBeNull();
+    expect(await question.count()).toBe(0);
     await t.says("This card no longer asks about this");
-    expect(await t.card.getByLabel("Who does what", { exact: true }).count()).toBe(0);
+    expect(await t.card.getByLabel(/Who does what/).count()).toBe(0);
+    await t.press("Save and accept");
+    expect(t.sent).toEqual([]);
+    await t.press("Save and accept");
+    await t.says("Saved.");
+    expect(t.sent).toEqual([{ op: "decide", id: CARD, decision: "approved", revision: 2, edit: { purpose: "Grow beans", roles: [], decisions: [], open_questions: [], questions_done: [] } }]);
+    // The rest is saved and the card has left the list. The words stay until they are dismissed.
+    await t.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await t.page.waitForTimeout(200);
+    expect(await unsent.inputValue()).toBe("Which day?");
+    expect(await t.card.getByRole("textbox").count()).toBe(1);
+    await t.press("Dismiss: Open questions");
+    await t.card.waitFor({ state: "detached" });
+    await t.close();
+  });
+
+  const look = (page: Mounted["page"]) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+  test("unsent words outlive Cancel, Reject and the list of what needs you", async () => {
+    for (const path of ["/rooms", "/needs-you"]) {
+      const t = await mount(width, path);
+      const unsent = t.card.getByLabel("Not sent: Open questions", { exact: true });
+      await t.press("Edit");
+      await t.card.getByLabel("Open questions", { exact: true }).fill("Which day? I want to kill myself");
+      Object.assign(t.room, { suggested: rest("Paint the gate"), revision: 2 });
+      if (path === "/rooms") await look(t.page);
+      else {
+        // The list looks again after a tap. The tap itself is refused.
+        await t.card.getByLabel("Open questions", { exact: true }).fill("Which day?");
+        t.room.answer = { json: { ok: false, error: "changed" } };
+        await t.press("Save and accept");
+      }
+      await unsent.waitFor();
+      const number = t.page.getByRole("link", { name: "1201", exact: true });
+      // Words of danger keep the numbers in sight, in and out of the form.
+      if (path === "/rooms") await number.click({ trial: true });
+      await t.press("Cancel");
+      if (path === "/rooms") await number.click({ trial: true });
+      t.room.answer = { json: { ok: true } };
+      await t.press("Reject");
+      await t.says("Not saved.");
+      await t.page.waitForTimeout(200);
+      expect(await unsent.inputValue()).toContain("Which day?");
+      await t.press("Dismiss: Open questions");
+      await unsent.waitFor({ state: "detached" });
+      expect(await number.count()).toBe(0);
+      await t.close();
+    }
+  });
+
+  test("an untouched line takes the new text and is sent as it stands on the card", async () => {
+    const t = await mount(width, "/rooms", { ...suggestion, questions_add: ["Who waters it?", "Which beans?"], roles: { coach: "Counts", host: "Cooks" } });
+    await t.press("Edit");
+    await t.card.getByLabel("Who does what", { exact: true }).fill("@coach: Counts\n@host: Eats");
+    Object.assign(t.room, {
+      suggested: { ...suggestion, purpose: undefined, questions_add: ["Which day?"], roles: { coach: "Rests", host: "Bakes" }, questions_done: [] },
+      revision: 2,
+    });
+    await look(t.page);
+    await t.says("This card changed meanwhile.");
+    expect(await t.card.getByLabel("Open questions", { exact: true }).inputValue()).toBe("Which day?");
+    expect(await t.card.getByLabel("Who does what", { exact: true }).inputValue()).toBe("@coach: Rests\n@host: Eats");
+    // An untouched purpose goes with its question. Nothing of it is left to copy.
+    expect(await t.card.getByRole("textbox").count()).toBe(2);
     await t.press("Save and accept");
     expect(t.sent).toEqual([]);
     await t.press("Save and accept");
     await t.card.waitFor({ state: "detached" });
-    expect(t.sent).toEqual([{ op: "decide", id: CARD, decision: "approved", revision: 2, edit: { purpose: "Grow beans", roles: [], decisions: [], open_questions: [], questions_done: [] } }]);
+    expect(t.sent[0]).toMatchObject({ revision: 2, edit: { purpose: null, open_questions: ["Which day?"], questions_done: [], roles: [{ handle: "coach", duty: "Rests" }, { handle: "host", duty: "Eats" }] } });
+    await t.close();
+  });
+
+  test("our part is saved and another view changes the card right after: our words are still there", async () => {
+    const t = await mount(width);
+    await t.press("Edit");
+    await t.purpose.fill("Grow beans");
+    t.room.answer = { json: { ok: true, kept: true } };
+    t.room.onSend = () => Object.assign(t.room, { suggested: rest("Paint the gate"), revision: 3 });
+    await t.press("Save and accept");
+    await t.says("Purpose: Paint the gate");
+    await t.says("This card changed meanwhile.");
+    expect(await t.purpose.inputValue()).toBe("Grow beans");
+    // It changes once more. That is said again, and the tap after it does not count either.
+    await t.press("Save and accept");
+    Object.assign(t.room, { suggested: rest("Paint the door"), revision: 4 });
+    await look(t.page);
+    await t.says("Purpose: Paint the door");
+    await t.press("Save and accept");
+    expect(t.sent).toHaveLength(1);
     await t.close();
   });
 
