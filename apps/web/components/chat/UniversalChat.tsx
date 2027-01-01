@@ -597,6 +597,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const listRun = useRef(0);
   // P07: files added to this chat.
   const [uploads, setUploads] = useState<UploadChip[]>([]);
+  const conversation = useRef(0);
   const [uploading, setUploading] = useState(false);
   // P10: read aloud.
   const [readAloud] = useReadAloudPref();
@@ -622,6 +623,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         setError(t("uc.fileTooBig"));
         return;
       }
+      const origin = conversation.current;
       setUploading(true);
       try {
         const form = new FormData();
@@ -634,6 +636,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         });
         checkRefusal(res.status, person);
         const out = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        if (origin !== conversation.current) return;
         const source = out.source as Record<string, unknown> | undefined;
         if (res.ok && source && typeof source.id === "string") {
           const chip: UploadChip = {
@@ -647,7 +650,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           setError(t(UPLOAD_ERROR[out.code as UploadErrorCode] ?? "uc.fileError"));
         }
       } catch {
-        setError(t("uc.fileError"));
+        if (origin === conversation.current) setError(t("uc.fileError"));
       } finally {
         setUploading(false);
       }
@@ -746,6 +749,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           setSavedMessageAt(parseSavedTurns(chat.turns).findLast(t => t.role === "user")?.createdAt ?? 0);
           setOpened(id);
           setMade([]);
+          conversation.current++;
           setUploads([]);
           setNotice(null);
         } else {
@@ -782,6 +786,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setTurns([]);
     setOpened(null);
     setMade([]);
+    conversation.current++;
     setUploads([]);
     setError(null);
     setNotice(null);
