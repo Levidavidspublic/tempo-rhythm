@@ -121,7 +121,7 @@ function Editor({ uid }: { uid: string }) {
     finally { wait(false); locked.current = false; }
   }
 
-  if (!book) return <p role="status">{message || "Opening your lines…"}</p>;
+  if (!book) return <output>{message || "Opening your lines…"}</output>;
   return <section className="stack" style={{ overflowWrap: "anywhere" }}>
     <h2>What my agents know</h2>
     <p>Only agents you allow can read shared lines. Health, medicine and private lines stay with you.</p>
@@ -145,7 +145,7 @@ function Editor({ uid }: { uid: string }) {
           {(draft.id || draft.words) && <Button onClick={() => change(blank())}>Discard draft</Button>}
         </div>
       </div>
-      <p role="status">{message}</p>
+      <output>{message}</output>
       <details>
         <summary>Who can read shared lines? ({book.links.filter(l => l.yes).length} allowed)</summary>
         {!book.links.length && <p>No agents connected.</p>}

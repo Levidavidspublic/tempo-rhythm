@@ -45,6 +45,13 @@ export const steps: AreaStep[] = [{
     await page.getByLabel("Change your line").fill("Three at a time");
     await button("Save line").click();
     await expect(page.getByText("Three at a time", { exact: true })).toBeVisible();
+    await rows.begin(async tx => {
+      await tx`select set_config('request.jwt.claim.sub',${user.id},true)`;
+      const [saved] = await tx`select my_things(${user.id},'read','Memories','{"personal":true,"offset":0}') as exported`;
+      expect(JSON.stringify(saved.exported)).toContain("I have diabetes");
+      expect(JSON.stringify(saved.exported)).toContain("Three at a time");
+      expect(JSON.stringify(saved.exported)).not.toContain("Short lists");
+    });
     const download = page.waitForEvent("download");
     await button("Download all lines as text").click();
     const text = await Bun.file(await (await download).path()).text();
@@ -60,5 +67,12 @@ export const steps: AreaStep[] = [{
     await page.locator("article").filter({ hasText: "Three at a time" }).getByRole("button", { name: "Delete" }).click();
     await expect(page.getByText("Three at a time")).toHaveCount(0);
     expect((await read()).lines).toEqual([]);
+    await rows`insert into public.memories(user_id,content,sector,salience,decay_rate,last_accessed,access_count,created_at,updated_at)
+      select ${user.id}::uuid,'Older line '||n,'general',1,0,n,0,n,n from generate_series(1,21) n`;
+    await open();
+    await expect(page.getByText("Older line 21", { exact: true })).toBeVisible();
+    await expect(page.getByText("Older line 1", { exact: true })).toHaveCount(0);
+    await button("Show 20 more").click();
+    await expect(page.getByText("Older line 1", { exact: true })).toBeVisible();
   },
 }];
