@@ -1106,7 +1106,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               )}
               {draft.item || draft.task ? (
                 <>
-                  <strong>{draft.item?.title ?? draft.task?.title}</strong>
+                  {fresh ? <h3 className="look-title" dir="auto">{splitPlace(draft.item?.title ?? draft.task?.title ?? "").name}</h3> : <strong>{draft.item?.title ?? draft.task?.title}</strong>}
                   <p>{summary || clock.range(draft.at, draft.at + draft.length * minute)}</p>
                 </>
               ) : fresh ? (
@@ -1166,7 +1166,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               {draft.item?.localDate && (
                 <Button onClick={() => go("plan", draft.item?.localDate)}>Open in Plan</Button>
               )}
-              {editingEvent && (
+              {editingEvent && !fresh && (
                 <Button
                   onClick={() => {
                     edit(undefined);
@@ -1193,7 +1193,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         move={shiftTo} put={put} remove={takeAway} sourceOf={(item) => feeds.find((feed) => feed.id === item.id.split(":")[1])?.name} editing={event !== undefined || !!draft}
         others={OtherCalendars && !mock ? () => (
           <Suspense fallback={<output>Opening your calendars…</output>}>
-            <OtherCalendars key={uid} uid={uid} cal={cal} day={day} items={all} port={calendarPort} opened />
+            <OtherCalendars key={uid} uid={uid} cal={cal} day={day} items={plainNames(all)} port={calendarPort} opened />
           </Suspense>
         ) : undefined}>
         {forms}

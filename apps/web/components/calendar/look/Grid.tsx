@@ -11,13 +11,15 @@ const short = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UT
 const long = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
 /** The hours of one to seven days. Each day is as long as its clock makes it. */
-export function Grid({ dates, entries, quiet, cal, phone, scale, most, today, now, busy, drag, kind, open, pick, add, more }: {
+export function Grid({ dates, entries, quiet, cal, phone, scale, letters, most, today, now, busy, drag, kind, open, pick, add, more }: {
   dates: string[];
   entries: Map<string, Item[]>;
   quiet: Item[];
   cal: Clock;
   phone: boolean;
   scale: number;
+  /** How big the letters are, 1 is as designed. */
+  letters: number;
   /** How many events fit beside each other. */
   most: number;
   today: string;
@@ -77,7 +79,7 @@ export function Grid({ dates, entries, quiet, cal, phone, scale, most, today, no
         {dates.map((date) => {
           const { start, end, minutes } = bounds(cal, date);
           const items = entries.get(date) ?? [];
-          const { pieces, rest } = beside(items, start, end, { scale, least: 26, most });
+          const { pieces, rest } = beside(items, start, end, { scale, least: 26 * letters, most });
           const ownClock = minutes !== first.minutes;
           const line = date === today && now >= start && now < end ? ((now - start) / minute) * scale : undefined;
           return (
@@ -112,7 +114,8 @@ export function Grid({ dates, entries, quiet, cal, phone, scale, most, today, no
                     }}><span aria-hidden="true">+</span></button>
                 );
               })}
-              {pieces.map(({ item, top, height, lane, lanes, before, after }) => {
+              {pieces.map(({ item, top, height: tall, lane, lanes, before, after }) => {
+                const height = tall / letters;
                 const { name, place } = splitPlace(item.title);
                 const sort = kind(item);
                 const fixed = item.id.startsWith("feed:");
@@ -122,7 +125,7 @@ export function Grid({ dates, entries, quiet, cal, phone, scale, most, today, no
                 return (
                   <div key={item.id} className="cal-slot" data-piece="" data-kind={sort} data-fixed={fixed || undefined} data-done={item.status === "done" || item.status === "skipped" || undefined}
                     data-size={height < 40 ? "line" : height < 62 ? "short" : undefined} data-wide={wide || undefined} data-narrow={(!wide && dates.length > 1 && lanes > 1 && (dates.length > 3 || phone)) || undefined} data-held={ghost?.id === item.id || undefined} data-before={before || undefined} data-after={after || undefined}
-                    style={{ top, height, insetInlineStart: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 5px)` }}>
+                    style={{ top, height: tall, insetInlineStart: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 5px)` }}>
                     <button type="button" className="cal-event" dir="auto" data-event={item.id} aria-describedby={fixed ? undefined : "cal-how"}
                       aria-keyshortcuts={fixed ? undefined : "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Alt+ArrowUp Alt+ArrowDown"}
                       aria-label={[name, time, place, sort && kindWords[sort], item.localDate && "in your plan", item.status === "done" && "done", item.status === "skipped" && "skipped", fixed && "read only"].filter(Boolean).join(", ")}
