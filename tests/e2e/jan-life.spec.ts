@@ -170,6 +170,8 @@ async function pauses({ page, flow }: AreaWalk) {
     await click("Start pause");
     const start = await page.evaluate(() => Date.now());
     await expect(timer).toHaveText(`${minutes}:00`);
+    // The page starts its own timer right after it has drawn. Real time, because the clock of the page stands still.
+    await new Promise((done) => setTimeout(done, 250));
     await advance(page, minutes * 60_000 - 250);
     await expect(timer).toHaveText("0:01");
     await expect(corner.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
