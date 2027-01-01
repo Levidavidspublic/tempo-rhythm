@@ -286,6 +286,20 @@ describe("moving", () => {
     await seen.poll(() => hours(page, "Plan")).toBe("2027-01-03 09:00-10:45");
     await page.close();
   });
+  test("the next step counts also when the list still tells the time from before the last two steps", async () => {
+    const page = await show("live");
+    await page.evaluate(() => { (window as Win).calendarFixture.state.behind = true; });
+    await event(page, "Plan the launch").focus();
+    await page.keyboard.press("Shift+ArrowDown");
+    await seen.poll(() => hours(page, "Plan")).toBe("2027-01-03 09:15-10:45");
+    await told(page).getByRole("button", { name: "Undo" }).click();
+    await seen.poll(() => hours(page, "Plan")).toBe("2027-01-03 09:00-10:30");
+    await page.waitForTimeout(400);
+    await event(page, "Plan the launch").click();
+    await button(page, "15 min longer").click();
+    await seen.poll(() => hours(page, "Plan")).toBe("2027-01-03 09:00-10:45");
+    await page.close();
+  });
   test("the buttons of an open event stay where they are when a notice comes", async () => {
     const page = await show("", { width: 390, height: 844 });
     await event(page, "Plan the launch").click();

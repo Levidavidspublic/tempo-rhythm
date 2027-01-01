@@ -536,6 +536,8 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   // A second drag can begin before the first acknowledgement has painted.
   // Rebase only gestures on our own acknowledged version, never a sheet edit.
   const previous = useRef<{ before: Item; after: Item } | undefined>(undefined);
+  // Every step made here, by the version it started from. A quick next press can still hold any of the earlier ones.
+  const steps = useRef(new Map<string, Item>());
   function checkQuiet(at: number, length: number) {
     if (bands(quiet.settings.rules, at, at + length * minute).length &&
       !window.confirm("This overlaps a quiet time. Save anyway?"))
@@ -561,11 +563,10 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     save(
       async () => {
         offer(undefined);
-        const last = previous.current;
-        if (drag && last?.before.id === item.id && last.before.version === item.version) {
-          at += last.after.startsAtMs! - item.startsAtMs!;
-          length += duration(last.after) - duration(item);
-          item = last.after;
+        for (let next = drag && steps.current.get(item.id + " " + item.version); next; next = steps.current.get(item.id + " " + item.version)) {
+          at += next.startsAtMs! - item.startsAtMs!;
+          length += duration(next) - duration(item);
+          item = next;
         }
         if (item.id.startsWith("feed:") || item.id.startsWith("quiet:"))
           throw new ScheduleNotice("This time stays as it is.");
@@ -602,6 +603,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             throw new ScheduleNotice("Saved at a different time: " + clock.when(after.startsAtMs!));
           acknowledge(after);
           previous.current = { before: item, after };
+          if (after.version !== item.version) steps.current.set(item.id + " " + item.version, after);
           checkForm?.(after);
           if (!restoring)
             offer({ words: said(at), restore: () => move(after, item.startsAtMs!, duration(item), fresh, true) });
@@ -614,6 +616,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           const after = { ...item, startsAtMs: at, endsAtMs: input.endsAtMs, version: row.updatedAt };
           acknowledge(after);
           previous.current = { before: item, after };
+          if (after.version !== item.version) steps.current.set(item.id + " " + item.version, after);
           if (!restoring) offer({ words: said(at), restore: () => move(after, item.startsAtMs!, duration(item), true, true) });
         };
         if (!item.localDate) {
