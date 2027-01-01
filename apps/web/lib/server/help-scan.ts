@@ -162,7 +162,7 @@ export async function* readPrefix(request: Request, most: number) {
       const remaining = most - bytes;
       bytes += value.byteLength;
       yield { part: decoder.decode(value.subarray(0, remaining), { stream: true }), bytes };
-      if (bytes > most) return;
+      if (bytes >= most) return;
     }
   } finally {
     void reader.cancel().catch(() => {});

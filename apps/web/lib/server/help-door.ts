@@ -135,21 +135,35 @@ export async function rpcRefuses(response: Response) {
 // Complete an interrupted JSON string and its containers before selecting fields.
 // A raw search of the prefix could mistake a file or an assistant reply for a message.
 function closePrefix(raw: string) {
+  if (!/^\s*[[{]/.test(raw)) return raw;
   const ends: string[] = [];
   let quoted = false;
+  let value = false;
+  let end = 0;
   for (let i = 0; i < raw.length; i++) {
     const c = raw[i];
-    if (quoted && c === "\\") {
-      const end = i + (raw[i + 1] === "u" ? 6 : 2);
-      if (end > raw.length) raw = raw.slice(0, i);
-      i = end - 1;
-    } else if (c === '"') quoted = !quoted;
-    else if (!quoted) {
-      if (c === "{" || c === "[") ends.push(c === "{" ? "}" : "]");
-      if (c === "}" || c === "]") ends.pop();
+    if (quoted) {
+      if (c === "\\") {
+        const next = i + (raw[i + 1] === "u" ? 6 : 2);
+        if (next > raw.length) raw = raw.slice(0, i);
+        i = next - 1;
+      } else if (c === '"') {
+        quoted = false;
+        if (value) end = i + 1;
+      }
+    } else if (c === '"') quoted = true;
+    else if (c === ":") value = true;
+    else if (c === "," || c === "{" || c === "[") {
+      if (c !== ",") ends.push(c === "{" ? "}" : "]");
+      value = ends.at(-1) === "]";
+      end = c === "," ? i : i + 1;
+    } else if (c === "}" || c === "]") {
+      ends.pop();
+      end = i + 1;
     }
   }
-  return raw + (quoted ? '"' : "") + ends.reverse().join("");
+  // Drop a partial key or primitive. Keep even a partial string value.
+  return (quoted && value ? raw + '"' : raw.slice(0, end)) + ends.reverse().join("");
 }
 
 // An oversized body can supply help but can never become an accepted chat turn.
@@ -159,6 +173,8 @@ async function readUnknown(request: Request) {
   let bytes = 0;
   try {
     for await (const chunk of readPrefix(request, most)) {
+      // A raw NUL cannot occur in JSON. Stop before buffering a binary upload.
+      if (chunk.part.includes("\0")) return { raw: null, help: null };
       raw += chunk.part;
       bytes = chunk.bytes;
     }
@@ -166,7 +182,7 @@ async function readUnknown(request: Request) {
     bytes = most + 1;
   }
   if (bytes <= MAX_UNKNOWN) return { raw, help: null };
-  return { raw: null, help: helpFor(bytes > most ? closePrefix(raw) : raw) };
+  return { raw: null, help: helpFor(bytes >= most ? closePrefix(raw) : raw) };
 }
 
 /** The help line for a request refused before anybody has read it. */

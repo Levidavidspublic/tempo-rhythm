@@ -517,7 +517,7 @@ describe("reading across long messages", () => {
   });
 
   test("only the person's words inside the first MiB count", async () => {
-    const enter = async (body: object) => {
+    const enter = async (body: object | string) => {
       const response = await betaProxy(ask("api/flow/pages", "POST", body), async () => null);
       expect(response.status).toBe(403);
       return helps(await response.text());
@@ -528,6 +528,9 @@ describe("reading across long messages", () => {
     expect(await enter({ op: "ask", text: filler, report: { words: text } })).toBe(true);
     expect(await enter({ op: "ask", role: "assistant", text: filler + text })).toBe(false);
     expect(await enter({ op: "ask", text: "what now", history: [{ role: "user", content: "I took aspirin. " + filler + "I took it twice. I feel dizzy." }] })).toBe(true);
+    const ignored = JSON.stringify({ history: [{ role: "assistant", content: text }] });
+    const cut = ignored.slice(0, -1).padEnd(1024 * 1024 - 1) + ',"body":"hello"}';
+    expect(await enter(cut)).toBe(false);
     expect(await enter({ body: " ".repeat(1024 * 1024) + text })).toBe(false);
     expect(await enter({ body: text + " ".repeat(1024 * 1024) })).toBe(true);
   });
