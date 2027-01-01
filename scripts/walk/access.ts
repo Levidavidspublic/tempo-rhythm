@@ -1,3 +1,4 @@
+import { signOutButton } from "./part-looks";
 import { firstUse } from "./first-words";
 // Browser walk of the access area: open sign-up, the waiting list, and the agent test account.
 //
@@ -875,7 +876,7 @@ async function main() {
 				}
 			});
 			const box = early.locator("[data-component=Composer] textarea");
-			const exit = early.locator(".topbar .exit");
+			const exit = async () => (await signOutButton(early)).click();
 			await early.goto(beta + "/coach");
 			await types(early, box, "Unsent thought");
 			await early.reload();
@@ -885,13 +886,13 @@ async function main() {
 			const body = early.getByLabel("Edit the whole page");
 			const original = await body.inputValue();
 			await types(early, body, "Unsaved page text");
-			await exit.click();
+			await exit();
 			await expect(body).toHaveValue("Unsaved page text");
 			assert.deepEqual(prompts.splice(0), ["Leave and discard your unsaved changes?"]);
 			await body.fill(original);
 			await early.goto(beta + "/chat");
 			await expect(box).toHaveValue("Unsent thought");
-			await exit.click();
+			await exit();
 			assert.deepEqual({ prompts, unloads }, { prompts: [], unloads: 0 });
 			await early.locator("#sign-in-email").waitFor();
 			assert.equal(await early.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1")), null);
@@ -1118,7 +1119,7 @@ async function main() {
 			assert((await reads(old)).length > 0 && (await reads(old, "notes")).length > 0);
 			local.stuck.add(robot);
 			await agent.goto(beta + "/today");
-			await agent.locator(".topbar .exit").click();
+			await (await signOutButton(agent)).click();
 			await agent.locator("#sign-in-email").waitFor();
 			// InsForge still takes this token. The data does not.
 			for (const table of ["tasks", "notes"]) assert.deepEqual(await reads(old, table), []);

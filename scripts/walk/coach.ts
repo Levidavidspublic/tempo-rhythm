@@ -1,5 +1,6 @@
 // Browser steps of the coach area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
+import { signOutButton } from "./part-looks";
 import { reviewCases, reviewResponse } from "../../tests/unit/coach-review-cases";
 import assert from "node:assert/strict";
 import { launchChrome } from "../../tests/unit/launch-chrome";
@@ -1305,7 +1306,7 @@ export const steps: AreaStep[] = [
 			const theirDay = await w.page.evaluate((zone) => new Intl.DateTimeFormat("sv-SE", zone ? { timeZone: zone } : {}).format(), (saved?.time_zone as string | null) ?? null);
 			await w.rows`insert into tasks(user_id,title,status,priority,flexibility,do_on,created_at,updated_at) values(${w.other.id},${own},'todo','high','fixed',${theirDay}::date,1,1)`;
 			const leave = async () => {
-				await w.page.locator("header .exit").click();
+				await (await signOutButton(w.page)).click();
 				await w.page.waitForURL(/\/sign-in/);
 			};
 			// Every part runs, also after a fault, so the next steps have the first person again. The first fault is the one that is told.

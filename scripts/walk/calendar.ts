@@ -1,3 +1,4 @@
+import { signOutButton } from "./part-looks";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { expect, type Page, type Route } from "@playwright/test";
@@ -1019,7 +1020,8 @@ async function noQuestion(page: Page) {
 	});
 	const probe = await popup;
 	try {
-		await seen(probe.locator(".topbar .exit")).toBeVisible();
+		const exit = await signOutButton(probe);
+		await seen(exit).toBeVisible();
 		assert.deepEqual(await pageDrafts(probe), remaining);
 		let question: string | undefined;
 		probe.once("dialog", async (d) => {
@@ -1030,7 +1032,7 @@ async function noQuestion(page: Page) {
 			question = "";
 			await route.fulfill({ status: 204 });
 		});
-		await probe.locator(".topbar .exit").click();
+		await exit.click();
 		await expect.poll(() => question).toBeDefined();
 
 		assert.equal(question, "");
@@ -1069,7 +1071,8 @@ for (const [i, kind] of [
 					await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},${title},${at},${at + 3600000},1,1)`;
 				if (kind === "length" || kind === "elsewhere") await seed(title);
 				await page.goto(new URL("/today", w.page.url()).href);
-				await page.locator(".topbar .exit").waitFor();
+				await (await signOutButton(page)).waitFor();
+				if (await page.locator('.topbar .avatar[aria-expanded="true"]').isVisible()) await page.keyboard.press("Escape");
 				const calendarPage = async () => {
 					await page.evaluate(() => history.pushState(null, "", "/calendar"));
 					await button(page, "Day").click();

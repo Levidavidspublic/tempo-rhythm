@@ -416,10 +416,16 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       await box.fill("Still typing");
       await open("/brain-dump");
       expect(await proposal.inputValue()).toBe("Pack lenses");
-      await page.locator("header .exit").click();
+      async function signOut() {
+        const header = page.locator(".topbar");
+        const avatar = header.locator(".avatar");
+        if (await avatar.getAttribute("aria-expanded") === "false") await avatar.click();
+        await header.getByRole("button", { name: "Sign out", exact: true }).click();
+      }
+      await signOut();
       expect(await proposal.inputValue()).toBe("Pack lenses");
       discard = true;
-      await page.locator("header .exit").click();
+      await signOut();
       await page.locator(".tf").waitFor({ state: "hidden" });
       expect(await page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toBeNull();
       await open("/tasks");

@@ -1,3 +1,4 @@
+import { signOutButton } from "./part-looks";
 import { expect, type Page } from "@playwright/test";
 import { screenName } from "../../apps/web/components/flow/routes";
 import type { AreaStep } from "../tempo-walk";
@@ -123,7 +124,7 @@ export const steps: AreaStep[] = [
               await expect(tab.locator(".content > fieldset")).toHaveAttribute("aria-busy", "false");
             }
             await checkWorkspace(on);
-            await tab.locator(".topbar .exit").click();
+            await (await signOutButton(tab)).click();
             await checkForm(on);
             await picture(on ? "sign-in" : "ordinary");
             await tab.getByRole("link", { name: "Create one" }).click();
@@ -319,7 +320,7 @@ export const steps: AreaStep[] = [
         await expect.poll(async () => (await rows`select id from tasks where user_id=${user.id} and title=${task}`).length).toBe(1);
         await expect.poll(async () => (await rows`select id from messages where user_id=${user.id} and conversation_id in
           (select conversation_id from messages where user_id=${user.id} and content=${words})`).length).toBe(2);
-        await press("Sign out");
+        await (await signOutButton(tab)).click();
         await tab.locator("#sign-in-email").waitFor();
         await expect(unsent.locator(".tf")).toHaveCount(0);
         expect(await unsent.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toBeNull();

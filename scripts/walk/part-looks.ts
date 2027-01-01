@@ -1,5 +1,14 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
+
+/** Glass puts Sign out in the profile menu only on small screens. */
+export async function signOutButton(root: Page | Locator) {
+  const header = root.locator(".topbar");
+  const avatar = header.locator(".avatar");
+  await avatar.waitFor();
+  if (await avatar.getAttribute("aria-expanded") === "false") await avatar.click();
+  return header.getByRole("button", { name: "Sign out", exact: true });
+}
 
 export const steps: AreaStep[] = [{
   name: "saved reading choices, Coach, device override and undo",
@@ -83,7 +92,7 @@ export const steps: AreaStep[] = [{
     } finally {
       await otherDevice.context().close();
     }
-    await shell.locator(".topbar .exit").click();
+    await (await signOutButton(shell)).click();
     await page.locator("input[type=email]").waitFor();
     await signedInTab(page);
     await flow("settings/preferences");
@@ -99,7 +108,7 @@ export const steps: AreaStep[] = [{
     await check("Larger text").check();
     await saved();
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    const exit = await shell.locator(".topbar .exit").evaluate(el => {
+    const exit = await (await signOutButton(shell)).evaluate(el => {
       const { left, right, top, bottom } = el.getBoundingClientRect();
       const hit = el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
       return { left, right, hit };

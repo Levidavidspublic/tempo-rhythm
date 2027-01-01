@@ -8,6 +8,8 @@ export const steps: AreaStep[] = [{
     const view = page.locator(".mode-switch [aria-pressed=true]");
     const bar = page.locator(".mode-bar");
     const choose = async (value: string, keyboard = false) => {
+      const path = new URL(page.url()).pathname.slice(1);
+      if (path !== "today") await flow("today");
       const button = page.locator(".mode-switch").getByRole("button", { name: value });
       if (keyboard) await button.press("Enter");
       else await button.click();
@@ -16,6 +18,7 @@ export const steps: AreaStep[] = [{
       if (keyboard) await expect(button).toBeFocused();
       const [saved] = await rows`select tempo_mode from user_preferences where user_id=${user.id} and deleted_at is null`;
       assert.equal(saved.tempo_mode, value);
+      if (path !== "today") await flow(path);
     };
     async function picture(name: string) {
       await page.evaluate(() => document.fonts.ready);
@@ -107,7 +110,7 @@ export const steps: AreaStep[] = [{
     assert.equal(requests, 0);
     await choose("advanced");
     await flow("tracking");
-    await expect(view).toHaveText("Advanced");
+    await expect(page.locator(".mode-bar[data-mode=advanced]")).toBeAttached();
     await page.getByRole("button", { name: "Start focus", exact: true }).click();
     const clock = page.locator(".focus-layout .feature");
     await expect(clock).toBeVisible();

@@ -1,3 +1,4 @@
+import { signOutButton } from "./part-looks";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
@@ -271,7 +272,7 @@ export const steps: AreaStep[] = [{
     for (const words of ["Private red bell","Private unsent words","Private goal"])
       expect(before).toContain(words);
     page.once("dialog", dialog => void dialog.accept());
-    await page.locator("header .exit").click();
+    await (await signOutButton(page)).click();
     await page.waitForURL(/\/sign-in/);
     expect(await kept()).toEqual([]);
     await signBackIn();
@@ -296,7 +297,7 @@ steps.push({
       }
       await away.goto("about:blank");
       page.once("dialog", dialog => void dialog.accept());
-      await page.locator("header .exit").click();
+      await (await signOutButton(page)).click();
       await page.waitForURL(/\/sign-in/);
       await away.goto(beta + "/roadmap");
       await expect(box(open)).toHaveCount(0);

@@ -1,3 +1,4 @@
+import { signOutButton } from "./part-looks";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
 import { expect } from "@playwright/test";
@@ -1553,7 +1554,7 @@ steps.push({
 		};
 		const changeAccount = async (other: boolean) => {
 			if (other) page.once("dialog", d => d.accept());
-			await page.locator("header .exit").click();
+			await (await signOutButton(page)).click();
 			await page.waitForURL(/\/sign-in/);
 			await signBackIn(other);
 			const name = page.locator(".tf input[name=name]");

@@ -1,5 +1,6 @@
 // Browser steps of the projects area. scripts/tempo-walk.ts runs them at 1280 and 390.
 // Run only this area: TEMPO_WALK_AREAS=projects bun scripts/tempo-walk.ts
+import { signOutButton } from "./part-looks";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -690,7 +691,7 @@ function quickSteps(project: boolean): AreaStep[] {
         gate.restore();
         let prompt = "";
         page.once("dialog", async (dialog) => { prompt = dialog.message(); await dialog.accept(); });
-        await page.locator("header .exit").click();
+        await (await signOutButton(page)).click();
         await page.locator(".tf").waitFor({ state: "hidden" });
         assert.equal(prompt, "Leave and discard your unsaved changes?");
         await page.waitForURL(/\/sign-in/);
@@ -698,7 +699,7 @@ function quickSteps(project: boolean): AreaStep[] {
           k.startsWith("tempo.projects.send.") || k === "tempo:flow:tab:v1"));
         await walk.signBackIn(true);
         assert.equal(await page.locator("input").evaluateAll((fields, value) => fields.some(field => field.value === value), words), false);
-        await page.locator("header .exit").click();
+        await (await signOutButton(page)).click();
         await page.waitForURL(/\/sign-in/);
         await walk.signBackIn();
         assert.equal(retained, false);

@@ -121,8 +121,8 @@ export const steps: Step[] = [
       await expect(header.getByRole("button", { name: "Find" })).toBeVisible();
       await expect(header.getByRole("button", { name: "More" })).toBeVisible();
       const buttons = header.getByRole("button");
-      await expect(buttons).toHaveCount(6);
-      for (const name of ["Find", "More", "Profile", "Sign out", "Sound", "Night"]) {
+      await expect(buttons).toHaveCount(5);
+      for (const name of ["Find", "More", "Profile", "Sound", "Night"]) {
         const button = header.getByRole("button", { name, exact: true });
         await expect(button).toBeInViewport({ ratio: 1 });
         await button.click({ trial: true });
@@ -134,6 +134,11 @@ export const steps: Step[] = [
       expect(Math.max(...bounds.map(b => b.top))).toBeLessThan(Math.min(...bounds.map(b => b.bottom)));
       bounds.sort((a, b) => a.left - b.left);
       for (let i = 1; i < bounds.length; i++) expect(bounds[i].left).toBeGreaterThanOrEqual(bounds[i-1].right);
+      await header.locator(".avatar").click();
+      const exit = header.getByRole("button", { name: "Sign out", exact: true });
+      await expect(exit).toBeInViewport({ ratio: 1 });
+      await exit.click({ trial: true });
+      await page.keyboard.press("Escape");
     },
   },
   {
