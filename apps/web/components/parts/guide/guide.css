@@ -14,7 +14,7 @@
   border-radius: 28px;
   border: 1px solid var(--tp-line);
   background:
-    linear-gradient(to bottom, color-mix(in srgb, var(--tp-wave) 34%, transparent), transparent 15rem),
+    linear-gradient(to bottom, color-mix(in srgb, var(--tp-wave) 34%, transparent), transparent 15rem) no-repeat,
     var(--tp-glass-solid);
   box-shadow: var(--tp-shadow-card);
 }
@@ -121,7 +121,8 @@
 .tavi[data-size="tour"] { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; }
 .tavi[data-size="tour"] .tavi-figure { height: 8.5rem; margin-block-start: 0.5rem; }
 .tavi[data-size="tour"] .tavi-card { padding-inline-end: 3rem; }
-.tavi[data-size="tour"] .tavi-row { margin-inline-end: -2.2rem; }
+.tavi[data-size="tour"] .tavi-row { margin-inline-end: -2.4rem; gap: 0.35rem; }
+.tavi[data-size="tour"] .tavi-row button { padding-inline: 0.65rem; font-size: 1rem; }
 .tavi-holder[data-in-window] {
   border-radius: 20px;
   border: 1px solid var(--tp-line);

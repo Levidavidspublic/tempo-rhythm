@@ -34,7 +34,7 @@ export const tours: readonly Tour[] = [
     name: { en: "Turn a thought into a task", he: "להפוך מחשבה למשימה" },
     steps: [
       {
-        at: [{ role: "button", name: /^(Empty your head|Brain dump)$/ }, { role: "button", name: "More" }],
+        at: [{ role: "button", name: "Empty your head" }, { role: "button", name: "Brain dump" }, { role: "button", name: "More" }],
         say: { en: "Tap here. This is the place for whatever is in your head.", he: "אפשר ללחוץ כאן. זה המקום לכל מה שבראש." },
         done: { when: "page", path: "/brain-dump" },
       },

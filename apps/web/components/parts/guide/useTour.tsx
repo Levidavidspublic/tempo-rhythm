@@ -18,6 +18,18 @@ function target(step: Step): HTMLElement | undefined {
   return (step.after && filled && find(step.after)) || first;
 }
 
+/** The part of the screen in which this thing can be seen: its scrolling sheet, or the whole window. */
+function windowOf(element: HTMLElement) {
+  const sheet = element.closest(".content, .side-coach, [role=dialog]")?.getBoundingClientRect();
+  return { top: Math.max(0, sheet?.top ?? 0), bottom: Math.min(innerHeight, sheet?.bottom ?? innerHeight) };
+}
+/** What can be seen of it. The ring never runs over the card below. */
+function visible(element: HTMLElement): DOMRect {
+  const box = element.getBoundingClientRect(), view = windowOf(element);
+  const top = Math.max(box.top, view.top + 8), bottom = Math.min(box.bottom, view.bottom - 10);
+  return bottom - top > 12 ? new DOMRect(box.left, top, box.width, bottom - top) : box;
+}
+
 /** Shows one real button after the other and waits for the person. It never presses one. */
 export function useTour(aim: React.RefObject<Aim>) {
   const [tour, set] = useState<Tour | null>(null);
@@ -88,10 +100,10 @@ export function useTour(aim: React.RefObject<Aim>) {
       missing = performance.now();
       if (element !== shown) {
         shown = element;
-        const at = element.getBoundingClientRect();
-        if (at.top < 70 || at.bottom > innerHeight - 90) element.scrollIntoView({ block: "center" });
+        const at = element.getBoundingClientRect(), view = windowOf(element);
+        if (at.top < view.top || at.bottom > view.bottom) element.scrollIntoView({ block: at.height > (view.bottom - view.top) * 0.8 ? "start" : "center" });
       }
-      const now = element.getBoundingClientRect();
+      const now = visible(element);
       frame((old) => old && old.left === now.left && old.top === now.top && old.width === now.width && old.height === now.height ? old : now);
     }
     const tap = (event: Event) => {

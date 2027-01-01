@@ -215,7 +215,11 @@ export const steps: AreaStep[] = [{
         await expect(page.locator(".tavi-says")).toHaveText(step.say.en);
         await expect.poll(async () => {
           const ring = await page.locator(".tavi-ring").boundingBox(), real = await spot.boundingBox();
-          return !!ring && !!real && Math.abs(ring.x + ring.width / 2 - real.x - real.width / 2) < 12 && Math.abs(ring.y + ring.height / 2 - real.y - real.height / 2) < 12;
+          // A tall field can be cut off below. Then the ring stands round the part that is seen, and never over his card.
+          const card = width === 390 ? await page.locator(".tavi-slot:not(:empty)").boundingBox() : null;
+          return !!ring && !!real && Math.abs(ring.x + ring.width / 2 - real.x - real.width / 2) < 12 &&
+            ring.y > real.y - 20 && ring.y + ring.height < real.y + real.height + 20 && ring.height > 20 &&
+            (!card || real.y > card.y || ring.y + ring.height <= card.y + 4);
         }).toBe(true);
         for (const name of [words.back, words.skip, words.end]) await expect(mine(page, name)).toBeVisible();
         await page.waitForTimeout(500);
