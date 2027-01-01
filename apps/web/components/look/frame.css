@@ -588,7 +588,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       .topbar .look-pill .phone-find.phone-find { display: grid; }
       .content { padding: 0; scroll-padding-block: 12px; }
       .content > .page-head { position: relative; margin: 0; padding: 2px 20px 24px; column-gap: 12px;
-        &::after { content: ""; position: absolute; inset-block-end: 0; inset-inline-end: 44px; width: 84px; height: 21px; background: radial-gradient(circle 46px at 50% 46px, var(--look-disc) 45.3px, transparent 46px); pointer-events: none; } time.display { flex: 1 0 auto; } .help-link { order: 0; margin-inline-end: -10px; } h1 { flex: 1 0 100%; } h1, h1.display { font-size: clamp(1.75rem, 1.2rem + 2.4vw, 2.25rem) !important; } }
+        &::after { content: ""; position: absolute; inset-block-end: 0; inset-inline-end: 44px; width: 84px; height: 21px; background: radial-gradient(circle 46px at 50% 46px, var(--look-disc) 45.3px, transparent 46px); pointer-events: none; } time.display { flex: 1 0 auto; } .help-link { margin-inline: auto -10px; } &:has(time.display) { .help-link { order: 0; } h1 { flex: 1 0 100%; } } h1, h1.display { font-size: clamp(1.75rem, 1.2rem + 2.4vw, 2.25rem) !important; } }
       
       .content > fieldset { padding: 22px 18px 36px; border-start-start-radius: 28px; border-start-end-radius: 28px; }
       &[data-screen="calendar"] .content > fieldset { padding-inline: 8px; }
