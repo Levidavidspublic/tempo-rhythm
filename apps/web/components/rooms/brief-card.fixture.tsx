@@ -745,9 +745,26 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     const t = await mount(width);
     await t.press("Edit");
     await t.purpose.fill("Grow beans");
-    await t.page.evaluate((id) => (window as unknown as { go: (id: string) => void }).go(id), OTHER_ROOM);
+    // A card that is there for a moment only is gone before the count below. So every change of the page is watched.
+    await t.page.evaluate((id) => {
+      const win = window as unknown as { go: (id: string) => void; watched: { room: boolean; card: boolean } };
+      const watched = { room: false, card: false };
+      win.watched = watched;
+      const [room, card] = [`[data-room-id="${id}"]`, "[data-component=ApprovalCard]"];
+      new MutationObserver((changes) => {
+        if (document.querySelector(room)) watched.room = true;
+        if (document.querySelector(`${room} ${card}`)) watched.card = true;
+        // Put in and taken out again before this runs: then only the removal tells of it.
+        for (const { target, removedNodes } of changes)
+          if ((target as Element).closest?.(room))
+            for (const node of removedNodes)
+              if (node instanceof Element && (node.matches(card) || node.querySelector(card))) watched.card = true;
+      }).observe(document.body, { childList: true, subtree: true });
+      win.go(id);
+    }, OTHER_ROOM);
     await t.page.locator(`[data-room-id="${OTHER_ROOM}"]`).waitFor();
     expect(await t.card.count()).toBe(0);
+    expect(await t.page.evaluate(() => (window as unknown as { watched: object }).watched)).toEqual({ room: true, card: false });
     await t.close();
   });
 
