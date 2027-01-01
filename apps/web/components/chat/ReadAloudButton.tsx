@@ -209,12 +209,14 @@ async function readFixed(id: string, text: string, check: VoiceCheck) {
 
 /** Manual and automatic playback share one request. A stopped answer cannot play later. */
 export async function playAnswer(id: string, text: string, lang: SpeechLang, check?: VoiceCheck, once = false) {
+  const page = globalThis.location?.pathname;
   if (check) {
     const enabled = process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE === "1";
     if (enabled && needsDeviceVoice(text))
       return readFixed(id, text, check);
     const before = token;
-    if (!await check() || (enabled && before !== token)) return;
+    if (!await check() || before !== token || check.active?.() === false) return;
+    if (page !== globalThis.location?.pathname) return;
   }
   stopSpeaking();
   const mine = token;

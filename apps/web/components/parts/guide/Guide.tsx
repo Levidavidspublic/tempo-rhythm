@@ -47,12 +47,18 @@ function silence() {
 }
 
 /** True while help numbers or medicine lines stand on the page. A voice that was already talking stops. */
-function useHelpBeside() {
+function useHelpBeside(hush: () => void) {
   const [beside, set] = useState(false);
   useEffect(() => {
     let before: string | null = null, was = false, frame = 0;
+    let page = location.pathname;
     const look = () => {
       frame = 0;
+      // Tavi stays mounted across screen changes, including browser history.
+      if (page !== location.pathname) {
+        page = location.pathname;
+        hush();
+      }
       const now = helpOnPage();
       const reading = currentlyReading();
       if (now) stopPlaying();
@@ -66,12 +72,14 @@ function useHelpBeside() {
     const observer = new MutationObserver(soon);
     observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "style", "class"] });
     const timer = window.setInterval(look, 400);
+    window.addEventListener("pagehide", hush);
     return () => {
+      window.removeEventListener("pagehide", hush);
       observer.disconnect();
       window.clearInterval(timer);
       cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [hush]);
   return beside;
 }
 
@@ -126,7 +134,7 @@ function Living({ uid, lang, still: asked, go }: GuideProps) {
   const still = useStill(asked);
   const check = useVoiceCheck();
   const shown = useSyncExternalStore(watch, size, () => "small" as const);
-  const beside = useHelpBeside();
+
   const [panel, turn] = useState<"hello" | "ask" | "tours">("hello");
   const [text, write] = useState("");
   const [answer, setAnswer] = useState("");
@@ -144,19 +152,19 @@ function Living({ uid, lang, still: asked, go }: GuideProps) {
   const aim = useRef<Aim>({});
   const gate = useHelpGate();
   const worried = gate.read(text, turns.current.filter((t) => t.role === "user").map((t) => t.content));
-  const alone = !!worried || (!!answer && standsAlone(answer));
-  const away = beside || alone;
+
 
   const saying = useRef(0);
   /** The voice of a person's own key for one answer. It is paid once and can be heard again. */
   const keyed = useRef({ text: "", address: "" });
-  /** The answer for which there is no own key, or no sound from it. */
-  const unkeyed = useRef("");
   const hush = useCallback(() => {
     saying.current++;
     stopPlaying();
     if (currentlyReading()?.startsWith(MINE)) stopSpeaking();
   }, []);
+  const beside = useHelpBeside(hush);
+  const alone = !!worried || (!!answer && standsAlone(answer));
+  const away = beside || alone;
   const tour = useTour(aim, hush);
   // His voice never goes on beside help or a medicine line, nor after he was sent away.
   useEffect(() => { if (away) hush(); }, [away, hush]);
@@ -233,7 +241,6 @@ function Living({ uid, lang, still: asked, go }: GuideProps) {
   }
   /** Only a person with an own voice key hears an answer by itself. For everybody else it stays text, with one button. */
   async function sayWithKey(id: string, sentence: string) {
-    unkeyed.current = sentence;
     if (needsDeviceVoice(sentence)) return;
     const mine = ++saying.current;
     if (!await check() || mine !== saying.current) return;
@@ -247,10 +254,15 @@ function Living({ uid, lang, still: asked, go }: GuideProps) {
     hush();
     setVoiceless(false);
     spoken.current = { id: MINE + id, text: sentence, from: 0 };
-    // Where no own key was asked yet, it still comes first, as in Read aloud.
-    await playAnswer(MINE + id, sentence, lang, check, unkeyed.current === sentence);
+    const mine = saying.current;
+    const page = location.pathname;
+    const current = () => mine === saying.current && page === location.pathname && !document.hidden && !helpOnPage();
+    const allowed = Object.assign(async () => await check() && current(), { active: current });
+    await playAnswer(MINE + id, sentence, lang, allowed, true);
+    if (!current()) return;
     const started = performance.now();
     const listen = () => {
+      if (!current()) return;
       const clip = currentClip();
       if (currentlyReading() !== MINE + id) {
         if (!heard) setVoiceless(true);
@@ -302,6 +314,7 @@ function Living({ uid, lang, still: asked, go }: GuideProps) {
 
   async function ask() {
     const question = text.trim();
+    const page = location.pathname;
     if (!question || busy || worried || text.length > LIMIT) return;
     performance.clearMarks("guide:words-done");
     performance.mark("guide:words-done");
@@ -323,7 +336,7 @@ function Living({ uid, lang, still: asked, go }: GuideProps) {
           feel("calm");
           const problem = out.problem === "notice" ? { say: words.notice, coach: true as const } : { say: out.say ?? words.failed };
           tell(problem);
-          if (recordingOf(problem.say)) await say("problem", problem.say);
+          if (page === location.pathname && !helpOnPage() && recordingOf(problem.say)) await say("problem", problem.say);
           return;
         }
         chat.current = out.chat;
@@ -341,7 +354,7 @@ function Living({ uid, lang, still: asked, go }: GuideProps) {
     write("");
     gate.reset();
     setAnswer(reply);
-    if (standsAlone(reply)) return feel("calm");
+    if (page !== location.pathname || helpOnPage() || standsAlone(reply)) return feel("calm");
     feel("glad");
     if (recordingOf(reply)) await say("answer", reply);
     else await sayWithKey("answer", reply);

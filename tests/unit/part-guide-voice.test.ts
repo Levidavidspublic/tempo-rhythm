@@ -230,3 +230,42 @@ test("where sound is refused the text stands there and nothing waits", async () 
   await page.getByText(words.done, { exact: true }).waitFor({ timeout: 5000 });
   await page.close();
 }, 30_000);
+
+test("leaving Today ends a recording even outside a tour", async () => {
+  const page = await open();
+  try {
+    await mine(page, words.hear).click();
+    await says(page, words.hello);
+    await page.locator("#plus").click();
+    await page.locator("#page textarea").waitFor();
+    await page.waitForTimeout(200);
+    expect((await sound(page)).now).toBeNull();
+  } finally { await page.close(); }
+}, 30_000);
+
+for (const interrupt of ["minimize", "help", "none"]) {
+  test("a device tap rechecks the guide after consent — " + interrupt, async () => {
+    const page = await open({ query: "?lang=he" });
+    try {
+      const gate = Promise.withResolvers<void>();
+      await page.route("**/api/flow/coach", async route => {
+        await gate.promise;
+        await route.fulfill({ json: { ...route.request().postDataJSON(), allowed: true } });
+      });
+      await page.route("**/api/ai-keys", route => route.fulfill({ json: { tempo: "quick" } }));
+      const sent = page.waitForRequest("**/api/flow/coach");
+      await mine(page, copy.he.device).click();
+      await sent;
+      if (interrupt === "minimize") await mine(page, copy.he.smaller).click();
+      if (interrupt === "help") {
+        await page.evaluate(() => document.querySelector("#page")!.insertAdjacentHTML("beforeend", '<a href="tel:101">101</a>'));
+        await page.locator(".tavi-slot[data-open]").waitFor({ state: "detached" });
+      }
+      const received = page.waitForResponse("**/api/flow/coach");
+      gate.resolve();
+      await received;
+      await page.waitForTimeout(350);
+      expect((await sound(page)).device).toHaveLength(interrupt === "none" ? 1 : 0);
+    } finally { await page.close(); }
+  }, 30_000);
+}
