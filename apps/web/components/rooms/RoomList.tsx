@@ -3,6 +3,8 @@
 // Agents to pick: built-in Coach and Conductor, any Executor tool from the reviewed list
 // (TEMPO_AGENT_TOOLS, PR #2331), your own webhook agent, and a test agent in e2e mode only.
 import { Button, Loading, Empty, Problem } from "@/components/flow/ui";
+import { HelpFirst } from "@/components/flow/HelpFirst";
+import { TooLong } from "@/components/flow/TooLong";
 import { Badge } from "@/components/ui/badge";
 import {
   ItemGroup,
@@ -22,6 +24,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type { MessageKey } from "@/lib/i18n";
+import { openPerson } from "@/lib/insforge/flow/operations";
 import { roomsApi } from "./api";
 import { type AgentPick, checkPicks, FAKE_REF, handleFromPath } from "./mention";
 
@@ -237,6 +240,14 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
   const { form, tools, busy, error, notice } = props;
   const set = (patch: Partial<NewRoomForm>) => props.onChange({ ...form, ...patch });
   return (
+    <HelpFirst
+      as="div"
+      goal={form.title}
+      doneWhen={[form.purpose, ...(form.webhook ? [form.webhookName, form.webhookHandle, form.webhookUrl] : [])].filter(Boolean).join("\n")}
+      limits={[120]}
+      hold={form.purpose.length > 2000 || (form.webhook &&
+        (form.webhookName.length > 80 || form.webhookHandle.length > 31 || form.webhookUrl.length > 200))}
+    >
     <form
       data-component="NewRoomForm"
       aria-labelledby={`${id}-title`}
@@ -256,7 +267,6 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         <Input
           id={`${id}-name`}
           dir="auto"
-          maxLength={120}
           value={form.title}
           onChange={(e) => set({ title: e.target.value })}
         />
@@ -270,11 +280,11 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
           id={`${id}-purpose`}
           dir="auto"
           rows={2}
-          maxLength={2000}
           aria-describedby={`${id}-purpose-hint`}
           value={form.purpose}
           onChange={(e) => set({ purpose: e.target.value })}
         />
+        <TooLong text={form.purpose} limit={2000} />
         <span id={`${id}-purpose-hint`} className="quiet text-sm">
           {t("rooms.form.purposeHint")}
         </span>
@@ -360,11 +370,11 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
                 autoCapitalize="none"
                 autoComplete="off"
                 spellCheck={false}
-                maxLength={31}
                 aria-describedby={`${id}-wh-hint`}
                 value={form.webhookHandle}
                 onChange={(e) => set({ webhookHandle: e.target.value.toLowerCase() })}
               />
+              <TooLong text={form.webhookHandle} limit={31} />
               <span id={`${id}-wh-hint`} className="quiet text-sm">
                 {t("rooms.form.webhookHandleHint")}
               </span>
@@ -376,10 +386,10 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
               <Input
                 id={`${id}-wh-name`}
                 dir="auto"
-                maxLength={80}
                 value={form.webhookName}
                 onChange={(e) => set({ webhookName: e.target.value })}
               />
+              <TooLong text={form.webhookName} limit={80} />
             </div>
             <div className="tp-field">
               <Label className="tp-label" htmlFor={`${id}-wh-url`}>
@@ -390,10 +400,10 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
                 id={`${id}-wh-url`}
                 type="url"
                 dir="ltr"
-                maxLength={200}
                 value={form.webhookUrl}
                 onChange={(e) => set({ webhookUrl: e.target.value })}
               />
+              <TooLong text={form.webhookUrl} limit={200} />
             </div>
           </div>
         ) : null}
@@ -417,6 +427,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         </Button>
       </div>
     </form>
+    </HelpFirst>
   );
 }
 
@@ -470,23 +481,26 @@ export function RoomsScreen() {
     setBusy(true);
     setError(null);
     setNotice(null);
+    const person = openPerson();
     try {
       const out = await roomsApi({
         op: "create",
         title: form.title.trim(),
         purpose: form.purpose.trim() || null,
-      });
+      }, person);
       const room = out.room as { id?: string } | null;
       if (!room?.id) throw new Error("not_created");
       const missed: string[] = [];
       for (const p of picks) {
         try {
-          const added = await roomsApi({ op: "add_agent", room: room.id, ...p });
+          const added = await roomsApi({ op: "add_agent", room: room.id, ...p }, person);
           if (!added.agent) missed.push(`@${p.handle}`);
         } catch {
           missed.push(`@${p.handle}`);
         }
       }
+      // The next person's page stays where it is.
+      if (openPerson() !== person) return;
       if (missed.length > 0) {
         setNotice({
           text: t("rooms.form.someAgents").replace("{list}", missed.join(", ")),

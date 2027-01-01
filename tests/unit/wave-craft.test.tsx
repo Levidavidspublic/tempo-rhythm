@@ -298,14 +298,18 @@ for (const width of [390, 1280]) test("Coach never carries a draft across accoun
     import {ThemeProvider} from "${web}/components/providers/ThemeProvider";
     import {Workspace} from "${web}/components/flow/App";
     import {practice} from "${web}/lib/insforge/flow/practice";
+    import {discardAll} from "${web}/lib/self/discard";
     const root = createRoot(document.body);
     const accounts = [practice(), practice()];
     const list = accounts[0].client.list;
     accounts[0].client.list = (owner, key) => key === "notifications"
       ? Promise.resolve([{ readAt: null }, { readAt: 123 }]) : list(owner, key);
-    const leave = () => root.render(null);
+    // The live shell clears what was typed, as soon as the server has confirmed the sign-out. This stands in for it.
+    let shown;
+    const leave = () => { root.render(null); discardAll(shown); };
     window.showAccount = (index) => {
       const {client, account} = accounts[index];
+      shown = account.user.id;
       account.profile.onboardedAt = 1;
       root.render(<LocaleProvider><ThemeProvider>
         <Workspace session={{client, account, status:"approved"}} mock={false}

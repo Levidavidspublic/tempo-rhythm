@@ -1,85 +1,13 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { conversationRoute } from "../../apps/web/lib/ai/crisis";
+import { mount, open, prepare } from "./jan-help-page";
 
 const lines = [
   "If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.",
   "For anything else about medicine, ask your doctor or pharmacist.",
 ].join("\n");
+test.beforeAll(prepare);
 const composer = "[data-component=Composer] textarea";
-let bundle: string;
-let globals: string;
-
-test.beforeAll(async () => {
-  const web = resolve("apps/web");
-  const load = createRequire(resolve(web, "package.json"));
-  const from = resolve(web, "app/globals.css");
-  const styles = await load("postcss")([load("@tailwindcss/postcss")({ base: web })])
-    .process(readFileSync(from), { from });
-  // Include local fonts with the fixture. The first Hebrew glyph would otherwise
-  // fetch a font mid-test. Keep the counter strict for every browser request.
-  globals = String(styles.css).replace(/\.\.\/fonts\/([\w/-]+\.woff2)/g, (_, file) =>
-    "data:font/woff2;base64," + readFileSync(resolve(web, "fonts", file)).toString("base64")
-  ) + readFileSync("packages/ui/src/theme/tempo-flow-tokens.css", "utf8");
-  bundle = execFileSync("bun", ["tests/e2e/jan-help-bundle.ts"], {
-    encoding: "utf8", maxBuffer: 32 * 1024 * 1024,
-  });
-});
-
-async function open(page: Page, path: string, allowed = true) {
-  const calls: string[] = [];
-  page.on("request", request => {
-    const pathname = new URL(request.url()).pathname;
-    const operation = request.postData() && request.headers()["content-type"]?.includes("application/json")
-      ? request.postDataJSON()?.op : undefined;
-    calls.push([request.method(), pathname, operation].filter(Boolean).join(" "));
-  });
-  await page.route("**/*", async route => {
-    const req = route.request();
-    if (req.isNavigationRequest() && req.url() === "https://local.invalid/" + path)
-      return route.fulfill({ contentType: "text/html", body: "<body></body>" });
-    const data = req.method() === "POST" ? req.postDataJSON() : {};
-    if (data.op === "first_words")
-      return route.fulfill({ json: { allowed, owner: data.owner, version: data.version } });
-    if (data.op === "ask") return route.abort();
-    return route.fulfill({ json: { items: [], models: [], chats: [] } });
-  });
-  await page.goto("https://local.invalid/" + path);
-  // The field can be ready before the inbox count or the second capture read.
-  // Subscribe before mounting so even an immediate response is observed.
-  const startup: { url: string; body: { op: string; id?: null } }[] = allowed ? [{ url: "/api/rooms", body: { op: "needs_you" } }] : [];
-  if (path === "brain-dump") startup.push({ url: "/api/flow/capture", body: { op: "undoable", id: null } });
-  const responses = startup.map(({ url, body }) => page.waitForResponse(response =>
-    response.url().endsWith(url) && response.request().postDataJSON().op === body.op
-  ));
-  await mount(page);
-  if (allowed) {
-    const screen = path === "brain-dump" ? "dump" : path;
-    await expect(page.locator(`.tf[data-screen="${screen}"] fieldset[aria-busy=false]`).first()).toBeVisible();
-    await page.waitForLoadState("networkidle");
-    for (const [i, response] of (await Promise.all(responses)).entries()) {
-      const { url, body } = startup[i];
-      expect(response.ok()).toBe(true);
-      expect(response.request().postDataJSON()).toEqual(body);
-      expect(calls.filter(call => call.endsWith(" " + body.op))).toEqual([`POST ${url} ${body.op}`]);
-    }
-  }
-  return calls;
-}
-
-async function mount(page: Page) {
-  await page.evaluate(() => {
-    localStorage.setItem("tempo-theme", matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-    document.documentElement.style.fontSize = "125%";
-    Object.assign(window, { process: { env: {} } });
-  });
-  await page.addStyleTag({ content: globals });
-  await page.addScriptTag({ content: bundle });
-}
-
 async function recordSpeech(page: Page, auto = false) {
   await page.addInitScript(enabled => {
     if (enabled) localStorage.setItem("tempo-read-aloud", "on");
@@ -357,5 +285,85 @@ for (const auto of [false, true]) test.describe(`Offline reading · ${auto ? "au
     await send(flag === "1" ? "Water the garden." : voiceLines.emergency[0]);
     await expect.poll(attempts).toEqual(["POST /api/chat ask", "POST /api/flow/coach first_words"]);
     expect(await capturedSpeech()).toEqual([]);
+  });
+});
+
+// The top bar stays over the page, so a phone number that slides under it can no longer be tapped.
+async function phonesFree(page: Page, when: string) {
+  for (const number of ["101", "1201"]) {
+    const free = await page.locator(`.coach-contacts a[href="tel:${number}"]`).evaluate(link => {
+      const box = link.getBoundingClientRect();
+      const view = visualViewport!;
+      const inside = box.top >= view.offsetTop && box.bottom <= view.offsetTop + view.height;
+      return inside && [box.top + 2, box.top + box.height / 2, box.bottom - 2]
+        .every(y => link.contains(document.elementFromPoint(box.x + box.width / 2, y)));
+    });
+    expect.soft(free, `${number} can be tapped ${when}`).toBe(true);
+  }
+}
+
+for (const [width, height] of [[1280, 568], [1280, 480], [390, 420]] as const)
+for (const size of [100, 200]) for (const small of [true, false])
+test(`I’m stuck keeps both numbers free · ${width}x${height} · text ${size} % · ${small ? "small from the start" : "made small later"}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: small ? height : 900 });
+  // The welcome link stands above the coach and takes room from the numbers.
+  await page.addInitScript(() => Object.defineProperty(window, "process", {
+    get: () => ({ env: { NEXT_PUBLIC_TEMPO_PART_WELCOME: "1" } }), set() {},
+  }));
+  await open(page, "coach");
+  await expect(page.getByRole("button", { name: "What can I do here?" })).toBeVisible();
+  await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size + "%");
+  const pane = page.locator("#flow-content");
+  await pane.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.getByRole("button", { name: "I’m stuck", exact: true }).first().dispatchEvent("click");
+  const field = page.getByLabel("What is in the way? (optional)");
+  await expect(field).toBeVisible();
+  if (!small) await page.setViewportSize({ width, height });
+  await page.waitForTimeout(200);
+  await phonesFree(page, "in I’m stuck");
+  await field.click();
+  await page.waitForTimeout(200);
+  await phonesFree(page, "after a click into the field");
+  await page.keyboard.insertText(danger[1]);
+  await expect(page.getByRole("alert").filter({ hasText: "Help is available" })).toBeVisible();
+  await page.waitForTimeout(200);
+  await phonesFree(page, "beside words of danger");
+  for (const top of [10_000, 0]) {
+    await pane.evaluate((el, y) => { el.scrollTop = y; }, top);
+    await page.waitForTimeout(200);
+    await phonesFree(page, `after scrolling to ${top}`);
+  }
+  await expect(field).toHaveValue(danger[1]);
+});
+
+for (const colorScheme of ["light", "dark"] as const) test.describe(`Welcome link beside I’m stuck · ${colorScheme}`, () => {
+  test.use({ colorScheme, viewport: { width: 390, height: 900 } });
+  for (const [language, words] of [["English", danger[0]!], ["Hebrew", danger[1]!]] as const)
+  test(`stays away after the guide was opened and closed · ${language}`, async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, "process", {
+      get: () => ({ env: { NEXT_PUBLIC_TEMPO_PART_WELCOME: "1" } }), set() {},
+    }));
+    await open(page, "coach");
+    const link = page.getByRole("button", { name: "What can I do here?" });
+    await link.click();
+    await page.getByRole("button", { name: "Later", exact: true }).click();
+    await expect(link).toBeVisible();
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await page.setViewportSize({ width: 390, height: 420 });
+    await page.getByRole("button", { name: "I’m stuck", exact: true }).first().dispatchEvent("click");
+    const field = page.getByLabel("What is in the way? (optional)");
+    await expect(field).toBeVisible();
+    await expect(link).toBeHidden();
+    await phonesFree(page, "in I’m stuck");
+    await field.evaluate((input: HTMLInputElement) => input.focus());
+    await page.keyboard.insertText(words);
+    await page.waitForTimeout(200);
+    await phonesFree(page, "beside words of danger");
+    // A part of the field can be tapped, without any scrolling.
+    expect(await field.evaluate(input => {
+      const box = input.getBoundingClientRect();
+      return Array.from({ length: Math.ceil(box.height) }, (_, y) => document.elementFromPoint(box.x + box.width / 2, box.top + y))
+        .filter(hit => hit === input).length;
+    })).toBeGreaterThanOrEqual(24);
   });
 });

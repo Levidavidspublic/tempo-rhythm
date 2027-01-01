@@ -7,6 +7,8 @@
 @import "./v3/settings.css";
 @import "./v3/extras.css";
 @import "./v3/coach-chat.css";
+/* The public pages keep the paint of the live site. */
+@import "../../../packages/ui/src/theme/live-paint.css";
 
 /* ==========================================================================
    Tempo Flow — design tokens

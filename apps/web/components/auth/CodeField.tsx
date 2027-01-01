@@ -1,5 +1,4 @@
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { useHelpFound } from "./HelpFound";
 
 // A native maxLength clips the clipboard before spaces can be removed.
 export function codeDigits(value: string) {
@@ -21,10 +20,16 @@ export function CodeField({
   error: boolean;
   onIncomplete: () => void;
 }) {
+  const { help, read, readTyped } = useHelpFound();
   return (
-    <div className="grid gap-2">
-      <Label htmlFor="otp-code">Sign-in code</Label>
-      <Input
+    <div className="tp-field">
+      {help}
+      <label className="tp-label" htmlFor="otp-code">
+        Sign-in code
+      </label>
+      <input
+        className="tp-input"
+        data-slot="input"
         id="otp-code"
         type="text"
         inputMode="numeric"
@@ -41,12 +46,19 @@ export function CodeField({
           event.currentTarget.focus();
         }}
         onPaste={(event) => {
-          const pasted = codeDigits(event.clipboardData.getData("text"));
+          const text = event.clipboardData.getData("text");
+          read(text);
+          const pasted = codeDigits(text);
           if (pasted.length !== 6) return;
           event.preventDefault();
           setCode(pasted);
         }}
-        onChange={(event) => setCode(codeDigits(event.currentTarget.value))}
+        onChange={(event) => {
+          // Words first, before they are cut: dropped or filled in at once, or typed one letter at a time.
+          read(event.currentTarget.value);
+          readTyped(event.nativeEvent);
+          setCode(codeDigits(event.currentTarget.value));
+        }}
       />
     </div>
   );

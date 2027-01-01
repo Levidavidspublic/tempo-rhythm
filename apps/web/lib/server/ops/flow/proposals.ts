@@ -12,6 +12,7 @@ import {
   reason,
 } from "../../../insforge/flow/contract";
 import { isMedicineTask, line } from "../../../ai/dose";
+import { refusedHelp } from "../../help-scan";
 import { readBodyLimited } from "../../read-body";
 import { type Input, owner, type Rpc, reply, rpc } from "../connect";
 
@@ -102,7 +103,7 @@ export async function flowRoute(
     return refuse("forbidden");
   try {
     const u = await identity(request);
-    if (!u) return refuse("session");
+    if (!u) return reply({ error: "session", ...(await refusedHelp(request)) }, 403);
     const raw = await readBodyLimited(request, 512 * 1024);
     if (raw === null) return refuse("validation", 413);
     let body: unknown;

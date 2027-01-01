@@ -69,6 +69,7 @@
 .tf .beside-mini .mascot { width: 2rem; }
 
 /* A previous save must not cover an action or suggest that help text was saved. */
+.tf[data-screen="beside"] main:has(> .writing-phones) > .content > .saved,
 .tf[data-screen="beside"] .content:has(.beside [role="alert"]) > .saved {
   display: none;
 }

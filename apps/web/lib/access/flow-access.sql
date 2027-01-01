@@ -8,7 +8,8 @@ create function pg_temp.status(n text) returns text language sql stable as $$
 create function pg_temp.hash(n text) returns text language sql immutable as $$
   select 'scrypt$16384$8$1$c2FsdA$'||n $$;
 create function pg_temp.signs_up(n text) returns void language sql as $$
-  insert into auth.users(id,email,email_verified) values(pg_temp.who(n),pg_temp.mail(n),n not in ('unproven','unproven2')) $$;
+  insert into auth.users(id,email,email_verified) values(pg_temp.who(n),pg_temp.mail(n),n not in ('unproven','unproven2'));
+  insert into public.age_statements(user_id,confirmed_at) values(pg_temp.who(n),now()) $$;
 -- What a browser reads with a token of this account, through row security.
 create function pg_temp.sees(n text, t text, claims jsonb default '{}') returns integer language plpgsql as $$
 declare k integer; caller name := current_user;

@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 const result = await build({
   entrypoints: [import.meta.path],
   target: "browser",
+  // As in the app, no name of the code becomes one of the window: React has a dispatchEvent of its own.
+  format: "iife",
   define: { "process.env.NODE_ENV": '"production"' },
   plugins: [
     {

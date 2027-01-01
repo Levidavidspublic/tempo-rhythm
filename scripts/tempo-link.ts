@@ -197,6 +197,7 @@ async function main() {
 		HOME: dir,
 		NEXT_TELEMETRY_DISABLED: "1",
 		TEMPO_SURFACE: "invite-beta",
+		TEMPO_BETA_OPEN_PAGES: "1",
 		// Must not be empty. The stand-in refuses the call that would approve this address, so everyone waits for the admin.
 		BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 		NEXT_PUBLIC_DATA_BACKEND: "insforge",

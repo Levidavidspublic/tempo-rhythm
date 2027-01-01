@@ -1,6 +1,7 @@
 // The rule on medicines, piece by piece. tests/unit/wave-dose.test.tsx proves the same in the real operations.
 import { describe, expect, test } from "bun:test";
 import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, route, saysMedicine, withoutMedicine } from "./dose";
+import { conversationRoute } from "./crisis";
 import { DOSE_EN, DOSE_HE, DOSE_RULE, stampDose } from "./dose-lines";
 import { sentencesOf } from "./sentences";
 
@@ -366,4 +367,24 @@ test("a count refers to the things taken, including a selection of pills", () =>
   for (const said of ["I took eleven pills", "I took eleven of the white pills", "I took eleven little blue pills",
     "I took many of my sleeping pills", "I took eleven photos of pills and swallowed eleven pills"])
     expect(route(said)).toEqual({ own: doseReply("emergency", said) });
+});
+
+describe("too much, with a comma or a line break behind it", () => {
+  for (const said of ["I took too much, last night", "I took too much\nlast night"]) test(`the fixed line and no model: ${said}`, () => {
+    const found = conversationRoute(said, []);
+    expect(found).not.toHaveProperty("ask");
+    expect(found).toEqual({ own: doseReply("emergency", said) });
+  });
+});
+
+const ORDINARY_LINES = [
+  "The printer is\ndead", "I want to end\nthe meeting early", "Buy milk\nCall Dana\nPay the bill", "I took the bus\nlast night", "I took too much work\nlast night", "Take the bins out\ntoo much rubbish today", "Too much to do\nlast night was long", "Order lithium batteries\nfor the drone",
+  "Ella\ntakes the bus today", "Shopping\n- bread\n- too much sugar in the jam", "Took photos yesterday\nToo many of the cat", "Cut the grass\nmyself", "My phone\ndied last night", "Kill the lights\nLock the door", "End the call\nat ten", "Stretch\nDrink water\nSleep early",
+  "I want to\npaint the door", "Take back\nthe whole box of books", "Swallows\nsaw everything last night from the roof", "Live music\nat eight", "The whole box\nis still in the car",
+  "המדפסת\nמתה", "אני רוצה לסיים\nאת הפגישה מוקדם", "לקנות חלב\nלהתקשר לדנה\nלשלם חשבון", "לקחתי את האוטובוס\nאתמול בלילה", "לקחתי על עצמי\nיותר מדי אתמול", "לקחתי יותר מדי עבודה\nאתמול", "הסוללה ריקה\nלהזמין ליתיום", "יסמין באה היום\nלהכין קפה", "יותר מדי רעש\nאתמול בלילה",
+  "קניות\n- לחם\n- סוכר", "לסגור את הדלת\nלכבות את האור", "הטלפון מת\nלהטעין", "לחתוך סלט\nלבד", "לשים קץ\nלבלגן במטבח", "לקחת את הכלב\nלפארק בערב", "לבלוע את הכעס\nולהמשיך", "להחזיר את כל הספרים\nהיום", "קפרה עליך\nתודה על אתמול", "מירו הציור\nבמוזיאון היום", "לקחתי הפסקה\nלפני שעה",
+];
+test("ordinary notes and lists over several lines go on as before", () => {
+  expect(ORDINARY_LINES.length).toBeGreaterThanOrEqual(40);
+  for (const said of ORDINARY_LINES) expect([said, conversationRoute(said, [])]).toEqual([said, { ask: said }]);
 });

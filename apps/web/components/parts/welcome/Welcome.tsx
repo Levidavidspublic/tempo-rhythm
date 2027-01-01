@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { TooLong } from "../../flow/TooLong";
 import type { SharedFlow } from "./Door";
 import { decode, exampleHint, key, skip, stages, type Progress } from "@/lib/parts/welcome/progress";
 import styles from "./welcome.module.css";
@@ -64,7 +65,7 @@ export default function Welcome({ requested, busy, flow }: {
   busy: boolean;
   flow: SharedFlow;
 }) {
-  const { useFlow, usePlannerText, Help, HelpFirst, useHelpGate, Button,
+  const { useFlow, usePlannerText, Help, useHelpGate, Button,
     addTask, liveStore, readTask, settleQuickAdd, isPractice, fail, uuid } = flow;
   const { uid, screen, rows, day, device, toggle, create, run, client, failure, go, mock, refreshAccount } = useFlow();
   const storage = key(uid);
@@ -91,8 +92,9 @@ export default function Welcome({ requested, busy, flow }: {
   const action = usePlannerText("welcome-step");
   const draft = stage === "task" ? title : action;
   const gate = useHelpGate();
+  const field = useRef<HTMLInputElement>(null);
   const warning = panel === "guide" && (stage === "task" || stage === "step")
-    ? gate.read(draft.title.value, [], stage === "step" ? task?.title : undefined) : null;
+    ? gate.read(draft.title.value, stage === "step" && task ? [task.title] : [], stage === "step" ? task?.title : undefined) : null;
   const urgent = warning && !warning.hint;
   const tour = useRef<HTMLElement>(null);
   const [target, describe] = useState("");
@@ -185,7 +187,7 @@ export default function Welcome({ requested, busy, flow }: {
 
   function submit() {
     const text = draft.title.value.trim();
-    if (!text || urgent) return;
+    if (!text || draft.title.value.length > 500 || warning) return;
     const id = uuid();
     if (stage === "task") {
       const pending = title.fields.id;
@@ -224,13 +226,13 @@ export default function Welcome({ requested, busy, flow }: {
   const choice = stage in choices ? choices[stage as keyof typeof choices] : undefined;
   const missing = (stage === "step" && !task) || (stage === "try" && !step);
   return <div data-welcome="" className={styles.wrap}>
-    <Button ref={launcher} className="link" onClick={() => show("menu")}>What can I do here?</Button>
+    <Button ref={launcher} className="link welcome-link" onClick={() => show("menu")}>What can I do here?</Button>
     {panel === "tour" && <aside ref={tour} className={styles.tour} aria-label="Tour">
       <output>{target ? <>Try the outlined button · <bdi>{target}</bdi></> : "End of tour"}</output>
       {target && <Button onClick={() => point(index + 1)}>Next button</Button>}
       <Button onClick={later}>End tour</Button>
     </aside>}
-    <dialog ref={dialog} className={styles.page} aria-labelledby="welcome-title"
+    <dialog ref={dialog} data-help-sheet="" className={styles.page} aria-labelledby="welcome-title"
       aria-busy={busy}
       onKeyDown={e => { if (e.ctrlKey || e.metaKey) e.stopPropagation(); }}
       onCancel={e => { e.preventDefault(); if (!busy) later(); }}>
@@ -262,17 +264,15 @@ export default function Welcome({ requested, busy, flow }: {
         </> : stage === "task" || stage === "step" ? <>
           <h2 id="welcome-title">{stage === "task" ? direct ? "Name one task" : "What’s on your mind?" : "Make it smaller"}</h2>
           {stage === "step" && <><p dir="auto">{task?.title}</p><p>{exampleHint.prompt(!!direct)}</p></>}
-          <HelpFirst key={stage}>
-            <form onSubmit={e => { e.preventDefault(); submit(); }}>
-              {stage === "step" && <input type="hidden" name="doneWhen" value={task?.title} />}
-              <label>{stage === "task" ? "One task for today" : "First step"}
-                <input autoComplete="off" dir="auto" name="goal" required pattern=".*\S.*" readOnly={busy || (stage === "task" && !!title.fields.id)} maxLength={500} {...draft.title} />
-              </label>
-              {urgent && <Help typing />}
-              {draft.notice}
-              {!urgent && <Button type="submit" className="primary">{stage === "task" ? title.fields.id ? "Check again" : "Save task" : "Save step"}</Button>}
-            </form>
-          </HelpFirst>
+          <form key={stage} onInput={gate.reset} onSubmit={e => { e.preventDefault(); submit(); }}>
+            <label>{stage === "task" ? "One task for today" : "First step"}
+              <input ref={field} autoComplete="off" dir="auto" name="goal" required pattern=".*\S.*" readOnly={busy || (stage === "task" && !!title.fields.id)} {...draft.title} />
+            </label>
+            {warning && <Help typing hint={warning.hint} close={warning.hint ? () => { gate.close(warning); field.current?.focus(); } : undefined} />}
+            <TooLong text={draft.title.value} limit={500} />
+            {draft.notice}
+            {!urgent && <Button type="submit" className="primary">{stage === "task" ? title.fields.id ? "Check again" : "Save task" : "Save step"}</Button>}
+          </form>
         </> : stage === "try" ? <>
           <h2 id="welcome-title">Try just this step</h2>
           <p dir="auto">{step?.text}</p>

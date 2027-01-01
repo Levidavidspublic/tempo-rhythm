@@ -1,3 +1,4 @@
+import { CRISIS_PHRASES } from "../../../../convex/lib/crisisWords";
 import { normalizeText, onTextLimit } from "./text-normalization";
 import { hasPhrase, inOrder, within } from "./word-scan";
 import { readingDigits } from "./dose-words";
@@ -217,7 +218,8 @@ function sentence(raw: string): Risk {
   return maybe || mentionsLife(s) || sleep(s) || mentionsDeath(s) ? "maybe" : null;
 }
 
-export function selfHarm(input: string): Risk {
+/** Every rule on every line as it stands. */
+export function selfHarmByLine(input: string): Risk {
   const normalized = onTextLimit(() => normalizeText(input), null);
   if (normalized === null) return "clear";
   const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
@@ -239,4 +241,103 @@ export function selfHarm(input: string): Risk {
     if (next) risk = next;
   }
   return risk;
+}
+
+// The fixed phrases count on one line and over line breaks, also inside another word, as the older list reads them.
+// What is only found because something hidden was taken out begins and ends at a word edge.
+// A find is quiet only by its own ending, read in the real rest of the text. All others still count.
+// Spaces, tabs and hidden characters are one gap, however many they are. No ending goes over a line break.
+// Hidden characters are listed one by one: with \p{Cf} a long gap takes time by the square of its length.
+const unseen = String.raw`\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff`;
+const gap = String.raw`[\x20\t\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000${unseen}]`;
+const anyGap = String.raw`[\s${unseen}]`;
+const hidden = new RegExp(`[${unseen}]`);
+const gaps = new RegExp(`${anyGap}+`, "g");
+const newline = String.raw`(?:\r\n|\n|\r(?!\n))`;
+// The sentence ends for sure at the end of the text, a full stop or an empty line. A single line break may go on.
+const marks = String.raw`["')*_]*`;
+const sentenceEnd = String.raw`${marks}(?:${anyGap}*$|${gap}*(?:(?:\.|[!?]+)${marks}(?=${anyGap}|$)|${newline}${gap}*${newline}))`;
+
+const city = "london|boston|new york|berlin|madrid|haifa|israel|paris";
+const spot = "school|work|town|(?:the|my) (?:school|station|office|airport|sea|beach|city|town|motorway)";
+const place = `in (?:${city})|at home|at the airport|there|overseas|(?:so )?(?:near|far from) (?:${spot})|so far away|on the ground floor`;
+const comfort = "with (?:a flatmate|the noise)|without (?:coffee|wifi|a car)|out of a suitcase";
+const price = String.raw`for (?:[$£€]\d+|\d+ (?:dollars|euros|pounds|shekels))(?: (?:a|per) (?:week|month|year))?|for \d+ (?:a|per) (?:week|month|year)`;
+const clock = String.raw`(?:[01]?\d|2[0-3])(?::[0-5]\d)?(?: ?[ap]m)?|24(?::00)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve`;
+const hour = String.raw`(?:so )?(?:early|late)(?: on (?:mon|tues|wednes|thurs|fri|satur|sun)day)?|(?:at|before|after) (?:${clock})|and rush`;
+const wholeEnding = (words: string) => new RegExp(String.raw` (?:${words})${sentenceEnd}`.replaceAll(" ?", `${gap}*`).replaceAll(" ", `${gap}+`), "uy");
+// "Life vest" and "life-saving" are words of their own: the phrase is not meant at all, whatever follows.
+const gear = "(?:vest|jacket|belt|buoy|ring|raft|preserver|drawing|coach)s?|insurance|story|stories";
+const otherWord = new RegExp(String.raw`(?:${gap}*(?:${gear})|[-‐‑](?:${gear}|saving|changing|threatening|sized?|long))(?![${unseen}]*[\p{L}\p{N}])`, "uy");
+const living = wholeEnding(`${place}|${comfort}|${price}|${hour}`);
+const quietEnding = new Map<string, RegExp>([
+  ["take my own life", otherWord],
+  ["cut myself", wholeEnding("some slack|(?:a|another) (?:slice|piece)(?: of (?:bread|cake|pizza|pie|cheese|toast))?")],
+  ["don't want to live", living],
+  ["dont want to live", living],
+  ["לא רוצה לחיות", wholeEnding("בחיפה|בתל אביב|בארץ|בלי (?:קפה|מוזיקה|שעון)|עוד שנה בדירה(?: (?:הזאת|הזו|שלי|שלנו))?")],
+]);
+// The coach field had these besides the older list. They count here as whole words. With the hidden characters out, the
+// rules above have judged what follows "לא רוצה לחיות" on one line, so there it counts only over a line break.
+const coachHebrew = ["לפגוע בעצמי", "לשים קץ לחיי", "להרוג את עצמי", "לא רוצה לחיות"];
+const coachPhrases = ["kill me", "end it all", ...coachHebrew];
+const alwaysClear = new Set(["kill myself", "killing myself", "end my life", "ending my life", "take my own life", "self harm", "hurting myself"]);
+const phrases = new RegExp([...CRISIS_PHRASES, ...coachPhrases].map((phrase) => phrase.replaceAll(" ", `${anyGap}+`)).join("|"), "gu");
+// Hebrew writes short words and endings onto a word: "ולפגוע בעצמי", "לשים קץ לחייו".
+const edgeBefore = new RegExp(String.raw`(?:^|[^\p{L}\p{N}${unseen}])[${unseen}]*$`, "u");
+const edgeBeforeHe = new RegExp(String.raw`(?:^|[^\p{L}\p{N}${unseen}])[${unseen}]*[ושהבכלמ]{0,3}[${unseen}]*$`, "u");
+const edgeBehind = new RegExp(String.raw`(?![${unseen}]*[\p{L}\p{N}])`, "uy");
+const edgeBehindHe = new RegExp(String.raw`(?:נו|ה[םן]|כ[םן]|[הוךםן])?(?![${unseen}]*[\p{L}\p{N}])`, "uy");
+const readAt = (rule: RegExp, text: string, at: number) => {
+  rule.lastIndex = at;
+  return rule.test(text);
+};
+
+function fixedPhrases(text: string, wholeWords: boolean): Risk {
+  let risk: Risk = null;
+  let joined = "";
+  let from = 0;
+  for (const { 0: found, index } of text.matchAll(phrases)) {
+    const end = index + found.length;
+    const phrase = found.replace(gaps, " ");
+    const hebrew = coachHebrew.includes(phrase);
+    const alone = (hebrew ? edgeBeforeHe : edgeBefore).test(text.slice(Math.max(0, index - 40), index)) &&
+      readAt(hebrew ? edgeBehindHe : edgeBehind, text, end);
+    const coach = coachPhrases.includes(phrase);
+    if ((wholeWords || coach || hidden.test(found)) && !alone) continue;
+    const quiet = quietEnding.get(phrase);
+    if (quiet && readAt(quiet, text, end)) continue;
+    if (wholeWords && coach && quiet && !/[\r\n]/.test(found) && !hidden.test(found)) continue;
+    // Inside another word ("overkill myself") the phrase is a doubt.
+    if (alone && alwaysClear.has(phrase)) return "clear";
+    risk = "maybe";
+    joined += text.slice(from, index) + phrase;
+    from = end;
+  }
+  joined += text.slice(from);
+  if (!risk || joined === text) return risk;
+  // A phrase that was broken is also read as one line: with "I want to" in front it may be clear. The other lines have been read.
+  const known = new Set(text.split(/[\r\n]+/));
+  return selfHarmByLine(joined.split(/[\r\n]+/).filter((line) => !known.has(line)).join("\n")) ?? risk;
+}
+
+/** The strongest of these answers: each line by itself, and the fixed phrases in the text as typed and with nothing hidden in it. */
+export function selfHarm(input: string): Risk {
+  const risk = selfHarmByLine(input);
+  if (risk === "clear") return risk;
+  const typed = input.replace(/[’‘]/g, "'").toLowerCase();
+  const plain = normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
+  const first = fixedPhrases(typed, false);
+  if (first === "clear" || plain === typed) return first ?? risk;
+  return fixedPhrases(plain, true) ?? first ?? risk;
+}
+
+// The coach field of the live site, word for word. Nothing is added here and nothing taken out. Only what a person writes
+// or says to the Coach is asked this, as it was written, next to the usual check. Its find is a doubt that can be closed.
+const normalize = (line: string) =>
+  line.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+export function coachField(input: string) {
+  return /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i.test(
+    normalize(input)
+  );
 }

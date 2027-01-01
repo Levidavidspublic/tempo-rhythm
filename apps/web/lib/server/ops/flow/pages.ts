@@ -7,6 +7,7 @@ import { parseTempoBlocks } from "@tempo/utils";
 import { fail, uuid, validId } from "../../../insforge/flow/contract";
 import { validDay, week } from "../../../insforge/flow/dates";
 import { liveProvider } from "../chat";
+import { findDanger } from "../../../ai/help-scan";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const pages: AreaHandler = async ({ u, op, input, db }) => {
@@ -64,9 +65,21 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
       noteId: result.noteId, title: result.title, before: result.current, beforeTitle: result.title, body: merged, dueAt, dueOn,
     } });
   }
-  const context = await flowSql(db, "flow_pages", u, op, input);
+  // The request is read whole before its length, its page or that page's size can refuse it.
+  const danger = op === "draft" && typeof input.ask === "string" ? findDanger(input.ask) : null;
+  const helpCard = () => ({ proposal: {
+    id: uuid(), kind: "page", title: String(input.ask).trim().slice(0, 100), payload: {}, confidence: 1,
+    why: line("emergency", danger?.words ?? ""), from: { area: "coach" as const, id: null }, status: "rejected", createdAt: Date.now(), undoUntil: null,
+  } });
+  if (danger?.risk === "clear") return helpCard();
+  const context = await flowSql(db, "flow_pages", u, op, input).catch((error) => {
+    if (danger) return null;
+    throw error;
+  });
+  if (!context) return helpCard();
   if (op !== "draft") return context;
   const note = context.note as { id: string; title: string; body: string } | null;
+  if (danger && note && (note.id !== input.noteId || note.body.length > 200_000)) return helpCard();
   if (note && note.id !== input.noteId) return fail("missing");
   if (note && note.body.length > 200_000) return fail("validation");
   const title = note?.title ?? String(input.ask).trim().slice(0, 100);
@@ -92,8 +105,11 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
     { ledger: rpcLedger(db), deps: liveProvider(db, process.env) }
   ).catch((error) => {
     if (error instanceof MarkError) return error;
+    // A limit or a missing yes is no answer to worrying words.
+    if (danger) return null;
     throw error;
   });
+  if (!draft) return helpCard();
   if (draft instanceof MarkError) return refused(draft.code === "help");
   const { text, cut } = draft;
   // Half a page must not take the place of a whole one, and neither must an empty one. A page that names a medicine is no draft.

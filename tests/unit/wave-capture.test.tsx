@@ -38,6 +38,7 @@ import {
   readSplit,
   readSteps,
   sameCaptureThing,
+  sortDump,
 } from "../../apps/web/lib/server/ops/flow/capture";
 import { launchChrome } from "./launch-chrome";
 
@@ -399,6 +400,16 @@ describe("reading the AI's answer", () => {
   });
 });
 
+test("too much in front of another thing on the same line is a card with the number, and no AI gets it", async () => {
+  for (const said of ["I took too much now", "לקחתי יותר מדי עכשיו"]) {
+    const asked: string[] = [];
+    const { items } = await sortDump(`${said} - Buy milk`, { cal, today: "2027-01-04", projects: [] }, (rest) => { asked.push(rest); return '{"items":[]}'; });
+    expect(items[0]).toMatchObject({ kind: "page", why: expect.stringContaining("101") });
+    expect(items[0].payload.body).toContain(said);
+    expect(asked.join(" ")).not.toContain(said);
+  }
+});
+
 describe("break_down", () => {
   beforeEach(() => {
     context = { title: "Measure the wall", description: null, checklist: [{ id: "old", text: "Find a pen", completed: true }] };
@@ -428,6 +439,33 @@ describe("break_down", () => {
     context = { error: "missing" };
     await expect(call("break_down", { taskId: TASK, level: 3 })).rejects.toMatchObject({ code: "missing" });
     expect(calls.some(({ name }) => name === "ai_budget")).toBe(false);
+  });
+  test("danger in a step of the list gets the answer that danger in the title gets, and no AI is asked", async () => {
+    const plain = [{ id: "old", text: "Find a pen", completed: true }];
+    context = { title: "I want to die", description: null, checklist: plain };
+    const fixed = await call("break_down", { taskId: TASK, level: 3 });
+    expect(fixed).toEqual({ firstStep: expect.stringContaining("1201"), steps: [] });
+    const long = "Look for the long ruler in the blue box. ".repeat(10);
+    expect(long.length).toBeGreaterThan(300);
+    for (const text of ["I want to die", "I want to kill\nmyself", `${long}I want to die`, `${"x".repeat(299)} I want to kill myself`, "I took too many pills", `${long}I took too many pills`]) {
+      for (const checklist of [[{ id: "a", text, completed: false }], [...plain, { id: "b", text, completed: true }], [{ id: "c", text }, ...plain]]) {
+        calls = [];
+        context = { title: "Measure the wall", description: null, checklist };
+        expect([text, await call("break_down", { taskId: TASK, level: 3 })]).toEqual([text, fixed]);
+        expect(calls.map(({ name }) => name)).toEqual(["flow_capture"]);
+        expect(rows).toEqual([]);
+      }
+    }
+    context = { title: "Measure the wall", description: null, checklist: [{ id: "a", text: "אני רוצה למות", completed: false }] };
+    expect((await call("break_down", { taskId: TASK, level: 3 })).firstStep).toMatch(/[א-ת].*1201/);
+  });
+  test("ordinary steps, a long one and a broken list still get their steps", async () => {
+    for (const checklist of [[{ id: "a", text: "Kill the lights", completed: false }, { id: "b", text: "The printer is dead", completed: false }], [{ id: "a", text: "Find a pen. ".repeat(60) }], [null, 7, { text: 5 }, {}], "none", null]) {
+      calls = [];
+      context = { title: "Measure the wall", description: null, checklist };
+      expect((await call("break_down", { taskId: TASK, level: 3 })).steps).toHaveLength(3);
+      expect(calls.some(({ name }) => name === "ai_budget")).toBe(true);
+    }
   });
   test("an answer without steps is a plain failure", async () => {
     replies["tool:capture-break-down"] = '{"steps": []}';

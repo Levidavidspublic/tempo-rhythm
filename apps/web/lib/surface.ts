@@ -1,7 +1,8 @@
-import { BETA_SITE_GET_PATHS } from "./rootEntry";
+import { BETA_SITE_GET_PATHS, BETA_SWITCHED_PATHS } from "./rootEntry";
 import { SESSION_REQUEST_HEADER } from "./insforge/session-header";
 import { normalizeSignInEmail } from "./email-link-sign-in";
 import { flowAreas } from "./insforge/flow/contract";
+import { SHARE_PICTURE_PATH } from "./share-picture";
 
 /**
  * Which surface this deployment serves.
@@ -29,8 +30,8 @@ export const COMING_SOON_PATH = "/coming-soon";
  */
 export const COMING_SOON_API_PATHS = ["/api/waitlist", "/api/whop/webhook", "/api/health"] as const;
 
-/** Static files the coming-soon page itself needs. Its scripts, styles and fonts live under /_next. */
-export const COMING_SOON_STATIC_PATHS = ["/favicon.ico"] as const;
+/** Static files the public pages need, by exact path. Their scripts, styles and fonts live under /_next. */
+export const COMING_SOON_STATIC_PATHS = ["/favicon.ico", SHARE_PICTURE_PATH] as const;
 
 type SurfaceEnv = Record<string, string | undefined>;
 
@@ -62,6 +63,14 @@ export function getSurface(env: SurfaceEnv = process.env, host = ""): Surface {
     return env.NEXT_PUBLIC_DATA_BACKEND?.trim() === "insforge" ? "invite-beta" : "launch-only";
   }
   return env.VERCEL_ENV === "production" ? "coming-soon" : "app";
+}
+
+/**
+ * Whether the beta also opens sign-up and the pages in BETA_SWITCHED_PATHS to visitors. Closed unless the
+ * server setting TEMPO_BETA_OPEN_PAGES is exactly 1. Every surface except invite-beta stays as it was.
+ */
+export function betaPagesOpen(env: SurfaceEnv = process.env): boolean {
+  return env.TEMPO_SURFACE?.trim() !== "invite-beta" || env.TEMPO_BETA_OPEN_PAGES === "1";
 }
 
 /** A forwarded host can tighten the fallback, never override a production Host. */
@@ -111,10 +120,13 @@ export function decideLaunchRequest(
   if (hasServerAction || hasNextDataHeader) return { action: "not-found" };
   // betaProxy omits the fourth argument after rejecting data requests. Launch-only
   // always passes a boolean. Keep self-host and every other surface unchanged.
+  // The start page is the same one on every public surface, so "/" is rewritten below.
   if (
+    pathname !== "/" &&
     hasNextDataHeader === undefined &&
     process.env.TEMPO_SURFACE?.trim() === "invite-beta" &&
     BETA_SITE_GET_PATHS.some(path => path === pathname) &&
+    (betaPagesOpen() || !BETA_SWITCHED_PATHS.includes(pathname)) &&
     requestSurface(new Headers()) === "invite-beta"
   ) {
     return method === "GET" ? { action: "next" } : { action: "not-found" };
@@ -141,7 +153,7 @@ export function decideLaunchRequest(
   if (pathname === "/") return { action: "rewrite", to: COMING_SOON_PATH };
   if (
     pathname === "/api/health" ||
-    pathname === "/favicon.ico" ||
+    (COMING_SOON_STATIC_PATHS as readonly string[]).includes(pathname) ||
     (LAUNCH_ASSET_PATH.test(pathname) &&
       !pathname.split("/").some((part) => part === "." || part === ".."))
   ) {
@@ -166,8 +178,14 @@ export type ComingSoonDecision =
   | { action: "next" }
   | { action: "not-found" };
 
-/** What the coming-soon surface does with a request path. Anything not listed is not found. */
-export function decideComingSoon(pathname: string): ComingSoonDecision {
+/**
+ * What the coming-soon surface does with a request path. Anything not listed is not found.
+ * The share picture answers reads only, as on the other surfaces.
+ */
+export function decideComingSoon(pathname: string, method = "GET"): ComingSoonDecision {
+  if (pathname === SHARE_PICTURE_PATH && method !== "GET" && method !== "HEAD") {
+    return { action: "not-found" };
+  }
   if (pathname === "/") {
     return { action: "rewrite", to: COMING_SOON_PATH };
   }
