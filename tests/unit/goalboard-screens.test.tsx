@@ -17,26 +17,28 @@ const read = (path: string) => readFileSync(path, "utf8");
 const fixture = `
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Context } from "@/components/flow/ui";
+import { Context, useFlow } from "@/components/flow/ui";
 import { Drafts, openDrafts } from "@/components/flow/Pages";
 import Goalboard from "@/components/parts/goalboard/Board";
 import TodayCard from "@/components/parts/goalboard/TodayCard";
 import { useTypedPercent } from "@/components/parts/goalboard/client";
-const kept = {};
-const draftsOf = (who) => (kept[who] ??= openDrafts(who));
+import { holdDrafts, letGo } from "@/lib/self/morning";
+// Like the app: one holder for the drafts of the person who is signed in, empty after a sign-out.
+const draftsOf = (who) => holdDrafts(who, () => openDrafts(who));
 const goals = [
   { _id: "row-of-course", title: "Course row", progressPercent: 0, status: "active" },
   { _id: "plain", title: "Plain goal", progressPercent: 40, status: "active" },
 ];
 const Percent = () => {
-  const typed = useTypedPercent("one", !!window.setup.mock);
+  const typed = useTypedPercent(useFlow().uid, !!window.setup.mock);
   return <p id="typed">{goals.filter((g) => typed(g._id)).map((g) => g.title).join()}</p>;
 };
 function App() {
   const [at, go] = useState(window.setup.at);
   const [focus, setFocus] = useState();
-  const [who, become] = useState("one");
-  window.become = (next, ...to) => { become(next); go(to); };
+  const [who, become] = useState(window.setup.who ?? "one");
+  window.become = (next, ...to) => { if (next !== who) letGo(); become(next); go(to); };
+  if (!who) return <div className="content"><p>Signed out</p></div>;
   window.timer = focus;
   window.at = at;
   const view = { uid: who, mock: !!window.setup.mock, day: "2026-12-31", prefs: {}, focus, setFocus,
@@ -208,7 +210,7 @@ class Server {
 
 type Setup = {
   at?: string[]; width?: number; theme?: "light" | "dark"; dir?: "ltr" | "rtl"; flag?: string;
-  small?: boolean; low?: boolean; mock?: boolean; today?: string;
+  small?: boolean; low?: boolean; mock?: boolean; today?: string; who?: string;
 };
 async function open(server: Server, setup: Setup = {}) {
   const { at = ["goals"], width = 1280, theme = "light", dir = "ltr", flag = "1", today } = setup;
@@ -241,9 +243,10 @@ async function open(server: Server, setup: Setup = {}) {
   });
   await page.goto("https://tempo.test/goals");
   await page.addStyleTag({ content: css });
+  let [who, place] = [setup.who, at];
   const boot = async () => {
     await page.addScriptTag({
-      content: `window.process={env:{NEXT_PUBLIC_TEMPO_PART_GOALBOARD:${JSON.stringify(flag)}}};window.setup=${JSON.stringify({ ...setup, at })};` +
+      content: `window.process={env:{NEXT_PUBLIC_TEMPO_PART_GOALBOARD:${JSON.stringify(flag)}}};window.setup=${JSON.stringify({ ...setup, at: place, who })};` +
         (today ? `localStorage.setItem("tempo:goalboard:today:one",${JSON.stringify(today)});` : ""),
     });
     await page.addScriptTag({ content: js });
@@ -253,6 +256,11 @@ async function open(server: Server, setup: Setup = {}) {
   return {
     page,
     button: (name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" }),
+    /** Another person signs in, or nobody (""), or the same person opens another page. */
+    async become(next: string, ...to: string[]) {
+      if (next) [server.account, who, place] = [next, next, to];
+      await page.evaluate((all) => (window as unknown as { become: (...all: string[]) => void }).become(...all), [next, ...to] as string[]);
+    },
     async reload() {
       await page.reload();
       await page.addStyleTag({ content: css });
@@ -263,6 +271,12 @@ async function open(server: Server, setup: Setup = {}) {
       await context.close();
     },
   };
+}
+/** Answers wait until the function that comes back is called. */
+function held(server: Server) {
+  let free = () => {};
+  server.hold = new Promise<void>((done) => { free = done; });
+  return () => { server.hold = undefined; free(); };
 }
 const course = () =>
   new Server().add({ id: "course", goal: "row-of-course" }, [
@@ -619,11 +633,6 @@ test("the first step: Help also for a part name without items, a line that is to
 }, LIMIT);
 
 test("Help also opens while an answer is on its way, and that answer does not take it away", async () => {
-  const held = (server: Server) => {
-    let free = () => {};
-    server.hold = new Promise<void>((done) => { free = done; });
-    return () => { server.hold = undefined; free(); };
-  };
   const server = new Server();
   const t = await open(server);
   await t.button("New dashboard").click();
@@ -848,6 +857,38 @@ test("another person signs in while a yes is on its way: nothing of the first is
   expect(await t.page.locator(".content").innerText()).not.toContain("Secret");
   expect(server.calls.slice(before).map(({ op, account }) => op + " " + account)).toEqual(["list two"]);
   await t.close();
+}, LIMIT);
+
+test("the list of goals with a dashboard belongs to the person who is signed in", async () => {
+  const both = "Course row,Plain goal";
+  const server = course();
+  const t = await open(server, { at: ["insights"] });
+  await seen(t.page.locator("#typed")).toHaveText("Plain goal");
+  // The next person's own list can't be read: their typed percents stay as they were.
+  server.instead.list = "lost";
+  await t.become("two", "insights");
+  await seen.poll(() => server.calls.at(-1)?.account).toBe("two");
+  await seen(t.page.locator("#typed")).toHaveText(both);
+  await t.close();
+
+  // A list that is asked for again, and answered after the next person's list.
+  server.account = "one";
+  server.instead.list = "lost";
+  const late = await open(server);
+  await seen(late.page.getByRole("alert")).toBeVisible();
+  const free = held(server);
+  await late.button("Try again").click();
+  await seen.poll(() => server.sent("list").length).toBe(4);
+  server.hold = undefined;
+  server.instead.list = { status: 200, body: { boards: [
+    { id: "theirs", goal: "plain", kind: "goal", private: false, title: "Theirs", progress: { done: 0, total: 1 } },
+  ] } };
+  await late.become("two", "goals");
+  await seen(late.page.locator("#ordinary")).toHaveText("Course row");
+  free();
+  await late.page.waitForTimeout(400);
+  await seen(late.page.locator("#ordinary")).toHaveText("Course row");
+  await late.close();
 }, LIMIT);
 
 test("a maybe can be closed once for the same words; new words are read again", async () => {

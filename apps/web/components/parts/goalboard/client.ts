@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type {
   Board,
   BoardLine,
@@ -136,14 +136,12 @@ export function useLinks(account: string): Links {
 }
 
 /**
- * May the percent that was typed in by hand be shown for this goal? Not when the goal has a dashboard,
- * because the dashboard counts for itself. While the list is unknown, typed percents stay as they were.
+ * For screens that show typed percents. The answer: may the percent that was typed in by hand be shown for
+ * this goal? Not when the goal has a dashboard, because the dashboard counts for itself. While the list of
+ * this account is unknown, typed percents stay as they were. Asks once which goals have one. Off: no request.
  */
-export const typedPercent = (goal: string) => !partOn() || !known?.links.has(goal);
-
-/** For screens that show typed percents: asks once which goals have a dashboard. Off: no request. */
 export function useTypedPercent(account: string, mock: boolean) {
-  useLinks(account);
+  const links = useLinks(account);
   useEffect(() => {
     if (!partOn() || known?.account === account) return;
     if (mock) return rememberBoards(account, []);
@@ -156,7 +154,7 @@ export function useTypedPercent(account: string, mock: boolean) {
       live = false;
     };
   }, [account, mock]);
-  return typedPercent;
+  return useCallback((goal: string) => !partOn() || !links.has(goal), [links]);
 }
 
 // ---- The one goal on Today: its id, on this device. Never a title. ----
