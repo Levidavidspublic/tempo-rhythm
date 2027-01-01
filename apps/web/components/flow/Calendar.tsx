@@ -23,7 +23,7 @@ import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
 import { calendar, shift, validDay } from "@/lib/insforge/flow/dates";
 import { Button, Context, Empty, Field, Form, Loading, Select, Sheet, To, useFlow, value } from "./ui";
 import { Choice, DateField, Lit, Quiet, Switch, TextField, TimeField } from "@/components/look";
-import { newLook, useNewLook } from "@/components/look/mark";
+import { useNewLook } from "@/components/look/mark";
 import { splitPlace, withPlace } from "@/lib/calendar/sentence";
 
 type EventRow = Row<"calendar_events">;
@@ -201,11 +201,12 @@ function DayPlan({ day, children }: { day: string; children: ReactNode }) {
 
 export function Calendar() {
   const flow = useFlow();
+  const fresh = useNewLook();
   const { settings, ready, error } = useQuiet(flow);
   if (flow.screen === "plan") return <PlanScreen />;
   // Planner captures its starting date on mount. Wait for the owner's edge
   // once, then leave any manual navigation and drafts in place.
-  if (!ready && !error) return newLook ? <Loading rows={5}>Opening your calendar…</Loading> : null;
+  if (!ready && !error) return fresh ? <Loading rows={5}>Opening your calendar…</Loading> : null;
   const day = workDay(flow.cal, Date.now(), settings.edge);
   return (
     <Context.Provider value={{ ...flow, day }}>
