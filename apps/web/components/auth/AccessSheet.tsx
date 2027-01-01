@@ -3,10 +3,43 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { TpIconSprite } from "@/components/tempo/TpIcon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EntryWave } from "./EntryWave";
 import { HelpNow } from "./HelpNow";
 import "./access.css";
+
+/** The sign-in card as the live site shows it: its words, its paint and its size. */
+export function SignInCard({
+  title,
+  guidance,
+  apart = false,
+  children,
+}: {
+  title: string;
+  guidance: ReactNode;
+  /** The card's own gap also between the title and the line under it. */
+  apart?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="tp-auth-stack">
+      <HelpNow />
+      <div className="tp-auth-card" data-component="AuthCard" data-live-paint="">
+        {/* Outside the app shell, so the card brings the icon sprite itself. */}
+        <TpIconSprite />
+        <a className="tp-auth-card__brand" href="/">
+          Tempo
+        </a>
+        <div className={apart ? "contents" : undefined}>
+          <h1 className="tp-auth-card__title">{title}</h1>
+          <p className="tp-auth-card__lede">{guidance}</p>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export function AccessSheet({
   title,

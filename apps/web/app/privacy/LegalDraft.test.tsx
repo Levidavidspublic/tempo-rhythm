@@ -6,7 +6,8 @@ import { PRESETS } from "@/lib/ai/byok";
 import { undoWindow } from "@/lib/insforge/flow/practice";
 
 const web = join(import.meta.dir, "../..");
-const founder = "founder@example.invalid";
+/** One constant now, as on the live site, so an old build setting can neither hide nor replace it. */
+const founder = "amitlevin@amitlevin.tech";
 /** What a reader gets. Each page is drawn in its own process, so the backend and the address are always the named ones. */
 function draw(page: "privacy" | "terms", backend: "insforge" | "convex", address: string) {
   const rendered = spawnSync(
@@ -51,10 +52,13 @@ for (const { page, other, ids } of [
       const links = [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
       expect(links.filter((href) => href.startsWith("/"))).toEqual(["/", other, "/"]);
       expect(html).toContain(`<a href="mailto:${founder}" dir="ltr"`);
-      for (const address of ["", "bad?bcc=other@example.invalid"]) {
-        const without = draw(page, backend, address);
-        expect(without).not.toContain("mailto:");
-        expect(without).toContain("Email contact is currently unavailable.");
+      for (const address of ["founder@example.invalid", "", "bad?bcc=other@example.invalid"]) {
+        const set = draw(page, backend, address);
+        const mails = [...set.matchAll(/<a href="mailto:([^"]*)" dir="ltr"/g)].map((match) => match[1]);
+        expect(mails.length).toBeGreaterThan(0);
+        expect(new Set(mails)).toEqual(new Set([founder]));
+        expect(set).not.toContain("example.invalid");
+        expect(set).not.toContain("Email contact is currently unavailable.");
       }
     });
 

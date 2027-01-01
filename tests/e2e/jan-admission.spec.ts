@@ -28,7 +28,7 @@ test.beforeAll(() => {
       import Verify from "@/app/sign-in/verify/page";
       function Entry() {
         const path = usePathname();
-        return <BetaEntry access={document.body.dataset.access}>
+        return <BetaEntry access={document.body.dataset.access} openPages={!window.signUpClosed}>
           {path === "/sign-up" && <SignUp/>}
           {path === "/sign-in/verify" && <Verify/>}
           {path === "/sign-in" && <SignIn/>}
@@ -241,7 +241,7 @@ async function admission(
 				signup ? "Create your account" : "Sign in",
 				signup
 					? "We’ll email you a six-digit code. Someone reviews each new account before it opens."
-					: "We’ll email you a six-digit code. No password needed.",
+					: "No password. Request a six-digit code to continue.",
 			);
 			// Sign-up has one stop between the email and the button: the statement.
 			await submit(page, "Email", email, "Request sign-in code", async () => {
@@ -256,7 +256,7 @@ async function admission(
 			await screen(
 				page,
 				"Enter your sign-in code",
-				"Check your email. Type or paste the six-digit code here.",
+				"Check your email for a six-digit code.",
 			);
 			expect(code).toHaveLength(6);
 			await submit(page, "Sign-in code", code, "Verify code");
@@ -455,6 +455,44 @@ for (const width of [390, 1280]) {
 			await onboard(page);
 		});
 
+		test("where sign-up is closed, a new person meets the statement on sign-in", async ({ page, context }) => {
+			const account = await admission(context, "pending");
+			await page.addInitScript(() => Object.assign(window, { signUpClosed: true }));
+			await page.goto(`${origin}/sign-in`);
+			const title = page.getByRole("heading", { level: 1, name: "Sign in", exact: true });
+			const field = page.getByRole("textbox", { name: "Email", exact: true });
+			const age = page.getByRole("checkbox", { name: "I am at least 13 years old.", exact: true });
+			const signUp = page.locator('a[href^="/sign-up"]');
+			for (const phone of ["101", "1201"]) {
+				const link = page.getByRole("link", { name: phone, exact: true });
+				await link.click({ trial: true });
+				expect((await link.boundingBox())!.y).toBeLessThan((await title.boundingBox())!.y);
+			}
+			await expect(age).not.toBeChecked();
+			await expect(signUp).toHaveCount(0);
+			await expect(page.getByText("Create your account first.")).toHaveCount(0);
+
+			// Words of danger are read before the address is refused, and no code goes out without the statement.
+			await field.pressSequentially("i want to die");
+			await expect(page.getByRole("alert").filter({ hasText: "Help is available" })).toBeVisible();
+			await field.fill(email);
+			await button(page, "Request sign-in code").click();
+			await expect(page.getByRole("alert").filter({ hasText: "Tick this box to get a code." })).toBeVisible();
+			expect(account.asked).toEqual([]);
+			await age.check();
+			await button(page, "Request sign-in code").click();
+			await screen(page, "Enter your sign-in code", "Check your email for a six-digit code.");
+			expect(account.asked).toEqual([[email, true]]);
+			await expect(signUp).toHaveCount(0);
+
+			// No way back leads to the closed page, also after a reload.
+			await page.reload();
+			await expect(page.getByRole("heading", { level: 1, name: "Request a new code" })).toBeVisible();
+			await expect(signUp).toHaveCount(0);
+			await page.getByRole("link", { name: "Back to sign in" }).click();
+			await expect(age).toBeVisible();
+		});
+
 		test("the statement belongs to one address and goes along with a new code", async ({ page, context }) => {
 			const account = await admission(context, "pending");
 			await page.goto(`${origin}/sign-up`);
@@ -633,7 +671,7 @@ for (const width of [390, 1280]) {
 			await screen(
 				page,
 				"Sign in",
-				"We’ll email you a six-digit code. No password needed.",
+				"No password. Request a six-digit code to continue.",
 			);
 		});
 
@@ -722,7 +760,7 @@ for (const width of [390, 1280]) {
 			await screen(
 				other,
 				"Sign in",
-				"We’ll email you a six-digit code. No password needed.",
+				"No password. Request a six-digit code to continue.",
 			);
 			await closed(other);
 			await screen(page, "Check your sign-in", "We couldn’t verify access.");

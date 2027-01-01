@@ -1,11 +1,20 @@
 import { expect, type Page, test } from "@playwright/test";
 
 const inviteBeta = process.env.TEMPO_SURFACE === "invite-beta";
+// The beta opens these to visitors only with this exact server setting. Every other surface is as before.
+const openPages = !inviteBeta || process.env.TEMPO_BETA_OPEN_PAGES === "1";
 const betaOnly = ["/features", "/about", "/about/amit"];
 
 async function expectSignIn(page: Page, path: string) {
   await expect(page).toHaveURL(url => url.pathname === "/sign-in" && url.searchParams.get("next") === path);
   await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+}
+
+async function expectClosed(page: Page, paths: string[]) {
+  for (const path of paths) {
+    await page.goto(path);
+    await expectSignIn(page, path);
+  }
 }
 
 async function open(page: Page, path: string, title: RegExp) {
@@ -23,6 +32,7 @@ for (const width of [390, 1280]) {
 
     for (const colorScheme of ["light", "dark"] as const) {
       test(`Helpers is short and private in ${colorScheme}`, async ({ page }) => {
+        if (!openPages) return expectClosed(page, ["/helpers"]);
         await page.emulateMedia({ colorScheme });
         const requests: string[] = [];
         page.on("request", request => {
@@ -75,7 +85,23 @@ for (const width of [390, 1280]) {
       });
     }
 
+    test("on beta the front page is the live start page with its waitlist", async ({ page }) => {
+      test.skip(!inviteBeta, "the app's own front page is read below");
+      await open(page, "/", /Find your rhythm\./);
+      await expect(page).toHaveTitle("Tempo Flow - Coming soon");
+      await expect(page.locator(".tf-page")).toContainText("An executive function aid for adults with ADHD, autism or learning disabilities.");
+      // The beta rules refuse two script names of the development server, so nothing here needs a script.
+      await expect(page.getByRole("button", { name: "Join the waitlist" })).toBeVisible();
+      if (width === 390) await page.locator("header summary").click();
+      const nav = page.getByRole("navigation", { name: "Main" });
+      for (const [name, href] of [["About", "/about"], ["About me", "/about/amit"], ["Pricing", "/pricing"], ["Contact", "/contact"]])
+        await expect(nav.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+      await nav.getByRole("link", { name: "Pricing", exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Clear prices." })).toBeVisible();
+    });
+
     test("the front page leads to a usable signup form", async ({ page }) => {
+      test.skip(inviteBeta, "beta shows the live start page");
       await open(page, "/", /Less to hold/);
       const main = page.getByRole("main");
       await expect(main).toContainText("adults with ADHD, autism or learning disabilities");
@@ -114,6 +140,7 @@ for (const width of [390, 1280]) {
     });
 
     test("the front page shows a product screenshot", async ({ page }) => {
+      test.skip(inviteBeta, "beta shows the live start page");
       await open(page, "/", /Less to hold/);
       const screen = page.locator('main img[src="/tempo-today.webp"]');
       await expect(screen).toHaveCount(1);
@@ -123,6 +150,7 @@ for (const width of [390, 1280]) {
     });
 
     test("Features and About show public content on beta and keep the return path on app", async ({ page }) => {
+      if (!openPages) return expectClosed(page, ["/features", "/download"]);
       await open(page, "/download", /^Open Tempo in your browser\.$/);
       if (!inviteBeta) {
         for (const path of betaOnly) {
@@ -142,12 +170,14 @@ for (const width of [390, 1280]) {
         await expect(image).toBeVisible();
         await expect(image).toHaveJSProperty("naturalWidth", 1160);
       }
-      await open(page, "/about", /A planner for hard starts/);
-      await expect(main).toContainText("Today puts one task up front");
-      await main.getByRole("link", { name: /Meet Amit/ }).click();
+      // The live words of these two.
+      await open(page, "/about", /^About$/);
+      await expect(main).toContainText("Tempo suggests and you decide.");
+      await page.getByRole("contentinfo").getByRole("link", { name: "About me", exact: true }).click();
       await expect(page).toHaveURL(/\/about\/amit$/);
-      await expect(main.getByRole("heading", { name: /Amit Levin/ })).toBeVisible();
-      await expect(main.getByRole("link", { name: "Contact me" })).toHaveAttribute("href", "/contact");
+      await expect(main.getByRole("heading", { level: 1, name: /^About me$/ })).toBeVisible();
+      await expect(main).toContainText("Hi, I'm Amit Levin.");
+      await expect(page.getByRole("contentinfo").getByRole("link", { name: "Contact", exact: true })).toHaveAttribute("href", "/contact");
     });
 
     test("contact offers a working fallback when mail is unavailable", async ({ page }) => {
@@ -181,6 +211,64 @@ for (const width of [390, 1280]) {
       }
     });
 
+    for (const colorScheme of ["light", "dark"] as const)
+      for (const scale of [100, 200])
+        test(`both help numbers can be tapped in ${colorScheme} at ${scale}%`, async ({ page }) => {
+          await page.emulateMedia({ colorScheme });
+          await open(page, "/contact", /Write to Amit/);
+          if (scale === 200)
+            await page.evaluate(() => {
+              const all = [...document.querySelectorAll<HTMLElement>("body *")];
+              const sizes = all.map((el) => parseFloat(getComputedStyle(el).fontSize));
+              all.forEach((el, i) => el.style.setProperty("font-size", `${(sizes[i] ?? 16) * 2}px`, "important"));
+            });
+          await expect(page.getByRole("heading", { level: 2, name: "Need help now?" })).toBeVisible();
+          await expect(page.getByText("For an emergency, call your local emergency number. In Israel, you can call these numbers.", { exact: true })).toBeVisible();
+          // Count real presses, without starting a call.
+          await page.evaluate(() => {
+            const pressed: string[] = [];
+            Object.assign(window, { pressed });
+            addEventListener("click", (event) => {
+              const link = (event.target as Element).closest("a");
+              if (link) pressed.push(link.getAttribute("href") ?? "");
+              event.preventDefault();
+            }, true);
+          });
+          for (const [href, words] of [["tel:101", "101 for an emergency"], ["tel:1201", "1201 for emotional support"]]) {
+            const line = page.locator(`main a[href="${href}"]`);
+            await expect(line).toHaveText(words);
+            await line.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+            await expect(line).toBeInViewport({ ratio: 1 });
+            const box = await line.boundingBox();
+            expect(box?.height).toBeGreaterThanOrEqual(44);
+            expect(box?.width).toBeGreaterThanOrEqual(44);
+            await line.click();
+          }
+          expect(await page.evaluate(() => (window as unknown as { pressed: string[] }).pressed)).toEqual(["tel:101", "tel:1201"]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+        });
+
+    test("sign-in offers a new account only where sign-up is open", async ({ page }) => {
+      await open(page, "/sign-in", /^Sign in$/);
+      await expect(page.getByRole("link", { name: "Create one" })).toHaveCount(openPages ? 1 : 0);
+      if (!openPages) await expectClosed(page, ["/sign-up"]);
+      else await open(page, "/sign-up", /^Create your account$/);
+    });
+
+    test("contact shows the one live address and the way back", async ({ page }) => {
+      await open(page, "/contact", /Write to Amit/);
+      const main = page.getByRole("main");
+      const mail = main.locator('a[href^="mailto:"]');
+      // One constant. An old build setting changes nothing.
+      await expect(mail).toHaveAttribute("href", "mailto:amitlevin@amitlevin.tech");
+      await expect(mail).toHaveText("amitlevin@amitlevin.tech");
+      await expect(mail).toBeVisible();
+      await expect(main).not.toContainText("Email contact is currently unavailable");
+      await main.getByRole("link", { name: /Back to the home page/ }).click();
+      await expect(page).toHaveURL("/");
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    });
+
     test("legal pages disclose their draft status", async ({ page }) => {
       for (const [path, title] of [["/privacy", /^Privacy$/], ["/terms", /^Terms of use$/]] as const) {
         await open(page, path, title);
@@ -189,6 +277,7 @@ for (const width of [390, 1280]) {
     });
 
     test("news has dated entries, newest first", async ({ page }) => {
+      if (!openPages) return expectClosed(page, ["/changelog"]);
       await open(page, "/changelog", /What's new in Tempo/);
       const entries = page.locator("article time");
       await expect(entries.first()).toBeVisible();
@@ -196,12 +285,10 @@ for (const width of [390, 1280]) {
       for (const date of dates) expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(dates).toEqual([...dates].sort().reverse());
       if (width === 1280) {
-        for (const id of ["features", "pricing"]) {
-          await expect(page.locator(`header a[href="/#${id}"]`)).toBeVisible();
-          await page.locator(`header a[href="/#${id}"]`).click();
-          await expect(page.locator(`#${id}`)).toBeInViewport();
-          await page.goBack();
-        }
+        // The live header: no link to a part of the front page, and Pricing has its own page.
+        await expect(page.locator('header a[href*="#"]')).toHaveCount(0);
+        await page.locator('header a[href="/pricing"]').click();
+        await expect(page.getByRole("heading", { level: 1, name: "Clear prices." })).toBeInViewport();
       }
     });
   });
@@ -209,6 +296,19 @@ for (const width of [390, 1280]) {
 
 test("front page links respect the surface at tablet width", async ({ page }) => {
   test.setTimeout(120_000);
+  if (inviteBeta) {
+    await page.setViewportSize({ width: 768, height: 900 });
+    await open(page, "/", /Find your rhythm\./);
+    const own = await page.locator('a[href^="/"]:visible').evaluateAll(nodes =>
+      [...new Set(nodes.map(node => node.getAttribute("href") ?? ""))].sort());
+    expect(own).toEqual(["/about", "/about/amit", "/contact", "/pricing", "/privacy", "/sign-in", "/terms"]);
+    for (const path of own) {
+      expect((await page.goto(path))?.status(), path).toBe(200);
+      expect(new URL(page.url()).pathname).toBe(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    }
+    return;
+  }
   await page.setViewportSize({ width: 768, height: 900 });
   await open(page, "/", /Less to hold/);
   const links = await page.locator("a[href]").evaluateAll(nodes =>
@@ -237,7 +337,9 @@ test("front page links respect the surface at tablet width", async ({ page }) =>
 
 test("only exact help and news reads are public", async ({ request }) => {
   for (const path of ["/helpers", "/changelog"]) {
-    expect((await request.get(path, { maxRedirects: 0 })).status()).toBe(200);
+    const exact = await request.get(path, { maxRedirects: 0 });
+    expect(exact.status()).toBe(openPages ? 200 : 307);
+    if (!openPages) expect(new URL(exact.headers().location!, exact.url()).search).toBe(`?next=${encodeURIComponent(path)}`);
     const child = await request.get(path + "/private", { maxRedirects: 0 });
     expect(child.status()).toBe(307);
     const redirect = new URL(child.headers().location, child.url());

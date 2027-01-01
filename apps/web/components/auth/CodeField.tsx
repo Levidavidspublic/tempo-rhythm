@@ -1,5 +1,3 @@
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { useHelpFound } from "./HelpFound";
 
 // A native maxLength clips the clipboard before spaces can be removed.
@@ -24,10 +22,14 @@ export function CodeField({
 }) {
   const { help, read, readTyped } = useHelpFound();
   return (
-    <div className="grid gap-2">
+    <div className="tp-field">
       {help}
-      <Label htmlFor="otp-code">Sign-in code</Label>
-      <Input
+      <label className="tp-label" htmlFor="otp-code">
+        Sign-in code
+      </label>
+      <input
+        className="tp-input"
+        data-slot="input"
         id="otp-code"
         type="text"
         inputMode="numeric"

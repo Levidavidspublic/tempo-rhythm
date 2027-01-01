@@ -1,7 +1,8 @@
+import type { Metadata } from "next";
 import { CONTACT_EMAIL as EMAIL } from "@/lib/contact";
 import { TERMS } from "@/lib/first-words";
-import type { Metadata } from "next";
 import { DATA_BACKEND } from "@/lib/backend-flag";
+import { publicPageMetadata } from "@/lib/public-metadata";
 import { type LegalDoc, LegalDraft } from "./LegalDraft";
 
 /**
@@ -12,11 +13,12 @@ import { type LegalDoc, LegalDraft } from "./LegalDraft";
  * final erasure) is left for review and says so. Amit reviews before release.
  */
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: "Privacy (draft) — Tempo Flow",
   description:
     "A plain first draft of what Tempo Flow stores, why, and which services handle it. To be reviewed.",
-};
+  path: "/privacy",
+});
 
 /**
  * What deleting an account really does. On InsForge the account's row goes, and every row that hangs on it
@@ -29,7 +31,7 @@ const deleting: readonly string[] =
         "Amit can delete an account in the same way.",
         "What can stay after that: your email address, if it is on the list of people who asked to join or were let in; what a coach reply cost, without your name; and the record of a payment, if you made one. An app you connected keeps what it already received.",
         "The company that runs our database may keep backups for a while. We have not checked for how long yet. We will add it here after review.",
-        EMAIL ? `While you wait for approval you have no settings screen yet. Write to ${EMAIL} and we delete the account for you.` : "While you wait for approval you have no settings screen yet. Email contact is currently unavailable.",
+        `While you wait for approval you have no settings screen yet. Write to ${EMAIL} and we delete the account for you.`,
       ]
     : [
         "To delete your account, go to Settings → Privacy → Delete my account. Your pages, tasks, habits, chats, memories and settings leave the app at once, and the coach can no longer read them. If you sign in again within 30 days, the account opens again, empty.",
@@ -52,7 +54,7 @@ const en: LegalDoc = {
       id: "who",
       heading: "Who runs Tempo",
       blocks: [
-        EMAIL ? `Tempo Flow is built and run by one person, Amit. For anything on this page, write to ${EMAIL}.` : "Tempo Flow is built and run by one person, Amit.",
+        `Tempo Flow is built and run by one person, Amit. For anything on this page, write to ${EMAIL}.`,
       ],
     },
     {
@@ -135,7 +137,7 @@ const en: LegalDoc = {
         [
           "Deleting a task or a page shows Undo for 5 minutes, and so does a coach change you accepted. Deleted tasks, pages, goals, habits, calendar events and memories are hidden, not erased.",
           "Settings → Memory shows the facts the coach remembers. You can forget any of it, or download it all as a Markdown file.",
-          EMAIL ? `A download of all your data isn't built yet. Until it is, write to ${EMAIL} to ask for a copy.` : "A download of all your data isn’t available.",
+          `A download of all your data isn't built yet. Until it is, write to ${EMAIL} to ask for a copy.`,
           ...deleting,
         ],
       ],
@@ -160,7 +162,7 @@ const en: LegalDoc = {
         DATA_BACKEND === "insforge"
           ? "If we learn that someone with an account is younger than 13, we close the account and delete its data, as described under “Undo, download and delete”."
           : "If we learn that someone with an account is younger than 13, we close the account.",
-        ...(EMAIL ? [`If you think a child under 13 uses Tempo, write to ${EMAIL}.`] : []),
+        `If you think a child under 13 uses Tempo, write to ${EMAIL}.`,
       ],
     },
     {
@@ -178,7 +180,7 @@ const en: LegalDoc = {
     {
       id: "contact",
       heading: "Contact",
-      blocks: [EMAIL ? `Questions, a request for your data, or something here that looks wrong: ${EMAIL}.` : "Email contact is currently unavailable."],
+      blocks: [`Questions, a request for your data, or something here that looks wrong: ${EMAIL}.`],
     },
   ],
 };

@@ -1,18 +1,41 @@
-import Link from "next/link";
-import { Story, PublicSite, pageMeta } from "@/components/marketing-pages/PublicSite";
+import type { Metadata } from "next";
+import { MarketingChrome } from "@/components/marketing-pages/MarketingChrome";
+import { aboutAmitWords } from "@/lib/about-amit-words";
+import { publicPageMetadata } from "@/lib/public-metadata";
 
-export const metadata = pageMeta("Meet Amit Levin — Tempo Flow", "A note from Amit Levin about why he started building Tempo Flow.");
+export const metadata: Metadata = publicPageMetadata({
+  title: aboutAmitWords.metaTitle,
+  description: aboutAmitWords.metaDescription,
+  path: "/about/amit",
+});
 
-export default function Amit() {
+export default function AmitPage() {
   return (
-    <PublicSite>
-      <Story label="A note from the founder" title="Hi, I’m Amit Levin.">
-        <p>I live in Israel, and I build Tempo Flow on my own.</p>
-        <p>I have ADHD and dyslexia. I talk about both openly.</p>
-        <p>Tempo started as a tool for my own brain. I wanted a planner that made it easier to start, especially when even looking at the list felt like a lot.</p>
-        <p>I’m glad you’re here.</p>
-        <Link className="print-cta" href="/contact">Contact me</Link>
-      </Story>
-    </PublicSite>
+    <MarketingChrome
+      current="about-amit"
+      mainClassName="ab-main"
+      offline={{
+        title: aboutAmitWords.offlineTitle,
+        body: aboutAmitWords.offlineBody,
+        className: "ab-offline",
+      }}
+    >
+      <section className="ab-block" aria-labelledby="ab-title">
+        <h1 className="tp-sr-only" id="ab-title">
+          {aboutAmitWords.heading}
+        </h1>
+        <div className="ab-prose">
+          <p>{aboutAmitWords.p1}</p>
+          <p>
+            {aboutAmitWords.p2Before}
+            <a href={aboutAmitWords.paperHref} target="_blank" rel="noopener noreferrer">
+              {aboutAmitWords.paper}
+            </a>
+            {aboutAmitWords.p2After}
+          </p>
+          <p>{aboutAmitWords.p3}</p>
+        </div>
+      </section>
+    </MarketingChrome>
   );
 }
