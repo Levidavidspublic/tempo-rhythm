@@ -387,12 +387,105 @@ export const steps: Step[] = [
     },
   },
   {
-    name: "Coach exposes voice without starting a call",
+    // Build once without NEXT_PUBLIC_TEMPO_DEVICE_VOICE and once with 1. Any other value is off as well.
+    name: "The only microphone of the Coach stands under Add, and only with its switch on",
     async run({ page, flow }) {
+      const on = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1";
       await flow("coach");
-      const talk = page.getByRole("button", { name: "Talk", exact: true });
-      await expect(talk).toBeVisible();
-      await talk.click({ trial: true });
+      await page.evaluate(() => {
+        class Recognition {
+          static async available() { return "available"; }
+          get processLocally() { return true; }
+          set processLocally(_value: boolean) {}
+          onstart?: () => void;
+          onresult!: (event: unknown) => void;
+          start() {
+            this.onstart?.();
+            Object.assign(window, { say: (words: string) => this.onresult({ results: [Object.assign([{ transcript: words }], { isFinal: true })] }) });
+          }
+          stop() {}
+          abort() {}
+        }
+        Object.defineProperty(window, "SpeechRecognition", { value: Recognition, configurable: true });
+      });
+      const microphones = page.getByRole("button", { name: /talk|dictat|microphone/i });
+      const box = page.locator("[data-component=Composer] textarea");
+      await box.fill("");
+      await expect(page.locator(".print-head")).toBeVisible();
+      await expect(microphones).toHaveCount(0);
+      await page.getByRole("button", { name: "Add", exact: true }).click();
+      // The look's own tools stay beside it.
+      await expect(page.getByRole("button", { name: "Make a checklist", exact: true })).toBeVisible();
+      if (!on) return expect(microphones).toHaveCount(0);
+      await expect(microphones).toHaveText(["Dictate a sentence"]);
+      await microphones.click();
+      await expect(page.getByText(/Listening on this device/)).toBeVisible();
+      const words = "home ".repeat(400) + "I took too many pills";
+      await page.evaluate(words => (window as unknown as { say: (words: string) => void }).say(words), words);
+      await expect(box).toHaveValue(words);
+      const help = page.getByRole("alert").filter({ has: page.locator('a[href="tel:101"]') });
+      await expect(help.first()).toBeVisible();
+      await box.fill("");
+    },
+  },
+  {
+    name: "A pointer reaches 101 and 1201, in the small row and in the help card",
+    async run({ page, flow, width }) {
+      const original = page.viewportSize()!;
+      const faults: string[] = [];
+      try {
+        for (const path of ["coach", "today"]) {
+          await flow(path);
+          const box = path === "coach" ? page.locator("[data-component=Composer] textarea") : page.getByLabel("Quick add", { exact: true });
+          await page.evaluate(() => {
+            const hits: string[] = [];
+            Object.assign(window, { hits });
+            // Count the press and stay on the page.
+            document.addEventListener("click", event => {
+              const link = (event.target as Element).closest('a[href^="tel:"]');
+              hits.push(link?.getAttribute("href") ?? "missed");
+              if (link) event.preventDefault();
+            }, true);
+          });
+          for (const words of ["Buy bread", "I took too many pills"]) {
+            await box.fill(words);
+            // 420 is what a phone leaves beside its keyboard.
+            for (const height of width === 390 ? [844, 420] : [900]) for (const theme of ["light", "dark"]) for (const text of [100, 200]) {
+              await page.setViewportSize({ width, height });
+              await page.evaluate(({ theme, text }) => {
+                document.documentElement.setAttribute("data-theme", theme);
+                document.querySelector(".tf")!.setAttribute("data-zen-theme", theme);
+                document.documentElement.style.fontSize = text + "%";
+              }, { theme, text });
+              const label = [path, words, height, theme, text].join(" / ");
+              // The card takes the focus with its links. The small row belongs to the field.
+              if (await box.isVisible() && await box.isEditable()) await box.focus();
+              await page.waitForTimeout(500);
+              for (const number of ["101", "1201"]) {
+                const spots = await page.locator(`a[href="tel:${number}"]:visible`).evaluateAll(links => links.map(link => {
+                  const { left, top, right, bottom } = link.getBoundingClientRect();
+                  return { left, top, right, bottom };
+                }).filter(r => r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight));
+                if (!spots.length) { faults.push(label + " / " + number + " not in sight"); continue; }
+                const { left, top, right, bottom } = spots[0];
+                for (const [x, y] of [[.5, .5], [.12, .2], [.88, .8]]) {
+                  await page.evaluate(() => { (window as unknown as { hits: string[] }).hits.length = 0; });
+                  await page.mouse.click(left + (right - left) * x, top + (bottom - top) * y);
+                  const hits = await page.evaluate(() => (window as unknown as { hits: string[] }).hits);
+                  if (hits.join() !== "tel:" + number) faults.push(`${label} / ${number} at ${x},${y}: ${hits.join() || "nothing"}`);
+                }
+              }
+            }
+          }
+          await page.evaluate(() => { document.documentElement.style.fontSize = ""; document.documentElement.removeAttribute("data-theme"); });
+          await page.setViewportSize(original);
+          await flow(path);
+          if (await box.isVisible()) await box.fill("");
+        }
+      } finally {
+        await page.setViewportSize(original);
+      }
+      expect(faults).toEqual([]);
     },
   },
   {

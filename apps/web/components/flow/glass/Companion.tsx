@@ -4,44 +4,11 @@ import { Quiet } from "./Quiet";
 import { Sheet } from "./Sheet";
 import { Answers } from "./Answers";
 
-import { Mic, Square } from "lucide-react";
-import { useVoice } from "@/lib/guide/voice";
 import { useFlow } from "../ui";
 import { companions, portrait } from "./portraits";
-// Keep the recognizer in the same consent boundary as the existing Coach.
-// Results go into the current draft. Only the composer can send it.
-function Dictate({head, append}: {head: HTMLElement; append: (words: string) => void}) {
-  const latest = useRef(append);
-  latest.current = append;
-  const [unavailable, explain] = useState(false);
-  const {canTalk, listening, talk, stop, error} = useVoice(words => {
-    if (head.isConnected && !document.hidden && !document.querySelector('a[href^="tel:"]')) latest.current(words);
-  });
-  useEffect(() => {
-    function pause() {
-      if (document.hidden || !head.isConnected || document.querySelector('a[href^="tel:"]')) stop();
-    }
-    const observer = new MutationObserver(pause);
-    observer.observe(document.body, {subtree:true, childList:true});
-    document.addEventListener("visibilitychange", pause);
-    return () => {
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", pause);
-      stop();
-    };
-  }, [head, stop]);
-  return <>
-    <Quiet aria-label={listening ? "Stop dictation" : "Talk"}
-      title="Dictate with your browser. Review the words before sending."
-      onClick={() => canTalk ? void talk() : explain(true)}>
-      {listening ? <Square/> : <Mic/>}
-    </Quiet>
-    {(unavailable || error) && <output>Dictation unavailable. You can still type.</output>}
-  </>;
-}
 
-export function Companion({storageKey, options, append}: {
-  storageKey:string; options:()=>void; append:(words:string)=>void;
+export function Companion({storageKey, options}: {
+  storageKey:string; options:()=>void;
 }) {
   const marker = useRef<HTMLSpanElement>(null);
   const [head, mount] = useState<HTMLElement | null>(null);
@@ -73,7 +40,6 @@ export function Companion({storageKey, options, append}: {
         <span>{name}</span>
       </Quiet>
       <Quiet onClick={()=>open("answers")}><strong>{mock ? "Practice" : "Your providers"}</strong></Quiet>
-      <Dictate head={head} append={append}/>
       {panel==="people" && <Sheet title="Who sits with you?" close={()=>open(null)}>
         <div className="print-folk">
           {companions.map(n=><Quiet key={n} aria-pressed={name===n} onClick={(event)=>{

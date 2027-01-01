@@ -670,8 +670,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   );
   return (
     <>
-    <Companion storageKey={storageKey} options={() => show("options")}
-      append={(words) => updateDraft(text + (text && !/\s$/.test(text) ? " " : "") + words, "edited")} />
+    <Companion storageKey={storageKey} options={() => show("options")} />
     <UniversalChat
       embedded
       coach={{ storageKey, mock, text, write: updateDraft, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp: stepWarning }}

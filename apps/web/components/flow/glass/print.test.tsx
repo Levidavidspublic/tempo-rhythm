@@ -351,3 +351,41 @@ test("a window keeps its place when the help numbers go while the page still com
     await browser.close();
   }
 });
+
+test("a look in the address is only shown, never kept", async () => {
+  const bundle = spawnSync([process.execPath, "-e", `
+    const built = await Bun.build({ entrypoints: ["look-entry.tsx"], target: "browser", define: { "process.env.NODE_ENV": '"production"' },
+      plugins: [{ name: "entry", setup(builder) {
+        builder.onResolve({ filter: /look-entry/ }, () => ({ path: "${import.meta.dir}/look-entry.tsx", namespace: "look" }));
+        builder.onLoad({ filter: /.*/, namespace: "look" }, () => ({ loader: "tsx", resolveDir: "${import.meta.dir}",
+          contents: 'import { createRoot } from "react-dom/client"; import { Look } from "${import.meta.dir}/Look"; createRoot(document.querySelector("main")!).render(<Look />);' }));
+      } }] });
+    if (!built.success) throw Error(built.logs.join("\\n"));
+    await Bun.write(Bun.stdout, built.outputs[0]);
+  `], { cwd: import.meta.dir });
+  if (!bundle.success) throw Error(bundle.stderr.toString());
+  const { chromium } = await import("@playwright/test");
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<html><main></main></html>" }));
+    const visit = async (path: string) => {
+      await page.goto("http://localhost" + path);
+      await page.addScriptTag({ content: bundle.stdout.toString(), type: "module" });
+      await page.waitForFunction(() => document.documentElement.dataset.look);
+      return page.evaluate(() => [document.documentElement.dataset.look, localStorage.getItem("tempo.look")]);
+    };
+    expect(await visit("/?look=paper")).toEqual(["paper", null]);
+    expect(await visit("/")).toEqual(["glass", null]);
+    // Back to the address shows it again, and still keeps nothing.
+    await page.evaluate(() => { history.pushState(null, "", "/?look=paper"); history.pushState(null, "", "/today"); history.back(); });
+    await page.waitForFunction(() => document.documentElement.dataset.look === "paper");
+    expect(await page.evaluate(() => localStorage.getItem("tempo.look"))).toBeNull();
+    // What a person has chosen stays as it is.
+    await page.evaluate(() => localStorage.setItem("tempo.look", "paper"));
+    expect(await visit("/?look=glass")).toEqual(["glass", "paper"]);
+    expect(await visit("/")).toEqual(["paper", "paper"]);
+  } finally {
+    await browser.close();
+  }
+}, 30000);

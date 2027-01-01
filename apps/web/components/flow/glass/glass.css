@@ -2153,8 +2153,6 @@ html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) .coach
     padding:4px 8px;
     & strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   }
-  & .print-head > output {flex-basis:100%}
-  & .print-head:has(> output) {flex-wrap:wrap}
   & .print-head > button:first-child {white-space:nowrap}
   & .coach-scroll {min-width:0}
 }
@@ -2164,7 +2162,6 @@ html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) .coach
     & .coach-head > button[data-variant] {padding-inline:4px;min-height:44px}
     & .print-head > button:first-child {font-size:19px;gap:4px}
     & .print-head > button:first-child img {width:40px}
-    & .print-head > button:last-of-type {padding:0;min-width:44px}
     & .coach-row {gap:2px}
   }
 }

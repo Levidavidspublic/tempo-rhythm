@@ -200,7 +200,10 @@ function Tools({ chat, voice }: { chat: HTMLElement; voice?: VoiceAdapter }) {
   useEffect(() => {
     if (!thread) return;
     const update = () =>
-      set(thread.querySelector<HTMLElement>(".coach-tools + .stack"));
+      set(thread.querySelector<HTMLElement>(
+        // Device dictation, when it is on, stands between the two.
+        ".coach-tools + .stack, .coach-tools + [aria-label='Device dictation'] + .stack",
+      ));
     update();
     const watch = new MutationObserver(update);
     watch.observe(thread, { childList: true });
