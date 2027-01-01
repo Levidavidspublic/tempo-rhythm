@@ -9,9 +9,15 @@ type Study = {
 /** Session mirror. A new Study visit reads fresh rows. Undo owns only this round's changes. */
 export function studyCards(items: Card[], study: Study): Cards {
   const changes = new Map<Card, () => Promise<void>>();
+  let ready = Promise.resolve();
+  function queue<T>(work: () => Promise<T>) {
+    const next = ready.then(work);
+    ready = next.then(() => {}, () => {});
+    return next;
+  }
   return {
     items,
-    async practiceAgain(card) {
+    practiceAgain: card => queue(async () => {
       const row = studyRow(items, card);
       if (row?.id) {
         if (row.review) return false;
@@ -32,10 +38,10 @@ export function studyCards(items: Card[], study: Study): Cards {
         });
       } else throw new Error("Missing card");
       return true;
-    },
-    async undo(card) {
+    }),
+    undo: card => queue(async () => {
       await changes.get(card)?.();
       changes.delete(card);
-    },
+    }),
   };
 }

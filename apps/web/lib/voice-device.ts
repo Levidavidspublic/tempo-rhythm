@@ -74,15 +74,15 @@ export function deviceEngine(host: {
   pocketGpu: () => Promise<VoiceEngine["speak"]>;
   pocketWorker: () => Promise<VoiceEngine["speak"]>;
 }) {
-  const load = prepareVoice(async (plan) => {
-    const [hear, speak] = await Promise.all([
-      plan.hear === "webgpu" ? host.parakeet().catch(() => null) : null,
-      plan.speak === "webgpu" ? host.pocketGpu().catch(() => host.pocketWorker()) : host.pocketWorker(),
-    ]);
-    return { hear, speak };
-  });
+  const listen = prepareVoice(() => host.parakeet());
+  const output = prepareVoice(plan =>
+    plan.speak === "webgpu" ? host.pocketGpu().catch(() => host.pocketWorker()) : host.pocketWorker()
+  );
   return async (plan: DevicePlan, consent: { models: boolean; server: boolean }): Promise<VoiceEngine> => {
-    const { hear, speak } = await load(plan, consent.models);
+    const [hear, speak] = await Promise.all([
+      plan.hear === "webgpu" ? listen(plan, consent.models).catch(() => null) : null,
+      output(plan, consent.models),
+    ]);
     if (!hear && !consent.server) throw Error("Server speech permission required");
     return { hear: hear ?? host.server, think: host.think, speak };
   };

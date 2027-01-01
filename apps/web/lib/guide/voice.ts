@@ -96,6 +96,7 @@ export function useVoice(onWords: (words: string) => void) {
     }) => {
       quiet();
       if (!enabled && !review) return;
+      setError(false);
       try {
         const turn = attempt.current;
         const yes = await check();
@@ -117,6 +118,7 @@ export function useVoice(onWords: (words: string) => void) {
             if (current.current !== utterance) return;
             current.current = null;
             setSpeaking(false);
+            if (!spoken) setError(true);
             review?.done(spoken);
           };
           utterance.onerror = () => finish(false);
@@ -127,6 +129,7 @@ export function useVoice(onWords: (words: string) => void) {
               speak(MEDICINE_LINES, false);
             } catch {
               quiet();
+              setError(true);
               review?.done(false);
             }
           };
@@ -135,6 +138,7 @@ export function useVoice(onWords: (words: string) => void) {
         speak(words, review?.follow ?? (medicineWords(words, question) !== words));
       } catch {
         quiet();
+        setError(true);
         review?.done(false);
       }
     },

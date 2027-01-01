@@ -147,3 +147,7 @@ test("short unfinished markup keeps the visible words and final line break", () 
   expect(htmlToText("One <b draft <em>two</em>").text).toBe("One <b draft two");
   expect(fastest(page.repeat(20))).toBeLessThan(100);
 });
+
+test("custom elements do not swallow the rest of the article", () => {
+  expect(htmlToText("<svg-icon></svg-icon><p>More words</p>").text).toContain("More words");
+});
