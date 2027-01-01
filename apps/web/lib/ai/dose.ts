@@ -100,8 +100,16 @@ function stemPattern(stems: string[]): string {
 }
 export const brandStem = new RegExp(stemPattern(DOSE_NAMES.map((name) => /^[a-zא-ת]*/.exec(name.slice(0, -1))![0])));
 const pills = (t: string) => brandStem.test(t) ? asPills(t) : t;
+// A missing object can itself imply a dose. Match the complete utterance
+// so "take another one of the calls" and "this morning's meeting" stay ordinary.
+const impliedDose = /^(?:(?:i )?took (?:two|2) instead of (?:one|1)|(?:can|could|should|may) i take another (?:one|1)|(?:i )?(?:forgot|missed) this morning's|לקחתי (?:שתיים|שניים|2) במקום (?:אחת|אחד|1)|(?:אפשר|מותר|כדאי) לקחת עוד (?:אחד|אחת|1))[?!.…]*$/;
+// Only a complete instruction to clear part of a surface. A second clause
+// or a patch without this meaning still gets every medicine check.
+const CLEAR_SPACE = /^(?:first,? |start by )?clear(?:ing)? (?:a|one) (?:(?:small|tiny|little) )?patch (?:on|of) (?:your|my|the) (?:desk|table|counter|floor|worktop)[.!]?$/;
 /** One sentence. A name is enough. */
 const names = (sentence: string, ball = false, asked = "") => {
+  if (impliedDose.test(sentence)) return true;
+  if (CLEAR_SPACE.test(sentence)) return false;
   const boxed = sentence.replace(BOX, "box");
   const t = pills(boxed);
   return MEDICINE.test(t) || isTwoLives(t, asked) || (t.includes("כדור") && (t !== boxed || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) || (t.includes("מנ") && isPortion(t, TAKING.test(t)));

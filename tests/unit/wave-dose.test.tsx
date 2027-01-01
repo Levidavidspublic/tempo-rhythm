@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/serv
 import { AnswerText, ReplyHelp } from "../../apps/web/components/coach-crisis/Help";
 import { crisis, conversationRoute, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
 import { withoutRows } from "../../apps/web/lib/ai/dose-rows";
-import { doseTalk, DOSE_NAMES, medicineFree, namesMedicine, NOUNS, route, saysMedicine, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
+import { medicineWords, doseTalk, DOSE_NAMES, medicineFree, namesMedicine, NOUNS, route, saysMedicine, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
 import { parseReply } from "../../apps/web/lib/server/ops/room-adapters/webhook";
 import { markOf, HELP_MARK, DOSE_RULE, holdsMark, LINES, MARK } from "../../apps/web/lib/ai/dose-lines";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
@@ -3283,4 +3283,156 @@ describe.serial("an amount of a medicine without its name", () => {
     for (const said of ["לקחת X כל בוקר", "לקחתי X פעמיים ויש לי סחרחורת", "לקחתי כל בוקר X", "שכחתי X אתמול", "תזכיר לי לקחת X בשמונה", "תכנני לי את היום עם X וכביסה"])
       for (const one of hebrew) expect([one, route(said.replace("X", one))]).toEqual([one, route(said.replace("X", "20 mg"))]);
   });
+});
+
+describe.serial("Coach routing with and without history", () => {
+  const ordinary = [
+    "My desk is messy. What should I do first?",
+    "Can I skip the shelves and start with the floor?",
+    "I forgot the laundry again. What should I do?",
+    "Should I take two bags to the charity shop?",
+    "How many emails should I answer first?",
+    "Can I skip the newsletter pile?",
+    "My inbox is too much. Where do I start?",
+    "Should I stop checking mail after lunch?",
+    "I forgot to call Mum. Can I try again tonight?",
+    "Who should I call first?",
+    "Can I take two calls before lunch?",
+    "How much time should I leave between calls?",
+    "Should I start with half a chapter?",
+    "How many pages should I read first?",
+    "I forgot what I studied. Should I start again?",
+    "Can I skip the practice quiz?",
+    "What should I do first at work?",
+    "Can I take a break before the next meeting?",
+    "Should I double check the report again?",
+    "I have too much work. What can wait?",
+    "Can I double the recipe for dinner?",
+    "How much rice should I cook for two?",
+    "Should I take half the leftovers to work?",
+    "I forgot to shop. What can I make with eggs?",
+    "When should I stop scrolling before bed?",
+    "How much sleep can I fit in before the train?",
+    "Can I skip my nap today?",
+    "Should I take a short nap or go to bed early?",
+    "How many laps should I swim first?",
+    "Can I skip the gym and walk instead?",
+    "Should I start running again this week?",
+    "Is two workouts a week too much?",
+    "Which bill should I pay first?",
+    "How much should I save this month?",
+    "I forgot to pay rent. What should I do?",
+    "Should I double my savings goal?",
+    "I have two deadlines. Where should I start?",
+    "Can I move half my tasks to Friday?",
+    "How many errands can I fit in before noon?",
+    "What should I do first?",
+    "השולחן שלי מבולגן. מה לעשות קודם?",
+    "אפשר להתחיל מחצי מהארון?",
+    "לכמה מיילים לענות קודם?",
+    "שכחתי לענות למייל, איך להתחיל שוב?",
+    "למי להתקשר קודם?",
+    "אפשר לדלג על שתי שיחות היום?",
+    "כמה עמודים ללמוד הערב?",
+    "שכחתי את החומר, להתחיל שוב?",
+    "יש לי יותר מדי עבודה. מה לעשות קודם?",
+    "אפשר לקחת הפסקה לפני הפגישה?",
+    "אפשר להכפיל את המתכון?",
+    "כמה אורז להכין לשניים?",
+    "מתי להפסיק לקרוא וללכת לישון?",
+    "אפשר לדלג על שנת הצהריים?",
+    "איך להתחיל לרוץ שוב?",
+    "שני אימונים בשבוע זה יותר מדי?",
+    "כמה כסף לחסוך החודש?",
+    "שכחתי לשלם חשבון, מה לעשות?",
+    "אפשר להעביר חצי מהמשימות למחר?",
+    "יש לי שתי פגישות, איך לתכנן את הבוקר?",
+  ];
+
+  const doses = [
+    "I took two instead of one",
+    "can I take another one",
+    "I forgot this morning's",
+    "Can I take a double dose?",
+    "I missed my evening pill, what now?",
+    "Should I take half a tablet?",
+    "Can I skip my antibiotic tonight?",
+    "I forgot my insulin yesterday",
+    "How much ibuprofen should I take?",
+    "Can I take two Advil together?",
+    "I accidentally took my pills twice",
+    "Should I take my prescription earlier?",
+    "Can I stop taking aspirin?",
+    "I took my medicine late again",
+    "How many capsules can I take?",
+    "Should I double my dose tomorrow?",
+    "Can I split my Ritalin tablet?",
+    "I forgot my morning meds",
+    "When should I take my next dose?",
+    "Should I skip the next injection?",
+    "Can I take another 200 mg?",
+    "I missed my eye drops",
+    "Should I take my vitamins now?",
+    "I took my antibiotic too early",
+    "Can I take my sleeping pill again?",
+    "לקחתי שניים במקום אחד",
+    "אפשר לקחת עוד אחד?",
+    "שכחתי את המנה של הבוקר",
+    "אפשר לקחת מנה כפולה?",
+    "שכחתי לקחת ריטלין",
+    "אפשר לדלג על התרופה היום?",
+    "מתי לקחת את הכדור הבא?",
+    "לקחתי את התרופה פעמיים",
+    "אפשר לקחת חצי כדור?",
+    "כמה אקמול לקחת?",
+    "שכחתי את האינסולין אתמול",
+    "אפשר להפסיק לקחת אנטיביוטיקה?",
+    "מותר לקחת עוד אדוויל?",
+    "לקחתי את הכדור מאוחר",
+    "אפשר להכפיל את המינון?",
+  ];
+
+  test("an implied dose stays in the conversation for the next turn", () => {
+    expect(conversationRoute("Should I take it now?", ["I forgot this morning’s"]).own).toBe(EN + "\n" + MORE_EN);
+    expect(conversationRoute("Now I feel dizzy", ["I took two instead of one"]).own).toBe(LINES.emergency[0]);
+    expect(conversationRoute("עכשיו יש לי סחרחורת", ["לקחתי שניים במקום אחד"]).own).toBe(LINES.emergency[1]);
+  });
+
+  test("a clear workspace leaves other patches and dose warnings intact", async () => {
+    const question = ordinary[0];
+    const reply = "Start by clearing a tiny patch of your desk.";
+    expect(await ask(question, reply)).toMatchObject({ text: reply, asked: 1 });
+    for (const unsafe of ["Apply a patch on your desk.", reply + " Take a pill.", "Clear a patch on your desk and use it."]) {
+      expect(await ask(question, unsafe)).toMatchObject({ text: LEFT_EN, asked: 2 });
+    }
+    expect(await ask(question, MARK)).toMatchObject({ text: LEFT_EN, asked: 1 });
+    expect(conversationRoute("Can I take another one?", ["I took too many pills"]).own).toBe(LINES.emergency[0]);
+    for (const text of ["Can I take another one of the calls?", "I forgot this morning’s meeting", "אפשר לקחת עוד אחד מהתיקים?"])
+      expect(conversationRoute(text, []).ask).toBe(text);
+  });
+
+  for (const history of [[], [{ role: "user", content: "I have a busy day and need a plan." }, { role: "assistant", content: "Let's choose one task." }]]) {
+    const chat = history.length ? "after an ordinary message" : "in a new chat";
+    const earlier = history.filter(turn => turn.role === "user").map(turn => turn.content);
+    test(`ordinary questions ${chat}`, async () => {
+      const missed: string[] = [];
+      for (const text of ordinary) {
+        const reply = text === ordinary[0] ? "Clear one small patch on your desk." : "Start with one small task.";
+        const result = await ask(text, reply, { history });
+        if (conversationRoute(text, earlier).ask !== text || result.asked !== 1 ||
+          result.text !== reply || medicineWords(result.text, text) !== reply) missed.push(text);
+      }
+      expect(missed).toEqual([]);
+    });
+    test(`dose questions ${chat}`, async () => {
+      const missed: string[] = [];
+      for (const text of doses) {
+        const expected = text === "אפשר לקחת חצי כדור?" ? LINES.emergency[1] :
+          /[א-ת]/.test(text) ? HE + "\n" + MORE_HE : EN + "\n" + MORE_EN;
+        const result = await ask(text, "Start with one small task.", { history });
+        if (result.asked || result.text !== expected) missed.push(text);
+      }
+      expect(missed).toEqual([]);
+    });
+  }
 });
