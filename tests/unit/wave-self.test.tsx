@@ -1406,6 +1406,7 @@ const todayPage = `
       if (b.op === "range") return J({ blocks: [], events: [] });
       if (b.op === "proposals.list") {
         s.lists = (s.lists ?? 0) + 1;
+        if (s.failRefresh && s.sent) throw new TypeError("refresh failed");
         const day = b.from.id.slice(6), at = cal.at(day, "16:00");
         if (!s.card) return J({ proposals: [] });
         return J({ proposals: [s.last = { id: s.noId ? undefined : "c-" + day, kind: "block", title: s.card, confidence: .75, why: null, from: b.from, status: s.saved ? "accepted" : "pending", createdAt: 1, undoUntil: s.saved ? Date.now() + 600000 : null,
@@ -1836,6 +1837,14 @@ describe("Plan my day with me keeps the words", () => {
       expect(questions).toBe(0);
     }, {}, "live");
   }, 60_000);
+  test("a failed refresh reports the read error and keeps the question", async () => {
+    await on(async (page, field) => {
+      await make(page, field);
+      await screen(page.getByText("I couldn’t refresh your cards. Reload to check your plan.")).toBeVisible();
+      await screen(field).toHaveValue(said);
+      expect(await page.evaluate(() => (window as Win).s.sent)).toEqual([said]);
+    }, { failRefresh: true });
+  }, 30_000);
   test("only a card that is there is a plan: every other answer keeps the words and says so", async () => {
     const id = "c-2026-12-27";
     for (const answer of [{ proposals: [null] }, null, {}, [], { proposals: {} }, { proposals: [{}] }, { proposals: [{ id }] }])
