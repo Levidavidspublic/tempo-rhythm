@@ -1,6 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { practice } from "../../apps/web/lib/insforge/flow/practice";
 import { betaSignOutPath } from "../../apps/web/lib/surface";
 import { firstUse } from "../../scripts/walk/first-words";
@@ -128,6 +128,9 @@ async function admission(
 	let now = Date.now();
 	let expires = 0;
 	let offline = false;
+	let held: Promise<void> | undefined;
+	const names: string[] = [];
+	let writing: Promise<void> | undefined;
 	let accepted = false;
 	let code = "";
 	const access = () => (now < expires ? decision : "signed-out");
@@ -161,8 +164,12 @@ async function admission(
 		"account",
 		"current",
 	] as const) {
-		await context.exposeFunction(method, (...args: unknown[]) => {
+		await context.exposeFunction(method, async (...args: unknown[]) => {
 			expect(access()).toBe("approved");
+			if (method === "updateProfile") {
+				names.push((args[1] as { name: string }).name);
+				await writing;
+			}
 			return Reflect.apply(client[method], client, args);
 		});
 	}
@@ -197,6 +204,7 @@ async function admission(
 			});
 		}
 		if (request.method() !== "POST") return route.abort();
+		if (path === "/api/auth/insforge/refresh") await held;
 		if (path === "/api/auth/insforge/refresh" && offline) return route.abort();
 		if (path === "/api/auth/insforge/refresh")
 			return access() === "approved"
@@ -266,6 +274,23 @@ async function admission(
 		},
 		offline(on: boolean) {
 			offline = on;
+		},
+		/** Nobody hears who is signed in until the returned function is called. */
+		hold() {
+			let answer = () => {};
+			held = new Promise((done) => {
+				answer = done;
+			});
+			return answer;
+		},
+		names,
+		/** A change of the name reaches the server and is not answered until the returned function is called. */
+		slowName() {
+			let answer = () => {};
+			writing = new Promise((done) => {
+				answer = done;
+			});
+			return answer;
 		},
 		async sleepPastExpiry(page: Page) {
 			now += 2 * 60 * 60 * 1000;
@@ -713,6 +738,33 @@ for (const width of [390, 1280]) {
 			expect(await page.locator("body").ariaSnapshot()).toContain(draft);
 		});
 
+		test("a save that waits is sent only after the cover has gone", async ({ page, context }) => {
+			const account = await admission(context, "approved");
+			await page.goto(`${origin}/sign-in`);
+			await account.enter(page);
+			await onboard(page);
+			await page.goto(`${origin}/settings/preferences`);
+			const name = page.getByRole("textbox", { name: "Display name", exact: true });
+			await expect(name).toHaveValue("River");
+			const before = account.names.length;
+			const saved = account.slowName();
+			for (const next of ["Stone", "Brook"]) {
+				await name.fill(next);
+				await name.blur();
+			}
+			await expect.poll(() => account.names.slice(before)).toEqual(["Stone"]);
+			const answer = account.hold();
+			await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+			await expect(page.getByText("Checking your sign-in…", { exact: true })).toBeVisible();
+			saved();
+			// Long enough for the first save to end.
+			await page.waitForTimeout(1000);
+			expect(account.names.slice(before)).toEqual(["Stone"]);
+			answer();
+			await expect.poll(() => account.names.slice(before)).toEqual(["Stone", "Brook"]);
+			await expect(name).toHaveValue("Brook");
+		});
+
 		test("an ended session closes every tab, with help in reach", async ({
 			page,
 			context,
@@ -814,3 +866,93 @@ for (const width of [390, 1280]) {
 		});
 	});
 }
+
+// Playwright keeps every tab of its own browsers visible. This one hides a tab like any other Chrome.
+test("coming back to a hidden tab shows the cover, and then the page as it was", async ({}, info) => {
+	test.setTimeout(90_000);
+	const chrome = spawn(chromium.executablePath(), [
+		"--headless=new",
+		"--no-sandbox",
+		"--remote-debugging-port=0",
+		`--user-data-dir=${info.outputPath("profile")}`,
+		"about:blank",
+	]);
+	try {
+		const address = await new Promise<string>((found, lost) => {
+			let text = "";
+			chrome.once("exit", () => lost(Error(text)));
+			chrome.stderr.on("data", (part) => {
+				text += part;
+				const match = /listening on (ws:\S+)/.exec(text);
+				if (match?.[1]) found(match[1]);
+			});
+		});
+		const browser = await chromium.connectOverCDP(address, { noDefaults: true });
+		const context = browser.contexts()[0]!;
+		const page = await context.newPage();
+		await page.setViewportSize({ width: 390, height: 508 });
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		const account = await startWithDraft(page);
+		const other = await context.newPage();
+		await page.bringToFront();
+		const seen = () => page.evaluate(() => document.visibilityState);
+		for (const [path, label] of [
+			["/goals", "Goal"],
+			["/brain-dump", "What’s on your mind?"],
+			["/notes/new", "Title"],
+		] as const) {
+			await page.goto(origin + path);
+			const field = page.getByRole("textbox", { name: label, exact: true }).first();
+			await expect(field).toBeEditable();
+			await field.fill(draft);
+			await field.evaluate((node: HTMLInputElement) => {
+				const space = document.createElement("div");
+				space.style.height = "2000px";
+				document.querySelector(".tf")?.append(space);
+				window.scrollTo(0, 120);
+				node.focus({ preventScroll: true });
+				node.setSelectionRange(2, 6);
+				// Runs after the app has heard it, in the same turn.
+				document.addEventListener("visibilitychange", () => {
+					document.documentElement.dataset.left = document.visibilityState === "visible"
+						? String(document.querySelectorAll(".tf, input, textarea").length) : "";
+				});
+			});
+			const place = () => field.evaluate((node: HTMLInputElement) => [
+				node.value, node === document.activeElement, node.selectionStart, node.selectionEnd, Math.round(scrollY),
+			]);
+			await page.waitForTimeout(300);
+			const before = await place();
+			expect(before).toEqual([draft, true, 2, 6, 120]);
+
+			await other.bringToFront();
+			await expect.poll(seen).toBe("hidden");
+			const answer = account.hold();
+			await page.bringToFront();
+			await expect.poll(seen).toBe("visible");
+			await expect(page.locator("html")).toHaveAttribute("data-left", "0");
+			await expect(page.getByText("Checking your sign-in…", { exact: true })).toBeVisible();
+			await closed(page);
+			// Closing the tab would lose the words, so it still asks.
+			expect(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
+			await expect(button(page, "Retry")).toBeVisible();
+			const stops = new Set<string>();
+			for (let n = 0; n < 8; n++) {
+				await page.keyboard.press("Tab");
+				stops.add(await page.evaluate(() => document.activeElement?.textContent ?? ""));
+			}
+			for (const stop of stops) expect(["Tempo Flow", "101", "1201", "Retry", await page.locator("body").textContent()]).toContain(stop);
+			// The cover is the same one over every page.
+			for (const width of path === "/goals" ? [320, 390] : []) {
+				await page.setViewportSize({ width, height: 508 });
+				await phones(page, (name) => info.outputPath(`cover-${width}-${name}.png`));
+			}
+			answer();
+			await expect(field).toBeVisible();
+			await expect.poll(place).toEqual(before);
+		}
+		await browser.close();
+	} finally {
+		chrome.kill();
+	}
+});
