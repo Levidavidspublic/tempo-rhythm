@@ -718,6 +718,16 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     [managed]
   );
   const [busy, setBusy] = useState(false);
+  // Wait for twenty seconds without visible progress. Keep the snapshot until the next
+  // request so later pauses in this answer never announce the same status twice.
+  const [pause, setPause] = useState<{ phase: string; partial?: string }>();
+  const waiting = !!coach && busy && !!phase;
+  useEffect(() => {
+    if (!waiting || pause) return;
+    const timer = setTimeout(() => setPause({ phase, partial }), 20_000);
+    return () => clearTimeout(timer);
+  }, [waiting, phase, partial, pause]);
+  const slow = waiting && pause?.phase === phase && pause.partial === partial;
   const visible = useMemo(() => visibleTurns(turns, busy), [turns, busy]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -983,6 +993,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     announce("");
     setFailureCode("");
     setStopped(undefined);
+    setPause(undefined);
     setPhase("Waiting for Coach…");
     const previous = turns.at(-1);
     const retry = previous?.role === "user" && previous.content === text;
@@ -1194,11 +1205,12 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
             )}
           </>,
         }}
-        recovery={recovery}
+        recovery={slow && !drafts && phase !== "Waiting for Coach…" && phase !== "Answering…"
+          ? <p dir="auto">{phase}</p> : recovery}
         review={sorter}
         askVoice={send}
         stopForHelp={stopForHelp}
-        phase={phase}
+        phase={slow ? (/[א-ת]/.test(input) ? "עדיין מכינים את התשובה שלך." : "Still working on your answer.") : phase}
         announcement={announcement}
         limited={limited}
         failureCode={failureCode}
