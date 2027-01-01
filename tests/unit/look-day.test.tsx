@@ -198,6 +198,21 @@ describe("Tasks", () => {
       expect(await page.locator('input[type="date"], input[type="time"]').count()).toBe(0);
     }), 20000);
 
+  test("something that loads late above a line does not move it under the finger", () =>
+    on("/tasks?tasks=many", 390, async (page) => {
+      const task = page.locator(".look-row").nth(25);
+      await task.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      const before = (await task.boundingBox())?.y as number;
+      await page.evaluate(() => {
+        const late = document.createElement("p");
+        late.style.height = "180px";
+        document.querySelector(".tasks-head")?.after(late);
+      });
+      await page.waitForTimeout(300);
+      expect(Math.abs(((await task.boundingBox())?.y as number) - before)).toBeLessThan(2);
+    }), 20000);
+
   test("tasks that come back are one press away", () =>
     on("/tasks", 390, async (page) => {
       await page.getByRole("button", { name: "Tasks that come back" }).click();

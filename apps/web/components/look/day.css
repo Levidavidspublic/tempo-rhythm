@@ -40,7 +40,6 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   }
 
   /* ---- Rows that stay in their place ---- */
-  .look-row { overflow-anchor: none; }
   .look-row > .look-quiet:not(.look-more) { flex: none; }
   .look-gone { justify-content: space-between; padding-inline-start: 0; color: var(--look-mute); :is(p, output) { margin: 0; flex: 1; } }
   .look-more { width: 48px; margin-inline-end: -10px; }
@@ -172,6 +171,9 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       &[data-hour="true"]::before { display: block; inset-inline: calc(var(--gutter) + 8px) 0; height: 1px; background: var(--look-edge); }
       b { inset-inline: 0 auto; font: 500 var(--look-note)/1 var(--look-text); color: var(--look-sub); }
     }
+    /* "4 PM" and "6:00 PM – 7:00 PM" read the same way in a Hebrew page. */
+    .rule-mark b { unicode-bidi: plaintext; }
+    .rule-open:dir(rtl) > small { direction: ltr; unicode-bidi: isolate; text-align: right; }
     .rule-part h3 { font: 600 1rem/1.4 var(--look-text); color: var(--look-soft); }
     .rule-item {
       color: var(--look-health-ink);
@@ -213,7 +215,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     min-height: 48px;
     margin-block-start: 10px;
     padding-inline: 8px;
-    > p { flex: 1 0 auto; margin: 0; unicode-bidi: plaintext; text-align: match-parent; color: var(--look-mute); }
+    > p { flex: 1 0 auto; margin: 0; unicode-bidi: plaintext; color: var(--look-mute); &:dir(rtl) { text-align: right; } }
   }
   .tasks-group { padding: 10px 8px 0 !important; margin: 0; background: none !important; border: 0 !important; box-shadow: none !important; > h2.look-title { margin-block-end: 2px; font: 440 1.4375rem/1.2 var(--look-title); } }
   .tasks-empty { margin: 28px 8px; font: 440 1.4375rem/1.3 var(--look-title); color: var(--look-soft); text-wrap: balance; }
