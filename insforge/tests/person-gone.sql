@@ -286,7 +286,8 @@ begin
         select id,gen_random_uuid(),'Fixture' from public.ways_destinations where user_id=u;
     end if;
     if to_regclass('public.retired_agent_links') is not null then
-      insert into public.retired_agent_links select * from public.agent_links where user_id=u;
+      insert into public.retired_agent_links(id,user_id,created,digest,program,rights,expires,stopped,polled,seen)
+        select id,user_id,created,digest,program,rights,expires,stopped,polled,seen from public.agent_links where user_id=u;
       insert into public.retired_agent_letters select l.* from public.agent_letters l
         join public.agent_links a on l.link=a.id where a.user_id=u;
     end if;

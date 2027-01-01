@@ -390,7 +390,9 @@ export function WritingContacts() {
       const card = (host === document.body ? document : host).querySelector("[data-writing-help]");
       const keyboard = !!viewport && viewport.height * viewport.scale < innerHeight - 1;
       const size = [view.top, view.bottom, view.right].join();
-      const reading = !!card && !main && (keyboard || row.current?.view.startsWith(size + ",") === true);
+      // The finder and the welcome guide give the card such a place as well. A row below it would leave no room for the field.
+      const placed = !!main || !!card?.closest("[data-help-sheet]");
+      const reading = !!card && !placed && (keyboard || row.current?.view.startsWith(size + ",") === true);
       // The cover takes the page away while somebody comes back. Its own numbers stand there, and the page measures again.
       if (!node.isConnected) return;
       if (over || (quiet && !reading)) {
