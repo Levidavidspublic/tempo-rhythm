@@ -785,7 +785,8 @@ describe("facts before the model", () => {
   test("calendar read failure, ordinary chat, fixed help and medicine", async () => {
     const s = setup({ after: tool(DAY), fail: ["day_facts"] });
     expect((await s.ask("What do I have today?")).calendarLine.text).toBe("I could not read your calendar just now.");
-    expect(block(s)).toContain("events: not known");
+    expect(block(s)).toContain("events: unavailable");
+    expect(block(s)).toContain("remaining free gaps: unavailable");
     for (const q of ["I feel empty today", "I want to kill myself on Sunday", "Can I take two ibuprofen today?"])
       expect((await s.ask(q)).calendarLine).toBeUndefined();
   });

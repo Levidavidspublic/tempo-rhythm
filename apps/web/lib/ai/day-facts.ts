@@ -90,7 +90,7 @@ export async function dayFacts(read: Read, zone: string, now: number, inputs: Pr
     from: shift(first, -1), to: shift(dates.at(-1)!, 1), browserZone: zone,
   }).catch(() => null), inputs.catch(() => null)]);
   const quiet = typeof week?.quietFrom === "string" && typeof week.quietTo === "string" ? [week.quietFrom, week.quietTo] : null;
-  const missing = week ? "not known" : "unavailable";
+  const missing = Array.isArray(week?.events) && Array.isArray(week?.blocks) ? "not known" : "unavailable";
   const taskMissing = rows ? "not known" : "unavailable";
   const header = [
     FACTS_PREFIX, dayLine(now, zone), RULES, "Now " + cal.time(now),
