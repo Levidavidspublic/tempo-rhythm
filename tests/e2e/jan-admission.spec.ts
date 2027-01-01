@@ -708,6 +708,8 @@ test("coming back to a hidden tab shows the cover, and then the page as it was",
 			await expect(page.locator("html")).toHaveAttribute("data-left", "0");
 			await expect(page.getByText("Checking your sign-in…", { exact: true })).toBeVisible();
 			await closed(page);
+			// Closing the tab would lose the words, so it still asks.
+			expect(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
 			await expect(button(page, "Retry")).toBeVisible();
 			const stops = new Set<string>();
 			for (let n = 0; n < 8; n++) {

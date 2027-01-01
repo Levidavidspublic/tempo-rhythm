@@ -1,6 +1,6 @@
 /**
  * Remembers where somebody was before the page is taken off the screen: open dialogs, scrolling, focus and selection.
- * The returned function puts it back. Doing that twice does no harm.
+ * `back` puts it back. Doing that twice does no harm. `unsaved`: would the page ask before it is closed?
  */
 export function keepPlace() {
   const at = document.activeElement as HTMLElement | null;
@@ -16,7 +16,7 @@ export function keepPlace() {
   // A modal dialog makes everything else unusable, even when it is hidden. Moving it ends that and tells nobody.
   for (const dialog of dialogs) dialog.parentNode?.insertBefore(dialog, dialog.nextSibling);
 
-  return () => {
+  const back = () => {
     for (const dialog of dialogs) {
       if (!dialog.isConnected || !dialog.open || dialog.matches(":modal")) continue;
       dialog.removeAttribute("open");
@@ -29,4 +29,5 @@ export function keepPlace() {
     else if (at.isContentEditable && marked && marked[0].isConnected && marked[2].isConnected)
       document.getSelection()?.setBaseAndExtent(...marked);
   };
+  return { back, unsaved: !window.dispatchEvent(new Event("beforeunload", { cancelable: true })) };
 }

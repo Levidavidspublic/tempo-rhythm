@@ -77,7 +77,7 @@ function announceSignOut(id: string) {
 // keeps component state for the same owner without writing text to storage.
 function PrivatePage({ locked, place, children }: {
   locked: boolean;
-  place: { current: (() => void) | undefined };
+  place: { current: ReturnType<typeof keepPlace> | undefined };
   children: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -85,7 +85,7 @@ function PrivatePage({ locked, place, children }: {
   useLayoutEffect(() => {
     if (!locked) {
       host.current?.append(page);
-      place.current?.();
+      place.current?.back();
     }
     return () => page.remove();
   }, [locked, page, place]);
@@ -93,12 +93,18 @@ function PrivatePage({ locked, place, children }: {
     if (!locked) return;
     const both = [document.body, host.current?.closest("body > *")];
     for (const node of both) node?.setAttribute("data-page-locked", "");
-    return () => { for (const node of both) node?.removeAttribute("data-page-locked"); };
-  }, [locked]);
+    // The page cannot ask for itself now, and some words are only in its memory.
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    if (place.current?.unsaved) window.addEventListener("beforeunload", warn);
+    return () => {
+      for (const node of both) node?.removeAttribute("data-page-locked");
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [locked, place]);
   // Once more after the page's own effects, which can move the focus.
   useEffect(() => {
     if (locked) return;
-    place.current?.();
+    place.current?.back();
     place.current = undefined;
   }, [locked, place]);
   return (
@@ -139,7 +145,7 @@ export function LiveFlow({ path }: { path: string }) {
   // manual retry can keep private work visible by restarting the timer.
   const shieldTimer = useRef<number | undefined>(undefined);
   const [shielded, setShielded] = useState(false);
-  const place = useRef<(() => void) | undefined>(undefined);
+  const place = useRef<ReturnType<typeof keepPlace> | undefined>(undefined);
   const cover = useCallback(() => {
     place.current ??= keepPlace();
     setShielded(true);
