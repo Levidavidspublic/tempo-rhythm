@@ -305,7 +305,11 @@ begin
   -- Made-up data goes back to the start, and only the agent's.
   insert into public.tasks(user_id,title,status,priority,created_at,updated_at) values
     (bot,'Left over','todo','low',1,1),(pg_temp.who('tester'),'Mine','todo','low',1,1);
+  insert into public.sources(user_id,name,kind,size_bytes,status,created_at) values
+    (bot,'Agent upload','text',10,'ready',1),(pg_temp.who('tester'),'Mine','text',10,'ready',1);
   perform public.flow_access(boss,'agent_reset_data',me);
+  assert not exists(select from public.sources where user_id=bot and archived_at is null);
+  assert exists(select from public.sources where user_id=pg_temp.who('tester') and name='Mine' and archived_at is null);
   assert (select count(*) from public.tasks where user_id=bot and deleted_at is null)=3;
   assert not exists(select from public.tasks where user_id=bot and title='Left over' and deleted_at is null);
   assert (select count(*) from public.notes where user_id=bot and deleted_at is null)=1;

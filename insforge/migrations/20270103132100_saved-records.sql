@@ -46,3 +46,31 @@ begin
     execute replace(body,edit.original,edit.replacement);
   end loop;
 end $$;
+
+do $$
+declare
+  edit record;
+  body text;
+begin
+  for edit in select * from (values
+    ('public.access_agent_reset(uuid)'::regprocedure,
+      $old$  perform public.access_agent_seed(u);$old$,
+      $new$  update public.sources set archived_at=public.access_ms() where user_id=u and archived_at is null;
+  perform public.access_agent_seed(u);$new$),
+    ('public.flow_access(uuid,text,jsonb)'::regprocedure,
+      $old$  if op = 'remove_address' then$old$,
+      $new$  if op = 'remove_address' then
+    perform pg_advisory_xact_lock(hashtextextended('access.email:'||mail,0));$new$),
+    ('public.calendar_guard()'::regprocedure,
+      $old$    if new.status<>'planned' then return new; end if;$old$,
+      $new$    if new.status<>'planned' then return new; end if;
+    if tg_op='UPDATE' and (old.starts_at_ms,old.ends_at_ms,old.deleted_at,old.status)
+      is not distinct from (new.starts_at_ms,new.ends_at_ms,new.deleted_at,new.status) then return new; end if;$new$)
+  ) edits(fn,original,replacement) loop
+    body := pg_get_functiondef(edit.fn);
+    if length(body)-length(replace(body,edit.original,'')) <> length(edit.original) then
+      raise exception 'Unexpected definition of %',edit.fn;
+    end if;
+    execute replace(body,edit.original,edit.replacement);
+  end loop;
+end $$;

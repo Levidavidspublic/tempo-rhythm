@@ -23,6 +23,8 @@ begin
   assert public.flow_today(v,'check_time',r->'overlap')='{}';
   assert public.flow_today(u,'check_time',(r->'overlap')||jsonb_build_object('keep',r#>'{overlap,hits}'))='{}';
   assert public.flow_today(u,'move',a) ? 'item';
+  update public.time_blocks set title='Short rest',starts_at_ms=starts_at_ms,ends_at_ms=ends_at_ms where id=b;
+  assert exists(select from public.time_blocks where id=b and title='Short rest');
   update public.calendar_events set starts_at_ms=at_ms+60000 where id=e;
   begin
     insert into public.calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
