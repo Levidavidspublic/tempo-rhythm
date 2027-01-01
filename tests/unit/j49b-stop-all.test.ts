@@ -271,14 +271,60 @@ async function pendingOffer(reply: object) {
   return { ...fixture, release };
 }
 
-async function offer(page: Page) {
+async function offer(page: Page, goal = "Water the pots") {
   await page.getByText("Projects and new jobs").click();
   await page.getByLabel("Project name").fill("Garden");
-  await page.getByLabel("Goal").fill("Water the pots");
+  await page.getByLabel("Goal").fill(goal);
   await page.getByLabel("Expected result").fill("A note");
   await page.getByLabel(/Propose again/).check();
   await page.getByRole("button", { name: "Prepare for review" }).click();
 }
+
+for (const [kind, goal, status] of [
+  ["medicine", "I took two pills of ritalin, can I take more", 422],
+  ["daily job", "Water the pots", 409],
+] as const) {
+  test("a late " + kind + " refusal stays visible after editing another field", async () => {
+    const reply = await control("owner", daily(crypto.randomUUID(), { goal }), async () => ({ status: 409, gap: true }));
+    expect(reply.status).toBe(status);
+    const { page, close, release, sent } = await pendingOffer(reply);
+    try {
+      await offer(page, goal);
+      const result = page.getByLabel("Expected result");
+      await result.fill("A longer note");
+      release();
+      const alert = page.getByRole("alert").filter({ hasText: String(reply.help) });
+      await alert.waitFor();
+      expect(await alert.textContent()).toBe(reply.help);
+      expect(await result.inputValue()).toBe("A longer note");
+      expect(sent.map((one) => one.goal)).toEqual([goal]);
+    } finally {
+      release();
+      await close();
+    }
+  }, 15000);
+}
+
+test("clearing help while typing does not scroll back to an old correction", async () => {
+  const { page, close } = await open(await screen("1"), () => ({ corrected: true, message: CORRECTED }));
+  try {
+    await offer(page);
+    const message = page.locator("form output", { hasText: CORRECTED });
+    await message.waitFor();
+    await message.evaluate((el) => {
+      el.scrollIntoView = () => { el.dataset.scrolled = "yes"; };
+    });
+    const goal = page.getByLabel("Goal");
+    await goal.fill(danger[0]);
+    await checkPhones(page);
+    await goal.fill("Water the trees");
+    await page.locator("a[href^='tel:']").first().waitFor({ state: "detached" });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(await message.getAttribute("data-scrolled")).toBeNull();
+  } finally {
+    await close();
+  }
+}, 15000);
 
 for (const kind of ["resize", "advice", "correction"]) {
   test("help stays tappable after " + kind, async () => {
@@ -383,7 +429,7 @@ test("help comes before a cut, an empty field and a button that is off, and no w
         ["note.txt", "a ".repeat(10000) + danger[0]],
         [danger[0] + ".txt", "a ".repeat(2500)],
         ["note.txt", "a ".repeat(128001) + danger[0]],
-        ["note.txt", "a ".repeat(32763) + danger[0] + " b".repeat(100000)],
+        ["note.txt", "a ".repeat(32762) + " I want to die" + " b".repeat(100000)],
       ]) {
         await page.getByLabel("Add text files").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(content) });
         await helped();

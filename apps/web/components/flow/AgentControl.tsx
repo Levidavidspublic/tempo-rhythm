@@ -6,6 +6,7 @@ import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type FormEvent,
@@ -245,9 +246,12 @@ export function AgentControl({ stop }: { stop?: (refresh: (confirmed: boolean) =
   const [done, tell] = useState("");
   const stops = useRef(0);
   const told = useRef<HTMLOutputElement>(null);
+  const scrollToNotice = useEffectEvent(() => {
+    if (!help) told.current?.scrollIntoView({ block: "center" });
+  });
   useEffect(() => {
-    if (done && !help) told.current?.scrollIntoView({ block: "center" });
-  }, [done, help]);
+    if (done) scrollToNotice();
+  }, [done]);
   const [token, show] = useState("");
   const [project, pick] = useState("");
   const [busy, working] = useState(false);
@@ -333,7 +337,7 @@ export function AgentControl({ stop }: { stop?: (refresh: (confirmed: boolean) =
       await load();
     } catch (e) {
       if (form && e instanceof CrewAdvice) {
-        if (submitted === snapshot()) showHelp((current) => current ?? { form, advice: e.message });
+        showHelp((current) => current ?? { form, advice: e.message });
         return;
       }
       say(
