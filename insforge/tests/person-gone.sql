@@ -94,6 +94,7 @@ begin
     insert into public.imported_history(user_id,note_id,edits) values(u,note,'[]');
     insert into public.quiet_times(user_id,edge,rules) values(u,'00:00','[]');
     insert into private_pages.moved(owner_id,id) values(u,gen_random_uuid());
+    insert into goal_board.boards(owner_id,id,kind,title) values(u,gen_random_uuid(),'area','Area');
     insert into private_pages.entries(owner_id,id,kind,day,title,body,tags) values(u,gen_random_uuid(),'page',current_date,'Title','Body','');
     insert into public.page_tasks(user_id,note_id,block_id,task_id,source,start_pos)
       values(u,note,'block',task,'x',1);

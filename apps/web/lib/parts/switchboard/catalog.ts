@@ -65,6 +65,7 @@ export const parts: readonly Part[] = [
   row(null, "Journal", "NEXT_PUBLIC_TEMPO_PART_JOURNAL", account, false, "Write a private entry and reopen it.", pending),
   row(null, "Controls", "NEXT_PUBLIC_TEMPO_PART_CONTROLS", account, false, "Change a coaching preference and reload.", pending),
   row(null, "Owner", "NEXT_PUBLIC_TEMPO_PART_OWNER", [...account, "TEMPO_OWNER_ID"], false, "Check the owner panel and verify access is denied to a second person.", pending, ["TEMPO_TEST_REVISION", "TEMPO_LIVE_REVISION"]),
+  row(null, "Goal dashboard", "NEXT_PUBLIC_TEMPO_PART_GOALBOARD", account, false, "Tick one item, undo it and reload.", pending),
   row(null, "Offline", "NEXT_PUBLIC_TEMPO_PART_OFFLINE", account, false, "Save a task offline and reconnect.", pending),
   row(null, "Help voice", "NEXT_PUBLIC_TEMPO_PART_HELP_VOICE", account, false, "Play a help line and check the phone numbers.", pending),
   row(null, "All agents", "NEXT_PUBLIC_TEMPO_PART_AGENTROOM", account, false, "Open Agents and read the list.", pending, ["NEXT_PUBLIC_TEMPO_CREW", "TEMPO_AGENT_TOOLS"]),
@@ -72,6 +73,7 @@ export const parts: readonly Part[] = [
   row(null, "Send a task", "NEXT_PUBLIC_TEMPO_PART_SENDTASK", account, false, "Give one item to a connected agent and accept the result.", pending, ["NEXT_PUBLIC_TEMPO_CREW"]),
   row(null, "Workflows", "NEXT_PUBLIC_TEMPO_PART_WORKFLOWS", account, false, "Save two steps, start them and stop.", pending, ["NEXT_PUBLIC_TEMPO_CREW"]),
   row(null, "Links", "NEXT_PUBLIC_TEMPO_PART_LINKS", account, false, "Type @ and some letters in a page, pick a task and open it.", pending),
+  row(null, "Start something new", "NEXT_PUBLIC_TEMPO_PART_HOBBY", account, false, "Make a path, say yes and undo it.", pending),
   row(null, "Roadmap", "NEXT_PUBLIC_TEMPO_PART_ROADMAP", account, false, "Save a path and reopen it.", pending),
 ];
 

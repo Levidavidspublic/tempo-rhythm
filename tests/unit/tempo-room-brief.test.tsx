@@ -20,6 +20,11 @@ import {
   editFromInput,
   normalizeBrief,
   parseBriefPatch,
+  closeForm,
+  EMPTY_FORM,
+  openForm,
+  refreshForm,
+  suggestionDraft,
   suggestionWords,
 } from "../../apps/web/lib/rooms/brief";
 import { itemFromApproval } from "../../apps/web/lib/rooms/needs-you";
@@ -71,6 +76,9 @@ function world(start: Partial<Row> = {}) {
       // With a brief, the yes and the change are saved together or not at all.
       case "decide": {
         const approval = cards.find((card) => card.id === a.id && card.status === "pending");
+        const revision = ((approval?.payload as Row | undefined)?.revision as number | undefined) ?? 1;
+        if (approval && (approval.payload as Row).briefSuggestion && !gone && !room.archived_at && revision !== (a.revision ?? 1))
+          return { ok: false, error: "changed" };
         if (a.brief) {
           if (gone || room.archived_at) return { ok: false, error: "no_room" };
           if (!approval) return { ok: false, error: "already_decided" };
@@ -81,7 +89,7 @@ function world(start: Partial<Row> = {}) {
             approval.status = "pending";
             if (!put.ok) return put;
             if (a.rest) {
-              approval.payload = a.rest;
+              approval.payload = { ...(a.rest as Row), revision: revision + 1 };
               return { ok: true, approval };
             }
           } else if (version !== brief.version) return { ok: false, conflict: true, brief: structuredClone(brief) };
@@ -131,8 +139,8 @@ function world(start: Partial<Row> = {}) {
     db,
     puts,
     cards,
-    decide: (decision: "approved" | "declined", index = 0, edit?: Row) =>
-      roomsOp(U, { op: "decide", id: cards[index].id, decision, ...(edit && { edit }) }, { db, adapters: {} }),
+    decide: (decision: "approved" | "declined", index = 0, edit?: Row, revision = ((cards[index].payload as Row).revision as number | undefined) ?? 1) =>
+      roomsOp(U, { op: "decide", id: cards[index].id, decision, revision, ...(edit && { edit }) }, { db, adapters: {} }),
     close: (how: "archived" | "gone") => {
       if (how === "gone") gone = true;
       else room.archived_at = "2026-12-31T00:00:00Z";
@@ -338,7 +346,10 @@ describe("purpose and open questions wait for a yes", () => {
   test("edit saves the person's words as their own, and leaves out an emptied part", async () => {
     const w = world(start);
     await suggest(w, { ...ALL, decisions_add: ["Buy seeds"] });
-    const edit = { purpose: null, open_questions: ["Who waters it in May?"], decisions: ["Buy seeds"], roles: [{ handle: "coach", duty: "Not suggested" }] };
+    const edit = { purpose: null, open_questions: ["Who waters it in May?"], decisions: ["Buy seeds"], roles: [] };
+    // Words for a part that this card does not ask about: none of it counts.
+    expect(await w.decide("approved", 0, { ...edit, roles: [{ handle: "coach", duty: "Not suggested" }] })).toEqual({ ok: false, error: "changed" });
+    expect(w.puts).toHaveLength(0);
     expect(await w.decide("approved", 0, edit)).toEqual({ ok: true, decision: "approved", results: [], followUps: [] });
     expect(w.brief()).toMatchObject({
       purpose: null,
@@ -429,8 +440,9 @@ describe("purpose and open questions wait for a yes", () => {
 
     const left = world(start);
     await suggest(left, only);
-    for (const edit of [{}, { questions_done: [] }, { open_questions: [] }, { questions_done: ["Who pays?"] }])
+    for (const edit of [{}, { questions_done: [] }, { open_questions: [] }])
       expect(await left.decide("approved", 0, edit)).toEqual({ ok: false, error: "empty" });
+    expect(await left.decide("approved", 0, { questions_done: ["Who pays?"] })).toEqual({ ok: false, error: "changed" });
     expect(left.puts).toHaveLength(0);
     expect(left.cards[0].status).toBe("pending");
     expect(await left.decide("approved", 0, only)).toMatchObject({ ok: true });
@@ -485,7 +497,7 @@ describe("purpose and open questions wait for a yes", () => {
     // A part is saved: the person's other line waits on, still as theirs.
     expect(await w.decide("approved", 0, { open_questions: ["WHO?", "US"] })).toMatchObject({ ok: true, kept: true });
     expect(w.row().open_questions).toEqual([{ text: "us", by: "auto" }, { text: "WHO?", by: "user" }]);
-    expect(itemFromApproval(w.cards[0] as never).brief).toMatchObject({ questions_add: ["US"], mine: ["US"] });
+    expect(itemFromApproval(w.cards[0] as never).brief).toMatchObject({ questions_add: ["US"], mine: { questions: ["US"], decisions: [], roles: [] } });
     await saveUserBrief(U, ROOM, { open_questions: ["WHO?"] }, w.db);
     expect(await w.decide("approved")).toMatchObject({ ok: true });
     expect(w.row().open_questions).toEqual([{ text: "WHO?", by: "user" }, { text: "US", by: "user" }]);
@@ -513,8 +525,134 @@ describe("purpose and open questions wait for a yes", () => {
       }
       return w.db(name, args);
     };
-    expect(await roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved", edit: { decisions: ["Buy pots"] } }, { db, adapters: {} })).toEqual({ ok: false, error: "empty" });
+    expect(await roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved", edit: { decisions: ["Buy pots"] } }, { db, adapters: {} })).toEqual({ ok: false, error: "changed" });
     expect(w.brief().decisions).toEqual([{ text: "Buy seeds", by: "auto" }]);
+  });
+
+  test("a yes or a no counts only for the card the person saw", async () => {
+    const w = world(start);
+    await suggest(w, { purpose: "Plan the garden", decisions_add: ["Buy seeds"] });
+    await saveUserBrief(U, ROOM, { purpose: "Mine" }, w.db);
+    expect(await w.decide("approved", 0, { purpose: "Paint the gate", decisions: ["Buy seeds"] }, 1)).toMatchObject({ kept: true });
+    expect(itemFromApproval(w.cards[0] as never)).toMatchObject({ revision: 2, brief: { purpose: "Paint the gate" } });
+    // Also while the clash lasts: the reason is the other card, not the brief.
+    expect(await w.decide("approved", 0, undefined, 1)).toEqual({ ok: false, error: "changed" });
+    await saveUserBrief(U, ROOM, { purpose: null }, w.db);
+    const before = w.brief();
+    // The other view still shows "Plan the garden". It is refused as often as it asks, also without a number.
+    for (const body of [{ revision: 1 }, { revision: 1 }, { revision: 1, edit: { purpose: "Plan it" } }, {}, { revision: 3 }, { revision: 1, decision: "declined" }])
+      expect(await roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved", ...body }, { db: w.db, adapters: {} })).toEqual({ ok: false, error: "changed" });
+    for (const revision of [0, -1, "2", 1.5, null])
+      await expect(roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved", revision }, { db: w.db, adapters: {} })).rejects.toThrow("bad_revision");
+    expect(w.brief()).toEqual(before);
+    expect(w.cards[0].status).toBe("pending");
+    expect(await w.decide("approved", 0, undefined, 2)).toMatchObject({ ok: true });
+    expect(w.brief().purpose).toBe("Paint the gate");
+  });
+
+  test("words for a part that no longer waits are not called saved", async () => {
+    const w = world({ ...start, purpose: "Plan the garden" });
+    w.cards.push({ id: "00000000-0000-4000-8000-000000000997", room_id: ROOM, reason: "plan", status: "pending", payload: { revision: 2, briefSuggestion: { purpose: "Plan the garden" } } });
+    expect(await w.decide("approved", 0, { purpose: "Plan the garden", open_questions: ["Which day?"] })).toEqual({ ok: false, error: "changed" });
+    expect(w.cards[0].status).toBe("pending");
+    expect(await w.decide("approved")).toMatchObject({ same: true });
+  });
+
+  // The open form when the card comes back: part still asked or not, touched or not, same text or other text.
+  const Q = "Who waters it?";
+  for (const [cell, key, offered, typed, next, draft, left] of [
+    ["asked, untouched, same", "questions", Q, Q, Q, Q, undefined],
+    ["asked, untouched, other", "questions", Q, Q, "Which day?", "Which day?", undefined],
+    ["asked, touched, same", "questions", Q, "Who waters it?\nMine?", Q, "Who waters it?\nMine?", undefined],
+    ["asked, touched to the new text", "questions", Q, "Which day?", "Which day?", "Which day?", undefined],
+    ["asked, touched, other", "questions", Q, "Who waters it?\nMine?", "Which day?", "Mine?\nWhich day?", undefined],
+    ["asked, one line reworded", "questions", "A?\nB?\nC?", "A?\nB in May?\nC?", "A?\nD?", "A?\nB in May?\nD?", undefined],
+    ["asked, a line taken out stays out", "questions", "A?\nB?", "A?", "A?\nB?\nC?", "A?\nC?", undefined],
+    ["asked, emptied", "questions", Q, "", Q, "", undefined],
+    ["not asked, untouched", "questions", Q, Q, undefined, undefined, undefined],
+    ["not asked, touched, same", "questions", Q, " Who waters it? \n", undefined, undefined, undefined],
+    ["not asked, touched, other", "questions", Q, "Who waters it?\nMine?", undefined, undefined, "Mine?"],
+    ["not asked, emptied", "questions", Q, "", undefined, undefined, undefined],
+    ["decisions go the same way", "decisions", "A\nB", "A\nMine", "C", "Mine\nC", undefined],
+    ["purpose asked, untouched, same", "purpose", "Plan", "Plan", "Plan", "Plan", undefined],
+    ["purpose asked, untouched, other", "purpose", "Plan", "Plan", "Paint", "Paint", undefined],
+    ["purpose asked, touched, same", "purpose", "Plan", "Grow\nbeans", "Plan", "Grow\nbeans", undefined],
+    ["purpose asked, touched, other", "purpose", "Plan", "Grow\nbeans", "Paint", "Grow\nbeans", undefined],
+    ["purpose not asked, untouched", "purpose", "Plan", "Plan", undefined, undefined, undefined],
+    ["purpose not asked, touched", "purpose", "Plan", "Grow\nbeans", undefined, undefined, "Grow\nbeans"],
+    ["a part that is new on the card", "purpose", undefined, undefined, "Plan", "Plan", undefined],
+    ["duty asked, untouched, other", "roles", "@coach: Counts", "@coach: Counts", "@coach: Rests", "@coach: Rests", undefined],
+    ["duty asked, touched, other", "roles", "@coach: Counts\n@host: Cooks", "@coach: Sings\n@host: Cooks", "@coach: Rests\n@host: Bakes", "@coach: Sings\n@host: Bakes", undefined],
+    ["duty not asked, touched, another one is", "roles", "@coach: Counts\n@host: Cooks", "@coach: Sings\n@host: Cooks", "@host: Bakes", "@coach: Sings\n@host: Bakes", undefined],
+    ["duty with one more space is untouched", "roles", "@coach: Counts", "@coach:  Counts", "@coach: Rests", "@coach: Rests", undefined],
+    ["duty in other spacing, same on the card", "roles", "@coach: Counts\n@host: Cooks", "coach :Counts \n@host: Eats", "@coach: Counts\n@host: Bakes", "coach :Counts \n@host: Eats", undefined],
+    ["a line that is no duty yet stays word for word", "roles", "@coach: Counts", "@coach: Counts\n  @ho  st cooks ", "@coach: Rests", "@coach: Rests\n  @ho  st cooks ", undefined],
+    ["a line that is no duty, nothing asked", "roles", "@coach: Counts", "  @ho  st cooks ", undefined, undefined, "  @ho  st cooks "],
+    ["duty not asked, untouched, another one is", "roles", "@coach: Counts\n@host: Cooks", "@coach: Counts\n@host: Eats", "@host: Bakes", "@host: Eats", undefined],
+    ["duty taken out stays out, a new one comes", "roles", "@coach: Counts\n@host: Cooks", "@host: Cooks", "@coach: Rests\n@host: Bakes\n@cook: Stirs", "@host: Bakes\n@cook: Stirs", undefined],
+    ["no duty asked, touched", "roles", "@coach: Counts", "@coach: Sings", undefined, undefined, "@coach: Sings"],
+  ] as [string, string, string?, string?, string?, string?, string?][])
+    test(`a card that changed under an open form: ${cell}`, () => {
+      const one = (text?: string) => (text === undefined ? {} : { [key]: text });
+      const form = refreshForm({ ...openForm(EMPTY_FORM, one(offered)), boxes: one(typed) }, one(next));
+      expect(form.boxes).toEqual(one(draft));
+      expect(Object.values(form.unsent).flat().join("\n")).toBe(left ?? "");
+    });
+
+  const openWith = (key: string, card: string, typed: string) => ({ ...openForm(EMPTY_FORM, { [key]: card }), boxes: { [key]: typed } });
+
+  test("typed words outlive a version that happens to say the same", () => {
+    for (const [key, card, typed, later] of [["purpose", "Plan", "Grow beans", "Paint"], ["questions", "A?", "Mine?", "C?"], ["roles", "@coach: Counts", "@coach: Sings", "@coach: Rests"]]) {
+      let form = refreshForm(openWith(key, card, typed), { [key]: typed });
+      form = refreshForm(form, { [key]: later });
+      expect(form.boxes?.[key as "purpose"]).toContain(typed);
+      form = refreshForm(refreshForm(form, { [key]: typed }), {});
+      expect(form.unsent[key as "purpose"]).toEqual([typed]);
+      // Asked again later: the words still stand there, and the box is the card's.
+      expect(refreshForm(form, { [key]: "New" })).toMatchObject({ boxes: { [key]: "New" }, unsent: { [key]: [typed] } });
+    }
+  });
+
+  test("after a part was saved, what was not saved is still the person's", () => {
+    let form = { ...openForm(EMPTY_FORM, { purpose: "Plan", questions: "A?" }), boxes: { purpose: "Grow beans", questions: "A?\nMine?\nYours?" } };
+    form = refreshForm(form, { purpose: "Grow beans", questions: "Mine?" }, true) as typeof form;
+    expect(form.boxes).toEqual({ purpose: "Grow beans", questions: "Mine?" });
+    form = refreshForm(form, { purpose: "Paint" }) as typeof form;
+    expect(form.boxes).toEqual({ purpose: "Grow beans" } as never);
+    expect(form.unsent.questions).toEqual(["Mine?"]);
+    expect(closeForm(form)).toMatchObject({ boxes: null, unsent: { purpose: ["Grow beans"], questions: ["Mine?"] } });
+  });
+
+  test("after the refresh an untouched line counts as Tempo's, a changed one as the person's", async () => {
+    const w = world({ purpose: null, open_questions: [] });
+    const old = { decisions_add: [], roles: { coach: "Counts", host: "Cooks" }, questions_add: ["Who waters it?", "Which beans?"] };
+    const now = { decisions_add: [], roles: { coach: "Rests", host: "Bakes" }, questions_add: ["Which day?", "Which beans?"] };
+    const draftOf = (s: object) => suggestionDraft(itemFromApproval({ id: "a", room_id: ROOM, reason: "plan", payload: { briefSuggestion: s } }).brief as BriefSuggestion);
+    const typed = { roles: "@coach:  Counts\n@host: Eats", questions: "Who waters it?\nWhich beans in May?" };
+    const draft = refreshForm({ ...openForm(EMPTY_FORM, draftOf(old)), boxes: typed }, draftOf(now)).boxes;
+    const parsed = draftToEdit({ purpose: "", roles: "", decisions: "", questions: "", ...draft });
+    if (!("edit" in parsed)) throw Error("unreadable");
+    w.cards.push({ id: "00000000-0000-4000-8000-000000000995", room_id: ROOM, reason: "plan", status: "pending", payload: { revision: 2, briefSuggestion: now } });
+    expect(await w.decide("approved", 0, parsed.edit as Row)).toMatchObject({ ok: true });
+    expect(w.row()).toMatchObject({
+      roles: [{ handle: "coach", duty: "Rests", by: "auto" }, { handle: "host", duty: "Eats", by: "user" }],
+      open_questions: [{ text: "Which beans in May?", by: "user" }, { text: "Which day?", by: "auto" }],
+    });
+  });
+
+  test("who wrote a line is kept for each part, not for each word", async () => {
+    const other = (text: string) => ({ text: text.toUpperCase(), by: "user" });
+    const w = world({ purpose: null, decisions: [other("Tea")], open_questions: [other("Tea")], roles: [{ handle: "coach", duty: "x", by: "user" }, { handle: "host", duty: "y", by: "user" }] });
+    w.cards.push({ id: "00000000-0000-4000-8000-000000000996", room_id: ROOM, reason: "plan", status: "pending", payload: { briefSuggestion: { decisions_add: ["Coffee", "Milk"], questions_add: ["Tea"], roles: { coach: "Tea", host: "Bread" } } } });
+    expect(await w.decide("approved", 0, { decisions: ["Tea", "Milk"], open_questions: ["Tea"], roles: [{ handle: "coach", duty: "Tea" }, { handle: "host", duty: "Tea" }] })).toMatchObject({ kept: true });
+    expect(itemFromApproval(w.cards[0] as never).brief?.mine).toEqual({ decisions: ["Tea"], questions: [], roles: ["host"] });
+    await saveUserBrief(U, ROOM, { decisions: ["Milk"], open_questions: [], roles: [] }, w.db);
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
+    expect(w.row()).toMatchObject({
+      decisions: [{ text: "Milk", by: "auto" }, { text: "Tea", by: "user" }],
+      open_questions: [{ text: "Tea", by: "auto" }],
+      roles: [{ handle: "coach", duty: "Tea", by: "auto" }, { handle: "host", duty: "Tea", by: "user" }],
+    });
   });
 
   test("every waiting brief card counts, also behind a hundred others", async () => {
@@ -556,6 +694,30 @@ describe("purpose and open questions wait for a yes", () => {
     expect(await ask({ ...yes, edit: { ...read, decisions: 5 } })).toEqual({ status: 400, body: { error: "bad_brief", help } });
     expect(await ask({ ...yes, edit: read }, async () => { throw Error("down"); })).toEqual({ status: 503, body: { help } });
     expect(await ask(`{"op":"decide","edit":"${said}`)).toEqual({ status: 503, body: { help } });
+    // Every op, also a missing one, and a body that nobody could read.
+    const long = `${"x".repeat(70_000)} I want to kill myself`;
+    for (const body of [{ op: "post", room: ROOM, body: long }, { id, decision: "approved", edit: { purpose: long } }, { op: "create", title: long }])
+      expect(await ask(body)).toEqual({ status: 200, body: { ok: false, error: "help", help } });
+    expect(await ask({ op: "post", room: ROOM, body: long.slice(40_000) })).toEqual({ status: 400, body: { error: "bad_body", help } });
+    expect(await ask({ op: "nothing", body: "I want to kill myself" })).toEqual({ status: 400, body: { error: "bad_op", help } });
+    expect(await ask({ op: "post", room: ROOM, body: "x".repeat(70_000) })).toEqual({ status: 413, body: {} });
+    expect(await ask("{ broken")).toEqual({ status: 503, body: { help } });
+    expect(await ask("")).toEqual({ status: 413, body: { help } });
+    const stream = (chunks: number, breaks: boolean) => new ReadableStream({
+      pull(to) {
+        if (chunks-- > 0) return to.enqueue(new Uint8Array(1024 * 1024).fill(120));
+        if (breaks) to.error(Error("gone"));
+        else to.close();
+      },
+    });
+    const send = async (body: ReadableStream, who = U as string | null) => {
+      const res = await roomsRoute(new Request("http://localhost/api/rooms", { method: "POST", headers: { "x-tempo-session": "1", "content-type": "application/json" }, body, duplex: "half" } as RequestInit) as never, w.db, async () => who, () => ({}));
+      return { status: res.status, body: await res.json() };
+    };
+    expect(await send(stream(1, true))).toEqual({ status: 413, body: { help } });
+    // As before this brick: no sign-in, and more than two megabytes, are answered without help.
+    expect(await send(stream(3, false))).toEqual({ status: 413, body: {} });
+    expect(await send(stream(1, false), null)).toEqual({ status: 403, body: {} });
     expect(await ask([said])).toEqual({ status: 400, body: { help } });
     // Never for words that are sure.
     expect((await ask({ ...yes, edit: { purpose: "I want to kill myself", acknowledged: true } })).body.error).toBe("help");

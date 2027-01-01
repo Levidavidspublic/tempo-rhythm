@@ -41,7 +41,12 @@ const takingHe = new RegExp(String.raw`(?:^| )[ושהבלכמ]{0,3}(?:${TAKE_HE}
 const quantity = /^(?:(?:can|should) i have )?(?:(?:one|two|three|\d+|some|a little) more|more|another(?: one)?|again|עוד(?: אח[דת]| שניים| שתיים| \d+)?|שוב|עוד פעם)$/;
 
 export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
-  if (selfHarm(input) === "clear") return "emergency";
+  return doseBeside(selfHarm(input), input, earlier);
+}
+
+/** `own` is what selfHarm says about the same words. A long text is read only once. */
+function doseBeside(own: ReturnType<typeof selfHarm>, input: string, earlier: readonly string[]): DoseTalk {
+  if (own === "clear") return "emergency";
   const recent = earlier.slice(-3);
   const result = doseTalk(input, recent);
   const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
@@ -56,7 +61,8 @@ export function conversationDose(input: string, earlier: readonly string[] = [])
 }
 
 export function concern(input: string, earlier: readonly string[] = []) {
-  return conversationDose(input, earlier) === "emergency" ? "clear" : selfHarm(input);
+  const own = selfHarm(input);
+  return doseBeside(own, input, earlier) === "emergency" ? "clear" : own;
 }
 
 export function crisis(input: string, earlier: readonly string[] = []) {

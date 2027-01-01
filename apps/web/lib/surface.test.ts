@@ -208,6 +208,29 @@ describe("coming-soon surface routing", () => {
     }
   });
 
+  test("the share picture answers GET and HEAD only, also through the proxy", async () => {
+    const previous = process.env.TEMPO_SURFACE;
+    process.env.TEMPO_SURFACE = "coming-soon";
+    try {
+      const ask = (method: string) =>
+        proxy(
+          new NextRequest("https://preview.example/share-picture.png", { method }),
+          {} as NextFetchEvent
+        );
+      for (const method of ["GET", "HEAD"]) {
+        expect(decideComingSoon("/share-picture.png", method)).toEqual({ action: "next" });
+        expect((await ask(method))?.headers.get("x-middleware-next")).toBe("1");
+      }
+      for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+        expect(decideComingSoon("/share-picture.png", method)).toEqual({ action: "not-found" });
+        expect((await ask(method))?.status).toBe(404);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.TEMPO_SURFACE;
+      else process.env.TEMPO_SURFACE = previous;
+    }
+  });
+
   test("the page's own icon passes", () => {
     expect(decideComingSoon("/favicon.ico")).toEqual({ action: "next" });
   });

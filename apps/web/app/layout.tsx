@@ -11,7 +11,7 @@ import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { AppProviders, BetaEntry } from "@/lib/insforge/beta-entry";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { DATA_BACKEND } from "@/lib/backend-flag";
-import { requestSurface } from "@/lib/surface";
+import { betaPagesOpen, requestSurface } from "@/lib/surface";
 import { themeInitScript } from "@/lib/theme-script";
 
 // Keep appearance in the existing theme bootstrap. Each additional Next
@@ -118,7 +118,7 @@ export default async function RootLayout({
 
   if (surface === "invite-beta") {
     return documentWithProviders(
-      <BetaEntry access={requestHeaders.get("x-tempo-beta-access") ?? "signed-out"}>
+      <BetaEntry access={requestHeaders.get("x-tempo-beta-access") ?? "signed-out"} openPages={betaPagesOpen()}>
         {children}
       </BetaEntry>
     );

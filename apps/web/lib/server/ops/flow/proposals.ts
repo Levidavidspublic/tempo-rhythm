@@ -15,6 +15,7 @@ import {
 } from "../../../insforge/flow/contract";
 import { isMedicineTask, line } from "../../../ai/dose";
 import { readWords, takesWords } from "../../help-door";
+import { refusedHelp } from "../../help-scan";
 import { type Input, owner, type Rpc, reply, rpc } from "../connect";
 
 /** `u` is the owner from the session. Never read an owner from `input`. */
@@ -113,7 +114,7 @@ async function areaRoute(
     return refuse("forbidden");
   try {
     const u = await identity(request);
-    if (!u) return refuse("session");
+    if (!u) return reply({ error: "session", ...(await refusedHelp(request)) }, 403);
     const raw = await readWords(request, 512 * 1024);
     if (raw === null) return refuse("validation", 413);
     let body: unknown;

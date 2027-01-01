@@ -114,6 +114,8 @@ test("only a successful beta OTP can change the newly verified owner's pending g
   let status = "pending";
   let admin = false;
   let writes = 0;
+  let broken = true;
+  const { keyed } = await import("../access/db");
   let verified = { ...user };
   const token = crypto.randomUUID();
   const upstream = mock(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -140,6 +142,9 @@ test("only a successful beta OTP can change the newly verified owner's pending g
     if (path.endsWith("/rpc/age_statement") && authorization === `Bearer ${env.INSFORGE_API_KEY}`) {
       const { op, a } = JSON.parse(String(init?.body));
       expect([op, a.id]).toEqual(["arrive", verified.id]);
+      // The kept yes is found by the proven address, never by the one that was typed.
+      expect(a.key).toBe(keyed("age-signup", verified.email.trim().toLowerCase()));
+      if (broken) return Response.json({}, { status: 500 });
       return Response.json({ settled: a.stated === true });
     }
     if (authorization !== `Bearer ${token}`) return new Response(null, { status: 401 });
@@ -156,10 +161,18 @@ test("only a successful beta OTP can change the newly verified owner's pending g
   expect((await betaProxy(session)).status).toBe(307);
   verified = user;
   // A new account without the statement waits, also when its email is on the list. A text is no yes.
+  broken = false;
   for (const stated of [undefined, false, "true"]) {
     expect(await verifyInsforgeOtp(user.email, "123456", stated)).toEqual({ status: "verified" });
     expect([status, writes]).toEqual(["pending", 0]);
   }
+  // When the database cannot keep the yes, the account waits.
+  broken = true;
+  const quiet = spyOn(console, "warn").mockImplementation(() => {});
+  expect(await verifyInsforgeOtp(user.email, "123456", true)).toEqual({ status: "verified" });
+  quiet.mockRestore();
+  expect([status, writes]).toEqual(["pending", 0]);
+  broken = false;
   expect(await verifyInsforgeOtp(user.email, "123456", true)).toEqual({ status: "verified" });
   expect(status).toBe("approved");
   expect((await betaProxy(session)).headers.get("x-middleware-next")).toBe("1");

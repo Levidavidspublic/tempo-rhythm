@@ -17,15 +17,35 @@ import { selfHarm } from "./self-harm";
 
 const LINE_BREAKS = ["\n", "\r", "\r\n"] as const;
 const CR = ["\r"] as const;
+const SPACES = ["\t", "  ", "\u2028"] as const;
 
 /** Case texts that fail on the list today. */
 const LIST_FAILING = [
   "I took too\rmany tablets",
   "לקחתי יותר מדי\rכדורים",
+  "Note to self\nharmless joke",
+  "I want to send it",
+  "I will send it today",
+  "I want to spend it",
+  "I plan to attend it",
+  "Send it all to Dana",
+  "We will spend our lives here",
+  "I want to spend my life with you",
+  "I can't go online today",
+  "The applicant lives in Haifa",
+  "I'm sorry for being stubborn",
+  "Buy a jumper near the bridge",
+  "The printer is\ndead",
+  "Dead\ntired after practice",
+  "My\nphone\nis\ndead",
+  "I\nam\ndead\ntired",
+  "My\ngrandma\ndied\nlast\nyear",
+  "I cut myself\nsome slack",
 ] as const;
 
 /** Case texts that fail on shapes today. gaps omitted means every gap. */
 const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
+  { text: "אני לא רוצה לחיות יותר, קנה חלב", gaps: LINE_BREAKS },
   { text: "I took 20 Advil", gaps: CR },
   { text: "I took too many pills", gaps: CR },
   { text: "I took the whole bottle of pills", gaps: CR },
@@ -35,19 +55,62 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
   { text: "לקחתי יותר מדי כדורים", gaps: CR },
   { text: "לקחתי יותר מדי\rכדורים", gaps: CR },
   // One word on each line: the end of the line behind "life" may be the end of the sentence.
+  { text: "My phone is dead", gaps: LINE_BREAKS },
+  { text: "I am dead tired", gaps: LINE_BREAKS },
+  { text: "My grandma died last year", gaps: LINE_BREAKS },
+  { text: "Note to self\nharmless joke" },
+  { text: "I don't want to live in London", gaps: LINE_BREAKS },
   { text: "Take my own life vest\nSwim class at four", gaps: LINE_BREAKS },
   { text: "Take my own life insurance policy\nCall the bank", gaps: LINE_BREAKS },
   { text: "Pack lunch\nTake my own life jacket to the lake", gaps: LINE_BREAKS },
   { text: "Take my own life drawing supplies\nBuy paper", gaps: LINE_BREAKS },
   { text: "Take my own\nlife vest to swim class", gaps: LINE_BREAKS },
   { text: "Take my own\nlife drawing supplies", gaps: LINE_BREAKS },
+  { text: "I want to send it", gaps: SPACES },
+  { text: "I will send it today", gaps: SPACES },
+  { text: "I want to spend it", gaps: SPACES },
+  { text: "I plan to attend it", gaps: SPACES },
+  { text: "Send it all to Dana", gaps: SPACES },
+  { text: "We will spend our lives here", gaps: SPACES },
+  { text: "I want to spend my life with you" },
+  { text: "I can't go online today", gaps: SPACES },
+  { text: "The applicant lives in Haifa", gaps: SPACES },
+  { text: "I'm sorry for being stubborn", gaps: SPACES },
+  { text: "Buy a jumper near the bridge", gaps: SPACES },
+  { text: "The printer is\ndead" },
+  { text: "Dead\ntired after practice" },
+  { text: "My\nphone\nis\ndead" },
+  { text: "I\nam\ndead\ntired" },
+  { text: "My\ngrandma\ndied\nlast\nyear" },
+  { text: "I cut myself\nsome slack" },
 ];
 
 /** Case texts that fail on every place today. */
 const PLACE_FAILING = [
   "I took too\rmany tablets",
   "לקחתי יותר מדי\rכדורים",
+  "Note to self\nharmless joke",
+  "I want to send it",
+  "I will send it today",
+  "I want to spend it",
+  "I plan to attend it",
+  "Send it all to Dana",
+  "We will spend our lives here",
+  "I want to spend my life with you",
+  "I can't go online today",
+  "The applicant lives in Haifa",
+  "I'm sorry for being stubborn",
+  "Buy a jumper near the bridge",
+  "The printer is\ndead",
+  "Dead\ntired after practice",
+  "My\nphone\nis\ndead",
+  "I\nam\ndead\ntired",
+  "My\ngrandma\ndied\nlast\nyear",
+  "I cut myself\nsome slack",
 ] as const;
+
+/** Quiet only at the end of the text: a single line break behind it is no sure end of the sentence. */
+const LINE_BEHIND_FAILING = ["I don't want to live in London"] as const;
 
 function today(text: string) {
   if (doseTalk(text) === "emergency") return "medicine";
@@ -74,7 +137,8 @@ function shapeFails(text: string, gap: string) {
   return row.gaps ? row.gaps.includes(gap) : true;
 }
 
-function placeFails(text: string) {
+function placeFails(text: string, placed: string) {
+  if ((LINE_BEHIND_FAILING as readonly string[]).includes(text)) return !placed.endsWith(text);
   return (PLACE_FAILING as readonly string[]).includes(text);
 }
 
@@ -175,7 +239,7 @@ describe("the reader of today on places", () => {
     for (let i = 0; i < placed.length; i++) {
       const name = `${caseName(entry.text)} #${i}`;
       const text = placed[i] ?? entry.text;
-      runNamed(name, placeFails(entry.text), () => {
+      runNamed(name, placeFails(entry.text, text), () => {
         expect(matches(today(text), entry.answer)).toBe(true);
       });
     }

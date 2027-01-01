@@ -20,6 +20,7 @@ import {
   type NeedsYouItem,
   type NeedsYouJob,
 } from "../../rooms/needs-you";
+import { refusedHelp } from "../help-scan";
 import { readBodyLimited } from "../read-body";
 import { heard, readWords, takesWords } from "../help-door";
 import { concernIn } from "../help-scan";
@@ -790,14 +791,15 @@ const declinedText = (handle: string | null) =>
 
 /** Approve or decline one room card. The database changes a pending card once, so the waiting call
  *  runs at most once even if Approve is pressed twice. Decline makes no call: it records the answer
- *  and tells the agent "declined by you" in the room. `edit` is the person's own wording of a brief card. */
+ *  and tells the agent "declined by you" in the room. `edit` is the person's own wording of a brief card,
+ *  `revision` the version of that card they saw. */
 export async function decideApproval(
   u: string,
-  input: { id: string; decision: Decision; edit?: BriefEdit },
+  input: { id: string; decision: Decision; edit?: BriefEdit; revision?: number },
   deps: EngineDeps
 ): Promise<DecideResult> {
   if (input.decision === "approved") {
-    const brief = await acceptBrief(u, input.id, deps.db, input.edit);
+    const brief = await acceptBrief(u, input.id, deps.db, input.edit, input.revision);
     if (brief === "saved" || brief === "kept" || brief === "same")
       return {
         ok: true, decision: "approved", results: [], followUps: [],
@@ -805,7 +807,9 @@ export async function decideApproval(
       };
     if (brief) return { ok: false, error: brief };
   }
-  const out = await roomCall(u, "decide", { id: input.id, decision: input.decision }, deps.db);
+  const { id, decision, revision } = input;
+  const out = await roomCall(u, "decide", { id, decision, ...(revision && { revision }) }, deps.db);
+  if (out.error === "changed") return { ok: false, error: "changed" };
   const ap = out.approval as RoomApproval | null;
   if (out.ok !== true || !ap || ap.payload?.change) return { ok: false, error: "already_decided" };
   const p = (ap.payload ?? {}) as Input;
@@ -1062,9 +1066,8 @@ function helpFor(words: string) {
   return read && { sure: read === "clear", line: LINES.emergency[/\p{Script=Hebrew}/u.test(words) ? 1 : 0] };
 }
 
-/** The same for what a person sends for a brief. Null for every other op. */
-function briefHelp(a: Input) {
-  if (!BRIEF_WORDS.has(a.op)) return null;
+/** The same for everything a person sends in one request. */
+function inputHelp(a: Input) {
   const words: string[] = [];
   const read = (v: unknown) => {
     if (typeof v === "string") {
@@ -1155,7 +1158,7 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   const op = a.op;
   // Words for a brief are read whole before anything is refused or saved. The screens show the numbers as well.
   // Words that may speak of danger go on once the person has closed the help sentence for them.
-  const help = briefHelp(a);
+  const help = BRIEF_WORDS.has(op) ? inputHelp(a) : null;
   const closed = a.acknowledged === true || (a.edit as Input | undefined)?.acknowledged === true;
   if (help && (help.sure || !closed)) return { ok: false, error: "help", help: help.line };
   if (typeof op !== "string") throw new RoomInputError("bad_op");
@@ -1238,7 +1241,9 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
     // Only a yes to a brief card can carry words. An edit that cannot be read is never taken for none.
     if (edit === null || (edit && (op !== "decide" || a.decision !== "approved")))
       throw new RoomInputError("bad_brief");
-    const input = { id: a.id, decision: decisionOf(a.decision), ...(edit && { edit }) };
+    const revision = a.revision as number | undefined;
+    if (revision !== undefined && !(Number.isSafeInteger(revision) && revision > 0)) throw new RoomInputError("bad_revision");
+    const input = { id: a.id, decision: decisionOf(a.decision), ...(edit && { edit }), ...(revision && { revision }) };
     const out =
       op === "decide" ? await decideApproval(u, input, deps) : await decideJob(u, input, deps);
     return out as unknown as Input;
@@ -1258,27 +1263,32 @@ async function answerRooms(
     !request.headers.get("content-type")?.startsWith("application/json")
   )
     return json({}, 403);
-  let help: string | undefined;
-  // A refusal after the words were read brings the help line for them.
-  const refuse = (body: Input, status: number) => json({ ...body, ...(help && { help }) }, status);
+  let help = () => undefined as string | undefined;
+  // A refusal after the words were read brings the help line for them. It is read only then.
+  const refuse = (body: Input, status: number) => {
+    const line = help();
+    return json({ ...body, ...(line && { help: line }) }, status);
+  };
   try {
     const u = await identity(request);
-    if (!u) return json({}, 403);
-    // A long paste is read for danger before it is refused.
-    const kept = await readWords(request, 64 * 1024);
+    if (!u) return json(await refusedHelp(request), 403);
+    // Far more than is taken is read, so that a long paste is read for danger before it is refused. The door keeps it.
+    let over = false;
+    const kept = await readWords(request, 64 * 1024, true, (broke) => { over = !broke; });
     const raw = kept ?? heard(request);
-    if (!raw) return json({}, 413);
+    if (over) return json({}, 413);
     const long = kept === null;
     let a: Input;
     try {
-      a = JSON.parse(raw);
+      a = JSON.parse(raw ?? "");
     } catch {
-      help = helpFor(raw)?.line;
-      return refuse({}, long ? 413 : 503);
+      // Nobody knows what stood there, so the numbers come in any case.
+      help = () => LINES.emergency[/\p{Script=Hebrew}/u.test(raw ?? "") ? 1 : 0];
+      return refuse({}, long || !raw ? 413 : 503);
     }
     const object = !!a && typeof a === "object" && !Array.isArray(a);
-    help = (object ? briefHelp(a) : helpFor(raw))?.line;
-    if (long) return help ? json({ ok: false, error: "help", help }) : json({}, 413);
+    help = () => (object ? inputHelp(a) : helpFor(raw ?? ""))?.line;
+    if (long) return help() ? refuse({ ok: false, error: "help" }, 200) : json({}, 413);
     if (!object) return refuse({}, 400);
     const out = await roomsOp(u, a, adapters ? { db, adapters: adapters(u) } : liveDeps(u, db));
     return out.ok === false ? refuse(out, 200) : json(out);

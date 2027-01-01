@@ -4,16 +4,21 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import Link from "next/link";
 import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
 import type React from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { requestInsforgeOtp, verifyInsforgeOtp } from "@/app/sign-in/insforge-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AccessSheet } from "./AccessSheet";
-import { AgeStatement, HelpNow } from "./AgeStatement";
+import { TpIcon } from "@/components/tempo/TpIcon";
+import { AccessSheet, SignInCard } from "./AccessSheet";
+import { AgeStatement } from "./AgeStatement";
+import { WritingInput } from "@/components/coach-crisis/WritingField";
+import { useHelpFound } from "./HelpFound";
+import { HelpNow } from "./HelpNow";
 import { AgentSignIn } from "./AgentSignIn";
+import { forgetTick, rememberTick, tickedBefore } from "@/lib/access/age-tick";
 import { DATA_BACKEND } from "@/lib/backend-flag";
-import { useBetaAccess } from "@/lib/insforge/beta-entry";
+import { useBetaAccess, useSignUpOpen } from "@/lib/insforge/beta-entry";
 import { normalizeSignInEmail } from "@/lib/email-link-sign-in";
 import { attachPreviewSignInHost, previewSignInHintForPage } from "@/lib/preview-sign-in-origin";
 
@@ -165,10 +170,34 @@ export async function sendConvexMagicLink(
 }
 
 export function SignInForm(props: SignInFormProps) {
-  return DATA_BACKEND === "insforge" ? (
-    <InsforgeSignInForm {...props} />
+  // A new key for each flow, so no answer goes along from one to the other.
+  if (DATA_BACKEND === "insforge") return <InsforgeSignInForm key={props.flow} {...props} />;
+  return props.flow === "sign-up" ? <SignUpClosed {...props} /> : <ConvexSignInForm {...props} />;
+}
+
+/** The older backend cannot keep the age statement on its server, so it makes no new accounts from here. */
+function SignUpClosed({ variant, nextPath, onSwitch }: SignInFormProps) {
+  const words = "New accounts can’t be made on this site. If you have an account, you can sign in.";
+  const signIn =
+    variant === "page" ? (
+      <Button size="touch" asChild>
+        <Link href={nextPath ? { pathname: "/sign-in", query: { next: nextPath } } : "/sign-in"}>Sign in</Link>
+      </Button>
+    ) : (
+      <Button size="touch" type="button" onClick={onSwitch}>
+        Sign in
+      </Button>
+    );
+  return variant === "page" ? (
+    <AccessSheet title="Create your account" guidance={words}>
+      {signIn}
+    </AccessSheet>
   ) : (
-    <ConvexSignInForm {...props} />
+    <div className="grid gap-4 bg-card p-4 text-card-foreground">
+      <HelpNow />
+      <p>{words}</p>
+      {signIn}
+    </div>
   );
 }
 
@@ -192,8 +221,8 @@ function ConvexSignInForm({ nextPath, ...props }: SignInFormProps) {
     <EmailSignInForm
       {...props}
       nextPath={nextPath}
-      requestEmail={(email) =>
-        sendConvexMagicLink(
+      requestEmail={async (email, stated) =>
+        stated ? sendConvexMagicLink(
           signIn,
           email,
           nextPath,
@@ -201,7 +230,7 @@ function ConvexSignInForm({ nextPath, ...props }: SignInFormProps) {
             typeof document === "undefined" ? null : document.cookie,
             typeof window === "undefined" ? null : window.location.hostname
           )
-        )
+        ) : "Tick the box about your age first."
       }
     />
   );
@@ -211,6 +240,8 @@ type EmailSignInFormProps = SignInFormProps & {
   otp?: boolean;
   requestEmail: (email: string, stated: boolean) => Promise<string | null>;
 };
+
+const addressOf = (email: string) => email.trim().toLowerCase();
 
 function EmailSignInForm({
   children,
@@ -232,24 +263,34 @@ function EmailSignInForm({
   const fieldId = `${flow}-email`;
 
   const isSignUp = flow === "sign-up";
+  const signUpOpen = useSignUpOpen();
+  // The link of the older backend makes an account for an unknown address and cannot tell. So it asks everyone.
+  // Where sign-up is closed, a new person has only this form, so it asks everyone too.
+  const asksAge = isSignUp || !otp || !signUpOpen;
+  // Only where everybody is asked each time they sign in with a code. A new account is always asked anew.
+  const remembers = asksAge && otp && !isSignUp;
+  const typedAddress = useRef("");
+  const { help, read } = useHelpFound();
   const submitLabel = otp ? "Request sign-in code" : "Send magic link";
   const pendingLabel = otp ? "Requesting code…" : "Sending link…";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (disabled || isLoading) return;
-    if (isSignUp && !stated) {
+    if (asksAge && !stated) {
       setUnstated(true);
       return;
     }
     setIsLoading(true);
     setError("");
     try {
-      const requestError = await requestEmail(email, isSignUp && stated);
+      const requestError = await requestEmail(email, asksAge && stated);
       if (requestError) {
         setError(requestError);
         return;
       }
+      // For every address that got this far, so it does not tell which ones have an account.
+      if (remembers) void rememberTick(addressOf(email));
       if (!otp) setMagicLinkSent(true);
       onSuccess?.();
     } catch (err: unknown) {
@@ -282,8 +323,6 @@ function EmailSignInForm({
       isSignUp && beta
         ? "We’ll email you a six-digit code. Someone reviews each new account before it opens."
         : "We’ll email you a six-digit code. No password needed.";
-  } else if (isSignUp) {
-    guidance = "We’ll email you a link to create your account. Amit approves each account by hand.";
   }
 
   if (agent) {
@@ -302,8 +341,12 @@ function EmailSignInForm({
         variant="outline"
         size="touch"
         onClick={() => {
+          // The next address can be another person's, so the form starts as new.
           setMagicLinkSent(false);
           setError("");
+          setEmail("");
+          setStated(false);
+          setUnstated(false);
         }}
       >
         Use a different email
@@ -311,12 +354,12 @@ function EmailSignInForm({
     );
     return page ? (
       <AccessSheet title="Check your email" guidance={message}>
-        {isSignUp && <p>After you open the link, you’ll wait for Amit to approve your account.</p>}
         {reset}
         {children}
       </AccessSheet>
     ) : (
       <div className="grid gap-4 bg-card p-4 text-card-foreground">
+        <HelpNow />
         {message}
         {reset}
         {children}
@@ -324,58 +367,138 @@ function EmailSignInForm({
     );
   }
 
+  const emailField = {
+    id: fieldId,
+    type: "email",
+    inputMode: "email",
+    dir: "ltr",
+    spellCheck: false,
+    value: email,
+    onPaste: (event: React.ClipboardEvent<HTMLInputElement>) => read(event.clipboardData.getData("text")),
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+      read(event.currentTarget.value);
+      // The statement belongs to one address. For another one it is asked again.
+      const address = addressOf(event.currentTarget.value);
+      if (address !== addressOf(email)) {
+        setStated(false);
+        typedAddress.current = address;
+        if (remembers)
+          void tickedBefore(address).then((ticked) => {
+            if (!ticked || typedAddress.current !== address) return;
+            setStated(true);
+            setUnstated(false);
+          });
+      }
+      setEmail(event.currentTarget.value);
+      if (event.currentTarget.validity.valid) setInvalid(false);
+    },
+    onInvalid: (event: React.FormEvent<HTMLInputElement>) => {
+      event.preventDefault();
+      setInvalid(true);
+      setUnstated(false);
+      event.currentTarget.focus();
+    },
+    "aria-invalid": invalid || undefined,
+    placeholder: "you@example.com",
+    required: true,
+    disabled: busy,
+    autoComplete: "email",
+    "aria-describedby": invalid || error ? `${fieldId}-error` : undefined,
+  } as const;
+  const problem = invalid ? (
+    "Enter an email address like name@example.com."
+  ) : (
+    <SignInErrorMessage message={error} />
+  );
+
+  // A new person meets the statement before a code goes out. Where sign-up is open, sign-in points there instead.
+  const statement = asksAge ? (
+    <AgeStatement
+      goal={isSignUp ? "create an account" : otp ? "get a code" : "get a link"}
+      stated={stated}
+      missing={unstated}
+      disabled={busy}
+      onChange={(next) => {
+        setStated(next);
+        setUnstated(false);
+        if (!next && remembers) forgetTick();
+      }}
+      onMissing={() => setUnstated(true)}
+    />
+  ) : (
+    <p>First time here, also with an invitation? Create your account first.</p>
+  );
+
+  // The sign-in page reads and looks as on the live site. Its rules are the same as in the sheet below.
+  if (page && !isSignUp) {
+    return (
+      <SignInCard
+        title={title}
+        guidance={
+          otp
+            ? "No password. Request a six-digit code to continue."
+            : "No password. We'll email you a link that signs you in."
+        }
+      >
+        <form className="tp-form" onSubmit={handleSubmit}>
+          <div className="tp-field">
+            {help}
+            <label className="tp-label" htmlFor={fieldId}>
+              Email
+            </label>
+            <WritingInput className="tp-input" {...emailField} />
+            {(invalid || error) && (
+              <p className="tp-notice" data-tone="danger" id={`${fieldId}-error`} role="alert">
+                {problem}
+              </p>
+            )}
+          </div>
+          {statement}
+          <button type="submit" className="tp-btn tp-btn--primary tp-btn--block" disabled={busy}>
+            <TpIcon name="mail" size="sm" />
+            <span>{isLoading ? pendingLabel : submitLabel}</span>
+          </button>
+        </form>
+        {signUpOpen && (
+          <p className="tp-auth-card__foot">
+            No account yet?{" "}
+            <Link
+              href={otherHref("/sign-up")}
+              className="inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-2"
+            >
+              {switchLabel}
+            </Link>
+          </p>
+        )}
+        {children}
+        {beta && (
+          <button
+            type="button"
+            className="tp-btn tp-btn--ghost tp-btn--block"
+            disabled={busy}
+            onClick={() => setAgent(true)}
+          >
+            Sign in as an agent
+          </button>
+        )}
+      </SignInCard>
+    );
+  }
+
   const fields = (
     <>
       <form className="grid gap-4" onSubmit={handleSubmit}>
         <div className="grid gap-2">
+          {help}
           <Label htmlFor={fieldId}>Email</Label>
-          <Input
-            id={fieldId}
-            type="email"
-            inputMode="email"
-            dir="ltr"
-            spellCheck={false}
-            value={email}
-            onChange={(event) => {
-              setEmail(event.currentTarget.value);
-              if (event.currentTarget.validity.valid) setInvalid(false);
-            }}
-            onInvalid={(event) => {
-              event.preventDefault();
-              setInvalid(true);
-              event.currentTarget.focus();
-            }}
-            aria-invalid={invalid || undefined}
-            placeholder="you@example.com"
-            required
-            disabled={busy}
-            autoComplete="email"
-            aria-describedby={invalid || error ? `${fieldId}-error` : undefined}
-          />
+          <Input {...emailField} />
           {(invalid || error) && (
             <p id={`${fieldId}-error`} role="alert">
-              {invalid ? (
-                "Enter an email address like name@example.com."
-              ) : (
-                <SignInErrorMessage message={error} />
-              )}
+              {problem}
             </p>
           )}
         </div>
-        {isSignUp ? (
-          <AgeStatement
-            stated={stated}
-            missing={unstated}
-            disabled={busy}
-            onChange={(next) => {
-              setStated(next);
-              setUnstated(false);
-            }}
-            onMissing={() => setUnstated(true)}
-          />
-        ) : (
-          otp && <p>First time here, also with an invitation? Create your account first.</p>
-        )}
+        {statement}
         <Button type="submit" size="touch" disabled={busy}>
           {isLoading ? pendingLabel : submitLabel}
         </Button>
@@ -384,7 +507,7 @@ function EmailSignInForm({
         {isSignUp ? "Have an account? " : "No account yet? "}
         {page ? (
           <Button variant="link" size="touch" asChild>
-            <Link href={otherHref(isSignUp ? "/sign-in" : "/sign-up")}>{switchLabel}</Link>
+            <Link href={otherHref("/sign-in")}>{switchLabel}</Link>
           </Button>
         ) : (
           <Button variant="link" size="touch" type="button" onClick={onSwitch}>
@@ -393,18 +516,6 @@ function EmailSignInForm({
         )}
       </p>
       {children}
-      {page && beta && !isSignUp && (
-        <Button
-          variant="ghost"
-          size="touch"
-          type="button"
-          disabled={busy}
-          onClick={() => setAgent(true)}
-        >
-          Sign in as an agent
-        </Button>
-      )}
-      <HelpNow />
     </>
   );
 
@@ -413,6 +524,9 @@ function EmailSignInForm({
       {fields}
     </AccessSheet>
   ) : (
-    <div className="grid gap-4 bg-card p-4 text-card-foreground">{fields}</div>
+    <div className="grid gap-4 bg-card p-4 text-card-foreground">
+      <HelpNow />
+      {fields}
+    </div>
   );
 }

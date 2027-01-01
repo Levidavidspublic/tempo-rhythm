@@ -304,14 +304,16 @@ for (const width of [390, 1280]) test("Coach never carries a draft across accoun
     const list = accounts[0].client.list;
     accounts[0].client.list = (owner, key) => key === "notifications"
       ? Promise.resolve([{ readAt: null }, { readAt: 123 }]) : list(owner, key);
-    const leave = () => root.render(null);
-    // The live shell clears the drafts when the server has confirmed the sign-out.
+    // The live shell clears what was typed, as soon as the server has confirmed the sign-out. This stands in for it.
+    let shown;
+    const leave = () => { root.render(null); discardAll(shown); };
     window.showAccount = (index) => {
       const {client, account} = accounts[index];
+      shown = account.user.id;
       account.profile.onboardedAt = 1;
       root.render(<LocaleProvider><ThemeProvider>
         <Workspace session={{client, account, status:"approved"}} mock={false}
-          path="/coach" exit={() => { discardAll(account.user.id); leave(); }} invalidate={leave}/>
+          path="/coach" exit={leave} invalidate={leave}/>
       </ThemeProvider></LocaleProvider>);
     };
     window.showAccount(0);

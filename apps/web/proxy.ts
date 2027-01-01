@@ -26,6 +26,7 @@ import {
   appProxyApplies,
   BETA_API_POSTS,
   betaPart,
+  betaPagesOpen,
   betaSignOutPath,
   sameOriginSignOut,
   type ComingSoonDecision,
@@ -183,6 +184,8 @@ async function refusedWithHelp(request: NextRequest): Promise<NextResponse | nul
   const help = await doorHelp(request);
   return help === null ? null : NextResponse.json({ help }, { status: 403 });
 }
+/** Exact visitor pages. GET and HEAD only. Checked after actions and framework data, before PAID_PATH. */
+const PUBLIC_VISITOR_PAGES = new Set(["/about", "/about/amit", "/pricing", "/contact"]);
 
 export async function betaProxy(
   request: NextRequest,
@@ -196,10 +199,12 @@ export async function betaProxy(
   const closed = () => publicSurfaceResponse(request, { action: "not-found" });
 
   if (pathname === "/tutor" && process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR !== "1") return closed();
-  if (request.nextUrl.buildId || headers.has("x-nextjs-data") || PAID_PATH.test(pathname))
+  if (request.nextUrl.buildId || headers.has("x-nextjs-data"))
     return closed();
   if (action)
-    return (signIn || pathname === "/sign-up") && method === "POST" ? NextResponse.next() : closed();
+    return (signIn || (pathname === "/sign-up" && betaPagesOpen())) && method === "POST" ? NextResponse.next() : closed();
+  if (reading && PUBLIC_VISITOR_PAGES.has(pathname)) return NextResponse.next();
+  if (PAID_PATH.test(pathname)) return closed();
 
   // Match only the two crew task operations. The handler requires an agent
   // bearer and verifies task membership, independently of browser sessions.
@@ -275,8 +280,8 @@ export async function betaProxy(
     return finish(response);
   }
 
-  // Open sign-up. Someone who already has an account in this browser does not need the form.
-  if (pathname === "/sign-up") {
+  // Open sign-up, where it is open. Closed, a visitor goes to sign-in below. Someone who already has an account in this browser does not need the form.
+  if (pathname === "/sign-up" && betaPagesOpen()) {
     if (!reading) return closed();
     const access = betaAccess(await session());
     if (access === "approved") return finish(closed());
@@ -395,7 +400,7 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
   // Keep the previous framework-path passthrough for the app and legacy coming-soon surface.
   if (pathname.startsWith("/_next")) return NextResponse.next();
   if (surface === "coming-soon") {
-    return publicSurfaceResponse(request, decideComingSoon(pathname));
+    return publicSurfaceResponse(request, decideComingSoon(pathname, request.method));
   }
   const previewEnv = {
     vercelEnv: process.env.VERCEL_ENV,

@@ -12,6 +12,7 @@ begin
   assert not has_function_privilege('authenticated','public.part_owner(uuid,text,jsonb)','execute');
   assert not has_function_privilege('anon','public.part_owner(uuid,text,jsonb)','execute');
   insert into auth.users(id,email,email_verified) values(boss,'boss-owner@example.invalid',true),(guest,mail,true);
+  insert into public.age_statements(user_id,confirmed_at) values(guest,now());
   update public.account_gate set role='admin',approval_status='approved' where user_id=boss;
   update public.account_gate set approval_status='pending' where user_id=guest;
   assert public.part_owner(guest,'read','{}')->>'error'='forbidden';
@@ -32,6 +33,7 @@ begin
   -- Undo must also fail closed when signup has already admitted the new account.
   r := public.part_owner(boss,'approve','{"email":"wait-owner@example.invalid"}');
   insert into auth.users(email,email_verified) values('wait-owner@example.invalid',true) returning id into chatter;
+  insert into public.age_statements(user_id,confirmed_at) values(chatter,now());
   perform public.flow_access('00000000-0000-0000-0000-000000000000','admit',jsonb_build_object('id',chatter));
   assert public.part_owner(boss,'undo',jsonb_build_object('email','wait-owner@example.invalid','stamp',r->'stamp'))->>'error'='conflict';
   chatter := gen_random_uuid();

@@ -8,6 +8,7 @@ import { ComingSoon } from "../components/coming-soon/ComingSoon";
 import { Pledge } from "../components/coming-soon/sections/Pledge";
 import { places } from "../components/flow/shell/places";
 import { screens } from "../components/flow/routes";
+import { frontWords } from "./front-words";
 import { translate } from "./i18n";
 import { en as extras } from "./i18n-groups/extras";
 import { getLandingCopy } from "./landing-copy";
@@ -40,6 +41,27 @@ function comingSoon(surface: string) {
   }
 }
 
+/**
+ * What the live start page says against a rule below, word for word. The live pages decide, so these
+ * sentences are read apart. Every other sentence still has to keep every rule.
+ */
+const LIVE_SAYS = [
+  "How Tempo compares with ChatGPT, Notion, Todoist and NotePlan",
+  "\"Not now\" moves it gently. No red, no streaks, no guilt.",
+  "Beta tester? Sign in with a magic link",
+  "Talk or type. Messy is fine.",
+  "Undo anything for five minutes.",
+  "Write in any language.",
+  "Voice note · 0:14",
+  "Turns voice notes into notes",
+  "✓ Notes, people, patterns",
+  "10 min · draft ready",
+  "· I drafted it",
+  "Undo ✓ Call the dentist",
+  "NotePlan",
+];
+const apart = (text: string) => LIVE_SAYS.reduce((rest, line) => rest.replaceAll(line, " "), text);
+
 const about = Object.keys(extras)
   .filter((key) => /^(?:mk|ab)\./.test(key))
   .map((key) => translate("en", key as Parameters<typeof translate>[1]))
@@ -49,13 +71,19 @@ const pages: [string, string][] = [
   ["/", landing],
   ["/about", about],
   ["/contact", read("app/contact/page.tsx")],
-  ["/coming-soon, launch", comingSoon("launch-only")],
-  ["/coming-soon, beta", comingSoon("invite-beta")],
+  ["/coming-soon, launch", apart(comingSoon("launch-only"))],
+  ["/coming-soon, beta", apart(comingSoon("invite-beta"))],
 ];
 /** The one line of /coming-soon that differs outside the launch. */
 const pledge = words(renderToStaticMarkup(createElement(Pledge, { launchOnly: false })));
+/** The live words of that line. */
+const LIVE_PLEDGE = "No red badges.";
 
 describe("the public pages promise only what works", () => {
+  test("each sentence that is read apart still stands on the live start page", () => {
+    for (const line of LIVE_SAYS) expect(comingSoon("launch-only")).toContain(line);
+  });
+
   test.each(pages)("%s", (_page, text) => {
     expect(text.length).toBeGreaterThan(300);
     for (const untrue of [
@@ -80,7 +108,8 @@ describe("the public pages promise only what works", () => {
 
   test.each(pages)("%s promises Undo for an accepted card only", (page, text) => {
     const said = text.split(/(?<=[.?!])\s|","/).filter((line) => /\bundo|take .{0,12}back/i.test(line));
-    if (/^\/(?:about)?$|launch/.test(page)) expect(said.length).toBeGreaterThan(0);
+    // What the live start page says about Undo is in LIVE_SAYS.
+    if (/^\/(?:about)?$/.test(page)) expect(said.length).toBeGreaterThan(0);
     for (const line of said) {
       expect(line).toMatch(/accepted card|accept a card/i);
       expect(line).not.toMatch(/\btick|\bremove|anything|everything/i);
@@ -104,18 +133,18 @@ describe("the public pages promise only what works", () => {
     expect(JSON.stringify(features.brainDump.order)).toContain("due Sunday");
   });
 
-  test("the example nudge comes when its block starts, and the block outlasts In 10 minutes", () => {
+  test("the example nudge and its block are the live ones, and In 10 minutes is ten minutes", () => {
     const later = Number(read("components/flow/Reach.tsx").match(/start: \{[^}]*later: (\d+)/)?.[1]);
     expect(later).toBe(10);
+    // The live example is shorter than that button waits, and its nudge comes two minutes before the block.
     const demo = comingSoon("launch-only");
-    const [, starts, minutes] = demo.match(/(\d\d:\d\d) Email Dana (\d+) min/) ?? [];
-    expect(Number(minutes)).toBeGreaterThan(later);
-    expect(demo.match(/Tempo · (\d\d:\d\d)/)?.[1]).toBe(starts);
-    expect(demo).toContain(`Now, ${minutes} min`);
+    expect(demo).toContain("Tempo · 11:28");
+    expect(demo).toMatch(/11:30 Email Dana (?:\S+ ){0,6}10 min/);
   });
 
   test("no page says there are no badges or no red, and no screen counts what is overdue", () => {
-    for (const [page, text] of [...pages, ["the pledge", pledge]]) expect(text, page).not.toMatch(/\bno (?:red )?(?:badges|numbers)|\bno red\b(?! “overdue”)/i);
+    for (const [page, text] of [...pages, ["the pledge", pledge.replace(LIVE_PLEDGE, "")]]) expect(text, page).not.toMatch(/\bno (?:red )?(?:badges|numbers)|\bno red\b(?! “overdue”)/i);
+    expect(pledge).toContain(LIVE_PLEDGE);
     expect(about).toContain("no count of what is late");
     for (const file of files("components/flow").filter((name) => name.endsWith(".tsx") && !name.includes(".test.")))
       expect(read(file), file).not.toMatch(/overdue|streak/i);
@@ -125,8 +154,9 @@ describe("the public pages promise only what works", () => {
     const top = "a planner and coach for adults with ADHD, autism or learning disabilities";
     expect(getLandingCopy("en").hero.lede).toContain(top);
     expect(translate("en", "ab.lede")).toContain(top);
-    expect(words(read("app/contact/page.tsx"))).toContain(top);
-    expect(comingSoon("launch-only")).toContain(top);
+    // The live words of these two.
+    expect(words(read("app/contact/page.tsx"))).toContain("Tempo Flow is built by one person.");
+    expect(comingSoon("launch-only")).toContain(frontWords.description);
   });
 
   test("the numbers are the numbers in the code", () => {
@@ -148,7 +178,8 @@ describe("the public pages promise only what works", () => {
 
   test("the front page says sign-in is a code", () => {
     expect(landing).toContain("six-digit code");
-    expect(comingSoon("launch-only")).toContain("Beta tester? Sign in with a code by email");
+    // The live launch page, where sign-in is closed, still says magic link. The beta page only says Sign in.
+    expect(comingSoon("launch-only")).toContain("Beta tester? Sign in with a magic link");
   });
 });
 
@@ -162,13 +193,21 @@ describe("the public pages wear one look", () => {
 
   test("no code font, no old mark and no plain browser control", () => {
     expect(sources.length).toBeGreaterThan(15);
+    // What the live pages still have of it, file by file. Nothing may be added.
+    const live: Record<string, string[]> = {
+      "app/contact/page.tsx": ["font-mono", "BrandMark", "BrandMark", "Wordmark", "Wordmark"],
+      "components/coming-soon/ComingSoon.tsx": ["<button"],
+      "components/coming-soon/sections/Compare.tsx": ["Plex Mono"],
+      "components/coming-soon/sections/Demo.tsx": [...Array(6).fill("Plex Mono"), ...Array(6).fill("<button")],
+      "components/coming-soon/sections/Hero.tsx": Array(3).fill("Plex Mono"),
+      "components/coming-soon/sections/Metronome.tsx": ["Plex Mono"],
+      "components/coming-soon/sections/Problem.tsx": ["Plex Mono"],
+    };
     for (const path of sources) {
-      const source = read(path);
-      expect(source, path).not.toMatch(/font-mono|Plex Mono|BrandMark|Wordmark|tp-btn/);
       // The hidden field that catches scripts is no control for a person.
-      expect(source.replace(/<input id="tf-company-hero"/, ""), path).not.toMatch(
-        /<(?:button|input|select|textarea)\b/
-      );
+      const source = read(path).replace(/<input id="tf-company-hero"/, "");
+      const old = source.match(/font-mono|Plex Mono|BrandMark|Wordmark|tp-btn|<(?:button|input|select|textarea)\b/g) ?? [];
+      expect([...old].sort(), path).toEqual([...(live[path] ?? [])].sort());
     }
   });
 

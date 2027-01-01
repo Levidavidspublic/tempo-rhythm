@@ -169,12 +169,28 @@ test.each(nonOtpBackends)("%s keeps magic links on the page and in the modal", (
   const page = renderToStaticMarkup(createElement(SignInPage));
   const modal = renderToStaticMarkup(createElement(SignInForm, { variant: "modal" }));
   expect(page).toContain("Send magic link");
+  // This way cannot tell new people from old ones, so the plain form asks everyone, and the box starts empty.
+  for (const html of [page, modal]) {
+    const box = /<input[^>]*id="age-statement"[^>]*>/.exec(html)?.[0];
+    expect(box).toContain("required");
+    expect(box).not.toContain("checked");
+  }
   expect(page).toContain("/sign-up?next=%2Ftasks%3Fview%3Dweek");
   expect(modal).toContain("Send magic link");
   expect(useConvexAuth).toHaveBeenCalledTimes(1);
   expect(useAuthActions).toHaveBeenCalledTimes(2);
   expect(requestCode).not.toHaveBeenCalled();
   expect(() => renderToStaticMarkup(createElement(VerifyPage))).toThrow("NEXT_REDIRECT");
+});
+
+test("the older backend takes no new accounts, because its server cannot keep the age statement", () => {
+  setBackend("convex");
+  for (const variant of ["page", "modal"] as const) {
+    const html = renderToStaticMarkup(createElement(SignInForm, { variant, flow: "sign-up" }));
+    expect(html).toContain("New accounts can’t be made on this site.");
+    expect(html).not.toContain("<input");
+    for (const phone of ["101", "1201"]) expect(html).toContain(`href="tel:${phone}"`);
+  }
 });
 
 test("sign-up passes a canonical in-app destination to its form", () => {
@@ -205,6 +221,10 @@ test("direct verification without a pending request offers a return to sign-in",
   const html = renderToStaticMarkup(createElement(VerifyPage));
   expect(html).toContain("Request a new code");
   expect(html).toContain('href="/sign-in"');
+  // So it looks after a reload. Help stands above it, and a sign-up can start again.
+  expect(html.indexOf('href="tel:101"')).toBeGreaterThan(0);
+  expect(html.indexOf('href="tel:1201"')).toBeLessThan(html.indexOf("<h1"));
+  expect(html).toContain('href="/sign-up?next=%2Ftoday"');
   expect(html).not.toContain("one-time-code");
   expect(verifyCode).not.toHaveBeenCalled();
 });

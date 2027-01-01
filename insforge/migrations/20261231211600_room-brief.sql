@@ -7,7 +7,9 @@
 --                 {approval:null, error:'again'} when either has moved on.
 --   decide:       with a.brief = {version, purpose?, roles?, decisions?, open_questions?}: the approval of a brief card.
 --                 Only the fields that are given are written. With a.rest (the payload that is left), the card keeps
---                 waiting with just that.
+--                 waiting with just that, one revision further.
+--                 A yes or a no to a brief card names the a.revision the person saw (the first is 1, and none means 1).
+--                 {ok:false, error:'changed'} when the card is another one by now.
 --                 {ok:false, error:'no_room' | 'already_decided'} or {ok:false, conflict:true, brief}, and the card still waits.
 alter function public.room(uuid,text,jsonb) rename to room_before_brief;
 
@@ -17,6 +19,7 @@ declare
   card public.room_approvals;
   rid uuid;
   written jsonb;
+  revision integer;
 begin
   if u is null or not public.connect_allowed(u) then raise insufficient_privilege; end if;
   if op='approval' then
@@ -48,14 +51,21 @@ begin
     return jsonb_build_object('approval',to_jsonb(card)-'user_id');
   end if;
 
+  if op='decide' and not a ? 'brief' then
+    select coalesce((payload->>'revision')::int,1) into revision from public.room_approvals
+      where user_id=u and id=(a->>'id')::uuid and status='pending' and payload ? 'briefSuggestion' for update;
+    if found and revision<>coalesce((a->>'revision')::int,1) then return '{"ok":false,"error":"changed"}'; end if;
+  end if;
+
   if op='decide' and a ? 'brief' then
     if a->>'decision' is distinct from 'approved' then raise invalid_parameter_value; end if;
     select room_id into rid from public.room_approvals where user_id=u and id=(a->>'id')::uuid;
     perform 1 from public.rooms where user_id=u and id=rid and archived_at is null for no key update;
     if not found then return '{"ok":false,"error":"no_room"}'; end if;
-    perform 1 from public.room_approvals where user_id=u and id=(a->>'id')::uuid and status='pending'
-      and payload ? 'briefSuggestion' for update;
+    select coalesce((payload->>'revision')::int,1) into revision from public.room_approvals
+      where user_id=u and id=(a->>'id')::uuid and status='pending' and payload ? 'briefSuggestion' for update;
     if not found then return '{"ok":false,"error":"already_decided"}'; end if;
+    if revision<>coalesce((a->>'revision')::int,1) then return '{"ok":false,"error":"changed"}'; end if;
     if a->'brief' ?| array['purpose','roles','decisions','open_questions'] then
       written := public.room_before_brief(u,'brief_put',a->'brief'||jsonb_build_object('room',rid));
       if written->>'ok' is distinct from 'true' then return written; end if;
@@ -66,7 +76,8 @@ begin
     end if;
     if a ? 'rest' then
       if not a->'rest' ? 'briefSuggestion' then raise invalid_parameter_value; end if;
-      update public.room_approvals set payload=a->'rest' where user_id=u and id=(a->>'id')::uuid returning * into card;
+      update public.room_approvals set payload=a->'rest'||jsonb_build_object('revision',revision+1)
+        where user_id=u and id=(a->>'id')::uuid returning * into card;
       return jsonb_build_object('ok',true,'approval',to_jsonb(card)-'user_id');
     end if;
     return public.room_before_brief(u,'decide',a-'brief');

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import type { Backend } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
-import { callFlow } from "@/lib/insforge/flow/operations";
+import { callFlow, openPerson } from "@/lib/insforge/flow/operations";
 import { findPush } from "@/lib/reach/browser";
 import type { ReachSettings } from "@/lib/reach/types";
 import { Button, Field, useFlow } from "./ui";
@@ -83,14 +83,15 @@ export function TaskReminder({ taskId, draftGate, showingHelp }: {
       {warning ? !showingHelp && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
         !status?.coachOff &&
         <Button disabled={!task || !status || !time || !!saved} onClick={() => run(async () => {
+          const person = openPerson();
           const today = cal.date();
           const at = cal.at(today, time);
           const dueAt = draft === undefined && times.length ? times[0] : at > Date.now() ? at : cal.at(shift(today, 1), time);
           if (!status?.settings.timezone && !prefs.timeZone) {
-            const { settings } = await callFlow<Status>("reach", "settings", { change: await firstZone(client, uid, cal.timeZone) });
+            const { settings } = await callFlow<Status>("reach", "settings", { change: await firstZone(client, uid, cal.timeZone) }, undefined, undefined, person);
             report(current => current && { ...current, settings });
           }
-          const result = await callFlow<{ dueAt?: number; coachOff?: boolean }>("reach", "remind", { taskId, dueAt, previewEndpoint: preview ? endpoint : undefined });
+          const result = await callFlow<{ dueAt?: number; coachOff?: boolean }>("reach", "remind", { taskId, dueAt, previewEndpoint: preview ? endpoint : undefined }, undefined, undefined, person);
           if (result.coachOff) report(current => current && { ...current, coachOff: true });
           if (result.dueAt) {
             const reminderAt = result.dueAt;

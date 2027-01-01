@@ -60,6 +60,7 @@ declare
     $q$flow_updates(gen_random_uuid(),'list','{}')$q$,
     $q$flow_keys(gen_random_uuid(),'list','{}')$q$,
     $q$flow_guide(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_goals(gen_random_uuid(),'list','{}')$q$,
     $q$flow_habits(gen_random_uuid(),'list','{}')$q$,
     $q$flow_self(gen_random_uuid(),'list','{}')$q$,
     $q$flow_proposal(gen_random_uuid(),'list','{}')$q$,

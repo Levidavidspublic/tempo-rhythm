@@ -69,6 +69,13 @@ async function measurePaint(page: Page) {
   );
 }
 
+/** TEMPO_BETA_OPEN_PAGES is a server setting, so the answer of /sign-up tells which way it stands. */
+async function signUpOpen(page: Page) {
+  const status = (await page.request.get(url("/sign-up"), { maxRedirects: 0 })).status();
+  expect([200, 307]).toContain(status);
+  return status === 200;
+}
+
 /**
  * The public front door on launch-only and invite-beta: the landing renders with its waitlist form and
  * no sign-in form, loads fast, and the waitlist API is routed (a join without a browser token is
@@ -143,6 +150,10 @@ test.describe("preview smoke", () => {
     }
     await openPreviewPage(page, url("/sign-in"));
     await expect(page.locator("#sign-in-email")).toBeVisible();
+    // The older link way asks about the age here, because it cannot tell new people from old ones. The beta asks
+    // here where sign-up is closed, because a new person then has only this form.
+    const asks = servedContract() === "invite-beta" ? !(await signUpOpen(page)) : submitName !== EMAIL_CODE_SUBMIT;
+    await expect(page.locator("#age-statement")).toHaveCount(asks ? 1 : 0);
     await expect(
       page.getByRole("button", { name: signInSubmitName(servedContract()), exact: true })
     ).toBeVisible();
@@ -157,6 +168,15 @@ test.describe("preview smoke", () => {
       return;
     }
     if (servedContract() === "invite-beta") {
+      if (!(await signUpOpen(page))) {
+        // Closed, as on the live site: sign-in with the way back, and no link to an address that is closed.
+        await openPreviewPage(page, url("/sign-up"));
+        await expect(page).toHaveURL(/\/sign-in\?next=%2Fsign-up$/);
+        await expect(page.locator("#sign-in-email")).toBeVisible();
+        await expect(page.locator('a[href^="/sign-up"]')).toHaveCount(0);
+        await expect(page.locator('input[type="password"]')).toHaveCount(0);
+        return;
+      }
       // Anyone can sign up on the beta with an email code. A new account waits for approval, so the page
       // shows its form and nothing of the app.
       await openPreviewPage(page, url("/sign-up"));
@@ -171,8 +191,14 @@ test.describe("preview smoke", () => {
       return;
     }
     await openPreviewPage(page, url("/sign-up"));
-    await expect(page.locator("#sign-up-email")).toBeVisible();
-    await expect(page.getByRole("button", { name: submitName, exact: true })).toBeVisible();
+    if (submitName === EMAIL_CODE_SUBMIT) {
+      await expect(page.locator("#sign-up-email")).toBeVisible();
+      await expect(page.getByRole("button", { name: submitName, exact: true })).toBeVisible();
+    } else {
+      // The older backend cannot keep the age statement, so it takes no new accounts.
+      await expect(page.getByText("New accounts can’t be made on this site.")).toBeVisible();
+      await expect(page.locator("input")).toHaveCount(0);
+    }
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 
@@ -204,19 +230,12 @@ test.describe("preview smoke", () => {
       return;
     }
     if (servedContract() === "invite-beta") {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const response = await openPreviewPage(page, url("/"));
-      expect(response?.status()).toBe(200);
-      const hero = page.locator(".front-hero");
-      await expect(hero.getByRole("link", { name: "Join the free beta" })).toHaveAttribute("href", "/sign-up");
-      await expect(hero.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
-      const { lcp, cls } = await measurePaint(page);
-      expect(lcp).toBeGreaterThan(0);
-      expect(lcp).toBeLessThan(2500);
-      expect(cls).toBeLessThan(0.1);
-      await expectLandingAndWaitlist(page, "/coming-soon");
+      // The start page of the live site.
+      await expectLandingAndWaitlist(page);
       // The landing's beta link opens the email-code sign-in (it stays disabled on launch-only).
       await expect(page.locator('a.tf-beta[href="/sign-in"]').first()).toBeAttached();
+      if (await signUpOpen(page)) await expectLandingAndWaitlist(page, "/coming-soon");
+      else expect((await page.request.get(url("/coming-soon"), { maxRedirects: 0 })).status()).toBe(307);
       return;
     }
     const response = await openPreviewPage(page, url("/sign-in"));

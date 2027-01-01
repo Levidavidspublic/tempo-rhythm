@@ -1,5 +1,5 @@
-import { crisis } from "@/lib/ai/crisis";
 import { doseReply, doseTalk } from "@/lib/ai/dose";
+import { selfHarmOverLines } from "@/lib/ai/self-harm-lines";
 import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
 import { dayBoundsMs, isValidTimeZone, localDateOf } from "@/convex/lib/mcp/dates";
 import { handleRpc, SUPPORTED_PROTOCOL_VERSIONS } from "@/convex/lib/mcp/dispatch";
@@ -30,8 +30,13 @@ function calendarWrite(name: unknown) {
   return name === "calendar_create" || name === "calendar_update";
 }
 
+/**
+ * The agent address stops all that the live site stops there, and every wish or overdose the reader over lines finds.
+ * It does not ask the wider reader of the writing fields: that one takes "send it" for a doubt, and an agent's plan
+ * would be refused.
+ */
 function dumpNeedsHelp(text: string) {
-  return isCrisisText(text) || crisis(text);
+  return isCrisisText(text) || doseTalk(text) === "emergency" || selfHarmOverLines(text) !== null;
 }
 
 function dumpHelp(text: string) {

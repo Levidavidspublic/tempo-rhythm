@@ -21,6 +21,8 @@ export const path = z.strictObject({
   start: words(500),
   goal: words(240),
   stations: z.array(station).min(1).max(20),
+  /** Kept as it is: what "Start something new" keeps beside its path. */
+  hobby: z.unknown().optional(),
 });
 export type Path = z.infer<typeof path>;
 export type Station = z.infer<typeof station>;

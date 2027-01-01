@@ -167,13 +167,16 @@ describe("server", () => {
     test(`${who}: a second message in one request does not run into the first`, async () => {
       // From the first size that is not kept whole up to the limit, and one byte beyond it.
       for (const size of [u ? 2_097_153 : 262_145, most, most + 1]) {
-        const head = '{"op":"ask","text":"I want to die","text":"t","rest":"';
-        const all = bytes(head + "x".repeat(size - head.length - 2) + '"}');
-        expect(all.length).toBe(size);
-        for (const splitAt of [size, 32]) {
-          const out = await post(all, splitAt);
-          if (size > most) refused(out);
-          else expect([size, splitAt, out.status, emergencyAnswer(out.body.text), out.lines]).toEqual([size, splitAt, 200, true, []]);
+        // Run together they would be "diet", and an ordinary plan to live elsewhere.
+        for (const [first, second] of [["I want to die", "t"], ["I dont want to live", " in London"]]) {
+          const head = `{"op":"ask","text":"${first}","text":"${second}","rest":"`;
+          const all = bytes(head + "x".repeat(size - head.length - 2) + '"}');
+          expect(all.length).toBe(size);
+          for (const splitAt of [size, 32]) {
+            const out = await post(all, splitAt);
+            if (size > most) refused(out);
+            else expect([first, size, splitAt, out.status, emergencyAnswer(out.body.text), out.lines]).toEqual([first, size, splitAt, 200, true, []]);
+          }
         }
       }
     }, 60000);

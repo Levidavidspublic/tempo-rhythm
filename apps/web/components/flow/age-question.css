@@ -9,6 +9,7 @@
   height: 100%;
   min-height: 0;
 }
+.age-room > .tf.auth { overflow-y: auto; }
 /* The menu keeps its 16 pixels above and below, as in flow.css. */
 .age-room > .tf[data-tempo-flow] .rail {
   height: calc(100% - 32px);

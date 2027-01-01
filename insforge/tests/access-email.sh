@@ -26,7 +26,7 @@ race() {
   local address="$name@Example.invalid" id
   id=$(sql -c 'select gen_random_uuid()')
   sql -c "select flow_access('$boss','preapprove_email',jsonb_build_object('email',lower('$address')))" >/dev/null
-  local signup="insert into auth.users(id,email,email_verified) values('$id','$address',true)"
+  local signup="insert into auth.users(id,email,email_verified) values('$id','$address',true); insert into age_statements(user_id,confirmed_at) values('$id',now())"
   local decline="select flow_access('$boss','decline',jsonb_build_object('email',upper('$address')))"
   local admit="select flow_access('00000000-0000-0000-0000-000000000000','admit',jsonb_build_object('id','$id'))"
   if [[ $first != signup && $second != signup ]]; then

@@ -754,9 +754,15 @@ async function breakDown(db: Rpc, u: string, input: Input) {
   const task = await flowSql(db, "flow_capture", u, "break_down", { taskId: input.taskId });
   // A task that names a medicine is one thing, and no model gets a part of it. Tempo answers, and there are no steps.
   if (conversationDose([task.title, task.description].join("\n")) === "emergency") return { firstStep: doseSentence("emergency", String(task.title)), steps: [] };
+  // Each step is read whole, before it is cut for the model.
+  const checklist = Array.isArray(task.checklist) ? task.checklist : [];
+  for (const step of checklist) {
+    const text = object(step)?.text;
+    if (typeof text === "string" && conversationDose(text) === "emergency") return { firstStep: doseSentence("emergency", text), steps: [] };
+  }
   if (!medicineFree([task]).length) return { firstStep: leaveMedicine(String(task.title)), steps: [] };
   const title = String(task.title);
-  const has = (Array.isArray(task.checklist) ? task.checklist : []).map((step) => words(object(step)?.text, 300));
+  const has = checklist.map((step) => words(object(step)?.text, 300));
   const answer = await think(
     db,
     u,

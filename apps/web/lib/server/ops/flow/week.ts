@@ -1,7 +1,7 @@
 import { createServerClient } from "@insforge/sdk/ssr";
 import { createHash } from "node:crypto";
-import { crisis } from "../../../ai/crisis";
-import { isMedicineTask } from "../../../ai/dose";
+import { selfHarmByLine } from "../../../ai/self-harm";
+import { doseTalk, isMedicineTask } from "../../../ai/dose";
 import { fail, validId } from "../../../insforge/flow/contract";
 import { calendar, clock, shift, validDay, week as startOfWeek } from "../../../insforge/flow/dates";
 import { type AreaCall, type AreaHandler, flowSql } from "./proposals";
@@ -38,7 +38,7 @@ function slots(u: string, preview: WeekPreview) {
     const { date, title, startMinute, durationMinutes } = item;
     if (typeof date !== "string" || !validDay(date) || date < weekStart || date >= end ||
         typeof title !== "string" || !title.trim() || title.length > 200 || /[\r\n\0]/.test(title) ||
-        crisis(title) || isMedicineTask(title) ||
+        selfHarmByLine(title) !== null || doseTalk(title) === "emergency" || isMedicineTask(title) ||
         !Number.isInteger(startMinute) || startMinute < 0 || startMinute >= 1440 ||
         !Number.isInteger(durationMinutes) || durationMinutes < 5 || durationMinutes > 720 ||
         result.filter(b => b.date === date).length >= 3) fail("validation");
