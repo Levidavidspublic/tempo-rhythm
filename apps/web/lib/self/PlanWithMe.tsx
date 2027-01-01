@@ -4,6 +4,7 @@ import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-cri
 import { medicineWords } from "../ai/dose";
 import { Drafts } from "@/components/flow/Pages";
 import { refreshDay } from "@/components/flow/Plan";
+import { TooLong } from "@/components/flow/TooLong";
 import { Area, Button, useFlow } from "@/components/flow/ui";
 import { reason } from "../insforge/flow/contract";
 import { callSelf } from "./client";
@@ -33,6 +34,8 @@ function noteOf(answer: Morning["answer"], day: string, cards: { id: string }[])
       return EMPTY;
   }
 }
+
+const MAX_TEXT = 4000;
 
 /** `cards`: the ones on the screen now that wait for a yes. */
 export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[] }) {
@@ -64,6 +67,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
   async function plan() {
     if (here().asking) return;
     if (worried) return close(false);
+    if (text.length > MAX_TEXT) return;
     setBusy(true);
     change({ asking: true, answer: undefined });
     try {
@@ -115,13 +119,14 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
             label="What is on your mind? (optional)"
             name="morning"
             rows={4}
-            maxLength={4000}
+            aria-describedby={text.length > MAX_TEXT ? "plan-text-long" : undefined}
             value={text}
             readOnly={busy}
             onChange={(e) => write(e.target.value)}
           />
-          {worried && !closed && (
+          {worried && (
             <Help
+              folded={closed}
               hint={worried.hint}
               typing
               close={() => {
@@ -135,6 +140,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
               }}
             />
           )}
+          <TooLong text={text} limit={MAX_TEXT} id="plan-text-long" />
           <div className="line">
             <Button className="primary" type="submit" disabled={asking}>
               {asking ? "Planning…" : "Make a plan"}

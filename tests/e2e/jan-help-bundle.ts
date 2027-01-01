@@ -1,6 +1,6 @@
 // Like beta-flow-bundle, replace only the account adapter. Keep live controls,
 // routing, first-use checks and fetch calls in the browser.
-import { build, resolveSync } from "bun";
+import { build, file, resolveSync } from "bun";
 import { resolve } from "node:path";
 
 const web = resolve(import.meta.dir, "../../apps/web");
@@ -12,6 +12,16 @@ const result = await build({
     name: "local-tester",
     setup(builder) {
       builder.onResolve({ filter: /^react(-dom)?\// }, ({ path }) => ({ path: resolveSync(path, web) }));
+      // Rooms asks Next for its router, which only the real app provides.
+      builder.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "router", namespace: "stand-in" }));
+      builder.onLoad({ filter: /./, namespace: "stand-in" }, () => ({ loader: "js", contents: `
+        export const useRouter = () => ({ push() {}, replace() {}, refresh() {}, back() {}, prefetch() {} });
+        export const usePathname = () => location.pathname;
+        export const useSearchParams = () => new URLSearchParams(location.search);
+        export const useParams = () => ({});
+        export const redirect = () => { throw Error("redirect"); };
+        export const notFound = redirect;
+      ` }));
       builder.onLoad({ filter: /jan-help-bundle\.ts$/ }, () => ({
         loader: "tsx",
         contents: `
@@ -56,6 +66,10 @@ const result = await build({
           }
         `,
       }));
+      // The welcome guide is a sheet of its own size, so its classes keep their rules.
+      builder.onLoad({ filter: /welcome\.module\.css$/ }, () => ({
+        loader: "js", contents: 'export default new Proxy({}, { get: (_, name) => "welcome-" + String(name) });',
+      }));
       builder.onLoad({ filter: /\.css$/ }, () => ({ loader: "js", contents: "" }));
     },
   }],
@@ -64,4 +78,6 @@ process.stdout.write(await result.outputs[0].text());
 const styles = await build({ entrypoints: [resolve(web, "components/flow/flow.css")] });
 const css = styles.outputs.find(file => file.path.endsWith(".css"));
 if (!css) throw new AggregateError(styles.logs);
-process.stdout.write(`\ndocument.head.appendChild(document.createElement("style")).textContent=${JSON.stringify(await css.text())};`);
+const guide = (await file(resolve(web, "components/parts/welcome/welcome.module.css")).text())
+  .replace(/\.(wrap|page|tour|entry|point)\b/g, ".welcome-$1").replace(/:global\(([^()]*)\)/g, "$1").replace(/url\([^)]*\)/g, "none");
+process.stdout.write(`\ndocument.head.appendChild(document.createElement("style")).textContent=${JSON.stringify(await css.text() + guide)};`);

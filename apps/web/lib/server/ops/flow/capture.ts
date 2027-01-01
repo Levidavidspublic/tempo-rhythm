@@ -21,6 +21,8 @@ import {
 } from "../../../insforge/flow/contract";
 import { calendar, shift, validDay } from "../../../insforge/flow/dates";
 import type { Input, Rpc } from "../connect";
+import { findDanger } from "../../../ai/help-scan";
+import { NoticeRequired } from "../../first-words";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const MAX_TEXT = 20000;
@@ -535,6 +537,8 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
   } catch (error) {
     // The model says that this is about a medicine. That is no answer that can be read.
     if (error instanceof MarkError) return error;
+    // An empty budget or an old version of the first words is no answer to worrying words.
+    if ((error instanceof BudgetError || error instanceof NoticeRequired) && findDanger(user)) return new MarkError("help");
     if (error instanceof BudgetError) return fail("rate-limit");
     return fail(error instanceof ProviderError && error.code === "rate_limited" ? "rate-limit" : "unavailable");
   }
@@ -697,6 +701,10 @@ function zoned(saved: unknown, sent: unknown): Cal {
 
 async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
   const text = typeof input.text === "string" ? clean(input.text) : "";
+  if (!loadOnly && text.length > MAX_TEXT) {
+    const danger = findDanger(text);
+    if (danger) return { proposals: [], already: [], later: [], help: doseSentence("emergency", danger.words) };
+  }
   if (!loadOnly && (!text.trim() || text.length > MAX_TEXT)) return fail("validation");
   const known = await flowSql(db, "flow_capture", u, "split", {});
   const cal = zoned(known.timeZone, input.timeZone);

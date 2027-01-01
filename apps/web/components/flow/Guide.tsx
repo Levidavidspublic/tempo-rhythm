@@ -8,10 +8,13 @@ import { Input } from "../ui/input";
 import { picture, prefix } from "../../lib/guide/picture";
 import { guideCopy } from "../../lib/i18n";
 import { useVoice } from "../../lib/guide/voice";
+import { usePlannerText } from "./Pages";
+import { TooLong } from "./TooLong";
 import { Button, Field, useFlow } from "./ui";
 
 const gap = 10_000;
 const shareLimit = 60;
+const goalLimit = 2000;
 
 type Answer =
   | { sees: string; step: string | null; finished: boolean }
@@ -66,7 +69,9 @@ function SessionGuide() {
   const pressed = useRef<string | null>(null);
   const restore = useRef(false);
   const [desktop, setDesktop] = useState(false);
-  const [goal, setGoal] = useState("");
+  // The words stay in this tab for this person. A reload brings them back and sends nothing.
+  const draft = usePlannerText("guide:" + useFlow().uid);
+  const goal = draft.title.value;
   const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<Answer>();
@@ -82,7 +87,7 @@ function SessionGuide() {
   const worried = gate.read(goal);
   const [panel, setPanel] = useState<"typing" | "closed" | "blocked">("typing");
   function blocked() {
-    if (!worried) return false;
+    if (!worried) return goal.length > goalLimit;
     setPanel("blocked");
     return true;
   }
@@ -98,7 +103,7 @@ function SessionGuide() {
     done.current = [];
     current.current = null;
     warned.current = false;
-    setGoal(text);
+    draft.write(text, "");
     setAnswer(undefined);
     setMessage("");
   };
@@ -160,15 +165,10 @@ function SessionGuide() {
         if (!signal.aborted) setAvailable(false);
       }
     );
-    const leave = () => {
-      stop();
-      setGoal("");
-      done.current = [];
-    };
-    window.addEventListener("pagehide", leave);
+    window.addEventListener("pagehide", stop);
     return () => {
       controller.abort();
-      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pagehide", stop);
       stop();
     };
   }, [stop]);
@@ -349,7 +349,9 @@ function SessionGuide() {
     ? "Stop listening first."
     : !goal.trim()
       ? "Write what you want to do first."
-      : undefined;
+      : goal.length > goalLimit && !worried
+        ? "Shorten your goal first."
+        : undefined;
   const disabled = !!reason;
   function pick(button: HTMLButtonElement, input: HTMLInputElement | null) {
     if (blocked()) return;
@@ -415,9 +417,8 @@ function SessionGuide() {
           <Field
             ref={field}
             label="What do you want to do?"
-            aria-describedby={locked || voice.listening ? "guide-hint guide-locked" : "guide-hint"}
+            aria-describedby={locked || voice.listening ? "guide-hint guide-locked" : goal.length > goalLimit ? "guide-hint guide-long" : "guide-hint"}
             value={goal}
-            maxLength={2000}
             autoComplete="off"
             disabled={locked || voice.listening}
             onChange={(event) => {
@@ -425,13 +426,15 @@ function SessionGuide() {
               changeGoal(event.target.value);
             }}
           />
+          <TooLong text={goal} limit={goalLimit} id="guide-long" />
+          {!locked && !voice.listening && draft.notice}
           {(locked || voice.listening) && (
             <small id="guide-locked">
               {sharing ? "Stop sharing to change your goal." : busy ? waiting : reason}
             </small>
           )}
-          {worried && panel !== "closed" && (
-            <Help hint={worried.hint} close={closeHelp} typing={panel === "typing"} />
+          {worried && (
+            <Help folded={panel === "closed"} hint={worried.hint} close={closeHelp} typing={panel === "typing"} />
           )}
           <small id="guide-hint" lang={lang} dir="auto">
             {guideCopy[lang].hint}
