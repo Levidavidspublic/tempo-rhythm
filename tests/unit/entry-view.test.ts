@@ -906,8 +906,9 @@ for (const [label, act] of firsts) {
 }
 
 const seenBack = returns[0]![1];
+for (const held of [false, true])
 for (const href of ["/", "tel:101", "tel:1201"]) {
-  test(`the touch that puts the cover up does not reach ${href} on it, and the next one does`, async () => {
+  test(`the ${held ? "held " : ""}touch that puts the cover up does not reach ${href} on it, and the next one does`, async () => {
     const { context, pages, hold } = await tabs(1, live, true);
     const page = pages[0]!;
     let answer = hold();
@@ -934,7 +935,13 @@ for (const href of ["/", "tel:101", "tel:1201"]) {
     });
     answer = hold();
     await jump(page, 4_000, false);
-    await page.touchscreen.tap(...at);
+    if (held) {
+      const finger = await context.newCDPSession(page);
+      await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at[0], y: at[1] }] });
+      await page.clock.resume();
+      await page.waitForTimeout(1_250);
+      await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else await page.touchscreen.tap(...at);
     await page.waitForTimeout(400);
     expect(await page.evaluate("heard")).toEqual([]);
     expect(await field(page).count()).toBe(0);
@@ -951,7 +958,7 @@ for (const href of ["/", "tel:101", "tel:1201"]) {
   }, 40000);
 }
 
-for (const next of ["a key a second later", "the next touch"])
+for (const next of ["a key a second later", "a key at once", "the next touch", "a click a second after the release"])
 test(`a touch without a click takes nothing from ${next}`, async () => {
   const { context, pages, hold } = await tabs(1);
   const page = pages[0]!;
@@ -968,6 +975,14 @@ test(`a touch without a click takes nothing from ${next}`, async () => {
   if (next === "the next touch") {
     await page.mouse.up({ button: "right" });
     await number.click();
+  } else if (next === "a key at once") {
+    await page.mouse.up({ button: "right" });
+    await page.clock.runFor(150);
+    await number.press("Enter");
+  } else if (next === "a click a second after the release") {
+    await page.mouse.up({ button: "right" });
+    await page.clock.runFor(1_001);
+    await number.evaluate((node) => node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })));
   } else {
     await page.clock.runFor(1_001);
     await number.press("Enter");
