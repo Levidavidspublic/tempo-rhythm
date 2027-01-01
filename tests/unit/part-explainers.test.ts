@@ -53,3 +53,15 @@ describe("Illustrated lessons", () => {
     ]);
   });
 });
+
+test("a hidden tab cannot start a partial export", async () => {
+  const { video } = await import("../../apps/web/lib/parts/explainers/save");
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { hidden: true } });
+  try {
+    expect(() => video(scenes[0], false, new AbortController().signal)).toThrow("hidden");
+  } finally {
+    if (prior) Object.defineProperty(globalThis, "document", prior);
+    else Reflect.deleteProperty(globalThis, "document");
+  }
+});
