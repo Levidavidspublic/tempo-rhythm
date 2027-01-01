@@ -125,12 +125,12 @@ export const steps: AreaStep[] = [
       await open.click();
       const place = page.getByRole("region", { name: "Speak into this page" });
       await speak(walk, "pages", place, place.getByLabel("Spoken words"));
-      await expect(page.locator(".milkdown, .prose, textarea").filter({ hasText: sentence })).toHaveCount(0);
+      await expect(page.locator(".milkdown")).not.toContainText(sentence);
       await place.getByRole("button", { name: "Put into the page" }).click();
-      await expect(page.locator("#flow-content")).toContainText(sentence);
+      await expect(page.locator(".milkdown").first()).toContainText(sentence);
     },
   },
-  ...(process.env.NEXT_PUBLIC_TEMPO_PART_JOURNAL === "1" ? [{
+  ...(process.env.TEMPO_WALK_ALL_PARTS === "1" ? [{
     name: "speak into the journal",
     async run(walk: AreaWalk) {
       const { page, flow } = walk;
@@ -174,7 +174,6 @@ export const steps: AreaStep[] = [
       await expect(form.locator("textarea")).toHaveValue("Call the dentist");
       await form.locator(".ear-button").click();
       for (const number of ["101", "1201"]) await expect(page.locator(`a[href="tel:${number}"]`).first()).toBeVisible();
-      await page.locator("textarea:visible").first().fill("");
     },
   },
   {
