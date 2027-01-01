@@ -351,8 +351,8 @@ describe.serial("every coach call sends the line", () => {
     const sent = await askChat("hello");
     expect(sent).toContain(JERUSALEM);
     expect(sent).not.toMatch(/@/);
-    expect(JERUSALEM).not.toContain(A);
-    expect(JERUSALEM).not.toContain(B);
+    expect(sent).not.toContain(A);
+    expect(sent).not.toContain(B);
   });
 });
 
@@ -611,28 +611,31 @@ describe.serial("each attempt sends one fresh clock", () => {
     let ms = Date.parse("2026-12-24T18:14:59.000Z");
     const real = Date.now;
     Date.now = () => ms;
-    await withJobsEnv(async () => {
-      globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
-        const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
-        attempts.push(messages);
-        if (attempts.length === 1) {
-          ms = Date.parse("2026-12-24T18:15:02.000Z");
+    try {
+      await withJobsEnv(async () => {
+        globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+          const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
+          attempts.push(messages);
+          if (attempts.length === 1) {
+            ms = Date.parse("2026-12-24T18:15:02.000Z");
+            return Response.json({
+              choices: [{ message: { content: '{"steps":["Send the draft by email"]}' } }],
+              usage: {},
+            });
+          }
           return Response.json({
-            choices: [{ message: { content: '{"steps":["Send the draft by email"]}' } }],
+            choices: [{ message: { content: '{"steps":["Draft two small actions"]}' } }],
             usage: {},
           });
-        }
-        return Response.json({
-          choices: [{ message: { content: '{"steps":["Draft two small actions"]}' } }],
-          usage: {},
+        }) as unknown as typeof fetch;
+        await planJob(zoneDb({ saved: true, timeZone: "Asia/Kathmandu", chosen: true }), A, {
+          goal: "Water the plants",
+          timeZone: "Asia/Kathmandu",
         });
-      }) as unknown as typeof fetch;
-      await planJob(zoneDb({ saved: true, timeZone: "Asia/Kathmandu", chosen: true }), A, {
-        goal: "Water the plants",
-        timeZone: "Asia/Kathmandu",
       });
-    });
-    Date.now = real;
+    } finally {
+      Date.now = real;
+    }
     expect(attempts.length).toBeGreaterThanOrEqual(2);
     expect(clockOf(attempts[0])).toEqual([{ role: "system", content: KATHMANDU_2359 }]);
     expect(clockOf(attempts[1])).toEqual([{ role: "system", content: KATHMANDU_0000 }]);
