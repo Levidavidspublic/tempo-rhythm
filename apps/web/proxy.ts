@@ -36,6 +36,7 @@ import {
   decideLaunchRequest,
   HIDDEN_FROM_PENDING,
   isBetaStaticAsset,
+  isEarFile,
   requestSurface,
   ROOM_PATH,
   TICK_PATH,
@@ -361,7 +362,7 @@ export async function betaProxy(
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
     (reading && pathname === "/explainers" && process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS === "1") ||
-    part || statusPage || statusApi || (reading && betaRoute(pathname)) ||
+    part || statusPage || statusApi || (reading && (betaRoute(pathname) || isEarFile(pathname))) ||
     (method === "POST" && (reminders || BETA_API_POSTS.has(pathname) || (workshop && pathname === "/api/flow/workshop"))) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
