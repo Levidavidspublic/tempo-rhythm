@@ -258,6 +258,21 @@ describe("moving", () => {
     await seen.poll(() => hours(page, "Plan")).toBe("2027-01-03 09:15-10:45");
     await page.close();
   });
+  test("when others can see it, the form asks too, and a no keeps the words", async () => {
+    const page = await show("live&shared");
+    await event(page, "Board meeting").waitFor({ state: "attached" });
+    await event(page, "Call the bank").click();
+    await button(page, "Change").click();
+    await page.getByLabel("What is it", { exact: true }).fill("Visit the bank");
+    await button(page, "Save").click();
+    const question = page.getByRole("dialog", { name: "One question" });
+    await seen(question).toContainText("will see this change");
+    await question.getByRole("button", { name: "No, leave it" }).click();
+    await seen(page.getByText("Nothing is saved yet. Your words are still here.")).toBeVisible();
+    await seen(page.getByLabel("What is it", { exact: true })).toHaveValue("Visit the bank");
+    expect(await hours(page, "Call the bank")).toBe("2027-01-03 14:00-14:15");
+    await page.close();
+  });
   test("taking an event out can be undone", async () => {
     const page = await show();
     await event(page, "Call the bank").click();

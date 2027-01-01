@@ -1058,7 +1058,10 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           {...{ message, busy, acknowledge, tell }}
           save={(write, finish) =>
             save(
-              write,
+              !(fresh && shared && event.event) ? write : async () => {
+                if (!(await inquire("People who have your calendar address will see this change. Save it?"))) throw new ScheduleNotice("Nothing is saved yet. Your words are still here.");
+                return write();
+              },
               () => {
                 offer(undefined);
                 finish();
