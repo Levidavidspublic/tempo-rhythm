@@ -25,7 +25,7 @@ const db: Rpc = async (name, { u, op, a }) =>
   JSON.parse(query(`set role project_admin; select public.${name}(${u ? quote(u) : "null"},${quote(op)},${quote(JSON.stringify(a))})`)) as Input;
 const crew = (digest: string, op: string, a: Input) =>
   query(`set role project_admin; select public.crew(null,${quote(digest)},${quote(op)},${quote(JSON.stringify(a))})`);
-const env = { NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN: "1", NEXT_PUBLIC_TEMPO_PART_WORKFLOWS: "1", NEXT_PUBLIC_TEMPO_CREW: "1" };
+const env = { NEXT_PUBLIC_TEMPO_PART_AGENT_IF: "1", NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN: "1", NEXT_PUBLIC_TEMPO_PART_WORKFLOWS: "1", NEXT_PUBLIC_TEMPO_CREW: "1" };
 const ann = "00000000-0000-4000-8000-000000000001";
 const ben = "00000000-0000-4000-8000-000000000002";
 /** The oldest job that Ann's agent has on its list. */
@@ -56,7 +56,7 @@ async function build() {
     const result = await Bun.build({
       entrypoints: [entry], target: "browser", format: "iife", minify: true, tsconfig: "apps/web/tsconfig.json",
       loader: { ".svg": "dataurl", ".png": "dataurl" },
-      define: { "process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN": JSON.stringify(schedules), "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS": JSON.stringify(on) },
+      define: { "process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_IF": '"1"', "process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN": JSON.stringify(schedules), "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS": JSON.stringify(on) },
     });
     assert(result.success, result.logs.join("\n"));
     const text = async (end: string) => (await Promise.all(result.outputs.filter((f) => f.path.endsWith(end)).map((f) => f.text()))).join("\n");
@@ -410,6 +410,29 @@ async function walk() {
     // Three pages at a time: quicker, and still light on the machine.
     for (let at = 0; at < looks.length; at += 3) await Promise.all(looks.slice(at, at + 3).map(one));
     console.log(`ok  ${looks.length} sizes and themes, two screens each`);
+    for (const width of [390, 1280]) {
+      query(`set role project_admin; select public.crew('${ann}',null,'stopAll','{}');
+        update public.workflows set schedule_last=null`);
+      const screen = await open({ width });
+      await screen.getByText("When something happens", { exact: true }).click();
+      const choice = screen.getByLabel("What happened?");
+      await expect(choice.locator("option")).toHaveCount(3);
+      await choice.selectOption("page");
+      await say(screen, "At most $0.70 per run · $117.60 per week");
+      await look(screen, width + "-event");
+      await click(screen, "Turn on");
+      await say(screen, "Start by itself · A page was added");
+      query(`set request.jwt.claim.sub='${ann}'; set role authenticated;
+        insert into public.notes(user_id,title,body,created_at,updated_at) values('${ann}','Garden','','1','1')`);
+      await tickWorkflows(db, env);
+      await screen.reload();
+      await expect(screen.locator("p").filter({ hasText: "Started because a page was added" })).toBeVisible();
+      await look(screen, width + "-reason");
+      await click(screen, "Turn off");
+      await say(screen, "Start by itself · Off");
+      await screen.close();
+      console.log("ok  event, cost, start, reason and off", width);
+    }
     assert.deepEqual(outside, []);
     console.log("ok  no outside request");
   } finally {
