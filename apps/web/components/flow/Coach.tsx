@@ -95,6 +95,8 @@ function StepHelp({ failure }: { failure: boolean }) {
 function useStuck(active: boolean, key: string, persist: (key: string, value: string) => void) {
   const { client, uid, id } = useFlow();
   const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
+  const [tasksFailed, setTasksFailed] = useState(false);
+  const [attempt, retryTasks] = useState(0);
   const [taskId, pick] = useState(id);
   const drafts = useContext(Drafts);
   const [text, setText] = useState(() => drafts?.pages.get(key)?.body ?? "");
@@ -126,6 +128,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
     client.list(uid, "tasks").then(
       (rows) => {
         if (!live) return;
+        setTasksFailed(false);
         setTasks(
           rows
             .filter((t) => t.status === "todo" || t.status === "in_progress")
@@ -136,13 +139,12 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
             )
         );
       },
-      // The person can still write what it is.
-      () => {}
+      () => { if (live) setTasksFailed(true); }
     );
     return () => {
       live = false;
     };
-  }, [active, client, uid]);
+  }, [active, client, uid, attempt]);
   // The step takes the place of the button that asked for it, so the focus goes to the step.
   useEffect(() => {
     if (active && step) heading.current?.focus();
@@ -236,6 +238,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       {!step && <h2>Stuck on something?</h2>}
       {!step || naming ? (
         <form onSubmit={begin}>
+          {tasksFailed && <p role="alert">Couldn’t load tasks. <Button onClick={() => retryTasks(n => n + 1)}>Try again</Button></p>}
           {tasks.length > 0 && (
             <TaskChoice tasks={tasks} value={taskId}
               choose={id => { gate.reset(); close(false); invalidate(); pick(id); }} />
