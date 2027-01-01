@@ -1817,9 +1817,30 @@
 }
 .tf .menu-count {
   margin-inline-start: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.5em;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--tp-accent-wash);
   font-variant-numeric: tabular-nums;
+  line-height: 1.25;
   /* The seal, a little nearer to ink: at this size it has to be read on the desk. */
   color: color-mix(in srgb, var(--tp-seal) 86%, var(--tp-ink));
+}
+.tf .rail nav button > svg { flex: 0 0 auto; }
+.tf .rail nav button > span:not(.menu-count):not(.waiting-dot) {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.tf .rail nav button:has(.menu-count) {
+  gap: 8px;
+  padding-inline: 10px;
 }
 .tf .rail[data-folded="true"] .menu-count { display: none; }
 /* The name goes when the buttons need its room. The em grows with the text size of the browser. */

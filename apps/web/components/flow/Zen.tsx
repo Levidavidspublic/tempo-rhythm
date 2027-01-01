@@ -159,6 +159,27 @@ const icons = {
   command: Ellipsis,
   settings: SlidersHorizontal,
 };
+export function formatMenuCount(count: number) {
+  return count >= 100 ? "99+" : String(count);
+}
+
+export function MenuCount({ count }: { count?: number }) {
+  if (!count || count < 1) return null;
+  const shown = formatMenuCount(count);
+  return (
+    <span className="menu-count" dir="ltr">
+      {count >= 100 ? (
+        <>
+          <span aria-hidden="true">{shown}</span>
+          <span className="sr-only">{count}</span>
+        </>
+      ) : (
+        shown
+      )}
+    </span>
+  );
+}
+
 const foldKey = "tempo.menu.folded";
 export function Rail({
   screen,
@@ -205,7 +226,7 @@ export function Rail({
         <Icon aria-hidden="true" size={17} />
         {key === "coach" && coachNotice && <span className="waiting-dot" aria-hidden="true" />}
         <span>{name}</span>
-        {!!count && <span className="menu-count">{count}</span>}
+        <MenuCount count={count} />
       </Button>
     );
   };

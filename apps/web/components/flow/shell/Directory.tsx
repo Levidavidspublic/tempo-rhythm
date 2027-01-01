@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { Activity, AlarmClock, Bell, BookMarked, Brain, Briefcase, Cable, ChartColumn, Clock, Cloud, CreditCard, Database, Feather, FilePlus, Files, Flag, Gauge, GraduationCap, History, House, KeyRound, LayoutTemplate, Mail, MessagesSquare, Moon, Network, Notebook, PencilRuler, PersonStanding, Repeat, ScrollText, Settings, Shield, Star, Target, Timer, User, Wind, BookOpen, CalendarDays, CalendarCheck, Folder, ListChecks, CircleAlert, NotebookPen, Search, CheckSquare, Compass, Inbox, MessageSquare, SlidersHorizontal, Sun, type LucideIcon } from "lucide-react";
 import { routes, screenName, searchEnabled, toolScreens, type Screen } from "../routes";
 import { Button, Empty, Field, useFlow } from "../ui";
+import { MenuCount } from "../Zen";
 import { places } from "./places";
 
 export type Entry = Screen | "mailbox" | "updates" | "reminders" | "feedback";
@@ -197,7 +198,7 @@ export function DestinationList({
                       onClick={() => choose(key)}
                     >
                       <PrintPicture entry={key}/><span className="line"><PlaceIcon entry={key} />{name}</span>
-                      {!!count && <span className="menu-count">{count}</span>}
+                      <MenuCount count={count} />
                     </Button>
                   );
                 })}
