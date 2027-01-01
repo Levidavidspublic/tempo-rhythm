@@ -216,6 +216,7 @@ export interface Backend {
     id: string,
     patch: Partial<Fields[K]>
   ): Promise<string>;
+  recentlyRemovedPages(uid: string): Promise<{ id: string; title: string; at: number }[]>;
   archive(
     uid: string,
     key: Archivable,

@@ -1,7 +1,9 @@
+import { useRemovalRows } from "./Removal";
 import { AnswerText, Help } from "@/components/coach-crisis/Help";
 import { crisis } from "@/lib/ai/crisis";
 import { line } from "@/lib/ai/dose";
 import { EditHistory } from "./EditHistory";
+import { RecentlyRemoved } from "./RecentlyRemoved";
 import { reconcile, type TextVersion } from "@/lib/insforge/flow/two-edits";
 import { PageCover } from "./PageCover";
 import { parseTempoBlocks, projectPageText } from "@tempo/utils";
@@ -33,7 +35,6 @@ import {
   Form,
   Links,
   Missing,
-  Remove,
   Select,
   Sheet,
   To,
@@ -68,6 +69,7 @@ export type SessionDrafts = {
   capture?: CaptureDraft;
   focus?: Timer;
   pages: Map<string, PageDraft>;
+  searches?: Map<string, string>;
 };
 const draftKey = "tempo:flow:tab:v1";
 
@@ -116,6 +118,7 @@ export function openDrafts(owner: string | null): SessionDrafts {
       return (owner && under) || undefined;
     },
     pages: new Map(),
+    searches: new Map(),
     flush() {
       if (!store || (owner && leftSince(owner, drafts.session))) return;
       if (waiting) {
@@ -123,12 +126,17 @@ export function openDrafts(owner: string | null): SessionDrafts {
         return;
       }
       try {
-        if (!drafts.focus && !drafts.capture && !drafts.pages.size) {
+        if (!drafts.focus && !drafts.capture && !drafts.pages.size && !drafts.searches?.size) {
           store.removeItem(draftKey);
           previous = "";
           return;
         }
-        const data = JSON.stringify({ focus: drafts.focus, capture: drafts.capture, pages: [...drafts.pages] });
+        // Keep filters in the same account-bound tab record without treating them as unsaved work.
+        const pages = [...drafts.pages];
+        for (const [key, title] of drafts.searches ?? []) {
+          if (!drafts.pages.has(key)) pages.push([key, { title, body: "", inline: "", base: { title: "", body: "" } }]);
+        }
+        const data = JSON.stringify({ focus: drafts.focus, capture: drafts.capture, pages });
         if (previous === data && stored === drafts.session && drafts.kept) return;
         const record = JSON.stringify({ owner, session: drafts.session, savedAt: Date.now(), data });
         if (!put("sessionStorage", draftKey, record)) {
@@ -158,6 +166,7 @@ export function openDrafts(owner: string | null): SessionDrafts {
       drafts.focus = undefined;
       drafts.capture = undefined;
       drafts.pages.clear();
+      drafts.searches?.clear();
       drafts.flush();
     },
   };
@@ -202,6 +211,10 @@ export function openDrafts(owner: string | null): SessionDrafts {
               Object.values(page.fields).every((v) => typeof v === "string")))
           ) {
             // What was typed while these could not be read is newer.
+            if (scope === "tempo:search" || scope.startsWith("form:search:")) {
+              if (!drafts.searches?.has(scope)) drafts.searches?.set(scope, page.title);
+              if (!page.body && !page.inline && !Object.keys(page.fields ?? {}).length) continue;
+            }
             if (!drafts.pages.has(scope)) drafts.pages.set(scope, page);
           }
         }
@@ -1131,7 +1144,8 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
   );
 }
 export function Pages() {
-  const { screen, rows, id, remove, create, day, go, run, update } = useFlow();
+  const { screen, rows, id, create, day, go, run, update } = useFlow();
+  const draw = useRemovalRows("notes");
   const [query, set] = useState("");
   const [peek, preview] = useState<Note>();
   const closing = useRef(false);
@@ -1170,6 +1184,38 @@ export function Pages() {
           .includes(query.trim().toLocaleLowerCase())
     )
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
+  const entries = draw(notes, (n, remove) => (
+    <div className="row note-row" key={n._id}>
+      <To className="grow text" screen="page" id={n._id}>
+        <FileText size={20} aria-hidden="true" />
+        <span>
+          <bdi>{n.title}</bdi>
+          <small dir="auto">{projectPageText(n.body).searchText.slice(0, 90)}</small>
+        </span>
+      </To>
+      <Button aria-label={`Preview ${n.title}`} aria-haspopup="dialog" onClick={event => {
+        closing.current = false;
+        opener.current = event.currentTarget;
+        history.pushState({ pagePreview: n._id }, "");
+        preview(n);
+      }}>
+        <Eye size={18} aria-hidden="true" />
+      </Button>
+      {journal ? (
+        <small>{n.date}</small>
+      ) : (
+        <>
+          <Button
+            aria-pressed={!!n.pinned}
+            onClick={() => run(() => update("notes", n._id, { pinned: !n.pinned }))}
+          >
+            {n.pinned ? "Unpin" : "Pin"}
+          </Button>
+          {remove}
+        </>
+      )}
+    </div>
+  ), query);
   return (
     <>
       {journal ? (
@@ -1199,45 +1245,14 @@ export function Pages() {
         <Links primary="newPage" to={["newPage", "daily", "weekly", "journal", "templates"]} />
       )}
       {!journal && <EditHistory />}
+      {!journal && <RecentlyRemoved />}
       <Field
         type="search"
         label="Search pages"
         value={query}
         onChange={(e) => set(e.target.value)}
       />
-      {!notes.length && <Empty />}
-      {notes.map((n) => (
-        <div className="row note-row" key={n._id}>
-          <To className="grow text" screen="page" id={n._id}>
-            <FileText size={20} aria-hidden="true" />
-            <span>
-              <bdi>{n.title}</bdi>
-              <small dir="auto">{projectPageText(n.body).searchText.slice(0, 90)}</small>
-            </span>
-          </To>
-          <Button aria-label={`Preview ${n.title}`} aria-haspopup="dialog" onClick={event => {
-            closing.current = false;
-            opener.current = event.currentTarget;
-            history.pushState({ pagePreview: n._id }, "");
-            preview(n);
-          }}>
-            <Eye size={18} aria-hidden="true" />
-          </Button>
-          {journal ? (
-            <small>{n.date}</small>
-          ) : (
-            <>
-              <Button
-                aria-pressed={!!n.pinned}
-                onClick={() => run(() => update("notes", n._id, { pinned: !n.pinned }))}
-              >
-                {n.pinned ? "Unpin" : "Pin"}
-              </Button>
-              <Remove onClick={() => remove("notes", n._id)} />
-            </>
-          )}
-        </div>
-      ))}
+      {entries.length ? entries : <Empty />}
       {peek && (
         <Sheet label={peek.title} close={() => {
           if (closing.current) return;

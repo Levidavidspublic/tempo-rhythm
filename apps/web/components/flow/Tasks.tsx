@@ -1,3 +1,4 @@
+import { useRemovalRows } from "./Removal";
 import { TaskReview, useReviewHelp } from "./TaskReview";
 import { invalidPlan, planItems, readRows, replan } from "./task-review";
 import { MailDraft } from "./MailDraft";
@@ -41,7 +42,6 @@ import {
   Form,
   Links,
   levels,
-  Remove,
   Select,
   Sheet,
   statuses,
@@ -73,6 +73,7 @@ export function registerTaskStyle(load: Loader<StyleProps>) {
 export { open };
 export function Tasks() {
   const { screen, rows, id, remove } = useFlow();
+  const draw = useRemovalRows("tasks");
   const dropped = useRef("");
   async function drop(id: string) {
     await remove("tasks", id);
@@ -124,7 +125,10 @@ export function Tasks() {
                   ? r.status === "done"
                   : r.status === "cancelled"
             );
-            if (group === "cancelled" && !list.length) return null;
+            const entries = draw(list, (task, remove) => (
+              <TaskRow task={task} select={setSelected} removable={remove} />
+            ), group);
+            if (group === "cancelled" && !entries.length) return null;
             return (
               <section key={group}>
                 <h2>
@@ -135,10 +139,7 @@ export function Tasks() {
                       : "Cancelled"}{" "}
                   · {list.length}
                 </h2>
-                {!list.length && <Empty />}
-                {list.map((task) => (
-                  <TaskRow key={task._id} task={task} select={setSelected} removable={drop} />
-                ))}
+                {entries.length ? entries : <Empty />}
               </section>
             );
           })}
@@ -163,11 +164,11 @@ export function TaskRow({
   bring,
 }: {
   task: Task;
-  removable?: boolean | ((id: string) => Promise<void>);
+  removable?: React.ReactNode;
   select?: (id: string) => void;
   bring?: boolean;
 }) {
-  const { run, tick, remove, go, day, uid, mock, cal, screen } = useFlow();
+  const { run, tick, go, day, uid, mock, cal, screen } = useFlow();
   return (
     <div className="row" data-task={task._id}>
       <label className="check">
@@ -204,7 +205,7 @@ export function TaskRow({
           Bring to today
         </Button>
       )}
-      {removable && <Remove onClick={() => typeof removable === "function" ? removable(task._id) : remove("tasks", task._id)} />}
+      {removable}
     </div>
   );
 }
