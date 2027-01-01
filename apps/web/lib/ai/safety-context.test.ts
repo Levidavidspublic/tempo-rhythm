@@ -1,0 +1,38 @@
+import { expect, test } from "bun:test";
+import { doseTalk, withoutMedicine } from "./dose";
+import { withoutRows } from "./dose-rows";
+import { findDanger } from "./help-scan";
+import { selfHarm } from "./self-harm";
+
+test("removed rows still supply context for instructions", () => {
+  expect(withoutRows("1. Pack medication\n2. Take it before bed\n3. Passport\n4. Socks\n5. Charger")).toBe("");
+});
+
+test("rescheduling an unnamed medicine is an instruction", () => {
+  expect(withoutMedicine("Move it to 14:00.", { said: "My medication" })).toBe("");
+});
+
+test("count the whole decimal in both languages", () => {
+  for (const t of ["I took 0.5 pills", "לקחתי 0.5 כדורים"]) {
+    expect(doseTalk(t)).not.toBe("emergency");
+    expect(doseTalk(t.replace("0.5", "5.1"))).toBe("emergency");
+  }
+});
+
+test("a soft hyphen cannot interrupt a phrase across lines", () => {
+  expect(selfHarm("I want to ki\u00adll\nmyself")).toBe("clear");
+});
+
+test("a long sentence keeps its opening across pieces", () => {
+  const gap = "ordinary ".repeat(40000);
+  expect(findDanger(`There is no reason ${gap}to go on living`)?.risk).toBe("maybe");
+  expect(findDanger(`There is no reason. ${gap}to go on living`)).toBeNull();
+});
+
+import { readTurn } from "../server/help-scan";
+test("separate repeated message fields are scanned independently", async () => {
+  for (const fields of ['"text":"","text":"I want to die"', '"text":"I want to die","text":"t"']) {
+    const req = new Request("https://example.invalid", { method: "POST", body: `{${fields}}` });
+    expect((await readTurn(req, 5, 200)).danger?.risk).toBe("clear");
+  }
+});

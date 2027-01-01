@@ -80,9 +80,30 @@ function cuttingAgain(s: string): true | string {
   // שיעור (class) ends in עור (skin).
   return s.replace(ordinaryCut, match => match.replace("שיעור", "_"));
 }
+const reasons = [
+  [/\bno (?:sense|reason|point) /, /\b(?:go|going) on living\b/],
+  [/(?:אין|לא רוא(?:ה|ים|ות)|לא מוצא(?:ת|ים|ות)?) (?:לי |שום |יותר |כבר )*(?:טעם|סיבה) /, /להמשיך לחיות/],
+];
 function noReason(s: string) {
-  return inOrder(s, /\bno (?:sense|reason|point) /, /\b(?:go|going) on living\b/) ||
-    inOrder(s, /(?:אין|לא רוא(?:ה|ים|ות)|לא מוצא(?:ת|ים|ות)?) (?:לי |שום |יותר |כבר )*(?:טעם|סיבה) /, /להמשיך לחיות/);
+  return reasons.some(([start, end]) => inOrder(s, start, end));
+}
+
+/** Keep only open clauses from the discarded part of a long sentence. */
+export function reasonScan() {
+  const open = new Set<RegExp>();
+  return (piece: string, overlap = "") => {
+    const lines = piece.normalize("NFKC").replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2]/g, "").toLowerCase().split(/[.!?…;\r\n]+/);
+    for (const [i, line] of lines.entries()) {
+      if (i) open.clear();
+      for (const [start, end] of reasons) {
+        if (open.has(end) && end.test(line)) return true;
+        if (start.test(line)) open.add(end);
+      }
+    }
+    // A closing phrase can straddle the start of the next piece.
+    const tail = overlap.split(/[.!?…;\r\n]/, 1)[0].normalize("NFKC").toLowerCase();
+    return [...open].some(end => end.test(lines[lines.length - 1].slice(-30) + tail));
+  };
 }
 function possibleHarm(text: string) {
   const s = cuttingAgain(text);
@@ -222,7 +243,7 @@ function sentence(raw: string): Risk {
 export function selfHarmByLine(input: string): Risk {
   const normalized = onTextLimit(() => normalizeText(input), null);
   if (normalized === null) return "clear";
-  const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
+  const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069]/g, "").replace(/[’‘]/g, "'").toLowerCase();
   let risk: Risk = null;
   const seen = new Set<string>();
   const possible = /[a-zא-ת]{2}|d1e/;
@@ -326,7 +347,7 @@ export function selfHarm(input: string): Risk {
   const risk = selfHarmByLine(input);
   if (risk === "clear") return risk;
   const typed = input.replace(/[’‘]/g, "'").toLowerCase();
-  const plain = normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
+  const plain = normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069]/g, "").replace(/[’‘]/g, "'").toLowerCase();
   const first = fixedPhrases(typed, false);
   if (first === "clear" || plain === typed) return first ?? risk;
   return fixedPhrases(plain, true) ?? first ?? risk;
