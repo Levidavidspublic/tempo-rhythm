@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { conversationRoute, crisis } from "@/lib/ai/crisis";
 import { doseReply } from "@/lib/ai/dose";
 import { failureCodes, reason, type FailureCode } from "@/lib/insforge/flow/contract";
-import { readBodyLimited } from "@/lib/server/read-body";
+import { readWords, takesWords } from "@/lib/server/help-door";
 import { owner, reply, rpc } from "@/lib/server/ops/connect";
 import { sendtask } from "@/lib/server/ops/parts/sendtask";
 import { flowSql } from "@/lib/server/ops/flow/proposals";
@@ -21,7 +21,7 @@ function helpOf(value: unknown): string | null {
   return null;
 }
 
-export async function POST(request: NextRequest) {
+async function answer(request: NextRequest) {
   if (process.env.NEXT_PUBLIC_TEMPO_PART_SENDTASK !== "1") return new Response(null, { status: 404 });
   if (
     request.headers.get("x-tempo-session") !== "1" ||
@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
   try {
     const u = await owner(request);
     if (!u) return reply({ error: "session" }, 403);
-    const raw = await readBodyLimited(request, 64 * 1024);
+    const raw = await readWords(request, 64 * 1024);
     if (raw === null) return reply({ error: "validation" }, 413);
     let body: unknown;
     try {
@@ -59,3 +59,6 @@ export async function POST(request: NextRequest) {
     return reply({ error: failureCodes.includes(code) ? code : "unavailable" }, status[code] ?? 503);
   }
 }
+
+/** A refusal never hides the help numbers. */
+export const POST = takesWords(answer);
