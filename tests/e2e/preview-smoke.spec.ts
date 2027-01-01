@@ -150,8 +150,10 @@ test.describe("preview smoke", () => {
     }
     await openPreviewPage(page, url("/sign-in"));
     await expect(page.locator("#sign-in-email")).toBeVisible();
-    // Only the older link way asks about the age here, because it cannot tell new people from old ones.
-    await expect(page.locator("#age-statement")).toHaveCount(signInSubmitName(servedContract()) === EMAIL_CODE_SUBMIT ? 0 : 1);
+    // The older link way asks about the age here, because it cannot tell new people from old ones. The beta asks
+    // here where sign-up is closed, because a new person then has only this form.
+    const asks = servedContract() === "invite-beta" ? !(await signUpOpen(page)) : submitName !== EMAIL_CODE_SUBMIT;
+    await expect(page.locator("#age-statement")).toHaveCount(asks ? 1 : 0);
     await expect(
       page.getByRole("button", { name: signInSubmitName(servedContract()), exact: true })
     ).toBeVisible();
