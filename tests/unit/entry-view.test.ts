@@ -125,8 +125,9 @@ function build(real: boolean) {
         build.onLoad({ filter: /flow\\/App\\.tsx$/ }, () => ({
           loader: "tsx",
           contents: \`
+            import { createPortal } from "react-dom";
             export function Workspace({session, exit, invalidate}) {
-              return <main><h1>{session.account.user.id}</h1><input />
+              return <main>{createPortal(<dialog><textarea /></dialog>, document.body)}<h1>{session.account.user.id}</h1><input />
                 <button onClick={exit}>Leave</button><button onClick={invalidate}>Reload</button>
               </main>
             }
@@ -165,7 +166,7 @@ async function paint(page: Page) {
   await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
-async function start(width: number, pauseImport = false) {
+async function start(width: number, pauseImport = false, clock = false) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(3000);
   await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
@@ -174,6 +175,7 @@ async function start(width: number, pauseImport = false) {
     if (op !== "first_words" || version !== VERSION) return route.abort();
     return route.fulfill({ json: { owner, version: VERSION, allowed: owner === "Cedar" || owner === "Pine" } });
   });
+  if (clock) await page.clock.install();
   await page.goto("http://127.0.0.1/");
   if (pauseImport) await page.evaluate("window.pauseImport = true");
   await page.addScriptTag({ content: script, type: "module" });
@@ -194,7 +196,7 @@ async function foreground(page: Page) {
 }
 
 for (const width of [390, 1280]) {
-  test(`returning to Today keeps the insertion point at ${width}`, async () => {
+  test(`returning to Today covers it until the answer and keeps the insertion point at ${width}`, async () => {
     const page = await open(width);
     const draft = page.locator("input");
     const state = () => draft.evaluateAll(nodes => {
@@ -207,7 +209,8 @@ for (const width of [390, 1280]) {
     const during = await state();
     await answer(page, 1, { code: "unavailable" });
     const after = await state();
-    expect({ during, after }).toEqual({ during: initial, after: initial });
+    const covered = [undefined, false, undefined];
+    expect({ during, after }).toEqual({ during: covered, after: covered });
     await answer(page, 2, "Cedar");
     expect(await state()).toEqual(initial);
     await page.close();
@@ -220,8 +223,8 @@ test("a second interruption offers manual retry", async () => {
   await answer(page, 1, { code: "unavailable" });
   await answer(page, 2, { code: "unavailable" });
   await page.getByRole("button", { name: "Retry" }).waitFor();
-  expect(await page.getByRole("status").innerText()).toBe("Connecting again...");
-  expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
+  expect(await page.getByRole("status").allInnerTexts()).toEqual(["Checking your sign-in…", "Connecting again..."]);
+  expect(await page.locator("input").count()).toBe(0);
   await answer(page, 3, "Cedar");
   expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
   expect(await page.getByRole("button", { name: "Retry" }).count()).toBe(0);
@@ -318,11 +321,10 @@ test("switching to a new account shows the notice before its workspace", async (
 });
 
 test("an idle visible page locks within a minute of revocation", async () => {
-  const page = await start(390);
-  await page.clock.install();
+  const page = await start(390, false, true);
   await answer(page, 0, "Cedar");
   await page.locator("input").fill("Library");
-  await page.clock.fastForward(45000);
+  await page.clock.runFor(45000);
   await page.getByRole("link", { name: "Sign in in a new tab" }).waitFor();
   expect(await page.locator("input").count()).toBe(0);
   await foreground(page);
@@ -333,15 +335,14 @@ test("an idle visible page locks within a minute of revocation", async () => {
 
 for (const width of [390, 1280]) {
   test(`a stalled check shields the draft within a minute without ending the session at ${width}`, async () => {
-    const page = await start(width);
-    await page.clock.install();
+    const page = await start(width, false, true);
     await answer(page, 0, "Cedar");
     await page.locator("input").fill("Read tomorrow");
     await foreground(page);
     // Returning to the tab must not extend the last successful verification.
-    await page.clock.fastForward(20000);
+    await page.clock.runFor(20000);
     await foreground(page);
-    await page.clock.fastForward(40001);
+    await page.clock.runFor(40001);
     await paint(page);
     expect(await page.locator("input").count()).toBe(0);
     expect(await page.getByText("Your session ended", { exact: false }).count()).toBe(0);
@@ -423,13 +424,13 @@ test("a late answer restores the draft only after the deadline has hidden it", a
 
 for (const elapsed of [55_000, 600_000]) {
   test(`an open check leaves the draft hidden at ${elapsed} ms`, async () => {
-    const page = await start(390);
-    await page.clock.install();
+    const page = await start(390, false, true);
     await page.evaluate("window.check = () => new Promise(() => {})");
     await answer(page, 0, "Cedar");
     await page.locator("input").fill("Read tomorrow");
-    await page.clock.fastForward(30_000);
-    await page.clock.fastForward(elapsed - 30_000);
+    await page.clock.runFor(30_000);
+    expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
+    await page.clock.runFor(elapsed - 30_000);
     await paint(page);
     expect(await page.locator("input").count()).toBe(0);
     expect(await page.getByText("Connecting again...").isVisible()).toBe(true);
@@ -470,12 +471,14 @@ async function tabs(count: number, view = live) {
   const context = await browser.newContext({ viewport: { width: 390, height: 508 } });
   context.setDefaultTimeout(8000);
   let reply = person("Cedar");
+  let held: Promise<void> | undefined;
   const only = new Map<Page, Reply>();
   let asked = 0;
-  await context.route("**/*", (route) => {
+  await context.route("**/*", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/auth/insforge/refresh") {
       asked++;
+      await held;
       const answer = only.get(route.request().frame().page()) ?? reply;
       if (answer === "offline") return route.abort("internetdisconnected");
       return answer === "silence" ? undefined : route.fulfill(answer);
@@ -494,7 +497,14 @@ async function tabs(count: number, view = live) {
     await field(page).fill(words + n);
     pages.push(page);
   }
-  return { context, pages, asked: () => asked, only, say(next: Reply) { reply = next; } };
+  return { context, pages, asked: () => asked, only, say(next: Reply) { reply = next; },
+    /** The server answers nobody until the returned function is called. */
+    hold() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      held = promise;
+      return resolve;
+    },
+  };
 }
 
 async function load(page: Page, view = live) {
@@ -509,6 +519,7 @@ async function load(page: Page, view = live) {
         return schedule(fn, delay, ...args);
       };
     `);
+  await page.addStyleTag({ path: resolve(import.meta.dir, "../../apps/web/components/flow/cover.css") });
   await page.addScriptTag({ content: view, type: "module" });
 }
 
@@ -574,7 +585,7 @@ test("the 30-second check closes the other tab too, even when that one is offlin
   const [first, second] = pages as [Page, Page];
   only.set(second, "offline");
   say({ status: 401, body: '{"user":null}' });
-  await first.clock.fastForward(30_001);
+  await first.clock.runFor(30_001);
   await away(first, words);
   await away(second, words);
   expect(await second.getByText("Your session ended", { exact: false }).isVisible()).toBe(true);
@@ -617,10 +628,10 @@ for (const [label, reply] of unclear) {
     const asked = page.waitForRequest("**/api/auth/insforge/refresh");
     await focus(page);
     await asked;
-    await page.clock.fastForward(45_000);
+    await page.clock.runFor(45_000);
     await paint(page);
     expect(await field(page).inputValue()).toBe(words + 0);
-    await page.clock.fastForward(10_001);
+    await page.clock.runFor(10_001);
     await away(page, words);
     expect(await page.getByText("Your session ended", { exact: false }).count()).toBe(0);
     // The clock runs in both tabs. No answer is not told as an ended session.
@@ -628,7 +639,7 @@ for (const [label, reply] of unclear) {
     if (reply !== "silence") {
       say(person("Cedar"));
       // The page asks again by itself.
-      await page.clock.fastForward(20_001);
+      await page.clock.runFor(20_001);
       await field(page).waitFor();
       expect(await field(page).inputValue()).toBe(words + 0);
     }
@@ -639,10 +650,10 @@ for (const [label, reply] of unclear) {
 test("the same person starts the 55 seconds anew", async () => {
   const { context, pages } = await tabs(1);
   const page = pages[0]!;
-  await page.clock.fastForward(30_001);
+  await page.clock.runFor(30_001);
   await page.waitForFunction("deadlines === 2");
   // 58 seconds after opening, and only 28 after the last answer.
-  await page.clock.fastForward(28_000);
+  await page.clock.runFor(28_000);
   await paint(page);
   // Look now. A later check would bring the words back.
   expect(await field(page).isVisible()).toBe(true);
@@ -696,7 +707,7 @@ const closings: [string, (page: Page, say: (next: Reply) => void) => Promise<unk
     await focus(page);
     await page.getByText("Connecting again...").waitFor();
     expect(await field(page).inputValue()).toBe(words + 0);
-    await page.clock.fastForward(55_001);
+    await page.clock.runFor(55_001);
     await page.getByTestId("approval-loading").waitFor();
   }],
   ["signed out", async (page, say) => {
@@ -718,3 +729,245 @@ for (const [label, shut] of closings) {
     await context.close();
   }, 40000);
 }
+
+/** Somebody leaves and comes back. What a person could see is read in the very turn in which they come back. */
+const returns: [string, (page: Page) => Promise<unknown>][] = [
+  ["showing the tab again", (page) => page.evaluate(() => {
+    let hidden = true;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    return [document.querySelectorAll("input").length, document.body.innerText];
+  })],
+  ["the browser's own store of pages", (page) => page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    return [document.querySelectorAll("input").length, document.body.innerText];
+  })],
+  // No event at all. The clock has jumped, by less than the 30 and the 55 seconds of the other two timers.
+  ["a sleep that only the clock shows", async (page) => {
+    await page.clock.fastForward(20_000);
+    return [await field(page).count(), await page.locator("body").innerText()];
+  }],
+];
+
+async function covered(page: Page) {
+  expect(await field(page).count()).toBe(0);
+  const text = await page.locator("body").innerText();
+  expect(text).toContain("Checking your sign-in…");
+  expect(text).not.toContain("Cedar");
+  expect(text).not.toContain("Your session ended");
+  const tree = await page.locator("body").ariaSnapshot();
+  expect(tree).not.toContain("Cedar");
+  expect(tree).not.toContain("textbox");
+  await helpInReach(page);
+}
+
+for (const [label, back] of returns) {
+  test(`coming back by ${label} covers the page at once, until the same person is confirmed`, async () => {
+    const { context, pages, hold } = await tabs(1);
+    const page = pages[0]!;
+    await field(page).focus();
+    await page.evaluate("window.rows = false");
+    const answer = hold();
+    const [fields, text] = await back(page) as [number, string];
+    expect(fields).toBe(0);
+    expect(text).toContain("Checking your sign-in…");
+    expect(text).not.toContain("Cedar");
+    await covered(page);
+    answer();
+    // Who it is, is enough. The page does not wait for its data.
+    await field(page).waitFor();
+    expect(await field(page).inputValue()).toBe(words + 0);
+    expect(await field(page).evaluate((node) => node === document.activeElement)).toBe(true);
+    expect(await page.getByText("Checking your sign-in…").count()).toBe(0);
+    await context.close();
+  }, 40000);
+}
+
+test("the first key after a sleep does nothing in the page", async () => {
+  const { context, pages, hold } = await tabs(1);
+  const page = pages[0]!;
+  await field(page).focus();
+  const answer = hold();
+  // The timers stand still, so that only the key can notice the sleep.
+  await page.clock.pauseAt(Date.now() + 2_000);
+  expect(await field(page).count()).toBe(1);
+  await page.clock.setSystemTime(Date.now() + 3_600_000);
+  await page.keyboard.press("x");
+  await covered(page);
+  answer();
+  await field(page).waitFor();
+  expect(await field(page).inputValue()).toBe(words + 0);
+  await context.close();
+}, 40000);
+
+const seenBack = returns[0]![1];
+for (const [label, reply] of clear) {
+  test(`coming back to ${label} goes from the cover to the closed screen`, async () => {
+    const { context, pages, say, hold } = await tabs(1);
+    const page = pages[0]!;
+    await page.evaluate("window.rows = false");
+    say(reply);
+    const answer = hold();
+    await seenBack(page);
+    await covered(page);
+    answer();
+    await page.getByText("Your session ended", { exact: false }).waitFor();
+    await away(page, words);
+    if (label.startsWith("200")) {
+      await page.evaluate("window.rows = true");
+      await seenBack(page);
+      await page.getByRole("heading", { name: "Pine" }).waitFor();
+      expect(await field(page).inputValue()).toBe("");
+      await context.close();
+      return;
+    }
+    say(person("Cedar"));
+    await page.evaluate("window.rows = true");
+    await seenBack(page);
+    await field(page).waitFor();
+    expect(await field(page).inputValue()).toBe(words + 0);
+    await context.close();
+  }, 40000);
+}
+
+for (const [label, reply] of unclear) {
+  test(`coming back to ${label} keeps the cover and asks again`, async () => {
+    const { context, pages, say, hold, asked } = await tabs(1);
+    const page = pages[0]!;
+    say(reply);
+    const before = asked();
+    const answer = hold();
+    await seenBack(page);
+    await covered(page);
+    expect(await page.getByRole("button", { name: "Retry" }).count()).toBe(0);
+    answer();
+    await page.clock.runFor(1_501);
+    await page.getByRole("button", { name: "Retry" }).waitFor();
+    await covered(page);
+    // The 55 seconds do not count here, and neither does any longer wait.
+    await page.clock.runFor(70_000);
+    await covered(page);
+    if (reply !== "silence") {
+      while (asked() < before + 2) await page.clock.runFor(1_000);
+      say(person("Cedar"));
+      await page.clock.runFor(20_001);
+      await field(page).waitFor();
+      expect(await field(page).inputValue()).toBe(words + 0);
+    }
+    await context.close();
+  }, 40000);
+}
+
+test("the focus alone covers nothing", async () => {
+  const { context, pages, hold } = await tabs(1);
+  const page = pages[0]!;
+  const answer = hold();
+  await focus(page);
+  await page.clock.runFor(5_000);
+  await paint(page);
+  expect(await field(page).inputValue()).toBe(words + 0);
+  expect(await page.getByText("Checking your sign-in…").count()).toBe(0);
+  answer();
+  await context.close();
+}, 40000);
+
+test("an earlier answer never opens a newer cover", async () => {
+  const page = await open(390);
+  // Away and back twice, all before the browser gets to anything else.
+  await page.evaluate(() => {
+    let hidden = false;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    for (const now of [true, false, true, false]) {
+      hidden = now;
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+  });
+  await foreground(page);
+  expect(await page.evaluate("answers.length")).toBe(4);
+  for (const late of [1, 2]) {
+    await answer(page, late, "Cedar");
+    expect(await page.locator("input").count()).toBe(0);
+  }
+  await answer(page, 3, "Cedar");
+  expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
+  await page.close();
+});
+
+test("a late focus does not ask twice while the cover waits", async () => {
+  const page = await open(390);
+  await foreground(page);
+  await page.evaluate("new Promise(done => setTimeout(() => done(refresh(new Event('focus'))), 20))");
+  expect(await page.evaluate("answers.length")).toBe(2);
+  await answer(page, 1, "Cedar");
+  expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
+  await page.close();
+});
+
+test("an open dialog, the scrolling and the selection are as before, and help works meanwhile", async () => {
+  const { context, pages, hold, say } = await tabs(1);
+  const page = pages[0]!;
+  await page.evaluate(() => {
+    const list = document.createElement("div");
+    list.id = "list";
+    list.style.cssText = "height:100px;overflow:auto";
+    list.innerHTML = '<p style="height:3000px">Long</p>';
+    const rest = document.createElement("p");
+    rest.style.height = "4000px";
+    document.querySelector("main")!.append(list, rest);
+    list.scrollTop = 700;
+    window.scrollTo(0, 900);
+    const dialog = document.querySelector("dialog")!;
+    dialog.addEventListener("close", () => { dialog.dataset.told = "closed"; });
+    dialog.showModal();
+    const text = dialog.querySelector("textarea")!;
+    text.value = "Cedar wrote this";
+    text.setSelectionRange(2, 6);
+  });
+  const state = () => page.evaluate(() => {
+    const text = document.querySelector("textarea")!;
+    const dialog = document.querySelector("dialog")!;
+    return [dialog.matches(":modal"), dialog.dataset.told, text.value, text === document.activeElement,
+      text.selectionStart, text.selectionEnd, document.querySelector("#list")?.scrollTop, Math.round(scrollY)];
+  });
+  const before = await state();
+  expect(before).toEqual([true, undefined, "Cedar wrote this", true, 2, 6, 700, 900]);
+  const answer = hold();
+  await seenBack(page);
+  // The dialog lies outside the page, and would otherwise make the help unusable.
+  await covered(page);
+  for (let n = 0; n < 6; n++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("TEXTAREA");
+  }
+  answer();
+  await field(page).waitFor({ state: "attached" });
+  await paint(page);
+  expect(await state()).toEqual(before);
+  // A clear no leaves the help usable too, and the place waits for the same person.
+  say({ status: 401, body: '{"user":null}' });
+  await focus(page);
+  await away(page, "Cedar wrote this");
+  say(person("Cedar"));
+  await page.getByRole("button", { name: "Check again" }).click();
+  await field(page).waitFor({ state: "attached" });
+  await paint(page);
+  expect(await state()).toEqual(before);
+  await context.close();
+}, 40000);
+
+test("a tab that the browser threw away has help from the start", async () => {
+  const { context, pages, hold } = await tabs(1);
+  const page = pages[0]!;
+  hold();
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "wasDiscarded", { value: true });
+    sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify({ owner: "Cedar" }));
+  });
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await load(page);
+  await page.locator("[data-entry-frame]").waitFor();
+  await away(page, words);
+  await context.close();
+}, 40000);

@@ -2,7 +2,7 @@
 
 import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
 import { Activity, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
@@ -15,9 +15,11 @@ import { Button } from "@/components/ui/button";
 import { FirstWords } from "./FirstWords";
 import { EntryFrame } from "@/components/auth/EntryFrame";
 import { AccountDeleted } from "./DeleteAccount";
+import { keepPlace } from "./place";
 import { Field, Form, useFlow } from "./ui";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./flow.css";
+import "./cover.css";
 
 export function Onboarding() {
   const { account, uid, client, refreshAccount } = useFlow();
@@ -71,15 +73,34 @@ function announceSignOut(id: string) {
 }
 
 // Only mounted after browser verification. Disconnect the entire editor from
-// the document on denial. Separate dialog portals are hidden. Activity pauses effects, but
+// the document on denial, and hide what hangs directly on the body. Activity pauses effects, but
 // keeps component state for the same owner without writing text to storage.
-function PrivatePage({ locked, children }: { locked: boolean; children: ReactNode }) {
+function PrivatePage({ locked, place, children }: {
+  locked: boolean;
+  place: { current: (() => void) | undefined };
+  children: ReactNode;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [page] = useState(() => document.createElement("div"));
   useLayoutEffect(() => {
-    if (!locked) host.current?.append(page);
+    if (!locked) {
+      host.current?.append(page);
+      place.current?.();
+    }
     return () => page.remove();
-  }, [locked, page]);
+  }, [locked, page, place]);
+  useLayoutEffect(() => {
+    if (!locked) return;
+    const both = [document.body, host.current?.closest("body > *")];
+    for (const node of both) node?.setAttribute("data-page-locked", "");
+    return () => { for (const node of both) node?.removeAttribute("data-page-locked"); };
+  }, [locked]);
+  // Once more after the page's own effects, which can move the focus.
+  useEffect(() => {
+    if (locked) return;
+    place.current?.();
+    place.current = undefined;
+  }, [locked, place]);
   return (
     <div ref={host}>
       {createPortal(<Activity mode={locked ? "hidden" : "visible"}>{children}</Activity>, page)}
@@ -118,6 +139,15 @@ export function LiveFlow({ path }: { path: string }) {
   // manual retry can keep private work visible by restarting the timer.
   const shieldTimer = useRef<number | undefined>(undefined);
   const [shielded, setShielded] = useState(false);
+  const place = useRef<(() => void) | undefined>(undefined);
+  function cover() {
+    place.current ??= keepPlace();
+    setShielded(true);
+  }
+  function end() {
+    place.current ??= keepPlace();
+    setEnded(true);
+  }
   useEffect(() => () => window.clearTimeout(shieldTimer.current), []);
   const shown = useRef(false);
   const [leaving, setLeaving] = useState(false);
@@ -148,6 +178,17 @@ export function LiveFlow({ path }: { path: string }) {
       }
     }
     person.current ??= owner.current;
+    // A browser that threw the tab away loads it again. Somebody was here before, so help stands there from the start.
+    if (owner.current && (document as Document & { wasDiscarded?: boolean }).wasDiscarded) setConnecting(true);
+    // Somebody came back, and the server has not said yet who it is.
+    let asking = false;
+    /** It is the same person. */
+    function confirmed() {
+      // Replace the deadline before the next render, even when both timers are due.
+      window.clearTimeout(shieldTimer.current);
+      shieldTimer.current = window.setTimeout(cover, 55_000);
+      setShielded(false);
+    }
     /** The session is over. When that is because the account is gone, this tab clears up like the one that deleted it. */
     async function wasDeleted(token: number) {
       const id = person.current;
@@ -169,14 +210,14 @@ export function LiveFlow({ path }: { path: string }) {
     function close(hide = true) {
       if (owner.current) tabs.tell(owner.current);
       if (!hide) return;
-      setEnded(true);
+      end();
       setConnecting(false);
     }
     // It said so to another tab. The typed words stay for the same person, and the next look here checks again.
     const tabs = sessionEndedChannel((id) => {
       if (!active || !owner.current || id !== owner.current) return;
       cancel();
-      setEnded(true);
+      end();
       setConnecting(false);
       void wasDeleted(epoch);
     });
@@ -215,8 +256,11 @@ export function LiveFlow({ path }: { path: string }) {
           }
         } else {
           const next = await live.restore((id) => {
-            // Somebody else is signed in now. Their data may still load or fail.
-            if (token === epoch && owner.current && id !== owner.current) close(shown.current);
+            if (token !== epoch) return;
+            asking = false;
+            // The page need not wait for its data. Somebody else's data may still load or fail.
+            if (id === owner.current) confirmed();
+            else if (owner.current) close(shown.current);
           });
           if (token !== epoch) return;
           if (next.status !== "approved") {
@@ -224,6 +268,7 @@ export function LiveFlow({ path }: { path: string }) {
             await wasDeleted(token);
             return;
           }
+          if (next.account.user.id !== owner.current) place.current = undefined;
           owner.current = next.account.user.id;
           person.current = next.account.user.id;
           try {
@@ -236,10 +281,7 @@ export function LiveFlow({ path }: { path: string }) {
           setSession(next);
           void keepTicket(next.account.user.id);
         }
-        // Replace the deadline before the next render, even when both timers are due.
-        window.clearTimeout(shieldTimer.current);
-        shieldTimer.current = window.setTimeout(() => setShielded(true), 55_000);
-        setShielded(false);
+        confirmed();
         setConnecting(false);
         pause = 500;
         retryTimer = window.setTimeout(() => void restore(token, true), 30_000);
@@ -247,12 +289,13 @@ export function LiveFlow({ path }: { path: string }) {
         if (token !== epoch) return;
         // A data permission failure locks the view until a fresh session check.
         if (error && typeof error === "object" && "code" in error &&
-            (error.code === "approval" || error.code === "session")) setEnded(true);
+            (error.code === "approval" || error.code === "session")) end();
         setConnecting(true);
         retryTimer = window.setTimeout(() => void restore(token), pause);
         pause = Math.min(20_000, pause * 2);
       } finally {
         window.clearTimeout(slow);
+        if (token === epoch) asking = false;
       }
     }
     const messages = channel();
@@ -265,16 +308,43 @@ export function LiveFlow({ path }: { path: string }) {
     );
     check();
     let turn: number | undefined;
-    function foreground(event?: Event) {
-      if (event?.type === "visibilitychange" && document.hidden) return;
+    let beat = Date.now();
+    /** Asked every second. A long gap in an open page means that the device was asleep. */
+    function slept() {
+      const gap = Date.now() - beat;
+      beat = Date.now();
+      return !document.hidden && gap > 10_000;
+    }
+    function foreground(event?: Event, woke = slept()) {
+      if (event?.type === "visibilitychange" && document.hidden) {
+        // The next return counts anew, however soon it comes.
+        window.clearTimeout(turn);
+        turn = undefined;
+        return;
+      }
+      const back = woke || event?.type === "visibilitychange" ||
+        (event?.type === "pageshow" && (event as PageTransitionEvent).persisted);
+      // In this turn, before anything can be drawn, read or tapped.
+      if (back) flushSync(cover);
       if (event && ["visibilitychange", "focus", "pageshow"].includes(event.type)) {
-        if (turn !== undefined) return;
+        if (turn !== undefined || (asking && !back)) return;
         turn = window.setTimeout(() => { turn = undefined; }, 0);
       }
+      asking ||= back;
       check();
     }
+    /** The clock, or the first touch or key after a sleep. That one does nothing in the page. */
+    function wake(event?: Event) {
+      if (!slept()) return;
+      event?.preventDefault();
+      event?.stopImmediatePropagation();
+      foreground(undefined, true);
+    }
+    const clock = window.setInterval(wake, 1000);
     const off = live.subscribe(foreground);
-    document.addEventListener("visibilitychange", foreground);
+    // First in line: what listens inside the page is gone before its turn comes.
+    const first = [["visibilitychange", foreground], ["pageshow", foreground], ["pointerdown", wake], ["keydown", wake]] as const;
+    for (const [type, listener] of first) window.addEventListener(type, listener, true);
     return () => {
       stop.current();
       window.clearTimeout(turn);
@@ -282,7 +352,8 @@ export function LiveFlow({ path }: { path: string }) {
       tabs.close();
       window.removeEventListener("storage", storage);
       off?.();
-      document.removeEventListener("visibilitychange", foreground);
+      window.clearInterval(clock);
+      for (const [type, listener] of first) window.removeEventListener(type, listener, true);
     };
   }, [live, leaving, gone]);
 
@@ -329,15 +400,26 @@ export function LiveFlow({ path }: { path: string }) {
     );
   if (leaving) return <AccessLoading leaving />;
   if ((!session || !Workspace) && !ended && !connecting) return <EntryFrame path={path} />;
+  const covered = !ended && shielded && !!session && !!Workspace;
+  const again = connecting && (
+    <div className="flex items-center justify-center gap-2 text-sm">
+      <output>Connecting again...</output>
+      <Button size="touch" variant="link" onClick={retry}>Retry</Button>
+    </div>
+  );
   return (
     <div>
-      {connecting && (
-        <div className="flex items-center justify-center gap-2 text-sm">
-          <output>Connecting again...</output>
-          <Button size="touch" variant="link" onClick={retry}>Retry</Button>
-        </div>
+      {!covered && again}
+      {covered && (
+        <main className="tp-auth">
+          <AccessSheet title="One moment…" guidance={<output>Checking your sign-in…</output>}>
+            {/* Retry comes below, so that the numbers never move under a finger. */}
+            <HelpLines />
+            {again}
+          </AccessSheet>
+        </main>
       )}
-      {!ended && (session && Workspace ? shielded : connecting) && <div className="p-4 text-sm"><HelpLines /></div>}
+      {connecting && !ended && (!session || !Workspace) && <div className="p-4 text-sm"><HelpLines /></div>}
       {connecting && !ended && (!session || !Workspace) && <EntryFrame path={path} />}
       {ended && (
         <main className="tp-auth">
@@ -353,7 +435,7 @@ export function LiveFlow({ path }: { path: string }) {
         </main>
       )}
       {session && Workspace && (
-        <PrivatePage key={session.account.user.id} locked={ended || shielded}>
+        <PrivatePage key={session.account.user.id} locked={ended || shielded} place={place}>
           <FirstWords owner={session.account.user.id}>
             <Workspace session={session} path={path} mock={false} exit={leave} invalidate={retry} />
           </FirstWords>
