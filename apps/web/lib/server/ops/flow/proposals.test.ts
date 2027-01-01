@@ -12,3 +12,14 @@ test("failed medicine card rejection cannot report success", async () => {
   await expect(refusedMedicine(async (_, args) => args.op === "list" ? { proposals: [card] } : { error: "unavailable" }, "owner", card.id))
     .rejects.toMatchObject({ code: "unavailable" });
 });
+
+test("the owner lookup catches medicine beyond a full page", async () => {
+  const calls: unknown[] = [];
+  const result = await refusedMedicine(async (name, args) => {
+    calls.push([name, args.u, args.op]);
+    if (args.op === "list") return { proposals: Array(200).fill({ ...card, id: "other" }) };
+    return { proposal: card };
+  }, "owner", card.id);
+  expect(result?.proposal.status).toBe("rejected");
+  expect(calls.slice(1)).toEqual([["pending_coach_card", "owner", "get"], ["flow_proposal", "owner", "reject"]]);
+});

@@ -10,7 +10,6 @@ import {
   type ProposalItem,
   type ProposalSource,
   reason,
-  validId,
 } from "../../../insforge/flow/contract";
 import { isMedicineTask, line } from "../../../ai/dose";
 import { refusedHelp } from "../../help-scan";
@@ -57,11 +56,16 @@ const isMedicineCard = ({ kind, status, title, from }: Proposal) =>
 export async function refusedMedicine(db: Rpc, u: string, id: unknown): Promise<{ proposal: Proposal } | null> {
   const { proposals } = await flowSql(db, "flow_proposal", u, "list", { status: "pending", from: { area: "coach" } });
   if (!Array.isArray(proposals)) fail("unavailable");
-  if (typeof id !== "string" || !validId(id)) fail("validation");
+  if (typeof id !== "string") fail("validation");
   const cards = proposals as Proposal[];
-  const card = cards.find((p) => p.id === id);
+  const canonical = (value: string) => value.replace(/[{}-]/g, "").toLowerCase();
+  let card = cards.find((p) => canonical(p.id) === canonical(id));
   // SQL returns at most 200. Absence from a full page proves nothing.
-  if (!card && cards.length >= 200) fail("unavailable");
+  if (!card && cards.length >= 200) {
+    const exact = await flowSql(db, "pending_coach_card", u, "get", { id });
+    if (!("proposal" in exact)) fail("unavailable");
+    card = exact.proposal as Proposal | undefined;
+  }
   if (!card || !isMedicineCard(card)) return null;
   await flowSql(db, "flow_proposal", u, "reject", { id });
   return { proposal: { ...card, status: "rejected", why: line("noPlan", card.title) } };

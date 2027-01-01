@@ -1115,7 +1115,7 @@ describe.serial("what the third look found", () => {
     const cards = Array.from({ length: 200 }, (_, i) => ({ id: `c${i}`, kind: "memory", status: "pending", title: "x", from: { area: "coach", id: "z" }, payload: {} }));
     for (const area of ["capture", "today"] as const) {
       const saved: unknown[] = [];
-      const db = fakeDb((name, op, a) => (name !== "flow_proposal" ? undefined : op === "list" ? { proposals: cards } : (saved.push([op, a.id]), { proposal: { status: "accepted" } })));
+      const db = fakeDb((name, op, a) => (name === "pending_coach_card" ? { proposal: null } : name !== "flow_proposal" ? undefined : op === "list" ? { proposals: cards } : (saved.push([op, a.id]), { proposal: { status: "accepted" } })));
       const request = new Request(`https://tempo.test/api/flow/${area}`, { method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body: JSON.stringify({ op: "proposals.accept", id: "bread" }) });
       expect((await flowRoute(request as never, area === "today" ? today : capture, db, async () => A)).status).toBe(200);
       expect(saved).toEqual([["accept", "bread"]]);
