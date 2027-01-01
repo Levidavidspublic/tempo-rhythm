@@ -221,7 +221,7 @@ for (const width of [390, 1280]) {
           for (const [href, words] of [["tel:101", "101 for an emergency"], ["tel:1201", "1201 for emotional support"]]) {
             const line = page.locator(`main a[href="${href}"]`);
             await expect(line).toHaveText(words);
-            await line.scrollIntoViewIfNeeded();
+            await line.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
             await expect(line).toBeInViewport({ ratio: 1 });
             const box = await line.boundingBox();
             expect(box?.height).toBeGreaterThanOrEqual(44);
