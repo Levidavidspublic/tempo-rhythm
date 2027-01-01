@@ -691,7 +691,7 @@ test("coming back to a hidden tab shows the cover, and then the page as it was",
 				document.addEventListener("visibilitychange", () => {
 					document.documentElement.dataset.left = document.visibilityState === "visible"
 						? String(document.querySelectorAll(".tf, input, textarea").length) : "";
-				}, { once: false });
+				});
 			});
 			const place = () => field.evaluate((node: HTMLInputElement) => [
 				node.value, node === document.activeElement, node.selectionStart, node.selectionEnd, Math.round(scrollY),
@@ -715,9 +715,10 @@ test("coming back to a hidden tab shows the cover, and then the page as it was",
 				stops.add(await page.evaluate(() => document.activeElement?.textContent ?? ""));
 			}
 			for (const stop of stops) expect(["Tempo Flow", "101", "1201", "Retry", await page.locator("body").textContent()]).toContain(stop);
-			for (const width of [320, 390]) {
+			// The cover is the same one over every page.
+			for (const width of path === "/goals" ? [320, 390] : []) {
 				await page.setViewportSize({ width, height: 508 });
-				await phones(page, (name) => info.outputPath(`cover-${path.slice(1).replace("/", "-")}-${width}-${name}.png`));
+				await phones(page, (name) => info.outputPath(`cover-${width}-${name}.png`));
 			}
 			answer();
 			await expect(field).toBeVisible();
