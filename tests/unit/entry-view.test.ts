@@ -958,14 +958,15 @@ test(`a touch without a click takes nothing from ${next}`, async () => {
   const answer = hold();
   await page.mouse.move(200, 300);
   await jump(page, 4_000, false);
-  await page.mouse.down();
+  // This button makes no click.
+  await page.mouse.down({ button: "right" });
   await page.evaluate(() => document.addEventListener("click", (event) => {
     event.preventDefault();
     Object.assign(window, { called: true });
   }));
   const number = page.locator('a[href="tel:101"]');
   if (next === "the next touch") {
-    await page.mouse.up();
+    await page.mouse.up({ button: "right" });
     await number.click();
   } else {
     await page.clock.runFor(1_001);
