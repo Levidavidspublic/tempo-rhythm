@@ -98,7 +98,13 @@ for (const { page, other, ids } of [
       expect(html).toContain("Tempo doesn't receive the audio.");
       expect(html).toContain("memories are hidden, not erased.");
       expect(html).toContain("your browser remembers which screen they are on");
-      expect(html).toContain("you tick “Also keep the original as a note” and save");
+      // The brain dump stands in one point, whole. Any other word about it, or the older claim, turns this red.
+      const dump = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => m[1]).filter((li) => /^(?:What you write in )?a brain dump/i.test(li));
+      expect(dump).toEqual([
+        "What you write in a brain dump is kept as a draft in this browser tab by itself. “Review tasks” makes tasks without AI. “Sort it for me” sends the whole text to be sorted by the AI model. The cards that come back are kept on Tempo's server with the words they come from, also when you turn them down. One card can hold the whole text. If you tick “Also keep the original as a note” and save your tasks, Tempo keeps an extra note with the whole original. A task, an event or a page is made only when you save it or accept its card.",
+      ]);
+      expect(html).not.toMatch(/brain dump (?:is|isn't) (?:not )?kept as one text/);
+      expect(html).toContain("If your browser allows it, it also keeps your answer to the age question until that is saved.");
       // Every company and every kind of words that the code can send, with the condition it has there.
       expect(html).toContain(
         "Together is a second company for the AI model. It is used only when it is set up, and when DeepInfra is not set up, is busy or does not answer."

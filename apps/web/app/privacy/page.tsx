@@ -36,6 +36,10 @@ const deleting: readonly string[] =
         "Today, deleting your account hides your data and marks it deleted. It is not yet erased from the database: the job that erases it for good isn't built yet. We will update this section when it is.",
       ];
 
+/** components/flow/Capture.tsx keeps the draft, lib/server/ops/flow/capture.ts makes the cards. */
+const BRAIN_DUMP =
+  "What you write in a brain dump is kept as a draft in this browser tab by itself. “Review tasks” makes tasks without AI. “Sort it for me” sends the whole text to be sorted by the AI model. The cards that come back are kept on Tempo's server with the words they come from, also when you turn them down. One card can hold the whole text. If you tick “Also keep the original as a note” and save your tasks, Tempo keeps an extra note with the whole original. A task, an event or a page is made only when you save it or accept its card.";
+
 /** The new backend signs people in with a code, the old one with a link that Resend sends (convex/auth.ts). */
 const byCode = DATA_BACKEND === "insforge";
 
@@ -83,7 +87,7 @@ const en: LegalDoc = {
         [
           "No usage tracking. Tempo keeps no record on its server of the screens and buttons you use. So that you find words again that you have not saved, your browser remembers which screen they are on.",
           "No ads, and we don't sell your data.",
-          "A brain dump is kept as one text only when you ask for it: you tick “Also keep the original as a note” and save. “Review tasks” makes tasks without AI. “Sort it for me” sends the text to the AI model. The cards that come back are kept with the words they come from, also when you turn them down. A task, an event or a page is made only when you save it or accept its card.",
+          BRAIN_DUMP,
           "If a message to the coach or a brain dump contains clear words of danger, in English or in Hebrew, Tempo doesn't send it to the AI model. It shows help lines instead: in Israel, 101 for an emergency and 1201 for emotional support. The check can miss words.",
         ],
       ],
@@ -143,7 +147,7 @@ const en: LegalDoc = {
         [
           "Tempo sets sign-in cookies to keep you signed in. The form for the waiting list sets one for a day, to limit repeats. Tempo uses no advertising or tracking cookies.",
           "Your browser keeps a few settings for this device in its local storage, such as theme, text size, the reading font and names you give to chats. When you are signed in, display choices from Settings are saved with your account too.",
-          "Your browser also keeps some words you have not saved yet, for example on a page, and your answer to the age question until it is saved, so that a reload doesn't lose them.",
+          "Your browser also keeps some words you have not saved yet, for example on a page, so that a reload doesn't lose them. If your browser allows it, it also keeps your answer to the age question until that is saved.",
           "The fonts come with the website itself, so loading a page doesn't contact a font service.",
         ],
       ],
