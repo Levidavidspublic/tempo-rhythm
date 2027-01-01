@@ -236,9 +236,10 @@ describe("Tasks", () => {
         await choose(page, "Tomorrow");
         await page.locator(".undo").waitFor();
         await page.getByLabel("Quick add").fill("I want to kill myself");
-        const calls = page.locator('.look-add a[href^="tel:"]');
+        // The sentence has a row of its own under the page, so both numbers stay in sight while somebody types.
+        const calls = page.locator('main a[href^="tel:"]');
         await calls.first().waitFor();
-        expect(await calls.count()).toBeGreaterThan(0);
+        expect(await calls.evaluateAll((all) => all.map((a) => a.getAttribute("href")))).toEqual(["tel:101", "tel:1201"]);
         for (const call of await calls.all()) {
           await call.scrollIntoViewIfNeeded();
           expect(await call.evaluate((a) => {
