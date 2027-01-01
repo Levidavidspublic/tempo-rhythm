@@ -47,6 +47,7 @@ export const parts: readonly Part[] = [
   row(null, "Play", "NEXT_PUBLIC_TEMPO_PART_PLAY", account, false, "Open the album and check print preview.", pending),
   row(null, "Life rooms", "NEXT_PUBLIC_TEMPO_PART_ROOMS", account, false, "Open a room and check its saved cards.", pending, ["NEXT_PUBLIC_TEMPO_CREW"]),
   row(null, "Accounts", "NEXT_PUBLIC_TEMPO_PART_ACCOUNTS", account, false, "Change a preference and reopen it.", pending),
+  row(null, "Next from your agents", "NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT", [...account, "TEMPO_CRON_SECRET"], false, "Open Agents and check that one thing is on top.", pending),
   row(null, "Add-ons", "NEXT_PUBLIC_TEMPO_PART_ADDONS", account, false, "Open the shelf and inspect an add-on.", pending),
   row(null, "AI connections", "NEXT_PUBLIC_TEMPO_PART_WAYS", account, true, "Check available connections without sending a prompt.", pending, ["TEMPO_WAYS_CLAUDE", "TEMPO_WAYS_CHATGPT"]),
   row(null, "Sorter", "NEXT_PUBLIC_TEMPO_PART_ROUTER", [], false, "Sort a sample item and review the suggestion.", pending),

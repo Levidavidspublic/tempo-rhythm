@@ -17,6 +17,7 @@ import {
   subscribePush,
 } from "@/lib/reach/browser";
 import type { ReachItem, ReachKind, ReachSettings } from "@/lib/reach/types";
+import { saidByCard } from "../parts/agent-next/Door";
 import type { Screen } from "./routes";
 import { Button, Empty, Field, Form, Select, useFlow, value } from "./ui";
 
@@ -30,6 +31,8 @@ const said: Record<ReachKind, { from: string; open: string; screen: Screen; late
   job: { from: "From a job", open: "Open jobs", screen: "jobs", later: 60 },
 };
 
+const about = (item: ReachItem): (typeof said)[ReachKind] => saidByCard(item)
+  ? { from: "From your agents", open: "Open agents", screen: "agentMap", later: 60 } : said[item.kind];
 const dropPush = (push: PushSubscriptionJSON) => callFlow("reach", "unsubscribe", { ...push });
 
 /** The coach's messages. Looks again every minute, on return to the page, and when a browser message comes in. */
@@ -63,7 +66,7 @@ function useReach(today = false) {
       const visible = Array.isArray(items) && !(today && ScheduledReminders)
         ? items.filter(item => !item || !reminderBatch(item))
         : items;
-      setReach({ items: visible, settings });
+      setReach({ items: today && Array.isArray(visible) ? visible.filter((item) => !item || !saidByCard(item)) : visible, settings });
       setLost(false);
     } catch {
       if (mine === turn.current) setLost(true);
@@ -128,7 +131,7 @@ export function CoachMessage({
   answer: (action: "open" | "snooze" | "skip") => void;
 }) {
   const { cal } = useFlow();
-  const { from, open, later } = said[item.kind];
+  const { from, open, later } = about(item);
   const clock = item.kind === "morning" || item.kind === "start" ? "" : words(cal.timeZone).time(item.sentAt);
   return (
     <>
@@ -238,11 +241,11 @@ function Newest({
                     callFlow("reach", "answer", {
                       id: item.id,
                       action,
-                      ...(action === "snooze" && { minutes: said[item.kind].later }),
+                      ...(action === "snooze" && { minutes: about(item).later }),
                     }),
                   () => {
                     if (action === "open")
-                      go(said[item.kind].screen, (["start", "job", "task"].includes(item.kind) && item.targetId) || undefined);
+                      go(about(item).screen, (!saidByCard(item) && ["start", "job", "task"].includes(item.kind) && item.targetId) || undefined);
                     else load();
                   }
                 )
@@ -551,7 +554,7 @@ export function Notifications() {
               {earlier.map((item) => (
                 <li key={item.id}>
                   <small>
-                    {said[item.kind].from} · {when(item.sentAt)} · {states[item.state]}
+                    {about(item).from} · {when(item.sentAt)} · {states[item.state]}
                     {item.state === "snoozed" && ` at ${when(item.dueAt)}`}
                   </small>
                   <CoachBody item={item} />

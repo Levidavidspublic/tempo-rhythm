@@ -19,6 +19,9 @@ export async function runTick(
   const reminders = process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1"
     ? import("@/lib/server/ops/parts/reminders").then(m => m.reminderTick(now, db)).then(() => true, () => false)
     : Promise.resolve(true);
+  const next = process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT === "1"
+    ? import("@/lib/server/ops/parts/agent-next").then(m => m.nextTick(now, db)).then(() => true, () => false)
+    : true;
   const cleanup = executor(SERVER, db).cleanup();
   const results = await Promise.allSettled([work.reach(now), work.jobs(now), work.updates(now)]);
   await cleanup;
@@ -35,7 +38,7 @@ export async function runTick(
   const receiptMissing = delivery && typeof delivery === "object" &&
     "receiptMissing" in delivery && delivery.receiptMissing === true;
   return {
-    ok: (await reminders) && crewOk && results.every(result => result.status === "fulfilled"), reach, jobs, updates,
+    ok: (await reminders) && (await next) && crewOk && results.every(result => result.status === "fulfilled"), reach, jobs, updates,
     ...(receiptMissing ? { receiptMissing: true } : {}),
   };
 }

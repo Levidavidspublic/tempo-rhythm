@@ -229,6 +229,13 @@ function Composer({
   );
 }
 
+/** Someone who came for one question sees that question first, once. */
+function reach(place: HTMLElement | null) {
+  if (!place || place.dataset.met) return;
+  place.dataset.met = "1";
+  place.scrollIntoView();
+}
+
 function Activity({ link, refresh, ask }: { link: Link; refresh: () => void; ask: Ask }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -349,7 +356,7 @@ function Activity({ link, refresh, ask }: { link: Link; refresh: () => void; ask
         )}
       {compose()}
       {letters.map((e) => (
-        <article key={e.id}>
+        <article key={e.id} ref={location.hash === "#" + e.id ? reach : undefined}>
           {needsHelp(e) ? <Help /> : namesMedicine(e) && <AnswerText text={MEDICINE_LINES} />}
           {/* Finished without words: Stop all ended it. An agent always finishes with words. */}
           <strong>{e.kind === "done" && e.words === null ? "Stopped by you" : activityNames[e.kind] ?? e.kind}</strong> · {e.job?.slice(0, 8)}{" "}

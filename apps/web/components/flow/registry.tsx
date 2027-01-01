@@ -7,6 +7,7 @@ import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
 import { Access, AccessLink, AgentAlerts } from "./Access";
 import { AgentMap } from "./AgentMap";
+import { AgentNext } from "../parts/agent-next/Door";
 import { WhoAnswers } from "./WhoAnswers";
 import { Calendar } from "./Calendar";
 import { Capture } from "./Capture";
@@ -119,7 +120,7 @@ export function Content({ screen, writingTools }: { screen: Screen; writingTools
     case "needsYou":
       return <Rooms />;
     case "agentMap":
-      return <AgentMap />;
+      return <>{AgentNext && <Suspense fallback={null}><AgentNext place="agents" /></Suspense>}<AgentMap /></>;
     case "aiKeys":
       return <WhoAnswers />;
     case "guide":

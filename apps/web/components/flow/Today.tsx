@@ -24,6 +24,7 @@ import { callToday, BlockEditor, DayShape, savedStep, useDay } from "./Plan";
 import { Reminders } from "./Reach";
 import { QuickAdd } from "./Tasks";
 import { Button, Context, Links, levels, To, useFlow } from "./ui";
+import { AgentNext } from "../parts/agent-next/Door";
 import { Mascot } from "./Zen";
 
 const StartDoor = process.env.NEXT_PUBLIC_TEMPO_PART_START === "1"
@@ -385,6 +386,7 @@ function TodayContent() {
         {StartDoor ? <>{mood}<Greeting /></> : mood}
         <CoachSays resting={!first}>{word}</CoachSays>
         {steps(first && step(target ?? { _id: first.id, title: first.title }))}
+        {AgentNext && <Safe what="your agents"><Suspense fallback={null}><AgentNext place="today" small /></Suspense></Safe>}
         {(opens || arrived.length > 0) && (
           <div className="line today-waiting">
             {opens && (
@@ -433,6 +435,7 @@ function TodayContent() {
             </ul>
           )}
         </section>
+        {AgentNext && <Safe what="your agents"><Suspense fallback={null}><AgentNext place="today" /></Suspense></Safe>}
         {(rest.length > 0 || earlier.length > 0) && (
           <div className="today-folds">
             {rest.length > 0 && (
