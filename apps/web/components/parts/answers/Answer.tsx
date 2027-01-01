@@ -1,5 +1,7 @@
 "use client";
 
+import { Quiet } from "../../look";
+import { useNewLook } from "../../look/mark";
 import { WritingArea } from "@/components/coach-crisis/WritingField";
 import {
   BookOpen,
@@ -77,8 +79,9 @@ function Tool({
   pressed?: boolean;
   disabled?: boolean;
 }) {
+  const Press = useNewLook() ? Quiet : "button";
   return (
-    <button
+    <Press
       type="button"
       aria-label={name}
       title={name}
@@ -87,7 +90,7 @@ function Tool({
       onClick={run}
     >
       {children}
-    </button>
+    </Press>
   );
 }
 function failure(e: unknown) {
@@ -332,6 +335,7 @@ export default function Answer({
     focus(ref);
     show("sources");
   }
+  const Sources = useNewLook() ? Quiet : "button";
   const numbers = new Map(view.sources.map((s, i) => [s.ref, i + 1]));
   const title =
     panel === "sources" ? "Sources" : panel === "feedback" ? "What didn’t help?" : "Reading voice";
@@ -412,7 +416,7 @@ export default function Answer({
         >
           <ThumbsDown />
         </Tool>
-        <button type="button" className={css.sources} onClick={() => open()}>
+        <Sources type="button" className={css.sources} onClick={() => open()}>
           <span aria-hidden="true">
             {[...new Set(view.sources.map((s) => s.kind))].slice(0, 2).map((kind) => {
               const Icon = kinds[kind][1];
@@ -426,7 +430,7 @@ export default function Answer({
           ) : (
             "No sources"
           )}
-        </button>
+        </Sources>
         <details className={css.more}>
           <summary aria-label="More answer options" title="More answer options">
             <Ellipsis />
