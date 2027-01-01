@@ -22,7 +22,8 @@ const more = ["Pay the water bill", "Find the blue folder", "Charge the bike lig
 /** The same invented person after a reload, as somebody who is signed in. */
 function person() {
   const random = crypto.randomUUID;
-  const id = (sessionStorage.fixturePerson ??= random.call(crypto)) as `${string}-${string}-${string}-${string}-${string}`;
+  sessionStorage.fixturePerson ??= random.call(crypto);
+  const id = sessionStorage.fixturePerson as `${string}-${string}-${string}-${string}-${string}`;
   crypto.randomUUID = () => id;
   const made = practice();
   crypto.randomUUID = random;

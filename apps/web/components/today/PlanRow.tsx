@@ -59,7 +59,10 @@ function shortDay(task: Task, day: string, cal: ReturnType<typeof useFlow>["cal"
   if (!at || (!due && at === day)) return "";
   const name = at === day ? "today" : at === shift(day, 1) ? "tomorrow" : at === shift(day, -1) ? "yesterday"
     : new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-  const said = at < day ? "from " + name : due ? "by " + name : name;
+  // A date with an hour of its own says it, as before.
+  const ms = due && !task.dueOn ? task.dueAt : null;
+  const hour = ms != null && ms !== cal.startOfDay(at) ? " " + words(cal.timeZone).hour(ms) : "";
+  const said = (at < day ? "from " + name : due ? "by " + name : name) + hour;
   return said[0].toUpperCase() + said.slice(1);
 }
 const long = (minutes: number) => minutes % 60 ? `${minutes} min` : `${minutes / 60} ${minutes === 60 ? "hour" : "hours"}`;

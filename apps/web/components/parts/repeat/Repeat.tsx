@@ -120,6 +120,7 @@ export function Workspace({
         ?.querySelector("p[role=alert]")
         ?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [error]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the list is read once for each try, not for each draw
   useEffect(() => {
     let live = true;
     if (retry) tell("Reloading…");
@@ -152,7 +153,6 @@ export function Workspace({
       live = false;
       clearInterval(timer);
     };
-    // biome-ignore lint/correctness/useExhaustiveDependencies: the list is read once for each try, not for each draw
   }, [store, retry, pending, only]);
   const tasks = rows?.map((row) => visible(row, now)) ?? [];
   function editor(next?: Edit) {
