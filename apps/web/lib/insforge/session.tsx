@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { adoptTab } from "../tab-state";
 import { makeInsforgeSessionSource } from "./client";
 
 /**
@@ -113,6 +114,7 @@ export function createInsforgeSessionStore(
     if (attempts || next.status === "signedIn") {
       timer = setTimeout(() => void read(readGeneration), delay);
     }
+    if (!keep && next.status === "signedIn") adoptTab(next.uid);
     if (!keep) set(next);
     if (!!previous !== !!attempts) for (const listener of listeners) listener();
     if (failure === undefined) return;

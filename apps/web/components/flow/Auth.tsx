@@ -8,6 +8,7 @@ import type { Session } from "@/lib/insforge/flow/contract";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
 import { heldDrafts, letGo } from "@/lib/self/morning";
 import { discardAll, discardTab, dropOld, enter, enteredUnder, IN_DOUBT, leftSince, newMark, signOutKey, signOutNote, signOutNotes } from "@/lib/self/discard";
+import { adoptTab } from "@/lib/tab-state";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
 import { Button } from "@/components/ui/button";
 import { FirstWords } from "./FirstWords";
@@ -248,6 +249,7 @@ export function LiveFlow({ path }: { path: string }) {
           const id = next.account.user.id;
           owner.current = id;
           person.current = id;
+          adoptTab(id);
           if (notes) enter(id, notes.get(id) ?? "");
           // Somebody signed out while the server was asked. Nothing is on the screen under the old note yet.
           if (leftSince(id, enteredUnder(id))) return check();

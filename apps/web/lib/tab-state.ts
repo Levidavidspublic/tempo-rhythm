@@ -81,6 +81,35 @@ export function useClearTabStateOnSignOut({ isLoading, isAuthenticated }: AuthSn
   }, [isLoading, isAuthenticated]);
 }
 
+/** Whose tab this is. Written with the first adoption, so that a reload still knows. */
+const PERSON = "tempo:tab-person";
+let person = "";
+export const tabPerson = () => person;
+/** For a screen that saves late: is this still the tab of the person it was opened for? */
+export const stillFor = (who: string) => !who || who === person;
+
+/**
+ * Call it with every approved person before anything of theirs is drawn. The keys above name nobody, so they go unless
+ * this tab was theirs already. The same person keeps them. Without any trace of who it was, they go too.
+ */
+export function adoptTab(id: string): void {
+  let before: string | undefined = person;
+  person = id;
+  const store = tabStateStore() as Storage | null;
+  if (!store) return;
+  try {
+    before = store.getItem(PERSON) ?? JSON.parse(store.getItem("tempo:flow:tab:v1") ?? "null")?.owner ?? before;
+  } catch {
+    // Then whoever this page knew last.
+  }
+  if (before !== id) clearTabState(store);
+  try {
+    store.setItem(PERSON, id);
+  } catch {
+    // A tab that keeps nothing has nothing to clear either.
+  }
+}
+
 /** List first, then remove: removing while walking `key(i)` would skip keys. */
 function tabStateKeys(store: TabStateStore): string[] {
   const keys: string[] = [];

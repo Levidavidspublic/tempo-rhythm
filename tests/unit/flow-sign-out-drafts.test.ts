@@ -141,7 +141,7 @@ async function person() {
   await client.updateProfile(uid, { onboardedAt: 1 });
   const id = await client.create(uid, "notes", { id: crypto.randomUUID(), title: "Saved title", body: "Saved", pageType: "plain" });
   const goal = await client.create(uid, "goals", { title: "Grow ferns", progressPercent: 0, status: "active" });
-  const server = { signedIn: true, answers: true, offline: false, reply: Promise.resolve() };
+  const server = { signedIn: true, answers: true, offline: false, reply: Promise.resolve(), client, fails: false };
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   context.setDefaultTimeout(10000);
   await context.route("**/*", (route) =>
@@ -153,8 +153,11 @@ async function person() {
     return op === "first_words" ? route.fulfill({ json: { owner, version: VERSION, allowed: true } }) : route.abort();
   });
   await context.exposeFunction("invoke", (name: keyof typeof client, args: unknown[]) =>
-    Reflect.apply(client[name], client, args));
-  await context.exposeFunction("session", () => (server.signedIn ? client.account() : null));
+    Reflect.apply(server.client[name], server.client, args));
+  await context.exposeFunction("session", () => {
+    if (server.fails) throw Error("no answer");
+    return server.signedIn ? server.client.account() : null;
+  });
   await context.exposeFunction("signOut", () => {
     if (!server.answers) throw Error("no answer");
     server.signedIn = false;
@@ -733,5 +736,114 @@ test("a sign-out whose first look at the note fails still clears everything", as
   await page.waitForURL(origin + "/sign-in");
   expect(await kept(page, uid)).toEqual([]);
   expect(await mark(page, uid)).toMatch(/^\d{33}$/);
+  await context.close();
+}, 60000);
+
+/** Somebody else, for the same tab. */
+async function neighbour() {
+  const { client, account } = practice();
+  await client.updateProfile(account.user.id, { onboardedAt: 1 });
+  await client.create(account.user.id, "goals", { title: "Mend nets", progressPercent: 0, status: "active" });
+  return { client, uid: account.user.id };
+}
+const older = ["tempo:tasks:draft", "tempo:brain-dump:session", "tempo:brain-dump:saved-pages:v1"];
+/** What the older screens keep in this tab. It names nobody. */
+const keep = (page: Page, text: string) =>
+  page.evaluate(([keys, text]) => { for (const key of keys) sessionStorage.setItem(key, text); }, [older, text] as const);
+const unnamed = (page: Page) =>
+  page.evaluate((keys) => keys.map((key) => sessionStorage.getItem(key)), older);
+/** Notes what the tab keeps at the moment the new person's screen is first there. */
+const watch = (page: Page) => page.evaluate((keys) => {
+  new MutationObserver((_, self) => {
+    if (!document.body.innerText.includes("Mend nets")) return;
+    self.disconnect();
+    Object.assign(window, { atFirst: keys.map((key) => sessionStorage.getItem(key)) });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+}, older);
+const atFirst = async (page: Page) => {
+  await page.waitForFunction(() => Reflect.has(window, "atFirst"));
+  return page.evaluate(() => Reflect.get(window, "atFirst"));
+};
+const nothing = older.map(() => null);
+
+test("two people and a held back message", async () => {
+  const { uid, server, context, open } = await person();
+  const page = await open("/goals");
+  await fill(page);
+  const other = await open("/goals", undefined, asleep);
+  await newGoal(other).waitFor();
+  await keep(other, "Quiet words");
+  await leave(page);
+  expect(await mark(page, uid)).toBeNull();
+  const second = await neighbour();
+  server.client = second.client;
+  server.signedIn = true;
+  await watch(other);
+  await wake(other);
+  expect(await atFirst(other)).toEqual(nothing);
+  // The same message once more, now that the new person has written something.
+  await keep(other, "Their words");
+  await newGoal(other).fill("Their goal");
+  await wake(other);
+  await look(other);
+  await Bun.sleep(800);
+  expect(await unnamed(other)).toEqual(older.map(() => "Their words"));
+  expect(await newGoal(other).inputValue()).toBe("Their goal");
+  await context.close();
+}, 60000);
+
+for (const way of ["while the page is open", "after a reload"]) {
+  test(`two people and an ended session, ${way}`, async () => {
+    const { uid, goal, client, server, context, open } = await person();
+    const page = await open(`/goals/${goal}`);
+    await description(page).fill("First words");
+    await keep(page, "Quiet words");
+    server.signedIn = false;
+    await look(page);
+    await page.getByText("Your session ended", { exact: false }).waitFor();
+    // An ended session alone clears nothing.
+    expect(await unnamed(page)).toEqual(older.map(() => "Quiet words"));
+    server.client = (await neighbour()).client;
+    server.signedIn = true;
+    if (way === "after a reload") {
+      await page.goto(origin + "/goals");
+      await watch(page);
+      await fixtureScript(page, script);
+      expect(await atFirst(page)).toEqual(nothing);
+    } else {
+      await look(page);
+      await page.waitForFunction((key) => sessionStorage.getItem(key) === null, older[0]);
+      expect(await unnamed(page)).toEqual(nothing);
+    }
+    expect(await kept(page, uid)).toEqual(["planner"]);
+    server.client = client;
+    await open(`/goals/${goal}`, page);
+    expect(await description(page).inputValue()).toBe("First words");
+    await context.close();
+  }, 60000);
+}
+
+test("one person, a failed look, an ended session and a reload", async () => {
+  const { server, context, open } = await person();
+  const page = await open("/goals");
+  await newGoal(page).waitFor();
+  await keep(page, "Quiet words");
+  const all = older.map(() => "Quiet words");
+  server.fails = true;
+  await look(page);
+  await page.getByText("Connecting again...").waitFor();
+  expect(await unnamed(page)).toEqual(all);
+  server.fails = false;
+  server.signedIn = false;
+  await open("/goals", page);
+  await page.getByText("Your session ended", { exact: false }).waitFor();
+  expect(await unnamed(page)).toEqual(all);
+  server.signedIn = true;
+  await look(page);
+  await newGoal(page).waitFor();
+  expect(await unnamed(page)).toEqual(all);
+  await open("/goals", page);
+  await newGoal(page).waitFor();
+  expect(await unnamed(page)).toEqual(all);
   await context.close();
 }, 60000);

@@ -15,6 +15,7 @@ import {
   saveBrainDumpSession,
   tabSessionStore,
 } from "@/lib/brain-dump-session";
+import { stillFor, tabPerson } from "@/lib/tab-state";
 import { addedNotice, nowTaskIds } from "@/lib/brain-dump-today";
 import { BRAIN_DUMP_SORT_DEADLINE_MS, bindBounded, createAttemptGate } from "@/lib/bounded-wait";
 import { dayTokens } from "@/lib/editor/markdown-model";
@@ -103,6 +104,7 @@ export function BrainDumpScreen() {
   const createNote = useMutation(api.notes.create);
   const removeNote = useMutation(api.notes.remove);
 
+  const [mine] = useState(tabPerson);
   const [draft, setDraft] = useState("");
   const [plan, setPlan] = useState<Plan | null>(null);
   const [accepted, setAccepted] = useState<number[]>([]);
@@ -201,7 +203,7 @@ export function BrainDumpScreen() {
               rejected: [],
               savedPageId: null,
             };
-            saveBrainDumpSession(tabSessionStore(), kept, Date.now());
+            if (stillFor(mine)) saveBrainDumpSession(tabSessionStore(), kept, Date.now());
             return;
           }
           default: {
@@ -221,7 +223,7 @@ export function BrainDumpScreen() {
         setError(err instanceof Error && err.message ? err.message : t("bd.error"));
       },
     });
-  }, [convex, draft, prioritize, t]);
+  }, [convex, draft, mine, prioritize, t]);
 
   const handleAccept = useCallback((index: number) => {
     setRejected((prev) => prev.filter((i) => i !== index));
@@ -240,7 +242,7 @@ export function BrainDumpScreen() {
     try {
       const result = await acceptPlan({ items: toAdd });
       // The lines are in Tasks now: Back then Forward must not offer them again.
-      clearBrainDumpSession(tabSessionStore());
+      if (stillFor(mine)) clearBrainDumpSession(tabSessionStore());
       // Now lines also go on today (lib/brain-dump-today.ts); one that fails stays in Tasks.
       const moved = await Promise.allSettled(
         nowTaskIds(toAdd, result.taskIds).map((taskId) =>
@@ -259,7 +261,7 @@ export function BrainDumpScreen() {
     } finally {
       setIsAdding(false);
     }
-  }, [acceptPlan, updateTask, bounds.endMs, toAdd, t]);
+  }, [acceptPlan, updateTask, bounds.endMs, mine, toAdd, t]);
 
   const handleSavePage = useCallback(async () => {
     if (!plan || isSaving) return;
@@ -615,6 +617,7 @@ const KEEP_TYPING_MS = 400;
 function useKeptBrainDump(session: BrainDumpSession, restore: (kept: BrainDumpSession) => void) {
   const { draft, plan, accepted, rejected, savedPageId } = session;
   const [ready, setReady] = useState(false);
+  const [mine] = useState(tabPerson);
   const last = useRef<BrainDumpSession | null>(null);
   const pending = useRef<BrainDumpSession | null>(null);
 
@@ -640,24 +643,25 @@ function useKeptBrainDump(session: BrainDumpSession, restore: (kept: BrainDumpSe
     if (sameChoices && prev.draft === draft) return;
     pending.current = next;
     if (!sameChoices) {
-      keepPending(pending);
+      keepPending(pending, mine);
       return;
     }
-    const timer = window.setTimeout(() => keepPending(pending), KEEP_TYPING_MS);
+    const timer = window.setTimeout(() => keepPending(pending, mine), KEEP_TYPING_MS);
     return () => window.clearTimeout(timer);
-  }, [ready, draft, plan, accepted, rejected, savedPageId]);
+  }, [ready, draft, plan, accepted, rejected, savedPageId, mine]);
 
   useEffect(() => {
-    const flush = () => keepPending(pending);
+    const flush = () => keepPending(pending, mine);
     window.addEventListener("pagehide", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, []);
+  }, [mine]);
 }
 
-function keepPending(pending: { current: BrainDumpSession | null }) {
-  if (pending.current) saveBrainDumpSession(tabSessionStore(), pending.current, Date.now());
+function keepPending(pending: { current: BrainDumpSession | null }, mine: string) {
+  if (pending.current && stillFor(mine))
+    saveBrainDumpSession(tabSessionStore(), pending.current, Date.now());
   pending.current = null;
 }
