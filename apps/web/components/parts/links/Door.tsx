@@ -5,7 +5,8 @@ import type { Kind } from "../../../lib/parts/links/text";
 import { useFlow } from "../../flow/ui";
 
 /** Link anything with @. Off, nothing is drawn or loaded and a saved "@Name" reads as these words. */
-const on = process.env.NEXT_PUBLIC_TEMPO_PART_LINKS === "1";
+// A bare browser bundle has no process.
+export const on = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_LINKS === "1";
 const Parts = on
   ? {
       Picker: lazy(() => import("./Links").then((part) => ({ default: part.Picker }))),

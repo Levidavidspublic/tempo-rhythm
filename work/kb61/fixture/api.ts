@@ -1,0 +1,1 @@
+export const api={users:{getProfile:"users.getProfile"},habits:{list:"habits.list",create:"habits.create",remove:"habits.remove"},habitCheckIns:{listForDate:"habitCheckIns.listForDate",check:"habitCheckIns.check",undo:"habitCheckIns.undo"}};

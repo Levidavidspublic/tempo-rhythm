@@ -49,7 +49,7 @@ import {
   value,
 } from "./ui";
 import SendTask from "../parts/sendtask/Door";
-import { AtPicker, AtRow, Mentioned } from "../parts/links/Door";
+import { AtPicker, AtRow, Mentioned, on as linksOn } from "../parts/links/Door";
 
 type Task = Row<"tasks">;
 type Note = Row<"notes">;
@@ -90,7 +90,7 @@ export function Tasks() {
   }, [screen]);
   // A link to a task, tapped while this list is open already.
   useEffect(() => {
-    if (process.env.NEXT_PUBLIC_TEMPO_PART_LINKS !== "1") return;
+    if (!linksOn) return;
     const show = (event: Event) => setSelected(String((event as CustomEvent).detail));
     window.addEventListener("tempo:open-task", show);
     return () => window.removeEventListener("tempo:open-task", show);

@@ -68,12 +68,12 @@ export function Places({ kind, id }: { kind: Kind; id: string }) {
   // A page can also be linked in the older way, without a name of its own.
   const asked = kind === "page" || names.some((one) => one.kind === kind && one.id === id);
   const [places, set] = useState<Place[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: saved pages and tasks can bring a new place or take one away.
   useEffect(() => {
     if (!asked) return;
     let live = true;
     mentions(kind, id).then((list) => { if (live) set(list); }, () => {});
     return () => { live = false; };
-    // Saved pages and tasks can bring a new place or take one away.
   }, [asked, kind, id, names, rows.notes, rows.tasks]);
   if (!places.length) return null;
   return (
@@ -166,8 +166,8 @@ export function Picker({ box }: { box: RefObject<HTMLElement | null> }) {
       timer = setTimeout(() => {
         find(spot.query).then((matches) => {
           if (mine !== turn.current) return;
-          // The help numbers come before any list.
-          if (!matches.length || document.querySelector("[data-writing-contacts]")) return show(null);
+          // The help numbers stand in the top layer, above this list.
+          if (!matches.length) return show(null);
           move(0);
           show({ spot, matches });
         }, () => { if (mine === turn.current) show(null); });
@@ -223,17 +223,15 @@ export function Picker({ box }: { box: RefObject<HTMLElement | null> }) {
 
   if (!shown) return null;
   return (
-    <ul className="at-list" role="listbox" aria-label="Link to" data-floating={shown.spot.top === undefined ? undefined : ""}
+    <div className="at-list" role="listbox" aria-label="Link to" data-floating={shown.spot.top === undefined ? undefined : ""}
       style={shown.spot.top === undefined ? undefined : { top: shown.spot.top }}>
       {shown.matches.map((match, n) => (
-        <li key={match.kind + match.id} role="presentation">
-          <button type="button" role="option" tabIndex={-1} aria-selected={n === active}
+        <button key={match.kind + match.id} type="button" role="option" tabIndex={-1} aria-selected={n === active}
             onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(match)}>
             <span><bdi>{match.title}</bdi></span>
             <small>{kindWords[match.kind]}</small>
           </button>
-        </li>
       ))}
-    </ul>
+    </div>
   );
 }

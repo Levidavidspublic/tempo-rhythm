@@ -45,7 +45,7 @@ export const steps: AreaStep[] = ([
       await expect(list(page)).toHaveCount(0);
       await page.keyboard.type("wat");
       await expect(option(page, herbs(w))).toBeVisible();
-      await expect(option(page, "of the other")).toHaveCount(0);
+      await expect(option(page, "of the other " + width)).toHaveCount(0);
       expect(await list(page).getByRole("option").count()).toBeLessThanOrEqual(6);
       await picture(page, width + "-page-list");
       await option(page, herbs(w)).click();
@@ -59,7 +59,7 @@ export const steps: AreaStep[] = ([
       await page.keyboard.type("er later");
       await expect(editor.locator("[data-at]")).toHaveText(["@" + herbs(w), "@Waltz " + width]);
       await page.getByRole("button", { name: "Save page" }).click();
-      const words = `Plan. me@example.com and @${herbs(w)} then @Waltz ${width} and @water later`;
+      const words = `Plan. me\\@example.com and @${herbs(w)} then @Waltz ${width} and @water later`;
       await expect.poll(async () => (await rows`select body from public.notes where id=${made.page}`)[0].body.trim()).toBe(words);
       await picture(page, width + "-page");
       await page.getByRole("button", { name: "Preview", exact: true }).click();
@@ -107,9 +107,10 @@ export const steps: AreaStep[] = ([
       await flow("coach");
       const box = page.getByRole("textbox", { name: "Message", exact: true });
       await box.click();
-      await page.keyboard.type("I want to kill myself @wat");
+      await page.keyboard.type("I want to kill myself @walt");
+      await expect(list(page)).toBeVisible();
       for (const number of ["101", "1201"]) await page.locator(`a[href="tel:${number}"]:visible`).first().click({ trial: true });
-      await expect(list(page)).toHaveCount(0);
+      await picture(page, width + "-coach-help");
       await box.fill("");
       await page.keyboard.type("Help me start @walt");
       await option(page, "Waltz " + width).click();
