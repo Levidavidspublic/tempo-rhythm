@@ -1043,12 +1043,21 @@ test("the word that a session ended does not stop the question about a sign-out"
 // Two hundred random orders. What was typed before a sign-out never comes back, what was typed after it is never lost.
 const lanes = 4, orders = 50;
 const seed = Number(process.env.ORDER_SEED ?? 20270101);
+/** One storage access that fails: [how, which key]. */
+type Fault = readonly ["getItem" | "setItem", string];
+const TAB = "tempo:flow:tab:v1", LEFT = "tempo:flow:sign-out:", WHO = "tempo:tab-person", DEVICE = "tempo:planner:";
 test(`${lanes * orders} random orders with one failed read or write each`, async () => {
   // About a thousand loads. A server of its own lets the browser keep the script, which a played request does not.
+  /** Every failure that really happened, told by the page before it throws. It outlives every load. */
+  const threw: { order: string; fault: string }[] = [];
   const site = Bun.serve({
     port: 0, hostname: "127.0.0.1",
     async fetch(request) {
       const { pathname } = new URL(request.url);
+      if (pathname === "/threw") {
+        threw.push(await request.json());
+        return new Response();
+      }
       if (pathname === "/app.js") return new Response(script, { headers: { "content-type": "text/javascript", "cache-control": "max-age=3600, immutable" } });
       if (pathname === "/api/flow/coach") {
         const { op, owner } = await request.json();
@@ -1079,19 +1088,22 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
       return page;
     };
     context.setDefaultTimeout(20000);
-    // One failure at a time, in whichever tab touches the storage first.
+    // One failure, for the page that is open now ("fault") or for the next one in this tab (its name outlives the load).
     await context.addInitScript(() => {
-      const keys = ["tempo:flow:tab:v1", "tempo:flow:sign-out:", "tempo:tab-person", "tempo:planner:"];
+      const next = window.name.startsWith("fault:") ? JSON.parse(window.name.slice(6)) : undefined;
+      window.name = "";
+      Object.assign(window, { fault: next });
       for (const how of ["getItem", "setItem"] as const) {
         const real = Storage.prototype[how] as (...args: string[]) => string | null;
         Object.defineProperty(Storage.prototype, how, { configurable: true, value(this: Storage, ...args: string[]) {
-          const fault = Reflect.get(window, "fault") ?? /fault=(\w+),(\d)/.exec(window.name)?.slice(1);
-          if (fault && fault[0] === how && args[0].startsWith(keys[Number(fault[1])])) {
-            window.name = "";
-            Object.assign(window, { fault: undefined });
-            throw new DOMException("Not now");
-          }
-          return real.apply(this, args);
+          const armed = Reflect.get(window, "fault") as { order: string; fault: [string, string] } | undefined;
+          if (!armed || armed.fault[0] !== how || !args[0].startsWith(armed.fault[1])) return real.apply(this, args);
+          Object.assign(window, { fault: undefined });
+          // It waits for the answer, so the count is right before anything else happens.
+          const tell = new XMLHttpRequest();
+          tell.open("POST", "/threw", false);
+          tell.send(JSON.stringify({ order: armed.order, fault: armed.fault.join(" ") }));
+          throw new DOMException("Not now");
         } });
       }
     });
@@ -1111,13 +1123,41 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
     await tabs();
     let now = "", away = false, count = 0;
     const log: string[] = [];
+    /** What the chosen moment surely reads or writes. A load of the app always asks whose tab it is and who has left. */
+    const load = (page: "main" | "other"): Fault[] => [
+      ["getItem", TAB], ["getItem", LEFT], ["getItem", WHO], ["setItem", WHO],
+      // The copy on the device is there as long as nobody has left since.
+      ...(page === "main" && lane % 2 && now ? [["getItem", DEVICE], ["getItem", DEVICE]] as const : []),
+    ];
+    const typing: Fault[] = [["getItem", LEFT], ["setItem", TAB], ...(lane % 2 ? [["setItem", DEVICE]] as const : [])];
+    const leaving: Fault[] = [["getItem", LEFT], ["setItem", LEFT], ["setItem", LEFT], ["getItem", TAB]];
+    let name = "";
+    /** The moment of this order's failure, while it has not come yet. */
+    let planned: { when: "load" | "act" | "enter"; fault: Fault } | undefined;
+    const arm = async (when: "load" | "act" | "enter", page: Page) => {
+      if (planned?.when !== when) return;
+      const armed = { order: name, fault: planned.fault };
+      planned = undefined;
+      log.push(`(${when}: ${armed.fault.join(" ")} fails)`);
+      await page.evaluate(([armed, now]) => {
+        if (now) Object.assign(window, { fault: armed });
+        else window.name = "fault:" + JSON.stringify(armed);
+      }, [armed, when === "act"] as const);
+    };
+    const pick = (moments: (readonly ["load" | "act" | "enter", Fault[]])[]) => {
+      // First the moment, then the access: so the rare ones come up too.
+      const [when, faults] = moments[random(moments.length)];
+      planned = { when, fault: faults[random(faults.length)] };
+    };
     const back = async () => {
+      await arm("load", main);
       await open(path, main);
       await field(main).waitFor();
       away = false;
     };
     const entered = async () => {
       server.signedIn = true;
+      await arm("enter", other);
       await open("/goals", other);
       await newGoal(other).waitFor();
     };
@@ -1129,27 +1169,34 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
         if (lane % 2 === 0) now = "";
       }
       log.length = 0;
+      name = `${lane}:${order}`;
       const faultAt = random(4);
       for (let step = 0; step < 4; step++) {
-        if (step === faultAt) {
-          const fault = [["getItem", "setItem"][random(2)], String(random(4))];
-          log.push("fault " + fault);
-          await (random(3) ? main : other).evaluate((fault) => { window.name = "fault=" + fault; }, fault);
-        }
         const action = ["type", "type", "leave", "elsewhere", "away", "reload"][random(6)];
         log.push(action);
+        if (step === faultAt) {
+          const first = away ? [["load", load("main")] as const] : [];
+          if (action === "type") pick([...first, ["act", typing]]);
+          else if (action === "leave") pick([...first, ["act", leaving], ["enter", load("other")]]);
+          else if (action === "elsewhere") pick([["act", leaving], ["enter", load("other")]]);
+          else if (action === "reload") pick([["load", load("main")]]);
+          // Going away touches nothing. Then it is the load at the return, below.
+        }
         if (action === "type") {
           if (away) await back();
           now = `word${lane}x${++count}`;
+          await arm("act", main);
           await field(main).fill(now);
         } else if (action === "leave") {
           if (away) await back();
+          await arm("act", main);
           await gone(main);
           now = "";
           away = true;
           await entered();
         } else if (action === "elsewhere") {
           await newGoal(other).waitFor();
+          await arm("act", other);
           await gone(other);
           now = "";
           await entered();
@@ -1158,14 +1205,29 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
         } else if (action === "away") {
           await main.goto(base + "/about");
           away = true;
+          if (step === faultAt) log.push("(the return)");
         } else await back();
       }
+      if (log.includes("(the return)")) pick([["load", load("main")]]);
+      const told = `seed ${seed}, lane ${lane}, order ${order}: ${log.join(", ")}`;
       await back();
       await main.waitForFunction(([now, device]) => document.querySelector<HTMLInputElement>(
         device ? "textarea[name=description]" : "input[name=title]")?.value === now, [now, lane % 2] as const, { timeout: 4000 })
-        .catch(async () => { throw Error(`seed ${seed}, lane ${lane}, order ${order}: ${log.join(", ")}: wanted "${now}", got "${await field(main).inputValue()}"`); });
+        .catch(async () => { throw Error(`${told}: wanted "${now}", got "${await field(main).inputValue()}"`); });
+      // Nothing of this order reaches the next one, in either tab.
+      for (const page of [main, other])
+        await page.evaluate(() => { window.name = ""; Object.assign(window, { fault: undefined }); });
+      const wanted = /: (\w+ \S+) fails\)/.exec(log.join())?.[1];
+      const mine = threw.filter((one) => one.order === name).map((one) => one.fault);
+      if (!wanted || mine.length !== 1 || mine[0] !== wanted) throw Error(`${told}: planned "${wanted}", failed [${mine.join(", ")}]`);
     }
     await context.close();
   }));
   await site.stop(true);
+  // One each, and every kind of them: both ways, all four keys.
+  expect(new Set(threw.map((one) => one.order)).size).toBe(lanes * orders);
+  expect(threw.length).toBe(lanes * orders);
+  expect(new Set(threw.map((one) => one.fault)).size).toBe(8);
+  const kinds = Object.entries(Object.groupBy(threw, (one) => one.fault)).map(([fault, all]) => `${fault} ${all?.length}`);
+  console.log(`seed ${seed}: ${threw.length} failures in ${lanes * orders} orders: ${kinds.sort().join(", ")}`);
 }, 600000);
