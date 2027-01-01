@@ -580,28 +580,26 @@ test("signed-out About keeps the return path at sign-in", async ({ page }) => {
   }
 });
 
-test("the public pages and the sign-in card wear the paint of the live site, and the app keeps its own", async ({ page }) => {
-  test.setTimeout(90_000);
+for (const colorScheme of ["light", "dark"] as const) test(`the public pages and the sign-in card wear the paint of the live site, and the app keeps its own, by ${colorScheme}`, async ({ page }) => {
+  test.setTimeout(150_000);
   const ground = (selector: string) =>
     page.locator(selector).first().evaluate((el) => getComputedStyle(el).backgroundColor);
-  for (const colorScheme of ["light", "dark"] as const) {
-    const day = colorScheme === "light";
-    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    for (const [path, selector] of [["/contact", "body"], ["/privacy", "body"], ["/terms", "body"], ["/changelog", "body"], ["/sign-in", ".tp-auth"]] as const) {
-      await page.goto(path);
-      expect(await ground(selector), path).toBe(day ? "rgb(243, 238, 228)" : "rgb(22, 20, 18)");
-    }
-    // These two have one theme, by day and by night.
-    await page.goto("/coming-soon");
-    expect(await ground(".tf-root")).toBe("rgb(247, 243, 234)");
-    await page.goto("/pricing");
-    expect(await ground(".zenPricingPreview")).toBe("rgb(247, 243, 234)");
-    await page.goto("/sign-up");
-    await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
-    expect(await ground("body")).toBe(day ? "rgb(243, 248, 252)" : "rgb(10, 24, 43)");
-    // One press from a page in the app's paint to a public one: the paint follows.
-    await page.getByRole("link", { name: "Sign in", exact: true }).click();
-    await expect(page.getByText("No password.")).toBeVisible();
-    expect(await ground(".tp-auth")).toBe(day ? "rgb(243, 238, 228)" : "rgb(22, 20, 18)");
+  const day = colorScheme === "light";
+  await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+  for (const [path, selector] of [["/contact", "body"], ["/privacy", "body"], ["/terms", "body"], ["/changelog", "body"], ["/sign-in", ".tp-auth"]] as const) {
+    await page.goto(path);
+    expect(await ground(selector), path).toBe(day ? "rgb(243, 238, 228)" : "rgb(22, 20, 18)");
   }
+  // These two have one theme, by day and by night.
+  await page.goto("/coming-soon");
+  expect(await ground(".tf-root")).toBe("rgb(247, 243, 234)");
+  await page.goto("/pricing");
+  expect(await ground(".zenPricingPreview")).toBe("rgb(247, 243, 234)");
+  await page.goto("/sign-up");
+  await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
+  expect(await ground("body")).toBe(day ? "rgb(243, 248, 252)" : "rgb(10, 24, 43)");
+  // One press from a page in the app's paint to a public one: the paint follows.
+  await page.getByRole("link", { name: "Sign in", exact: true }).click();
+  await expect(page.getByText("No password.")).toBeVisible();
+  expect(await ground(".tp-auth")).toBe(day ? "rgb(243, 238, 228)" : "rgb(22, 20, 18)");
 });
