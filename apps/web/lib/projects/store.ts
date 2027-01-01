@@ -138,8 +138,7 @@ function sdk() {
 
 export function liveStore(uid: string, mock: boolean): Live {
   if (mock) return memoryLive(uid);
-  const db = sdk();
-  if (!db) throw Error("Project storage unavailable");
+  const database = () => sdk() ?? fail("unavailable");
   const taskRow = (row: Record<string, unknown>) => ({
     id: String(row.id),
     title: String(row.title ?? ""),
@@ -160,7 +159,7 @@ export function liveStore(uid: string, mock: boolean): Live {
       const signal = AbortSignal.timeout(15_000);
       let cursor: string | undefined;
       for (;;) {
-        let query = db.from("tasks").select(columns).eq("user_id", uid).is("deleted_at", null);
+        let query = database().from("tasks").select(columns).eq("user_id", uid).is("deleted_at", null);
         if (cursor) query = query.gt("id", cursor);
         const { data, error, status } = await query.order("id", { ascending: true }).limit(100).abortSignal(signal);
         if (status === 401 || status === 403) fail("session");
@@ -176,7 +175,7 @@ export function liveStore(uid: string, mock: boolean): Live {
     },
     async task(id: string) {
       // A receipt lookup includes soft-deleted tasks. The list still filters them out.
-      const { data, error, status } = await db.from("tasks").select(columns).eq("id", id).eq("user_id", uid);
+      const { data, error, status } = await database().from("tasks").select(columns).eq("id", id).eq("user_id", uid);
       checkTaskResponse(status);
       if (status !== 200 || error || !Array.isArray(data)) fail("unavailable");
       if (!data.length) return null;
@@ -184,7 +183,7 @@ export function liveStore(uid: string, mock: boolean): Live {
       return taskRow(data[0]);
     },
     async notes() {
-      const { data, error } = await db
+      const { data, error } = await database()
         .from("notes")
         .select("id,resting_at,updated_at")
         .eq("user_id", uid)
@@ -200,7 +199,7 @@ export function liveStore(uid: string, mock: boolean): Live {
     },
     async createTask(input: TaskCreate) {
       const stamp = Date.now();
-      const { data, error, status } = await db
+      const { data, error, status } = await database()
         .from("tasks")
         .insert({
           id: input.id,
@@ -234,7 +233,7 @@ export function liveStore(uid: string, mock: boolean): Live {
       if (patch.dueAt !== undefined) body.due_at = patch.dueAt;
       if (patch.dueOn !== undefined) body.due_on = patch.dueOn;
       if (patch.waitingFor !== undefined) body.waiting_for = patch.waitingFor;
-      const { data, error } = await db
+      const { data, error } = await database()
         .from("tasks")
         .update(body)
         .eq("id", id)
@@ -245,7 +244,7 @@ export function liveStore(uid: string, mock: boolean): Live {
       if (error) fail("unavailable");
       const rows = (data ?? []) as Record<string, unknown>[];
       if (!rows.length) {
-        const again = await db.from("tasks").select("id").eq("id", id).eq("user_id", uid).is("deleted_at", null);
+        const again = await database().from("tasks").select("id").eq("id", id).eq("user_id", uid).is("deleted_at", null);
         checkTaskResponse(again.status);
         if (again.status !== 200 || again.error || !Array.isArray(again.data)) fail("unavailable");
         fail(again.data.length ? "stale" : "missing");
@@ -266,7 +265,7 @@ export function liveStore(uid: string, mock: boolean): Live {
     },
     async saveNote(id: string, version: number, patch: NoteSave) {
       const stamp = Math.max(Date.now(), version + 1);
-      const { data, error } = await db
+      const { data, error } = await database()
         .from("notes")
         .update({ resting_at: patch.restingAt ?? null, updated_at: stamp })
         .eq("id", id)
@@ -277,7 +276,7 @@ export function liveStore(uid: string, mock: boolean): Live {
       if (error) fail("unavailable");
       const rows = (data ?? []) as Record<string, unknown>[];
       if (!rows.length) {
-        const again = await db.from("notes").select("id").eq("id", id).eq("user_id", uid).is("deleted_at", null);
+        const again = await database().from("notes").select("id").eq("id", id).eq("user_id", uid).is("deleted_at", null);
         checkTaskResponse(again.status);
         if (again.status !== 200 || again.error || !Array.isArray(again.data)) fail("unavailable");
         fail(again.data.length ? "stale" : "missing");
@@ -386,13 +385,20 @@ export async function loadExtras(uid: string, mock: boolean) {
 export type { Note };
 
 
-/** The shared facade does not select do_on. Join the owner-scoped Project rows
+/** Join the owner-scoped Project rows
  * before rendering so a task planned for later never flashes on Today. */
 export async function plannedTasks(
   client: Backend, uid: string, mock: boolean,
-  store: Pick<Live, "tasks"> = liveStore(uid, mock || isPractice(client)),
+  store?: Pick<Live, "tasks">,
 ) {
   const practice = mock || isPractice(client);
+  // With no tasks there are no annotations to join. Never infer an empty list from a failed read.
+  if (!store && !practice && !sdk()) {
+    const tasks = await client.list(uid, "tasks");
+    if (tasks.length) fail("unavailable");
+    return tasks;
+  }
+  store ??= liveStore(uid, practice);
   for (let attempt = 0; attempt < 2; attempt++) {
     const [rows, extras] = await Promise.all([client.list(uid, "tasks"), store.tasks()]);
     const days = new Map(extras.map((row) => [row.id, row]));
