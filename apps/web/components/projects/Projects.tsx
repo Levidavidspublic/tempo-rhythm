@@ -60,7 +60,6 @@ function useProjectState() {
   const { mock, uid } = useFlow();
   const [state, setState] = useState(() => (mock ? mockSnapshot() : { extras: {}, versions: {}, resting: {}, noteVersions: {} }));
   const [failed, setFailed] = useState(false);
-  const [attempt, retry] = useState(0);
   const reload = () => {
     if (mock) {
       setState(mockSnapshot());
@@ -85,8 +84,8 @@ function useProjectState() {
       () => { if (current) setFailed(true); },
     );
     return () => { current = false; };
-  }, [mock, uid, attempt]);
-  return { ...state, failed, retry: () => retry((n) => n + 1), reload, live: liveStore(uid, mock) };
+  }, [mock, uid]);
+  return { ...state, failed, retry: () => void reload().then(() => setFailed(false), () => setFailed(true)), reload, live: liveStore(uid, mock) };
 }
 
 /** The projects list, one project, and its four views. */
