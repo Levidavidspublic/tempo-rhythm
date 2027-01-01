@@ -568,16 +568,29 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   [data-writing-contacts] {
     color: var(--look-ink) !important;
     background: var(--look-card) !important;
-    border-color: var(--look-ring) !important;
-    border-radius: 25px !important;
+    border-color: var(--look-edge-strong) !important;
+    border-radius: 27px !important;
     box-shadow: var(--look-pill-shadow);
     font-family: var(--look-text);
-    a { color: var(--look-accent) !important; font-weight: 650; text-underline-offset: 3px; }
+    :is(a, button) { min-height: 48px !important; border-radius: 24px; color: var(--look-ink) !important; text-decoration: none !important; }
+    a { font-weight: 650; }
+    /* A thin line, so that they are never read as one number. */
+    a + a { border-inline-start: 1px solid var(--look-edge-strong); border-start-start-radius: 0; border-end-start-radius: 0; }
+    :is(a, button):hover { background: var(--look-wash); }
+    :focus-visible { outline: 3px solid var(--look-accent); outline-offset: -3px; }
+  }
+
+  /* The help card under a page. The advice has the room that is there, and its buttons stand whole at its foot while it scrolls. */
+  .tf[data-tempo-flow] main[data-quick-help] > .writing-phones > div {
+    max-height: max(48px, 2.4rem, calc(var(--help-room, 0px) - 330px));
+    > div:last-child { position: sticky; bottom: 0; padding-block: 2px; background: var(--look-paper); }
   }
 
   /* ---- On a phone ---- */
   /* The numbers may stand where the name of the app is. Then the name gives way. */
   @media (max-width: 920px) { &:has([data-writing-contacts]:popover-open) .topbar .print-wordmark { visibility: hidden; } }
+  /* Half a name is worse than none: on the smallest phones only the seal stands there. */
+  @media (max-width: 380px) { .topbar .print-wordmark { display: none; } }
   @media (max-width: 920px) {
     .tf[data-tempo-flow]:not(.auth) {
       main { display: flex; min-height: 0; height: 100%; }

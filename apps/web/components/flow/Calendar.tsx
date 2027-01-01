@@ -24,6 +24,7 @@ import { calendar, shift, validDay } from "@/lib/insforge/flow/dates";
 import { Button, Context, Empty, Field, Form, Loading, Select, Sheet, To, useFlow, value } from "./ui";
 import { Choice, DateField, Lit, Quiet, Switch, TextField, TimeField } from "@/components/look";
 import { useNewLook } from "@/components/look/mark";
+import { HelpBeforeSave } from "../calendar/look/HelpBeforeSave";
 import { splitPlace, withPlace } from "@/lib/calendar/sentence";
 
 type EventRow = Row<"calendar_events">;
@@ -433,7 +434,7 @@ function EventEditor({
     );
   return (
     <Sheet close={dismiss} label={fresh && !e ? "New event" : "Event"}>
-      <form
+      <HelpBeforeSave><form
         onInvalid={(ev) => {
           if ((ev.target as HTMLInputElement).name !== "title") {
             ev.preventDefault();
@@ -694,7 +695,7 @@ function EventEditor({
             }}
           />
         )}
-      </form>
+      </form></HelpBeforeSave>
       {e && !removed && !conflict && !fresh && (
         <Button
           className="remove"

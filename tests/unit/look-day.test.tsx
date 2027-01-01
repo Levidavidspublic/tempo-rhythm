@@ -250,6 +250,19 @@ describe("Tasks", () => {
       }, fresh, size), 20000);
 });
 
+test("a task is saved with its words of danger, and the numbers stay in the window", () =>
+  on("/tasks", 390, async (page) => {
+    await page.getByRole("button", { name: "Call the library", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Task details" });
+    await sheet.getByLabel("Description", { exact: true }).fill("I want to kill myself");
+    await sheet.getByRole("button", { name: "Save", exact: true }).click();
+    await page.waitForFunction(async () => (await window.dayFixture.tasks()).some((t) => t.description === "I want to kill myself"));
+    await page.waitForTimeout(400);
+    for (const number of ["101", "1201"]) await page.locator(`a[href="tel:${number}"]:visible`).first().click({ trial: true });
+    await sheet.getByRole("button", { name: "Close", exact: true }).first().click();
+    await sheet.waitFor({ state: "detached" });
+  }), 20000);
+
 test("without the look both pages are as before", async () => {
   await on("/tasks", 390, async (page) => {
     expect(await page.locator("[class*=look-], .tasks-sheet").count()).toBe(0);

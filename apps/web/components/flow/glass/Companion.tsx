@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Quiet } from "./Quiet";
 import { Sheet } from "./Sheet";
 import { Answers } from "./Answers";
+import { useNewLook } from "@/components/look/mark";
 
 import { useFlow } from "../ui";
 import { companions, portrait } from "./portraits";
@@ -15,6 +16,7 @@ export function Companion({storageKey, options}: {
   const [panel, open] = useState<"people" | "answers" | null>(null);
   const [name, pick] = useState("Liora");
   const {mock} = useFlow();
+  const fresh = useNewLook();
   useEffect(()=>{
     try {
       const n = localStorage.getItem(storageKey+".portrait");
@@ -39,7 +41,7 @@ export function Companion({storageKey, options}: {
         <img src={portrait(name)} alt="" width="62" height="62" />
         <span>{name}</span>
       </Quiet>
-      <Quiet onClick={()=>open("answers")}><strong>{mock ? "Practice" : "Your providers"}</strong></Quiet>
+      <Quiet onClick={()=>open("answers")}><strong>{mock ? "Practice" : fresh ? "Your AI" : "Your providers"}</strong></Quiet>
       {panel==="people" && <Sheet title="Who sits with you?" close={()=>open(null)}>
         <div className="print-folk">
           {companions.map(n=><Quiet key={n} aria-pressed={name===n} onClick={(event)=>{

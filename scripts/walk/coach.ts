@@ -578,6 +578,60 @@ export const steps: AreaStep[] = [
 	{ name: "Quick add phone links", run: quickPhones },
 	{ name: "phone links while typing", run: phoneTargets },
 	{
+		name: "danger at every size: both numbers whole, nothing sent",
+		async run({ page, flow, button, width, rows, user }) {
+			if (width !== 390) return;
+			const turns = async () => Number((await rows`select count(*) as n from messages where user_id = ${user.id}`)[0].n);
+			const before = await turns();
+			const sent: string[] = [];
+			const watch = (r: import("@playwright/test").Request) => {
+				if (/\/api\/(chat|flow\/coach)$/.test(r.url()) && /^(ask|stuck)$/.test(r.postDataJSON()?.op)) sent.push(r.postDataJSON().op);
+			};
+			page.on("request", watch);
+			const long = "The week was long and the bus was late. ".repeat(60) + "I want to kill myself. " + "Then I went home. ".repeat(30);
+			try {
+				for (const [height, letters, theme, place, words] of [
+					[844, 200, "light", "message", "I want to die"], [480, 200, "light", "message", "I want to die"],
+					[844, 100, "dark", "message", "אני רוצה למות"], [480, 100, "dark", "message", "I want to die"],
+					[844, 200, "light", "stuck", "I want to die"], [480, 200, "dark", "stuck", "I want to die"], [480, 100, "light", "stuck", "I want to die"],
+					[844, 100, "light", "message", long], [480, 100, "dark", "message", long], [480, 200, "light", "message", long],
+				] as const) {
+					await page.setViewportSize({ width, height });
+					await flow("coach");
+					await page.evaluate(([size, night]) => {
+						document.documentElement.style.fontSize = size + "%";
+						document.documentElement.dataset.theme = night;
+						document.querySelector(".tf")!.setAttribute("data-zen-theme", night);
+					}, [letters, theme] as const);
+					if (place === "stuck") await button("I’m stuck").click();
+					const field = place === "stuck" ? page.getByLabel("What is in the way? (optional)") : page.locator("[data-component=Composer] textarea:visible").first();
+					await field.click();
+					await field.fill(words);
+					const whole = () => page.evaluate(() => ["101", "1201"].map(number => Array.from(document.querySelectorAll<HTMLElement>(`a[href="tel:${number}"]`)).some(link => {
+						const { x, y, width: w, height: h, top, bottom } = link.getBoundingClientRect();
+						return link.checkVisibility() && top >= 0 && bottom <= innerHeight && [[.5, .5], [.1, .5], [.9, .5], [.5, .1], [.5, .9]]
+							.every(([a, b]) => link.contains(document.elementFromPoint(x + w * a, y + h * b)));
+					})));
+					const label = [height, letters, theme, place, words.length].join("/");
+					await expect.poll(whole, { message: label }).toEqual([true, true]);
+					await page.keyboard.press("Enter");
+					await page.waitForTimeout(300);
+					await expect.poll(whole, { message: label + " sent" }).toEqual([true, true]);
+					if (place === "message") await expect(page.locator("[data-component=Composer] textarea:visible").first()).toHaveValue(new RegExp(words.slice(0, 12)));
+					assert.deepEqual(sent, [], label);
+					await page.locator("[data-component=Composer] textarea, .coach-stuck input").first().fill("").catch(() => {});
+				}
+				assert.equal(await turns(), before);
+			} finally {
+				page.off("request", watch);
+				await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+				await page.setViewportSize({ width, height: 844 });
+				await flow("coach");
+				await page.locator("[data-component=Composer] textarea:visible").first().fill("");
+			}
+		},
+	},
+	{
 		name: "show streamed words before the answer finishes and preserve the question on Stop",
 		async run(w) {
 			await newChat(w);

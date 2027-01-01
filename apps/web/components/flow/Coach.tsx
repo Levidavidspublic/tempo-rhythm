@@ -157,6 +157,14 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   const gate = useHelpGate();
   const field = useRef<HTMLInputElement>(null);
   const worried = gate.read(text, [title], title);
+  const fresh = useNewLook();
+  const helping = fresh && !!worried;
+  // Help takes room above the field. The field and its button come back into sight together.
+  useEffect(() => {
+    if (!helping) return;
+    const frame = requestAnimationFrame(() => field.current?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [helping]);
   const [closed, close] = useState(false);
   async function ask(nextDone: string[], nextTooBig: string[]) {
     if (busy) return;

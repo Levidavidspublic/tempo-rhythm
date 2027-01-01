@@ -97,6 +97,8 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
       // A sheet moves above the keyboard by itself.
       const inset = guide ? 0 : Math.max(0, parent.getBoundingClientRect().bottom - bottom);
       parent.style.setProperty("--help-inset", inset + "px");
+      // What is left of the page above the keyboard or the bar. The advice may take what the field does not need.
+      parent.style.setProperty("--help-room", Math.max(0, Math.min(bottom, parent.getBoundingClientRect().bottom) - parent.getBoundingClientRect().top) + "px");
       if (guide) {
         parent.style.setProperty("--help-top", (view?.offsetTop ?? 0) + "px");
         parent.style.setProperty("--help-height", height + "px");

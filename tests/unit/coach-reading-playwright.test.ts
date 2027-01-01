@@ -86,6 +86,7 @@ for (const fresh of [true, false]) test("Coach reading and writing, new look " +
       expect(await page.locator(".look-message:visible").count()).toBe(fresh ? 1 : 0);
       const height = (await thread.boundingBox())!.height;
       if (fresh) {
+        if (width === 1280) await check(page.locator(".print-head")).toContainText("Your AI");
         await button("New chat").click({ trial: true });
         await button("Your chats").click({ trial: true });
         await button("I’m stuck").click();
@@ -112,7 +113,18 @@ for (const fresh of [true, false]) test("Coach reading and writing, new look " +
             }));
             expect(links).toEqual([{ href: "tel:101", visible: true }, { href: "tel:1201", visible: true }]);
           });
-          await page.locator(".coach-contacts").getByRole("button", { name: "Close", exact: true }).click();
+          // Sent: the answer stands alone, both numbers stay while the rest is scrolled, and nothing is asked.
+          const count = asks.length;
+          await blocker.press("Enter");
+          const last = page.locator(".coach-stuck").getByRole("button", { name: "Close", exact: true });
+          await last.scrollIntoViewIfNeeded();
+          await page.waitForTimeout(200);
+          for (const number of ["101", "1201"]) expect(await page.locator(`.coach-stuck [role=alert] a[href="tel:${number}"]`).evaluateAll(nodes => nodes.some(node => {
+            const rect = node.getBoundingClientRect();
+            return [0.2, 0.5, 0.8].every(y => node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height * y)));
+          }))).toBe(true);
+          expect(asks.length).toBe(count);
+          await last.click();
           await blocker.fill("");
           await page.evaluate(() => {
             document.documentElement.style.fontSize = "";

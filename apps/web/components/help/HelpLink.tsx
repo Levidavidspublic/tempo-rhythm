@@ -10,11 +10,25 @@ import {
 } from "@/components/ui/sheet";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { CircleHelp } from "lucide-react";
+import { useNewLook } from "../look/mark";
+import { useLookSlot } from "../look/PersonMenu";
 import { GuideBody } from "./GuideBody";
 import { GUIDE_TITLE, type GuideName, spokenGuide } from "./text";
 import "./help.css";
 
 const HELP_STATE = "tempo-help";
+
+/** Which screens were opened before on this device. Only their names are kept. */
+const SEEN = "tempo:how-seen";
+function seenBefore(name: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SEEN) ?? "[]") as string[];
+    if (all.includes(name)) return true;
+    localStorage.setItem(SEEN, JSON.stringify([...all, name]));
+  } catch { /* Without a store it stays where it is easy to find. */ }
+  return false;
+}
 
 export function HelpLink({ name, children }: { name: GuideName; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -22,18 +36,25 @@ export function HelpLink({ name, children }: { name: GuideName; children?: React
   const link = useRef<HTMLButtonElement>(null);
   const pushed = useRef(false);
   const place = children == null;
+  // In the new look it stands in the open on the first visit of a screen. After that it is in the menu behind the person.
+  const fresh = useNewLook();
+  const slot = useLookSlot("how");
+  const [known, setKnown] = useState(false);
+  useLayoutEffect(() => setKnown(fresh && place && seenBefore(name)), [fresh, place, name]);
+  const inMenu = known ? slot : null;
 
   useLayoutEffect(() => {
     // These screens hide PageTitle once their own toolbar mounts.
     const selector = name === "coach" ? ".coach-space .coach-head" : ".cal-tools";
     const content = link.current?.closest(".content");
+    if (inMenu) return setHost(null);
     if (!place || !content || (name !== "coach" && name !== "calendar")) return;
     const sync = () => setHost(content.querySelector(selector));
     sync();
     const observer = new MutationObserver(sync);
     observer.observe(content, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [name, place]);
+  }, [name, place, inMenu]);
 
   useEffect(() => {
     if (!open) return;
@@ -64,7 +85,11 @@ export function HelpLink({ name, children }: { name: GuideName; children?: React
     }
   }
 
-  const trigger = (
+  const trigger = inMenu ? (
+    <button type="button" aria-haspopup="dialog" aria-expanded={open} ref={link} className="look-person-item" onClick={show}>
+      <CircleHelp aria-hidden="true" size={19} /><span>How this works</span>
+    </button>
+  ) : (
     <Button variant="link" size="touch" aria-haspopup="dialog" aria-expanded={open} ref={link} type="button" className="help-link" onClick={show}>
       {children ?? "How this works"}
     </Button>
@@ -72,7 +97,7 @@ export function HelpLink({ name, children }: { name: GuideName; children?: React
 
   return (
     <>
-      {host ? createPortal(trigger, host) : trigger}
+      {inMenu ? createPortal(trigger, inMenu) : host ? createPortal(trigger, host) : trigger}
       <Sheet
         open={open}
         onOpenChange={(next) => {
@@ -86,7 +111,10 @@ export function HelpLink({ name, children }: { name: GuideName; children?: React
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            link.current?.focus({ preventScroll: true });
+            if (!inMenu) return link.current?.focus({ preventScroll: true });
+            // The menu may have closed with the guide. Whoever closes the guide stands on its line again.
+            inMenu.closest(".look-person")?.querySelector<HTMLElement>('.look-person-button[aria-expanded="false"]')?.click();
+            requestAnimationFrame(() => link.current?.focus({ preventScroll: true }));
           }}
         >
           <SheetHeader className="p-0">

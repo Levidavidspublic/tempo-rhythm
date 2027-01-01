@@ -1,5 +1,6 @@
 // Browser steps of the howto area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=howto bun scripts/tempo-walk.ts
+import { openPersonMenu } from "./part-looks";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,7 +38,15 @@ function named(page: AreaWalk["page"], name: string) {
   return button.or(tab);
 }
 
+/** After the first visit of a screen the new look keeps the link in the menu behind the person. */
+async function showHowLink(page: AreaWalk["page"]) {
+  const link = page.getByRole("button", { name: "How this works", exact: true });
+  await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+  if (!await link.isVisible()) await openPersonMenu(page);
+}
+
 async function openHelp(page: AreaWalk["page"]) {
+  await showHowLink(page);
   await page.getByRole("button", { name: "How this works", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();
@@ -253,6 +262,7 @@ export const steps: AreaStep[] = [
       const acceptCard = page.getByRole("button", { name: "Accept", exact: true });
       await acceptCard.first().waitFor();
       const paper = page.locator("#flow-content");
+      await showHowLink(page);
       const link = named(page, "How this works");
       const card = page.locator('[data-component=ProposalCard]').first();
       await expect(card).toBeVisible();

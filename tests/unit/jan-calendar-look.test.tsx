@@ -171,6 +171,29 @@ describe("one sentence", () => {
   });
 });
 
+test("words of danger in the name or the place of an event are never saved, and help stays until they change", async () => {
+  for (const [words, field] of [["I want to die", "What is it"], ["אני רוצה למות", "What is it"], ["I want to kill myself", "Place, if there is one"], ["בלעתי את כל הקופסה", "Place, if there is one"]]) {
+    const page = await show("", { width: 390, height: 844 });
+    const before = (await rows(page)).length;
+    await page.locator(".cal-add").click();
+    await page.getByLabel("What is it", { exact: true }).fill("Dinner");
+    await page.getByLabel(field, { exact: true }).fill(words);
+    await button(page, "Save").click();
+    const numbers = page.getByRole("dialog").getByRole("alert").locator('a[href^="tel:"]');
+    await seen(numbers.first()).toBeVisible();
+    for (const number of ["101", "1201"]) await page.getByRole("dialog").locator(`a[href="tel:${number}"]:visible`).first().click({ trial: true });
+    expect([words, (await rows(page)).length]).toEqual([words, before]);
+    await seen(page.getByLabel(field, { exact: true })).toHaveValue(words);
+    await button(page, "Save").click();
+    expect((await rows(page)).length).toBe(before);
+    await page.getByLabel(field, { exact: true }).fill("Supper");
+    await seen(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
+    await button(page, "Save").click();
+    await seen.poll(async () => (await rows(page)).length).toBe(before + 1);
+    await page.close();
+  }
+});
+
 describe("moving", () => {
   test("by hand, with a place shown before it lands, and back again", async () => {
     const page = await show();

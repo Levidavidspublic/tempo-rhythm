@@ -5,6 +5,7 @@ import { callFlow } from "@/lib/insforge/flow/operations";
 import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useFlow } from "../ui";
 import { Quiet } from "./Quiet";
+import { useNewLook } from "@/components/look/mark";
 import { Sheet } from "./Sheet";
 
 // Keep server-only provider code out of the web bundle. This is the same
@@ -14,6 +15,7 @@ export function Answers({close, options}: {
   options:()=>void;
 }) {
   const {mock,go} = useFlow();
+  const fresh = useNewLook();
   const [query,search]=useState("");
   const [rows,set]=useState<ProviderRow[]>();
   const [failed,fail]=useState(false);
@@ -27,7 +29,7 @@ export function Answers({close, options}: {
     return ()=>{active=false;};
   },[mock]);
   const filter=query.trim().toLowerCase();
-  return <Sheet title="Your providers" close={close}>
+  return <Sheet title={fresh ? "Your AI" : "Your providers"} close={close}>
     {mock ? <p>Practice sends no words to a model. Provider choices are available after sign-in.</p>
     : <div className="print-answers">
       {/* One screen decides who answers. A second choice here would have no effect. */}

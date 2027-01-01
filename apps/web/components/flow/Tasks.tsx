@@ -707,7 +707,11 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
       {Repeat && <Suspense fallback={null}><Repeat task={task} /></Suspense>}
       {!look && !mock && open(task) && <TaskReminder taskId={task._id} draftGate={gate} showingHelp={!!warning} />}
       <Form
-        after={() => { text.clear(); close(); }}
+        after={() => {
+          text.clear();
+          // While words of danger stand in the task, the two numbers stay: the window is closed by hand.
+          if (!(look && warning)) close();
+        }}
         submit={(d) => {
           const status = value(d, "status") as Task["status"],
             due = value(d, "due"),

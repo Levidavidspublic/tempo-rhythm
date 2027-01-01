@@ -372,6 +372,50 @@ test("on a phone the sun comes up below the words, and the name of the app gives
   });
 }, 60_000);
 
+test("the two numbers beside a field are two calm keys of 48 px, and the last button of the help card is never cut", async () => {
+  await Promise.all([[390, 844, 100], [390, 480, 100], [390, 480, 200], [360, 640, 200]].map(([width, height, size]) => at(frame.url, width, async (page) => {
+    await page.setViewportSize({ width, height });
+    await open(page, "/tasks");
+    await page.evaluate((letters) => { document.documentElement.style.fontSize = letters + "%"; }, size);
+    const field = page.getByLabel("Quick add", { exact: true });
+    await field.click();
+    const keys = page.locator("[data-writing-contacts] a");
+    await keys.first().waitFor();
+    expect(await keys.evaluateAll((all) => all.map((a) => {
+      const { width: w, height: h } = a.getBoundingClientRect();
+      const { textDecorationLine, color } = getComputedStyle(a);
+      return [a.textContent, w >= 48 && h >= 48, textDecorationLine, color === getComputedStyle(a.parentElement as HTMLElement).color];
+    }))).toEqual([["101", true, "none", true], ["1201", true, "none", true]]);
+    await field.fill("I want to die");
+    const close = page.getByRole("alert").getByRole("button", { name: "Close", exact: true });
+    await close.waitFor();
+    await page.waitForTimeout(100);
+    // Without any scrolling.
+    expect([width, height, size, await close.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return [0.05, 0.5, 0.95].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height * y)));
+    })]).toEqual([width, height, size, true]);
+  })));
+}, 60_000);
+
+test("How this works stands in the open on the first visit of a page, and in the menu after that", async () => {
+  for (const width of [1280, 390]) await at(frame.url, width, async (page) => {
+    await open(page, "/habits");
+    const link = page.getByRole("button", { name: "How this works", exact: true });
+    await link.waitFor();
+    await open(page, "/notes");
+    await link.waitFor();
+    await open(page, "/habits");
+    await link.waitFor({ state: "hidden" });
+    await page.locator(".look-person-button").click();
+    await link.click();
+    await page.getByRole("dialog").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement?.textContent === "How this works");
+  });
+}, 60_000);
+
 test("the guide opens from the menu behind the person and takes no line of the page", async () => {
   const guide = await serveFixture(join(look, "frame.fixture.tsx"), ["NEWLOOK", "WELCOME"]);
   try {

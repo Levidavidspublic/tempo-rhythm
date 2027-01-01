@@ -1,4 +1,5 @@
 import { bands } from "@/lib/quiet";
+import { HelpBeforeSave } from "./look/HelpBeforeSave";
 import { useQuiet } from "@/lib/quiet-store";
 import { QuietTimes } from "../flow/Quiet";
 import {
@@ -1103,7 +1104,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               useSaved={() => chooseBlock(false)}
             />
           ) : (
-            <form
+            <HelpBeforeSave><form
               onInvalid={(ev) => {
                 if ((ev.target as HTMLInputElement).name !== "title") {
                   ev.preventDefault();
@@ -1192,7 +1193,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
                 </Button>
               )}
               {!draft.task && !draft.item && <To screen="plan" id={day} />}
-            </form>
+            </form></HelpBeforeSave>
           )}
         </Sheet>
       )}
