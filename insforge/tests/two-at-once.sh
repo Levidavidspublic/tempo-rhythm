@@ -44,3 +44,39 @@ for _ in {1..20}; do
   sql -c "update public.ai_usage set own_state='released' where key_id='$key'"
 done
 echo "Passed one limit on two connections, 20 rounds"
+
+# Keep one source in scope while a second connection writes for another user.
+v=$(sql -c "insert into auth.users(id,email) values(gen_random_uuid(),'b@example.invalid') returning id")
+coproc first { sql -v person="$u"; }
+pid=$first_PID
+cat >&"${first[1]}" <<'SQL'
+begin;
+set local role project_admin;
+select public.swap_transaction_note('answer_source','{"label":"first"}') is null;
+SQL
+read -r -t 10 ready <&"${first[0]}"
+[[ $ready == t ]]
+sql -v person="$v" <<'SQL'
+begin;
+set local role project_admin;
+set local lock_timeout='3s';
+select public.answer_write(:'person','chat_thread','save',
+  '{"user":"Hello","assistant":"Second","model":"test","intensity":"fast"}','{"label":"second"}');
+do $$ begin
+  assert (select answer_source->>'label'='second' from public.messages where content='Second');
+  assert not exists(select from public.transaction_notes);
+end $$;
+commit;
+SQL
+cat >&"${first[1]}" <<'SQL'
+select public.chat_thread(:'person','save','{"user":"Hi","assistant":"First","model":"test","intensity":"fast"}');
+do $$ begin
+  assert (select answer_source->>'label'='first' from public.messages where content='First');
+  perform public.swap_transaction_note('answer_source',null);
+  assert not exists(select from public.transaction_notes);
+end $$;
+commit;
+\q
+SQL
+wait "$pid"
+echo "Passed overlapping answer sources on two connections"
