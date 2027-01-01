@@ -1,0 +1,49 @@
+.tempo-workflows {
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 48rem;
+  color: var(--tp-ink);
+  font: 400 1.125rem/1.55 var(--tp-font-sans, system-ui);
+  overflow-wrap: anywhere;
+}
+/* The workspace spaces its sections itself. One gap is enough, and an empty message takes none. */
+section.tempo-workflows.tempo-workflows { display: block; }
+.tempo-workflows > * + *:not(output:empty) { margin-block-start: 16px; }
+.tempo-workflows :is(p, output, small) { unicode-bidi: plaintext; }
+[dir="rtl"] .tempo-workflows :is(p:not(.wf-answer), output, small) { text-align: right; }
+.tempo-workflows :is(h2, h3) { margin: 0; font-family: var(--tp-font-serif, Georgia); font-weight: 500; line-height: 1.2; }
+.tempo-workflows h2 { font-size: clamp(1.7rem, 4vw, 2.3rem); padding-block-end: 10px; border-block-end: 3px double var(--tp-accent); }
+.tempo-workflows h2:focus { outline: none; }
+.tempo-workflows h3 { font-size: 1.35rem; }
+.tempo-workflows p { margin: 0; }
+.tempo-workflows :is(article, form, fieldset, li > details) { display: grid; gap: 12px; min-inline-size: 0; }
+.tempo-workflows button { min-block-size: 44px; min-inline-size: 44px; block-size: auto; max-inline-size: 100%; font: inherit; white-space: normal; text-align: start; }
+.tempo-workflows article { padding-block: 18px; border-block-end: 1px solid var(--tp-line); }
+.tempo-workflows :is(article, form, fieldset) > * { min-inline-size: 0; }
+.tempo-workflows :is(article, form, .wf-problem, .wf-yes) > button { justify-self: start; }
+.tempo-workflows .wf-run, .tempo-workflows .wf-problem, .tempo-workflows .wf-yes { border-inline-start: 4px solid var(--tp-accent); padding-inline-start: 16px; }
+.tempo-workflows .wf-yes, .tempo-workflows .wf-problem { display: flex; flex-wrap: wrap; gap: 10px; }
+.tempo-workflows :is(.wf-yes, .wf-problem) > p { flex: 1 1 100%; }
+.tempo-workflows .wf-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.tempo-workflows ol { margin: 0; padding-inline-start: 1.6em; list-style: decimal; }
+.tempo-workflows .wf-edit { padding: 0; list-style: none; display: grid; gap: 20px; }
+.tempo-workflows fieldset { margin: 0; border: 1px solid var(--tp-line-control); border-radius: 8px; padding: 12px; }
+.tempo-workflows legend { padding-inline: 0; font-weight: 600; }
+.tempo-workflows label { display: grid; gap: 6px; font-weight: 600; }
+.tempo-workflows :is(input, select, textarea) {
+  box-sizing: border-box; inline-size: 100%; min-inline-size: 0; min-block-size: 44px; padding: 8px 10px;
+  font: inherit; font-weight: 400; color: inherit; background: var(--tp-paper);
+  border: 1px solid var(--tp-line-control); border-radius: 8px;
+}
+.tempo-workflows .wf-check { display: flex; align-items: center; min-block-size: 44px; font-weight: 400; cursor: pointer; }
+.tempo-workflows .wf-check input { flex: none; inline-size: 24px; min-block-size: 24px; margin: 0 4px; accent-color: var(--tp-accent); }
+.tempo-workflows .wf-note, .tempo-workflows small { color: var(--tp-ink-muted); font-size: 1rem; }
+.tempo-workflows summary { min-block-size: 44px; padding-block: 8px; box-sizing: border-box; color: var(--tp-accent); cursor: pointer; }
+.tempo-workflows a { display: inline-block; min-block-size: 44px; padding-block: 8px; box-sizing: border-box; color: var(--tp-accent); text-decoration: underline; }
+.tempo-workflows :focus-visible:not(h2) { outline: 3px solid var(--tp-accent); outline-offset: 3px; }
+.tempo-workflows .wf-steps { padding: 0; list-style: none; display: grid; gap: 10px; }
+.tempo-workflows .wf-steps li { display: grid; gap: 2px; padding-inline-start: 14px; border-inline-start: 2px solid var(--tp-line-strong); }
+.tempo-workflows .wf-steps li:is([data-state="working"], [data-state="yes"]) { border-inline-start: 4px solid var(--tp-accent); padding-inline-start: 12px; }
+.tempo-workflows .wf-state { font-weight: 600; }
+.tempo-workflows p.wf-answer { white-space: pre-wrap; text-align: start; }
+@media (prefers-reduced-motion: reduce) { .tempo-workflows * { animation: none; transition: none; } }

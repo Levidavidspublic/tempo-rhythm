@@ -1,0 +1,81 @@
+.tf[data-tempo-flow] .agentroom {
+  display: grid;
+  gap: 14px;
+  inline-size: 100%;
+  max-inline-size: 60rem;
+  color: var(--tp-ink);
+  font: 400 1.0625rem/1.5 var(--tp-font-sans, system-ui);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+/* English sentences keep their full stop at the end on a page that runs right to left. */
+.tf[data-tempo-flow] .agentroom :is(p, dd, output, summary) { unicode-bidi: plaintext; text-align: start; }
+.tf[data-tempo-flow][dir="rtl"] .agentroom :is(p, dd, output, summary) { text-align: right; }
+.tf[data-tempo-flow] .agentroom > *,
+.tf[data-tempo-flow] .agentroom :is(li, article, dd) { min-inline-size: 0; }
+.tf[data-tempo-flow] .agentroom p { margin: 0; }
+.tf[data-tempo-flow] .agentroom > header,
+.tf[data-tempo-flow] .agentroom > footer,
+.tf[data-tempo-flow] .agentroom-ways {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.tf[data-tempo-flow] .agentroom > header { justify-content: space-between; }
+.tf[data-tempo-flow] .agentroom h2 { margin: 0; font: 500 1.75rem/1.2 var(--tp-font-serif, Georgia); }
+.tf[data-tempo-flow] .agentroom h3 { margin: 0; font: 500 1.35rem/1.25 var(--tp-font-serif, Georgia); }
+.tf[data-tempo-flow] .agentroom-stop { display: grid; gap: 6px; max-inline-size: 26rem; }
+.tf[data-tempo-flow] .agentroom output:empty,
+.tf[data-tempo-flow] .agentroom p:empty { display: none; }
+.tf[data-tempo-flow] .agentroom > output { font-weight: 600; }
+.tf[data-tempo-flow] .agentroom-quiet { color: var(--tp-ink-muted); font-size: 0.9375rem; }
+.tf[data-tempo-flow] .agentroom > ul { list-style: none; margin: 0; padding: 0; }
+.tf[data-tempo-flow] .agentroom > ul > li { border-block-start: 1px solid var(--tp-line-strong); }
+.tf[data-tempo-flow] .agentroom > ul > li:last-child { border-block-end: 1px solid var(--tp-line-strong); }
+.tf[data-tempo-flow] .agentroom article { display: grid; gap: 8px; padding-block: 18px; background: none; border: 0; box-shadow: none; }
+.tf[data-tempo-flow] .agentroom dl { display: grid; gap: 8px 24px; margin: 0; }
+.tf[data-tempo-flow] .agentroom dt { color: var(--tp-ink-muted); font-size: 0.9375rem; }
+.tf[data-tempo-flow] .agentroom dd { margin: 0; }
+.tf[data-tempo-flow] .agentroom-state { font-weight: 600; }
+.tf[data-tempo-flow] .agentroom-words { white-space: pre-wrap; }
+.tf[data-tempo-flow] .agentroom-asks {
+  justify-self: start;
+  padding: 4px 10px;
+  border-inline-start: 4px solid var(--tp-accent);
+  background: var(--tp-accent-wash);
+  color: var(--tp-ink);
+  font-weight: 600;
+}
+.tf[data-tempo-flow] .agentroom :is(button, .agentroom-link, summary) {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  max-inline-size: 100%;
+  block-size: auto;
+  white-space: normal;
+}
+.tf[data-tempo-flow] .agentroom summary { cursor: pointer; padding-block: 8px; }
+.tf[data-tempo-flow] .agentroom summary b { color: var(--tp-accent); text-decoration: underline; text-underline-offset: 4px; }
+.tf[data-tempo-flow] .agentroom-link {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-weight: 600;
+  color: var(--tp-accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.tf[data-tempo-flow] .agentroom-link[data-main] { background: var(--tp-accent); color: var(--tp-on-accent); text-decoration: none; }
+.tf[data-tempo-flow] .agentroom :is(a, button, summary, h2):focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 3px; }
+@container (min-width: 44rem) {
+  .tf[data-tempo-flow] .agentroom dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* The present Agents page under the one Stop: its own Stop for everything never, the ones for a single job, repeat
+   or morning only when asked for. tests/unit/kb-agentroom.test.tsx turns red when that page is built differently. */
+.tf[data-tempo-flow] .agentroom-controls { display: grid; gap: 14px; min-inline-size: 0; }
+.tf[data-tempo-flow] .agentroom-controls .agents-stop,
+.tf[data-tempo-flow] .agentroom-controls:not([data-single]) .crew > article > .self-tools > button:last-of-type,
+.tf[data-tempo-flow] .agentroom-controls:not([data-single]) .crew > details > button:has(~ form),
+.tf[data-tempo-flow] .agentroom-controls:not([data-single]) .crew > section > details > .self-tools > button ~ button { display: none; }
