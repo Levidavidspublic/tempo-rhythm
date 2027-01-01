@@ -126,7 +126,7 @@ export function PersonLine({
           {state !== "approved" || verified
             ? states[state]
             : id
-              ? "Approved. Gets in once the email is checked"
+              ? "Approved. Gets in once the email and the age statement are there"
               : "Approved. Gets in at sign-up"}
           {" · "}
           {from === "account" ? "Signed up" : from === "list" ? "Joined the list" : "Added here"}{" "}
@@ -330,7 +330,7 @@ function AccessScreen() {
           People
         </h2>
         <p>{people.waiting === 1 ? "1 person is waiting." : `${people.waiting || "No"} people are waiting.`}</p>
-        <p>Only people you invited, in Israel.</p>
+        <p>Only people you invited, in Israel. Testers are 18 or older.</p>
         {list.note}
         <form className="access-form" onSubmit={add}>
           <Field label="Let an email in early" name="email" type="email" maxLength={254} autoComplete="off" required />

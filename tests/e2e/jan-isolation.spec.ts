@@ -151,6 +151,7 @@ async function exercise(page: Page, assets: { js: string; css: string }) {
     if (op === "held") return route.fulfill({ json: { held: [], unknown: false } });
     if (op === "needs_you") return route.fulfill({ json: { items: [] } });
     if (op === "gone_ticket" || op === "seen") return route.fulfill({ json: {} });
+    if (op === "age") return route.fulfill({ json: { ask: false } });
     if (op === "settings") return route.fulfill({ json: { settings: {} } });
     if (url.pathname === "/api/connect/agents") return route.fulfill({ json: { jobs: [], tools: [] } });
     errors.push(url.pathname + " " + op);

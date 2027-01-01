@@ -86,6 +86,14 @@ for (const width of [390, 1280]) {
       await join.press("Enter");
       await page.waitForURL(/\/sign-up$/);
       await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "1201", exact: true })).toBeVisible();
+      if (!inviteBeta) {
+        // The older backend cannot keep the age statement, so it takes no new accounts and sends people to sign in.
+        await expect(page.getByText("New accounts can’t be made on this site.")).toBeVisible();
+        await expect(page.locator("input")).toHaveCount(0);
+        await page.getByRole("link", { name: "Sign in", exact: true }).click();
+        await page.waitForURL(/\/sign-in/);
+      }
       const email = page.locator('input[type="email"]');
       await email.fill("reader@example.invalid");
       await expect(email).toHaveValue("reader@example.invalid");
@@ -94,6 +102,14 @@ for (const width of [390, 1280]) {
       await expect(submit).toBeEnabled();
       if (inviteBeta) {
         await expect(submit).toHaveText("Request sign-in code");
+      } else {
+        // The link way asks everyone for the statement. Without it nothing is sent.
+        const age = page.getByRole("checkbox", { name: "I am at least 13 years old.", exact: true });
+        await expect(age).not.toBeChecked();
+        await submit.click();
+        await expect(page.getByRole("alert").filter({ hasText: "Tick this box to get a link." })).toBeVisible();
+        await expect(age).toBeFocused();
+        await expect(page.getByText("We sent a sign-in link")).toHaveCount(0);
       }
     });
 

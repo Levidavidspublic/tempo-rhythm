@@ -143,6 +143,8 @@ test.describe("preview smoke", () => {
     }
     await openPreviewPage(page, url("/sign-in"));
     await expect(page.locator("#sign-in-email")).toBeVisible();
+    // Only the older link way asks about the age here, because it cannot tell new people from old ones.
+    await expect(page.locator("#age-statement")).toHaveCount(signInSubmitName(servedContract()) === EMAIL_CODE_SUBMIT ? 0 : 1);
     await expect(
       page.getByRole("button", { name: signInSubmitName(servedContract()), exact: true })
     ).toBeVisible();
@@ -171,8 +173,14 @@ test.describe("preview smoke", () => {
       return;
     }
     await openPreviewPage(page, url("/sign-up"));
-    await expect(page.locator("#sign-up-email")).toBeVisible();
-    await expect(page.getByRole("button", { name: submitName, exact: true })).toBeVisible();
+    if (submitName === EMAIL_CODE_SUBMIT) {
+      await expect(page.locator("#sign-up-email")).toBeVisible();
+      await expect(page.getByRole("button", { name: submitName, exact: true })).toBeVisible();
+    } else {
+      // The older backend cannot keep the age statement, so it takes no new accounts.
+      await expect(page.getByText("New accounts can’t be made on this site.")).toBeVisible();
+      await expect(page.locator("input")).toHaveCount(0);
+    }
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 

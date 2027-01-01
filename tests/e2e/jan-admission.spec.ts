@@ -131,7 +131,12 @@ async function admission(
 	let accepted = false;
 	let code = "";
 	const access = () => (now < expires ? decision : "signed-out");
-	await context.exposeFunction("requestCode", (address: string) => {
+	/** What the server was asked, each time: the address and whether the age statement came with it. */
+	const asked: [string, boolean][] = [];
+	/** How /api/flow/access answers about the age question. `null`: the line is dead. */
+	const age = { asks: false, reply: {} as object | null, got: [] as string[], hold: undefined as Promise<void> | undefined };
+	await context.exposeFunction("requestCode", (address: string, stated: boolean) => {
+		asked.push([address, stated]);
 		expect(address).toBe(email);
 		code = String(randomInt(1_000_000)).padStart(6, "0");
 		return { status: "requested" };
@@ -217,10 +222,19 @@ async function admission(
 		if (op === "seen")
 			return route.fulfill({ json: { seenTimeZone: timeZone } });
 		if (op === "gone_ticket") return route.fulfill({ json: {} });
+		if (op === "age") return route.fulfill({ json: { ask: age.asks } });
+		if (op === "age_confirm" || op === "age_close") {
+			const { reply, hold } = age;
+			age.got.push(op);
+			await hold;
+			return reply ? route.fulfill({ json: reply }) : route.abort();
+		}
 		return route.fulfill({ status: 404 });
 	});
 
 	return {
+		asked,
+		age,
 		async enter(page: Page, signup = false) {
 			await screen(
 				page,
@@ -229,7 +243,16 @@ async function admission(
 					? "We’ll email you a six-digit code. Someone reviews each new account before it opens."
 					: "We’ll email you a six-digit code. No password needed.",
 			);
-			await submit(page, "Email", email, "Request sign-in code");
+			// Sign-up has one stop between the email and the button: the statement.
+			await submit(page, "Email", email, "Request sign-in code", async () => {
+				if (!signup) return;
+				const age = page.getByRole("checkbox", { name: "I am at least 13 years old.", exact: true });
+				await expect(age).toBeFocused();
+				await expect(age).not.toBeChecked();
+				await page.keyboard.press("Space");
+				await expect(age).toBeChecked();
+				await page.keyboard.press("Tab");
+			});
 			await screen(
 				page,
 				"Enter your sign-in code",
@@ -261,12 +284,14 @@ async function submit(
 	label: string,
 	value: string,
 	action: string,
+	between = async () => {},
 ) {
 	const field = page.getByRole("textbox", { name: label, exact: true });
 	await expect(field).toBeEditable();
 	await field.focus();
 	await page.keyboard.type(value);
 	await page.keyboard.press("Tab");
+	await between();
 	await expect(button(page, action)).toBeFocused();
 	await page.keyboard.press("Enter");
 }
@@ -428,6 +453,163 @@ for (const width of [390, 1280]) {
 				document.dispatchEvent(new Event("visibilitychange")),
 			);
 			await onboard(page);
+		});
+
+		test("the statement belongs to one address and goes along with a new code", async ({ page, context }) => {
+			const account = await admission(context, "pending");
+			await page.goto(`${origin}/sign-up`);
+			const field = page.getByRole("textbox", { name: "Email", exact: true });
+			const age = page.getByRole("checkbox", { name: "I am at least 13 years old.", exact: true });
+			await field.fill("somebody-else@example.invalid");
+			await age.check();
+			await field.fill(" " + "Somebody-Else@example.invalid");
+			await expect(age).toBeChecked();
+			await field.fill(email);
+			await expect(age).not.toBeChecked();
+			await button(page, "Request sign-in code").click();
+			await expect(page.getByRole("alert").filter({ hasText: "Tick this box" })).toBeVisible();
+			expect(account.asked).toEqual([]);
+			await age.check();
+			await button(page, "Request sign-in code").click();
+			await button(page, "Request a new code").click();
+			await expect(page.getByText("Another code was requested.")).toBeVisible();
+			expect(account.asked).toEqual([[email, true], [email, true]]);
+
+			// Words of danger in the code field. In the very moment that the field cuts them, help is there already.
+			const code = page.getByRole("textbox", { name: "Sign-in code", exact: true });
+			const found = page.getByRole("alert").filter({ hasText: "Help is available" });
+			await expect(found).toHaveCount(0);
+			const moment = await code.evaluate(async (box: HTMLInputElement) => {
+				const data = new DataTransfer();
+				data.setData("text", "I took too many pills 418206");
+				box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+				while (!box.value) await Promise.resolve();
+				return [box.value, !!document.querySelector('[role=alert] a[href="tel:1201"]')];
+			});
+			expect(moment).toEqual(["418206", true]);
+
+			// One letter at a time: the field stays empty, and the words are still seen. Nothing keeps them.
+			await button(page, "Use a different email").click();
+			await page.getByRole("link", { name: "Create one" }).click();
+			await field.fill(email);
+			await age.check();
+			await button(page, "Request sign-in code").click();
+			await code.pressSequentially("i want to di");
+			await expect(found).toHaveCount(0);
+			await code.press("e");
+			await expect(found.getByRole("link", { name: "101", exact: true })).toBeVisible();
+			await expect(code).toHaveValue("");
+			expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain("want to");
+
+			// The email field: help stands before the refusal.
+			await button(page, "Use a different email").click();
+			await field.pressSequentially("i want to die");
+			await expect(found).toBeVisible();
+			await field.press("Enter");
+			const refusal = page.getByRole("alert").filter({ hasText: "Enter an email address" });
+			await expect(refusal).toBeVisible();
+			expect((await found.boundingBox())!.y).toBeLessThan((await refusal.boundingBox())!.y);
+			await field.fill(email);
+			await button(page, "Request sign-in code").click();
+			await expect(code).toBeVisible();
+
+			// A reload forgets the address. The numbers stay, above everything, and sign-up starts again.
+			await page.reload();
+			const title = page.getByRole("heading", { level: 1, name: "Request a new code" });
+			await expect(title).toBeVisible();
+			for (const phone of ["101", "1201"]) {
+				const link = page.getByRole("link", { name: phone, exact: true });
+				await link.click({ trial: true });
+				expect((await link.boundingBox())!.y).toBeLessThan((await title.boundingBox())!.y);
+			}
+			await page.getByRole("link", { name: "Create your account again" }).click();
+			await expect(page).toHaveURL(/\/sign-up\?next=%2Ftoday$/);
+		});
+
+		test("the age question: first screen, failed save, late reply", async ({ page, context }) => {
+			const account = await admission(context, "approved");
+			account.age.asks = true;
+			await page.goto(`${origin}/sign-in`);
+			await account.enter(page);
+			await onboard(page);
+			const ask = page.getByRole("region", { name: /at least 13 years old to use it/ });
+			const kept = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("tempo:age-answer:")).map(([, answer]) => answer));
+			// The name was typed there, so the question waits for the next visit. Then any screen shows it.
+			await page.goto(`${origin}/goals`);
+			await expect(ask).toBeVisible();
+
+			// A failed save says so and keeps the yes. Closing afterwards does not turn it into a no.
+			account.age.reply = null;
+			await ask.getByRole("button", { name: "I am at least 13 years old" }).press("Enter");
+			await expect(ask.getByRole("alert")).toContainText("We couldn’t save that.");
+			expect(await kept()).toEqual(["age_confirm"]);
+			await expect(ask.getByRole("button", { name: "Try again" })).toBeFocused();
+			await ask.getByRole("button", { name: "Close this question" }).click();
+			await expect(ask).toHaveCount(0);
+			await expect(page.getByRole("status").filter({ hasText: "couldn’t save your answer about your age" })).toBeVisible();
+			// One press, one request. Closing sent nothing.
+			expect(account.age.got).toEqual(["age_confirm"]);
+
+			// The next visit sends it by itself and asks nothing.
+			account.age.reply = { ask: false };
+			await page.reload();
+			await expect.poll(() => account.age.got).toEqual(["age_confirm", "age_confirm"]);
+			await expect.poll(kept).toEqual([]);
+			await expect(ask).toHaveCount(0);
+
+			// A late no of the line: the closed question stays closed and the focus stays where the person is.
+			for (const late of [null, { ask: false }]) {
+				const gate = Promise.withResolvers<void>();
+				Object.assign(account.age, { hold: gate.promise, reply: late });
+				await page.reload();
+				account.age.got.length = 0;
+				await ask.getByRole("button", { name: "I am at least 13 years old" }).click();
+				await ask.getByRole("button", { name: "Close this question" }).click();
+				await expect(ask).toHaveCount(0);
+				const own = page.locator(".content :is(input:not([type=checkbox]), textarea)").first();
+				await own.focus();
+				const replies = page.waitForEvent(late ? "requestfinished" : "requestfailed");
+				gate.resolve();
+				await replies;
+				await page.waitForTimeout(200);
+				await expect(ask).toHaveCount(0);
+				await expect(own).toBeFocused();
+				expect(account.age.got).toEqual(["age_confirm"]);
+				await expect(page.getByRole("status").filter({ hasText: "couldn’t save your answer about your age" })).toHaveCount(late ? 0 : 1);
+				account.age.hold = undefined;
+				await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("tempo:age-answer:")) localStorage.removeItem(key); });
+			}
+
+			// A browser that keeps nothing: that is said, there is another try, and leaving warns.
+			account.age.reply = null;
+			await page.reload();
+			await page.evaluate(() => {
+				const set = Storage.prototype.setItem;
+				Storage.prototype.setItem = function (key, value) {
+					if (key.startsWith("tempo:age-answer:")) throw new DOMException("full", "QuotaExceededError");
+					set.call(this, key, value);
+				};
+			});
+			account.age.got.length = 0;
+			await ask.getByRole("button", { name: "I am at least 13 years old" }).click();
+			await expect(ask.getByRole("alert")).toContainText("not kept on this device either");
+			await ask.getByRole("button", { name: "Close this question" }).click();
+			const loose = page.getByRole("status").filter({ hasText: "It is not kept on this device either." });
+			await expect(loose).toBeVisible();
+			await expect(page.getByText("It is kept on this device")).toHaveCount(0);
+			expect(await kept()).toEqual([]);
+			const leaving = page.waitForEvent("dialog");
+			void page.evaluate(() => location.reload()).catch(() => {});
+			const warning = await leaving;
+			expect(warning.type()).toBe("beforeunload");
+			await warning.dismiss();
+			account.age.reply = { ask: false };
+			await button(page, "Try again").click();
+			await expect(loose).toHaveCount(0);
+			expect(account.age.got).toEqual(["age_confirm", "age_confirm"]);
+			// Saved now, so nothing warns any more.
+			await page.reload();
+			await expect(ask).toHaveCount(0);
 		});
 
 		test("a declined request explains how to start again", async ({
