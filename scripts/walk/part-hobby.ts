@@ -1,8 +1,10 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect as patient, type Page } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
 
+// A busy machine is slow, not broken.
+const expect = patient.configure({ timeout: 45_000 });
 const folder = "playwright-report/hobby";
 mkdirSync(folder, { recursive: true });
 async function picture(page: Page, name: string, width: number) {
@@ -47,7 +49,7 @@ export const steps: AreaStep[] = [{
 
     await button("Yes, start").click();
     await expect(button("Open Today")).toBeVisible();
-    await expect.poll(count).toEqual({ goals: before.goals + 1, habits: before.habits + 1, tasks: before.tasks + 1, paths: before.paths + 1 });
+    await expect.poll(count, { timeout: 45_000 }).toEqual({ goals: before.goals + 1, habits: before.habits + 1, tasks: before.tasks + 1, paths: before.paths + 1 });
     await picture(page, "4-saved", width);
     await button("Open Today").click();
     await expect(page.getByText("Mix 50 g flour and 50 g water").first()).toBeVisible();

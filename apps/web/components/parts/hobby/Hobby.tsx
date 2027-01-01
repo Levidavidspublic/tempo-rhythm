@@ -92,53 +92,49 @@ function Page() {
     }
   }
 
-  const back = async (ids: Partial<Saved["hobby"]["made"]>) => {
-    const rows = [["tasks", ids.task], ["habits", ids.habit], ["goals", ids.goal]] as const;
-    for (const [key, id] of rows) {
-      if (!id) continue;
-      // What the person already removed by hand is gone, and that is what Undo wants.
-      await client.archive(uid, key, id, false).catch((problem) => { if (reason(problem) !== "missing") throw problem; });
-    }
-  };
+  /** Takes back what was made. What the person already removed by hand is gone, and that is what Undo wants. */
+  const back = (ids: Partial<Saved["hobby"]["made"]>) => Promise.all(
+    ([["tasks", ids.task], ["habits", ids.habit], ["goals", ids.goal]] as const).map(async ([key, id]) => {
+      if (id) await client.archive(uid, key, id, false).catch((problem) => { if (reason(problem) !== "missing") throw problem; });
+    }));
+  /** The screens beside this one read their rows again. */
+  const refresh = () => run(async () => {});
 
   /** The one yes: a goal with its stages, a daily habit, today's step on Today, and the path. All of it or nothing. */
-  function yes() {
+  async function yes() {
     if (!plan || busy) return;
     wait("save");
     fail("");
-    let made: Entry[] = [];
-    const id = uuid();
-    run(async () => {
-      const ids: Partial<Saved["hobby"]["made"]> = {};
-      try {
-        ids.goal = await client.create(uid, "goals", {
+    const [id, habit, task] = [uuid(), uuid(), uuid()];
+    const ids: Partial<Saved["hobby"]["made"]> = { habit, task };
+    try {
+      const writes = await Promise.allSettled([
+        client.create(uid, "goals", {
           title: plan.goal, status: "active", progressPercent: 0,
           description: plan.stages.map((s, i) => `${i + 1}. ${s.title}\n${s.make}\nMove on when: ${s.moveOn}`).join("\n\n"),
-        });
-        const habit = uuid();
-        await client.create(uid, "habits", { id: habit, name: habitName(plan), cadence: "daily" });
-        ids.habit = habit;
-        const task = uuid();
+        }).then((goal) => { ids.goal = goal; }),
+        client.create(uid, "habits", { id: habit, name: habitName(plan), cadence: "daily" }),
         // The app's own call, because a day for a new task is not part of the general one.
-        await addTask({ mock: false, uid, id: task, title: `${plan.today.text} (${plan.today.minutes} min)`, doOn: day, create });
-        ids.task = task;
-        made = await savePath(uid, id, toSaved(ask, plan, !!draft.general, { goal: ids.goal, habit, task }, day));
-      } catch (problem) {
-        await back(ids).catch(() => {});
-        wait("");
-        fail("It could not be saved, so nothing was made. Your path is still here. Press Yes again.");
-        throw problem;
-      }
-    }, () => {
-      wait("");
+        addTask({ mock: false, uid, id: task, title: `${plan.today.text} (${plan.today.minutes} min)`, doOn: day, create }),
+      ]);
+      const broken = writes.find((w) => w.status === "rejected");
+      if (broken || !ids.goal) throw broken?.reason;
+      const made = await savePath(uid, id, toSaved(ask, plan, !!draft.general, { goal: ids.goal, habit, task }, day));
       setPaths(made);
       show(id);
       start(false);
       setDraft({ ask: noAsk, step: "subject" });
       keepDraft(uid, null);
       tell("Made: a goal, a daily habit and one step on Today.");
+    } catch {
+      const clean = await back(ids).then(() => true, () => false);
+      fail(clean ? "It could not be saved, so nothing was made. Your path is still here. Press Yes again."
+        : "It could not be saved. Your path is still here. Look in Goals, Habits and Today for a part that stayed.");
+    } finally {
+      wait("");
+      refresh();
       up();
-    });
+    }
   }
 
   function failed(problem: unknown) {
@@ -168,20 +164,21 @@ function Page() {
     fail("");
     nextWeek(uid, entry, word, day).then((items) => { wait(""); setPaths(items); tell("Next week is ready."); up(); }, failed);
   }
-  function undo(entry: Entry) {
+  async function undo(entry: Entry) {
     if (busy) return;
     wait("save");
     fail("");
-    let items: Entry[] = [];
-    run(async () => {
-      try {
-        await back(entry.content.hobby.made);
-        items = await removePath(uid, entry);
-      } catch (problem) {
-        failed(problem);
-        throw problem;
-      }
-    }, () => { wait(""); setPaths(items); show(null); tell("All of it is taken back."); up(); });
+    try {
+      await back(entry.content.hobby.made);
+      setPaths(await removePath(uid, entry));
+      show(null);
+      tell("All of it is taken back.");
+      wait("");
+    } catch (problem) {
+      failed(problem);
+    }
+    refresh();
+    up();
   }
 
   const head = (
@@ -197,16 +194,18 @@ function Page() {
   );
   if (busy === "path")
     return <>{head}<Loading>Making your path. It can take a minute.</Loading><Button onClick={() => { turn.current++; wait(""); }}>Stop</Button></>;
-  if (!paths) return <>{head}<Loading /></>;
+  // Words that were typed before a reload stand there at once, without waiting for the saved paths.
+  if (!paths && !fresh) return <>{head}<Loading /></>;
+  const saved = paths ?? [];
 
-  const entry = paths.find((p) => p.id === open) ?? (paths.length === 1 ? paths[0] : undefined);
-  if (!fresh && paths.length > 0) {
+  const entry = saved.find((p) => p.id === open) ?? (saved.length === 1 ? saved[0] : undefined);
+  if (!fresh && saved.length > 0) {
     if (!entry)
       return (
         <>
           {head}
           <ul className="hobby-list">
-            {paths.map((p) => <li key={p.id}><Button className="h-auto min-h-11 whitespace-normal" onClick={() => { show(p.id); up(); }}><bdi>{p.content.goal}</bdi></Button></li>)}
+            {saved.map((p) => <li key={p.id}><Button className="h-auto min-h-11 whitespace-normal" onClick={() => { show(p.id); up(); }}><bdi>{p.content.goal}</bdi></Button></li>)}
           </ul>
           <Button className="primary" onClick={() => { start(true); tell(""); up(); }}>Start something new</Button>
         </>
@@ -236,7 +235,7 @@ function Page() {
         />
         <div className="line">
           <Undo key={entry.id} fresh={isNew} busy={!!busy} undo={() => undo(entry)} />
-          {paths.length > 1 && <Button onClick={() => { show(""); up(); }}>All my paths</Button>}
+          {saved.length > 1 && <Button onClick={() => { show(""); up(); }}>All my paths</Button>}
           <Button onClick={() => { start(true); tell(""); up(); }}>Start another</Button>
         </div>
       </>
@@ -324,7 +323,7 @@ function Page() {
           </details>
           <div className="line">
             <Button type="submit" className="primary">Next</Button>
-            {paths.length > 0 && <Button onClick={() => { start(false); up(); }}>My paths</Button>}
+            {saved.length > 0 && <Button onClick={() => { start(false); up(); }}>My paths</Button>}
           </div>
         </form>
       </HelpFirst>
