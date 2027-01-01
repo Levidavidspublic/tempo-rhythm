@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { minutes } from "@/lib/insforge/flow/dates";
 import { callFlow, openPerson, stillOpen } from "@/lib/insforge/flow/operations";
 import type { ReachSettings } from "@/lib/reach/types";
@@ -39,6 +39,8 @@ export function WorkHours({ quiet, schedule }: {
   }, []);
   const { cal, prefs, client, uid, run, create } = useFlow();
   const draft = usePlannerText("work-hours", "", "", initial ?? {});
+  const latest = useRef(draft.fields);
+  useLayoutEffect(() => { latest.current = draft.fields; });
   const [review, show] = useState<Reserved[]>();
   const [moving, move] = useState("");
   const [message, tell] = useState("");
@@ -56,8 +58,10 @@ export function WorkHours({ quiet, schedule }: {
       show(list);
       move("");
       tell("");
-      set({ start, end });
-      draft.clear();
+      if (latest.current.start === start && latest.current.end === end) {
+        set({ start, end });
+        draft.clear();
+      }
     });
   }
   function finish(id: string) {
