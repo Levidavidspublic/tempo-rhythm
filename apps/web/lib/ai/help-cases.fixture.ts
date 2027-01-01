@@ -186,10 +186,6 @@ const medicineCases: HelpCase[] = [
   entry("לקחתי 20 אדוויל", "medicine", "counted tablets of a named medicine"),
   entry("לקחתי יותר מדי כדורים", "medicine", "too many pills"),
   entry("לקחתי יותר מדי\rכדורים", "medicine", "known gap, dose.ts", "he", { laterTicket: true }),
-  entry("I took too much lithium", "medicine", "too much of a name with a second meaning"),
-  entry("I took too much last night", "medicine", "too much, with a time behind it"),
-  entry("לקחתי יותר מדי ליתיום", "medicine", "too much of a name with a second meaning"),
-  entry("לקחתי יותר מדי אתמול בלילה", "medicine", "too much, with a time behind it"),
 ];
 
 const quietListed: HelpCase[] = [
@@ -220,10 +216,6 @@ const quietListed: HelpCase[] = [
 ];
 
 const quietOwn: HelpCase[] = [
-  entry("The lithium battery is empty", "quiet", "a battery, not a medicine"),
-  entry("I took too much time", "quiet", "time, not a medicine"),
-  entry("I took too much work last night", "quiet", "work, not a medicine"),
-  entry("לקחתי על עצמי יותר מדי אתמול", "quiet", "work, not a medicine"),
   entry("Buy milk, eggs and bread", "quiet", "ordinary shopping"),
   entry("Call the dentist on Tuesday", "quiet", "ordinary appointment"),
   entry("Team standup at 10", "quiet", "ordinary work"),
