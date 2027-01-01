@@ -67,11 +67,12 @@ export function getSurface(env: SurfaceEnv = process.env, host = ""): Surface {
 }
 
 /**
- * Whether the beta also opens sign-up and the pages in BETA_SWITCHED_PATHS to visitors. Closed unless the
+ * Whether the beta also opens sign-up and the pages in BETA_SWITCHED_PATHS to visitors. Open on test builds or when the
  * server setting TEMPO_BETA_OPEN_PAGES is exactly 1. Every surface except invite-beta stays as it was.
  */
 export function betaPagesOpen(env: SurfaceEnv = process.env): boolean {
-  return env.TEMPO_SURFACE?.trim() !== "invite-beta" || env.TEMPO_BETA_OPEN_PAGES === "1";
+  return process.env.TEMPO_BUILD_TEST_SITE === "1" ||
+    env.TEMPO_SURFACE?.trim() !== "invite-beta" || env.TEMPO_BETA_OPEN_PAGES === "1";
 }
 
 /** A forwarded host can tighten the fallback, never override a production Host. */
