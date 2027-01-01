@@ -38,6 +38,7 @@ export function CodeField({
         pattern="[0-9]{6}"
         required
         disabled={busy}
+        aria-invalid={error || undefined}
         aria-describedby={error ? "otp-error" : undefined}
         value={code}
         onInvalid={(event) => {

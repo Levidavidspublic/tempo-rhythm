@@ -24,6 +24,7 @@ test("one labelled field receives the entire paste before the digit limit", () =
   expect(html).toContain('for="otp-code"');
   expect(html).toContain('id="otp-code"');
   expect(html).toContain('aria-describedby="otp-error"');
+  expect(html).toContain('aria-invalid="true"');
   expect(html).toContain('data-slot="input"');
   expect(html).toMatch(/autocomplete="one-time-code"/i);
   expect(html).not.toMatch(/maxlength/i);
