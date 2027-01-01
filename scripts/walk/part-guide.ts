@@ -49,6 +49,8 @@ async function here(page: Page) {
 async function large(page: Page) {
   await page.evaluate(() => localStorage.setItem("tempo:guide:size", "large"));
 }
+/** One tap on Stop. A short sentence can end by itself in the same moment. */
+const quiet = (page: Page) => mine(page, words.stop).click({ timeout: 1500 }).catch(() => {});
 /** What lies under the small figure and can be pressed, written in or dialled. */
 const under = (page: Page) => page.evaluate(() => {
   const corner = document.querySelector<HTMLElement>(".tavi-corner");
@@ -132,7 +134,7 @@ export const steps: AreaStep[] = [{
     await expect(page.locator(".tavi-says")).toContainText("computer program");
     const times: number[] = [];
     for (let n = 0; n < 10; n++) {
-      if (await mine(page, words.stop).count()) await mine(page, words.stop).click();
+      await quiet(page);
       await field.fill("What is a good first step for my desk, number " + n + "?");
       await mine(page, words.send).click();
       const ms = await page.waitForFunction(() => {
@@ -147,8 +149,10 @@ export const steps: AreaStep[] = [{
     }
     writeFileSync(join(folder, `first-sound-${width}.json`), JSON.stringify(times));
     console.log("first sound in ms: " + times.join(" "));
+    await quiet(page);
+    await mine(page, words.hear).click();
     await mine(page, words.stop).click();
-    await expect(mine(page, words.stop)).toHaveCount(0);
+    await expect(mine(page, words.stop)).toHaveCount(0, { timeout: 1000 });
     expect(await page.evaluate(() => [...document.querySelectorAll("audio")].every((a) => a.paused))).toBe(true);
   },
 }, {

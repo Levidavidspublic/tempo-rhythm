@@ -74,10 +74,10 @@ export async function createStage(canvas, { url, signal, mouth, lost, patient = 
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    // The small one is a portrait, the large one shows him down to the hips.
-    const tall = large ? 0.84 : 0.52;
-    const middle = large ? head - 0.17 : head - 0.01;
-    const needed = Math.max(tall, (large ? 0.7 : 0.42) / camera.aspect);
+    // Near enough to see his lips, in both sizes.
+    const tall = large ? 0.62 : 0.47;
+    const middle = large ? head - 0.03 : head + 0.015;
+    const needed = Math.max(tall, (large ? 0.56 : 0.38) / camera.aspect);
     camera.position.set(0, middle, needed / 2 / Math.tan(MathUtils.degToRad(11)));
     camera.lookAt(0, middle, 0);
     camera.updateProjectionMatrix();
@@ -114,7 +114,7 @@ export async function createStage(canvas, { url, signal, mouth, lost, patient = 
     const face = vrm.expressionManager;
     if (face) {
       const sound = mouth();
-      opened += (sound.level - opened) * (still ? 1 : Math.min(1, step * 22));
+      opened += (Math.min(1, sound.level ** 0.6 * 1.1) - opened) * (still ? 1 : Math.min(1, step * 22));
       face.setValue("relaxed", pose.smile * (1 - opened * 0.45));
       // A touch of this lifts the brows. Without it he looks stern.
       face.setValue("sad", 0.3);
