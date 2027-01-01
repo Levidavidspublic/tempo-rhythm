@@ -7,9 +7,10 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
-import { concern, conversationDose, conversationRoute } from "../../ai/crisis";
+import { findDanger } from "../../ai/help-scan";
+import { conversationDose, conversationRoute } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
-import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
+import { emergencyLines, markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
 import { userEndpointResolver } from "../../ai/byok";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
@@ -270,7 +271,7 @@ async function snapshot(u: string, room: string, db: Rpc): Promise<RoomSnapshot 
 
 const historyOf = (messages: readonly RoomMessage[]) => {
   const { byTempo } = talkOf(messages, m => m.body, m => m.sender_kind === "human");
-  return messages.filter(m => !byTempo.has(m) && ![...LINES.any, ...LINES.emergency].some(line => m.body.startsWith(line))).slice(-HISTORY_SIZE).map((m) => ({
+  return messages.filter(m => !byTempo.has(m) && ![...LINES.any, ...emergencyLines].some(line => m.body.startsWith(line))).slice(-HISTORY_SIZE).map((m) => ({
     from: m.sender_kind === "human" ? HUMAN : (m.sender_handle ?? m.sender_kind),
     text: m.body,
   }));
@@ -414,7 +415,7 @@ function safeReply(reply: Reply, talks: string[][]): Reply {
   const talk = talks.at(-1) ?? [];
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
-  if (LINES.emergency.some(line => line === reply.text)) return { kind: "final", text: reply.text };
+  if (emergencyLines.some(line => line === reply.text)) return { kind: "final", text: reply.text };
   const safe = (text: string) => (text.trim() ? withoutMedicine(text, { asked: last }) || leaveMedicine(last) : "");
   return {
     ...reply,
@@ -568,7 +569,7 @@ async function runAgent(
     // Outside agents have their own progress and callback contract for direct requests.
     // Never forward danger or a follow-up to a question already answered locally.
     const fixed = words.own !== undefined && (agent.kind === "builtin" ||
-      LINES.emergency.some(line => line === words.own) || talk.slice(0, -1).some(t => t.endsWith("\n\n(medicine)")));
+      emergencyLines.some(line => line === words.own) || talk.slice(0, -1).some(t => t.endsWith("\n\n(medicine)")));
     const answer: Reply = fixed
       ? { kind: "final", text: "" }
       : await Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]);
@@ -1038,8 +1039,8 @@ const BRIEF_WORDS = new Set<unknown>(["brief_save", "decide", "decide_job"]);
 
 /** The fixed help line when words speak of danger, or may do so, as the message boxes read them. */
 function helpFor(words: string) {
-  const read = concern(words);
-  return read && { sure: read === "clear", line: LINES.emergency[/\p{Script=Hebrew}/u.test(words) ? 1 : 0] };
+  const read = findDanger(words);
+  return read && { sure: read.risk === "clear", line: read.line ?? LINES.emergency[/\p{Script=Hebrew}/u.test(words) ? 1 : 0] };
 }
 
 /** The same for everything a person sends in one request. */
@@ -1145,6 +1146,10 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   const op = a.op;
   // Words for a brief are read whole before anything is refused or saved. The screens show the numbers as well.
   // Words that may speak of danger go on once the person has closed the help sentence for them.
+  if (op === "post" && typeof a.body === "string") {
+    const danger = findDanger(a.body);
+    if (danger?.line) return { ok: false, error: "help", help: danger.line };
+  }
   const help = BRIEF_WORDS.has(op) ? inputHelp(a) : null;
   const closed = a.acknowledged === true || (a.edit as Input | undefined)?.acknowledged === true;
   if (help && (help.sure || !closed)) return { ok: false, error: "help", help: help.line };

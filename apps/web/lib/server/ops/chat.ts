@@ -188,9 +188,9 @@ function checkedHistory(input: unknown, current: string): ChatMessage[] | null {
 }
 
 /** The fixed help answer beside a request that is refused. Nothing is saved and no model is asked. */
-export function helpReply(a: Record<string, unknown>, words: string) {
+export function helpReply(a: Record<string, unknown>, words: string, line?: string) {
   return {
-    text: markedAnswer("help", words), chatId: null, saved: false, sources: [], artifact: null,
+    text: line ?? markedAnswer("help", words), chatId: null, saved: false, sources: [], artifact: null,
     ...(a.cards === true ? { proposals: [], forget: [] } : {}),
     meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast" as const, byok: false },
     intensityApplied: true,
@@ -205,7 +205,7 @@ export function helpFirst(a: Record<string, unknown>) {
   if (typeof a.text !== "string") return null;
   const { words } = talkOf(chosenTurns(a.history), (turn) => turn.content, (turn) => turn.role === "user");
   const danger = findDanger(a.text.trim(), words);
-  return danger && { risk: danger.risk, reply: helpReply(a, danger.words) };
+  return danger && { risk: danger.risk, line: danger.line, reply: helpReply(a, danger.words, danger.line) };
 }
 
 /** True when the chosen model or the old chat would be refused. It only reads, so a refused question is never stored. */
@@ -373,16 +373,16 @@ export async function chatOp(
   deps: ChatDeps
 ): Promise<ChatReply> {
   if (a.op !== "ask") return answerOp(u, a, deps);
+  const help = helpFirst(a);
+  if (help?.line) return help.reply;
   // Help comes before every refusal: length, id, model, an old chat that is gone, a budget or a failure.
   // An answer has read the message itself, so only what would be refused is read here.
   try {
     const out = await answerOp(u, a, deps);
     if (!("code" in out)) return out;
-    const help = helpFirst(a);
     // A provider that fails is no refusal: the screen shows the way to help beside that message.
     return help && (help.risk === "clear" || out.code !== "provider") ? help.reply : out;
   } catch (e) {
-    const help = helpFirst(a);
     if (help?.risk === "clear") return help.reply;
     throw e;
   }

@@ -1,3 +1,5 @@
+import { findDanger } from "@/lib/ai/help-scan";
+import { immediateHelp } from "@/lib/ai/immediate-help";
 import { doseReply, doseTalk } from "@/lib/ai/dose";
 import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
 import { dayBoundsMs, isValidTimeZone, localDateOf } from "@/convex/lib/mcp/dates";
@@ -25,11 +27,6 @@ function calendarWrite(name: unknown) {
   return name === "calendar_create" || name === "calendar_update";
 }
 
-// The agent address stops what the live site stops there, and nothing else. What people write is read more widely elsewhere.
-function dumpNeedsHelp(text: string) {
-  return isCrisisText(text);
-}
-
 function dumpHelp(text: string) {
   if (doseTalk(text) !== "emergency") return DUMP_HELP;
   return { ...DUMP_HELP, resources: doseReply("emergency", text) };
@@ -41,10 +38,10 @@ function dumpTextOf(value: unknown) {
   return typeof value.params.arguments.text === "string" ? value.params.arguments.text : null;
 }
 
-function helpReply(value: Record<string, unknown>, text: string) {
+function helpReply(value: Record<string, unknown>, text: string, line?: string) {
   if (value.id === undefined) return new Response(null, { status: 202 });
   const id = value.id === null || typeof value.id === "string" || typeof value.id === "number" ? value.id : null;
-  const help = dumpHelp(text);
+  const help = line ? { ...DUMP_HELP, resources: line } : dumpHelp(text);
   return reply(
     rpcResult(id, {
       content: [{ type: "text", text: JSON.stringify(help) }],
@@ -109,7 +106,13 @@ export async function mcp(request: Request, db = rpc) {
     return reply(rpcError(null, -32700, "Parse error"), 400);
   }
   const dumpText = dumpTextOf(parsed);
-  if (dumpText && dumpNeedsHelp(dumpText) && isRecord(parsed)) return helpReply(parsed, dumpText);
+  if (dumpText && isRecord(parsed)) {
+    if (isCrisisText(dumpText)) return helpReply(parsed, dumpText);
+    if (immediateHelp(dumpText)) {
+      const danger = findDanger(dumpText);
+      if (danger) return helpReply(parsed, dumpText, danger.line);
+    }
+  }
   const version = request.headers.get("mcp-protocol-version");
   if (version && !SUPPORTED_PROTOCOL_VERSIONS.some((v) => v === version)) return reply({}, 400);
   const message = parseRequest(parsed);
