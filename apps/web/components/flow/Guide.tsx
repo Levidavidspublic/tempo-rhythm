@@ -7,6 +7,7 @@ import { Character } from "../guide/Character";
 import { Input } from "../ui/input";
 import { picture, prefix } from "../../lib/guide/picture";
 import { guideCopy } from "../../lib/i18n";
+import { checkRefusal, openPerson, personHeader } from "../../lib/insforge/flow/operations";
 import { useVoice } from "../../lib/guide/voice";
 import { usePlannerText } from "./Pages";
 import { TooLong } from "./TooLong";
@@ -35,16 +36,17 @@ function release(active: Session) {
   if (active.video) active.video.srcObject = null;
 }
 
-async function request(body: object, signal: AbortSignal) {
+async function request(body: object, signal: AbortSignal, person?: string) {
   const result = await fetch("/api/flow/guide", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-tempo-session": "1" },
+    headers: { "content-type": "application/json", "x-tempo-session": "1", ...personHeader(person) },
     body: JSON.stringify(body),
     cache: "no-store",
     signal,
   }).catch(() => {
     throw Error("offline");
   });
+  checkRefusal(result.status, person);
   if (result.status === 429) throw Error("limit");
   if (result.status === 503 && (await result.json().catch(() => null))?.error === "unconfirmed")
     throw Error("unclear");
@@ -58,6 +60,7 @@ export function Guide() {
 }
 
 function SessionGuide() {
+  const [person] = useState(openPerson);
   const [available, setAvailable] = useState<boolean>();
   const [fake, setFake] = useState(false);
   const [retry, setRetry] = useState(false);
@@ -154,7 +157,7 @@ function SessionGuide() {
         !matchMedia("(max-width: 640px)").matches &&
         !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)
     );
-    request({ op: "settings" }, signal).then(
+    request({ op: "settings" }, signal, person).then(
       (result) => {
         if (!signal.aborted) {
           setAvailable(result.available === true);
@@ -171,7 +174,7 @@ function SessionGuide() {
       window.removeEventListener("pagehide", stop);
       stop();
     };
-  }, [stop]);
+  }, [stop, person]);
 
   function start() {
     const active: Session = { controller: new AbortController(), count: 0, next: 0 };
@@ -223,7 +226,8 @@ function SessionGuide() {
             data: data.slice(data.indexOf(",") + 1),
           },
         },
-        active.controller.signal
+        active.controller.signal,
+        person
       );
       if (active !== session.current) return;
       current.current = reply.step;

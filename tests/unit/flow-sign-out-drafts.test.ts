@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { Browser, BrowserContext, Page, Request } from "@playwright/test";
 import { resolve } from "node:path";
 import { VERSION } from "../../apps/web/lib/first-words";
 import { practice } from "../../apps/web/lib/insforge/flow/practice";
+import { TASK_DRAFT_TTL_MS } from "../../apps/web/lib/task-draft-session";
 import { discardAll, discardWork } from "../../apps/web/lib/self/discard";
 import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
@@ -115,7 +116,10 @@ beforeAll(async () => {
                   return account ? { status: "approved", client, account } : { status: "signed-out" };
                 },
                 verify: async () => !!(await session()),
-                subscribe() {},
+                subscribe(ask) {
+                  addEventListener("tempo:insforge-session-changed", ask);
+                  return () => removeEventListener("tempo:insforge-session-changed", ask);
+                },
                 signOut: () => signOut(),
               });
             \`,
@@ -189,6 +193,10 @@ const kept = (page: Page, uid: string) =>
   page.evaluate((uid) => Object.keys(localStorage)
     .filter((key) => /^tempo:(page|planner):/.test(key) && key.split(":")[2] === uid)
     .map((key) => key.split(":")[1]).sort(), uid);
+const expectSoon = async (yes: () => boolean) => {
+  for (let tries = 0; !yes() && tries < 100; tries++) await Bun.sleep(100);
+  expect(yes()).toBe(true);
+};
 const words = (context: BrowserContext) =>
   Promise.all(context.pages().map((page) => page.evaluate(() =>
     (JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).includes("Quiet words"))));
@@ -375,6 +383,142 @@ test("the page without a connection clears old words also when it opens after th
   await other.goto(back);
   expect(await other.locator("#draft").inputValue()).toBe("");
   expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+test("the page without a connection shows a copy for two hours, as the app does", async () => {
+  const { server, context, typed } = await person();
+  const { other } = await typed();
+  const draft = other.locator("#draft");
+  const tab = () => other.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"));
+  const aged = async (age: string) => {
+    await other.evaluate((age) => {
+      const tab = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1")!);
+      tab.savedAt = age === "none" ? undefined : age === "words" ? String(Date.now() - 60_000) : age === "broken" ? Date.now() - 60_000.5 : Date.now() - Number(age);
+      sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify(tab));
+    }, age);
+    const before = await tab();
+    await other.reload();
+    expect(await tab()).toBe(before);
+    return [await draft.inputValue(), await other.locator("#status").textContent()];
+  };
+  server.offline = true;
+  const shown = ["Grow ferns\n\nQuiet words", "Your words are safe on this device. You can read and copy them here."];
+  const hidden = ["", "Reconnect to open Tempo."];
+  expect(await aged("60000")).toEqual(shown);
+  expect(await aged(String(TASK_DRAFT_TTL_MS + 60_000))).toEqual(hidden);
+  for (const time of ["-60000", "none", "words", "broken"]) expect(await aged(time)).toEqual(hidden);
+  // The same limit as in the app, on both sides of it.
+  expect(await aged(String(TASK_DRAFT_TTL_MS))).toEqual(hidden);
+  expect(await aged(String(TASK_DRAFT_TTL_MS - 20_000))).toEqual(shown);
+  // It also ends while the page stays open.
+  expect(await aged(String(TASK_DRAFT_TTL_MS - 3_000))).toEqual(shown);
+  await other.waitForFunction(() => !(document.querySelector("#draft") as HTMLTextAreaElement).value, undefined, { timeout: 6000 });
+  expect(await tab()).toContain("Quiet words");
+  await context.close();
+}, 60000);
+
+test("a form of one person saves nothing once somebody else is signed in, and keeps the words", async () => {
+  const { uid, goal, client, server, context, open } = await person();
+  const neighbour = practice();
+  const second = neighbour.account.user.id;
+  await neighbour.client.updateProfile(second, { onboardedAt: 1 });
+  const asked: { person?: string; op: string; now: string; name?: string }[] = [];
+  await context.route("**/api/flow/habits", async (route) => {
+    const body = route.request().postDataJSON();
+    const now = server.client === client ? uid : second;
+    const person = route.request().headers()["x-tempo-person"];
+    asked.push({ person, op: body.op, now, name: body.name });
+    return person && person !== now
+      ? route.fulfill({ status: 403, json: { error: "session" } })
+      : route.fulfill({ json: { day: "2027-01-02", items: [], removed: [], keep: null, seen: null, mood: null, blocks: [] } });
+  });
+  const page = await open(`/goals/${goal}`);
+  await description(page).fill("Quiet words");
+  await open("/habits", page);
+  const field = page.getByLabel("Habit", { exact: true });
+  await page.getByRole("button", { name: "New habit", exact: true }).first().click();
+  await field.fill("Quiet words too");
+  // Another tab signs somebody else in. This one has not heard of it, and the answer takes a while.
+  let answer = () => {};
+  server.client = neighbour.client;
+  server.answer = new Promise((done) => { answer = done; });
+  await page.locator(".habit-form button[type=submit]").click();
+  await expectSoon(() => asked.some(({ op }) => op === "create"));
+  expect(asked.find(({ op }) => op === "create")).toEqual({ person: uid, op: "create", now: second, name: "Quiet words too" });
+  // Refused, and the words are still in the form.
+  expect(await field.inputValue()).toBe("Quiet words too");
+  answer();
+  // No key, no focus and no half minute: the refusal alone asks who is here.
+  await page.waitForFunction(() => !document.querySelector<HTMLInputElement>(".habit-form input[name=name]")?.value);
+  await expectSoon(() => asked.some(({ person }) => person === second));
+  expect(await page.locator("body").innerText()).not.toContain("Quiet words");
+  expect(asked.filter(({ op }) => op === "create")).toHaveLength(1);
+  expect(asked.filter(({ person, now, op }) => person === second && (now !== second || op === "create"))).toEqual([]);
+  expect(await kept(page, uid)).toEqual(["planner"]);
+  // Back again, the first person finds them.
+  server.client = client;
+  await open(`/goals/${goal}`, page);
+  expect(await description(page).inputValue()).toBe("Quiet words");
+  await context.close();
+}, 60000);
+
+test("a message of one person is refused once somebody else is signed in, and the page asks at once who it is", async () => {
+  const { uid, client, server, context, open } = await person();
+  const neighbour = practice();
+  await neighbour.client.updateProfile(neighbour.account.user.id, { onboardedAt: 1 });
+  const asked: { person?: string; now: string; text: string }[] = [];
+  await context.route("**/api/{chat,sources/upload}", async (route) => {
+    const now = server.client === client ? uid : neighbour.account.user.id;
+    const person = route.request().headers()["x-tempo-person"];
+    asked.push({ person, now, text: route.request().postData() ?? "" });
+    return person === now ? route.fulfill({ json: { models: [], chats: [] } }) : route.fulfill({ status: 403, json: { code: "session", error: "Sign in again to send your message." } });
+  });
+  const page = await open("/coach");
+  const box = page.locator("[data-component=Composer] textarea").first();
+  await box.waitFor();
+  await expectSoon(() => asked.length > 2);
+  let answer = () => {};
+  server.answer = new Promise((done) => { answer = done; });
+  server.client = neighbour.client;
+  await page.locator("input[type=file]").first().setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("Quiet file") });
+  await expectSoon(() => asked.some(({ text }) => text.includes("Quiet file")));
+  await box.fill("Quiet words");
+  await box.press("Enter");
+  await expectSoon(() => asked.some(({ text }) => text.includes("Quiet words")));
+  await page.getByText("Your message is still here.").first().waitFor();
+  expect(await box.inputValue()).toBe("Quiet words");
+  answer();
+  await expectSoon(() => asked.some(({ person }) => person === neighbour.account.user.id));
+  await page.waitForFunction(() => !(document.querySelector("[data-component=Composer] textarea") as HTMLTextAreaElement | null)?.value);
+  expect(asked.filter(({ text }) => /Quiet/.test(text)).map(({ person }) => person)).toEqual([uid, uid]);
+  expect(await page.locator("body").innerText()).not.toContain("Quiet words");
+  await context.close();
+}, 60000);
+
+test("every screen names the person whose workspace is open", async () => {
+  const { uid, context, open } = await person();
+  const sent: Record<string, (string | undefined)[]> = {};
+  const note = (request: Request) => {
+    const { pathname } = new URL(request.url());
+    (sent[pathname] ??= []).push(request.headers()["x-tempo-person"]);
+  };
+  context.on("request", (request) => { if (new URL(request.url()).pathname.startsWith("/api/")) note(request); });
+  await context.route("**/api/chat", (route) => route.fulfill({ json: { models: [], chats: [] } }));
+  const page = await open("/coach");
+  await expectSoon(() => !!sent["/api/chat"]?.length && !!sent["/api/rooms"]?.length);
+  const box = page.locator("[data-component=Composer] textarea").first();
+  await box.fill("Quiet words");
+  const before = sent["/api/chat"].length;
+  await box.press("Enter");
+  if (sent["/api/chat"].length === before) await page.getByRole("button", { name: "Send", exact: true }).first().click();
+  await expectSoon(() => sent["/api/chat"].length > before);
+  await open("/guide", page);
+  await expectSoon(() => !!sent["/api/flow/guide"]?.length);
+  await open("/habits", page);
+  await expectSoon(() => !!sent["/api/flow/habits"]?.length);
+  expect(sent["/api/flow/coach"].length).toBeGreaterThan(0);
+  expect(Object.fromEntries(Object.entries(sent).filter(([, people]) => people.some((person) => person !== uid)))).toEqual({});
   await context.close();
 }, 60000);
 
