@@ -1,5 +1,5 @@
 export type RequestCard = {
-  kind: "room" | "app" | "tool" | "step" | "crew" | "proposal";
+  kind: "room" | "app" | "tool" | "step" | "handoff" | "crew" | "proposal";
   id: string;
   stamp: string;
   who: string;

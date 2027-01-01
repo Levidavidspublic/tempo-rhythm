@@ -83,3 +83,38 @@ test("a tool only receives the decision for the version shown, with the original
   expect(claims).toHaveLength(1);
   expect(claims[0]).toMatchObject({ u: uid, op: "no", a: { kind: "app", id, stamp } });
 });
+
+import { handoffs } from "../../apps/web/lib/server/ops/parts/agent-yes-inbox";
+import { example } from "../../apps/web/lib/parts/rooms/policy";
+import { empty, submit } from "../../apps/web/lib/parts/rooms/state";
+import type { Store } from "../../apps/web/lib/parts/rooms/session";
+
+test("two devices answer one Inbox handoff, with only the previewed words", async () => {
+  let body = empty();
+  for (const title of ["Garden", "Work"]) body = submit(body, { op: "create", title, purpose: title }, example, uid);
+  const [from, to] = body.rooms;
+  body = submit(body, { op: "post", room: from.id, kind: "Tasks", text: "Keep private" }, example, uid);
+  body = submit(body, {
+    op: "offer", room: from.id, to: to.id, asker: "lead", agent: "lead", goal: "Flowers",
+    why: "Spring", back: "One idea", items: [],
+  }, example, uid);
+  let revision = 1;
+  const store: Store = async (person, expected, next) => {
+    expect(person).toBe(uid);
+    if (next) {
+      if (expected !== revision) return { conflict: true, revision, body: null };
+      body = next;
+      revision++;
+    }
+    return { body, revision };
+  };
+  const [first] = await handoffs(store, uid, example);
+  expect(first.detail).not.toContain("Keep private");
+  expect(first.words).toBe("Flowers");
+  const answer = { id: first.id, stamp: first.stamp, yes: true, edit: "Only roses" };
+  const taps = await Promise.allSettled([handoffs(store, uid, example, answer), handoffs(store, uid, example, answer)]);
+  expect(taps.filter(result => result.status === "fulfilled")).toHaveLength(1);
+  expect(body.jobs.map(job => job.goal)).toEqual(["Only roses"]);
+  expect(body.rooms[1].entries.map(entry => entry.text)).toEqual(["Only roses", "Spring", "One idea"]);
+  expect(await handoffs(store, uid, example)).toEqual([]);
+});

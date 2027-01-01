@@ -110,7 +110,7 @@ declare
   yes boolean:=op='yes';
   edit text:=a->>'edit';
   card jsonb;
-  input jsonb;
+  revised jsonb;
   path text;
   field text;
   signature text;
@@ -118,6 +118,7 @@ declare
   action text;
   past timestamptz:=statement_timestamp()-interval '72 hours';
   old_step record;
+  late uuid;
 begin
   if u is null or not public.connect_allowed(u) or public.access_is_agent(u)
     or exists(select from public.account_gate where user_id=u and legacy_convex_id like 'agent:%')
@@ -126,6 +127,12 @@ begin
   if op='stopAll' then
     result:=public.flow_jobs(u,'stopAll','{}');
     perform public.agent_yes_close(u,clock_timestamp(),null,null);
+    if a->'rooms'='true' then
+      update public.life_rooms l set revision=revision+1,body=jsonb_set(body,'{cards}',(
+        select jsonb_agg(case when c->>'status'='Waiting for your yes' then c||'{"status":"Stopped"}' else c end order by n)
+          from jsonb_array_elements(l.body->'cards') with ordinality as cards(c,n)
+      )) where person=u and body->'cards' @> '[{"status":"Waiting for your yes"}]';
+    end if;
     return result;
   elsif op='stop' then
     result:=public.room(u,'stop',a);
@@ -136,7 +143,17 @@ begin
     if op='list' then return '{"access":false}'; end if;
     return '{"error":"forbidden"}';
   end if;
+  if op='inbox' then
+    return public.life_rooms_state(u,(a->>'expected')::bigint,nullif(a->'next_body','null'::jsonb));
+  end if;
   if op='list' then
+    if crew_on then
+      for late in select id from public.crew_tasks where uid=u and state in ('review','return')
+          and reading_for is null and (created<=past or due<=clock_timestamp())
+      loop
+        perform public.crew(u,null,'cancel',jsonb_build_object('id',late,'op','cancel'));
+      end loop;
+    end if;
     perform public.agent_yes_close(u,past,null,null);
     for old_step in select r.id,r.version from public.harness_runs r
       where r.user_id=u and r.parent is not null and r.status='paused'
@@ -188,13 +205,13 @@ begin
     if result ? 'status' then raise exception 'request unavailable' using errcode='P0002'; end if;
     return '{"ok":true}';
   elsif kind='proposal' then
-    input:=jsonb_build_object('id',k);
+    revised:=jsonb_build_object('id',k);
     if edit is not null then
-      select input||jsonb_build_object('payload',p.payload||jsonb_build_object(
+      select revised||jsonb_build_object('payload',p.payload||jsonb_build_object(
         case when p.kind='task' then 'description' when p.payload ? 'noteId' then 'after' else 'body' end,edit))
-        into input from public.flow_proposals p where user_id=u and id=k;
+        into revised from public.flow_proposals p where user_id=u and id=k;
     end if;
-    return public.flow_proposal(u,case when yes then 'accept' else 'reject' end,input);
+    return public.flow_proposal(u,case when yes then 'accept' else 'reject' end,revised);
   elsif kind='room' then
     if edit is not null then
       update public.room_approvals set payload=payload||jsonb_build_object(
@@ -205,24 +222,24 @@ begin
     if edit is not null then result:=jsonb_set(result,'{approval,message_id}','null'); end if;
     return result;
   end if;
-  input:=(card->>'words')::jsonb;
+  revised:=(card->>'words')::jsonb;
   if edit is not null then
-    select key into strict field from jsonb_each_text(input);
-    input:=jsonb_build_object(field,edit);
+    select key into strict field from jsonb_each_text(revised);
+    revised:=jsonb_build_object(field,edit);
   end if;
   if kind='app' then
     signature:=card->>'digest';
     if edit is not null then
       path:='tools.'||(card->>'target')||'.'||(card->>'what');
-      signature:=encode(sha256(convert_to(jsonb_build_array(path,input)::text,'UTF8')),'hex');
-      update public.room_approvals set payload=jsonb_set(jsonb_set(payload,'{change,after}',to_jsonb(input::text)),
+      signature:=encode(sha256(convert_to(jsonb_build_array(path,revised)::text,'UTF8')),'hex');
+      update public.room_approvals set payload=jsonb_set(jsonb_set(payload,'{change,after}',to_jsonb(revised::text)),
         '{change,digest}',to_jsonb(signature)) where user_id=u and id=k;
     end if;
     result:=public.flow_rooms(u,'answer_change',jsonb_build_object('id',k,'yes',yes,'digest',signature,'reviewed',a->'reviewed'));
     if result ? 'error' then raise no_data_found; end if;
     return result;
   end if;
-  if edit is not null then update public.connect_jobs set input=input where user_id=u and id=k; end if;
+  if edit is not null then update public.connect_jobs set input=revised where user_id=u and id=k; end if;
   result:=public.connect_job(u,case when yes then 'claim' else 'decline' end,
     jsonb_build_object('id',k,'task',card->'task','version',card->'version','connection',a->'connection','decision',op));
   update public.room_approvals set status=case when yes then 'approved' else 'declined' end,decided_at=clock_timestamp()
