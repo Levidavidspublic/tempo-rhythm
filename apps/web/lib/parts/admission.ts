@@ -73,6 +73,7 @@ export const admissions: readonly Admission[] = [
   route("ROADMAP", "/roadmap", "GET", "public"),
   route("ROADMAP", "/api/roadmap", "POST", "personal"),
   route("HOBBY", "/api/flow/hobby", "POST", "personal"),
+  route("GUIDE", "/guide/tavi.vrm", "GET", "approved"),
   route("ADDONS", "/addons", "GET", "approved"),
   route("AGENTROOM", "/api/flow/agentroom", "POST", "approved"),
   route("AGENTTALK", "/api/flow/agenttalk", "POST", "personal"),
