@@ -118,8 +118,9 @@ export function CoachThread({
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
   const { turns, input, busy, onSend, onInput, onUpload } = props;
-  const contacts = !props.help && (inlineHelp || coach.stepHelp);
-  const voice = !!DeviceVoice && !mock && (!busy || panel === "voice") && !props.uploading && !props.help && !inlineHelp;
+  // The advice of an open step goes before numbers that were folded in the message.
+  const contacts = !props.help && ((props.folded && coach.stepHelp) || inlineHelp || coach.stepHelp);
+  const voice = !!DeviceVoice && !mock && (!busy || panel === "voice") && !props.uploading && !props.help && (!inlineHelp || props.folded);
   const editor = useRangeEditor(input, value => {
     setConflict(false);
     onInput(value, "edited");

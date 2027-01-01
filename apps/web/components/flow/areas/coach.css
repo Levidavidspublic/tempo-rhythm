@@ -498,7 +498,7 @@
   padding-block: 4px;
 }
 /* At double text size adjacent glyph boxes can extend into a link. */
-.tf[data-tempo-flow] [data-quick-help] > .writing-phones a[href^="tel:"],
+.tf[data-tempo-flow] .writing-phones a[href^="tel:"],
 .tf[data-tempo-flow] .coach-contacts a[href^="tel:"] {
   position: relative;
   margin-block: clamp(0px, 1rem - 20px, 2px);

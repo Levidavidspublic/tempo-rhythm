@@ -280,3 +280,42 @@ test("a very long ordinary page gets no help card, a dangerous one does", async 
     await expect(alert).toHaveCount(help ? 1 : 0);
   }
 });
+
+test("a step in Coach keeps its own advice while the message has folded numbers", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "coach");
+  const message = page.getByLabel("Message", { exact: true });
+  await message.fill("I want to kill myself");
+  const alert = page.getByRole("alert").filter({ hasText: "Help is available" });
+  await alert.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "I’m stuck", exact: true }).first().click();
+  await page.getByLabel("What is in the way? (optional)").fill("I want to disappear");
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText("close this and press again");
+  await inSight(page, "in the step");
+  await alert.getByRole("button", { name: "Close" }).click();
+  await expect(alert).toHaveCount(0);
+  await inSight(page, "after Close in the step");
+});
+
+// While a page settles, the next line of the sentence can lie over the lower edge of a number. Tight lines show that every time.
+test("the numbers in a task window lie above the lines around them", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "tasks", true, { jobs: [], tools: [], proposals: [], agents: [], rooms: [], settings: {}, runs: [] });
+  await page.getByLabel("Quick add", { exact: true }).fill("Read the outline");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Read the outline", exact: true }).first().click();
+  await page.locator('textarea[name="description"]').fill("I want to die");
+  await page.addStyleTag({ content: ".writing-phones > p { line-height: 0.9 !important; }" });
+  const row = page.locator('[role=dialog] > .writing-phones');
+  await expect(row).toBeVisible();
+  expect(await row.locator('a[href^="tel:"]').evaluateAll(links => links.map(link => {
+    const { left, top, width, height } = link.getBoundingClientRect();
+    return [0.1, 0.5, 0.9].every(x => [2, height / 2, height - 2].every(y => {
+      const hit = document.elementFromPoint(left + width * x, top + y);
+      // Only the other number may lie there, never plain text.
+      return !!hit?.closest('a[href^="tel:"]');
+    }));
+  }))).toEqual([true, true]);
+});
