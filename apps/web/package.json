@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
-    "build": "next build --turbopack",
-    "build:hostinger": "next build --webpack",
+    "build": "bun ../../scripts/ear-files.ts && next build --turbopack",
+    "build:hostinger": "bun ../../scripts/ear-files.ts && next build --webpack",
     "start": "next start",
     "lint": "biome lint . ../../packages/core",
     "format": "biome format --write .",
