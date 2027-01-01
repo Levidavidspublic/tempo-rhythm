@@ -54,6 +54,7 @@ export function page(scene: Scene) {
 
 // Browser voices are not audio tracks. Burn in the entire transcript, one cue at a time.
 export function video(scene: Scene, still: boolean, signal: AbortSignal) {
+  if (document.hidden) throw Error("Export tab is hidden");
   const canvas = document.createElement("canvas");
   canvas.width = 1200;
   canvas.height = 1080;
@@ -65,7 +66,14 @@ export function video(scene: Scene, still: boolean, signal: AbortSignal) {
     const chunks: Blob[] = [];
     let frame = 0,
       failed = false;
+    const hidden = () => {
+      if (!document.hidden) return;
+      failed = true;
+      clean();
+      reject(Error("Export tab is hidden"));
+    };
     const clean = () => {
+      document.removeEventListener("visibilitychange", hidden);
       cancelAnimationFrame(frame);
       for (const track of stream.getTracks()) track.stop();
     };
@@ -118,6 +126,7 @@ export function video(scene: Scene, still: boolean, signal: AbortSignal) {
         c.fillText(line, 300, y);
         frame = requestAnimationFrame(tick);
       }
+      document.addEventListener("visibilitychange", hidden);
       recorder.start();
       tick(start);
     } catch (e) {

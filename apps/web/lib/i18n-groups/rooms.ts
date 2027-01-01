@@ -148,6 +148,7 @@ export const en = {
   "brief.badRole": "Line {n} needs a name and a job, like @coach: keeps me on track.",
   "brief.twiceRole": "Line {n} names an agent a second time. Put both on one line.",
   "brief.saveError": "The brief wasn't saved. Try again.",
+  "brief.suggestionError": "Message sent. Tempo couldn’t check for updates to the room brief.",
 } as const;
 
 export const he: typeof en = { ...en };

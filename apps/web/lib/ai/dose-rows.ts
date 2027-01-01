@@ -1,6 +1,6 @@
 // A list for a trip often has "personal medication" in it. When a model writes that twice, every such row is taken out.
 import { cardsOf } from "../openui/chat-artifact";
-import { isStrong, medicineFree, namesMedicine } from "./dose";
+import { isStrong, namesMedicine, saysMedicine } from "./dose";
 
 const ROW = /^([ \t]*)(?:(\d{1,3})([.)])|[-*•+–—])[ \t]+|^([ \t]*)\[[ xX]?\][ \t]+/;
 const LEAST = 3;
@@ -84,5 +84,5 @@ export function withoutRows(answer: string): string {
   if (parts.includes(null)) return "";
   // Between the parts a line break stays, also where the end of a text was trimmed.
   const out = parts.filter((part) => part?.trim()).map((part) => part?.trim()).join("\n\n");
-  return medicineFree([out]).length ? out : "";
+  return saysMedicine(out, answer) ? "" : out;
 }

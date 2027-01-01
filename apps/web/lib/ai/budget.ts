@@ -240,12 +240,13 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
     return unmarked(await chat(withRule(input), deps));
   }
   const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
+  if (!own && (model === "fake" || !priceFor(model).known)) throw new ProviderError("no_provider");
   const most = estimateUsd(input, model);
   const paid = own ? null : payFirst(deps, options.ledger, input.userId, app, most);
   let out: ChatOutput;
   try {
     // The own key is resolved once, so the guard and the call agree on it.
-    out = await chat(withRule(input), { ...deps, resolveUserEndpoint: async () => own, ...(paid && { fetch: paid.send }) });
+    out = await chat({ ...withRule(input), model }, { ...deps, resolveUserEndpoint: async () => own, ...(paid && { fetch: paid.send }) });
   } catch (error) {
     if (paid?.state.refused) throw paid.state.refused;
     throw error;

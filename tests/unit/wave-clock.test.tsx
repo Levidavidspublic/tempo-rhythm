@@ -74,7 +74,7 @@ function sentOf(messages: ChatMessage[]) {
 
 function spyProvider(got: { sent: string }): ProviderDeps {
   return {
-    env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+    env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" },
     sleep: async () => {},
     resolveUserEndpoint: async () => null,
     fetch: async (_url, init) => {
@@ -113,7 +113,7 @@ async function askChat(
   await withClock(NOW, () =>
     chatOp(u, { op: "ask", text, ...extra }, {
       db: chatDb(zone),
-      env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+      env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" },
       provider: spyProvider(got),
       ledger: { spentToday: async () => 0, record: async () => {} },
     }),
@@ -127,7 +127,7 @@ async function withJobsEnv<T>(run: () => Promise<T>): Promise<T> {
   const set = {
     AI_PROVIDER: "deepinfra",
     DEEPINFRA_API_KEY: "not-a-key",
-    TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6",
+    TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
     NODE_ENV: "production",
   };
   Object.assign(process.env, set);
@@ -230,7 +230,7 @@ describe.serial("every coach call sends the line", () => {
     Object.assign(process.env, {
       AI_PROVIDER: "deepinfra",
       DEEPINFRA_API_KEY: "not-a-key",
-      TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6",
+      TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
       NODE_ENV: "production",
     });
     globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
@@ -337,7 +337,7 @@ describe.serial("every coach call sends the line", () => {
         db: chatDb((u) =>
           u === B ? { saved: true, timeZone: "Pacific/Auckland" } : { saved: true, timeZone: "Asia/Jerusalem" },
         ),
-        env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+        env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" },
         provider: spyProvider(bGot),
         ledger: { spentToday: async () => 0, record: async () => {} },
       }),
@@ -426,7 +426,7 @@ function captureProvider(
   reply: (n: number, messages: ChatMessage[]) => { status?: number; content: string },
 ): ProviderDeps {
   return {
-    env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+    env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" },
     sleep: async () => {},
     resolveUserEndpoint: async () => null,
     fetch: async (_url, init) => {
@@ -464,7 +464,7 @@ async function withProdEnv<T>(run: () => Promise<T>): Promise<T> {
   const set = {
     AI_PROVIDER: "deepinfra",
     DEEPINFRA_API_KEY: "not-a-key",
-    TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6",
+    TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
     NODE_ENV: "production",
   };
   Object.assign(process.env, set);
@@ -529,7 +529,7 @@ describe.serial("each attempt sends one fresh clock", () => {
               return { hits: [] };
             }
           }),
-          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" },
           provider: captureProvider(attempts, () => ({ content: "Okay." })),
           ledger: { spentToday: async () => 0, record: async () => {} },
         },
@@ -552,7 +552,7 @@ describe.serial("each attempt sends one fresh clock", () => {
         { op: "ask", text: "I'm stuck on the report", timeZone: "Asia/Kathmandu" },
         {
           db: zoneDb({ saved: true, timeZone: "Asia/Kathmandu", chosen: true }),
-          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" },
           provider: captureProvider(attempts, (n) => {
             if (n === 1) {
               ms = Date.parse("2026-12-24T18:15:02.000Z");
@@ -691,7 +691,7 @@ describe.serial("each attempt sends one fresh clock", () => {
         { op: "ask", text: "hello", timeZone: "Asia/Jerusalem" },
         {
           db: zoneDb({ saved: true, timeZone: "Asia/Jerusalem", chosen: true }),
-          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" },
           provider: captureProvider(attempts, (n) => {
             if (n === 1) {
               ms = Date.parse("2026-12-24T22:30:00.000Z");

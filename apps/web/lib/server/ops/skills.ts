@@ -20,8 +20,15 @@ function decodeDocument(bytes: Buffer, left: typeof most) {
 // No files are extracted to disk. Bound both compressed input and actual inflation.
 // `left` is what the whole import may still take. Every ZIP of it takes from the same.
 function unzip(buf: Buffer, left: typeof most) {
-  const end = buf.lastIndexOf(Buffer.from([80, 75, 5, 6]));
-  if (end < 0 || end + 22 > buf.length || buf.readUInt16LE(end + 8) > 4096) invalid();
+  let end = buf.length - 22;
+  const earliest = Math.max(0, end - 65535);
+  for (; end >= earliest; end--) {
+    if (buf.readUInt32LE(end) !== 0x06054b50 || end + 22 + buf.readUInt16LE(end + 20) !== buf.length) continue;
+    const count = buf.readUInt16LE(end + 10);
+    if (count === buf.readUInt16LE(end + 8) && count <= 4096 &&
+        buf.readUInt32LE(end + 16) + Math.max(count * 46, buf.readUInt32LE(end + 12)) <= end) break;
+  }
+  if (end < earliest) invalid();
   let at = buf.readUInt32LE(end + 16);
   const docs: string[] = [];
   for (let i = 0; i < buf.readUInt16LE(end + 10); i++) {

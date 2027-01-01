@@ -89,7 +89,7 @@ function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE,
     if (name === "flow_proposal") return { proposals: (a.items as Input[]).map((item, i) => ({ ...item, id: String(i) })) };
     return {};
   };
-  const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+  const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
   const provider: ProviderDeps = {
     env, sleep: async () => {}, resolveUserEndpoint: async () => null,
     fetch: async (_url, init) => {

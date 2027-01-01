@@ -278,3 +278,18 @@ test("only Executor reads a request body before identifying the owner", async ()
     expect(request.bodyUsed).toBe(action === "executor");
   }
 });
+
+test("a rejected finish write reaches job recovery", async () => {
+  const { sealed, provider } = await setup(false, () => { throw Error("No tool call expected"); });
+  const results: string[] = [];
+  await agents("u", { op: "run", task: "t", id: "j", version: 1 }, async (_name, { op, a }) => {
+    if (op === "read") return { id: "connection", sealed };
+    if (op === "claim") return { version: 2, path: "tools.removed.run" };
+    if (op === "finish") {
+      results.push((a as { result: string }).result);
+      if (results.length === 1) throw Error("write failed");
+    }
+    return {};
+  }, provider);
+  expect(results).toEqual(["Tool settings changed. Nothing was sent.", "No confirmed result. Check Executor before trying again."]);
+});

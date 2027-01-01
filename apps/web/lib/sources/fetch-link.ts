@@ -406,7 +406,7 @@ function separator(tag: string) {
 /** Read each tag once. An unfinished tag stops at the next "<" and stays visible. */
 export function htmlToText(html: string, xhtml = false): { title: string; text: string } {
   const page = html.replace(/<!--[\s\S]*?(?:-->|$)/g, " ");
-  const tags = new RegExp(`<(${DROP_TAGS.join("|")})\\b|</?[a-z!?][^<>]*>`, "gi");
+  const tags = new RegExp(`<(${DROP_TAGS.join("|")})(?=[\\s/>]|$)|</?[a-z!?][^<>]*>`, "gi");
   let title: string | undefined;
   let visible = "";
   let at = 0;

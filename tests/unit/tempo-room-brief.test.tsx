@@ -269,7 +269,7 @@ describe("P16 auto patch", () => {
         throw new Error("network");
       },
     });
-    expect(out).toEqual({ changed: false, brief: w.brief() });
+    expect(out).toEqual({ changed: false, suggestionError: true, brief: w.brief() });
     expect(w.puts).toHaveLength(0);
   });
 

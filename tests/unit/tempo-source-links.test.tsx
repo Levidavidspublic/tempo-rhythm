@@ -375,3 +375,10 @@ describe("P08 route", () => {
     expect((await sourcesLinkRoute(request("{}"), db, signedIn, deps)).status).toBe(400);
   });
 });
+
+test("failed URLs retain the path beyond the title limit", async () => {
+  const { db, calls } = fakeDb();
+  const url = "https://example.com/" + "a".repeat(300);
+  await linkOp(A, url, CHAT, db, { resolve: async () => { throw Error(); } });
+  expect(calls[0].args.a).toMatchObject({ url });
+});

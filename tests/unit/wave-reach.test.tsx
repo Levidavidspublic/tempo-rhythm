@@ -203,10 +203,10 @@ describe("the tick", () => {
       { u: SERVER, op: "gone", a: { ids: [other.id] } },
     ]);
   });
-  test("a browser that fails is not tried again and does not fail the tick", async () => {
+  test("a failed push is reported without retry", async () => {
     let tries = 0;
     const { calls, db: rpc } = db({ tick: { sent: [{ ...message(), subscriptions: [target] }], failed: 0 } });
-    await reachTick(1, rpc, async () => (tries++, "failed"));
+    await expect(reachTick(1, rpc, async () => (tries++, "failed"))).rejects.toThrow("reach tick");
     expect([tries, calls.length]).toEqual([1, 1]);
   });
   test("says when one person failed, after everyone else was told", async () => {

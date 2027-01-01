@@ -258,8 +258,8 @@ export function personClock(db: ClockDb, u: string, browser: unknown): (() => Pr
   const read = async () => {
     kept ??= keep();
     await kept;
-    const row = await db("flow_reach", { u, op: "zone", a: {} }).then(rowOf, () => ({}));
-    return pickZone(row, sent);
+    const row = await db("flow_reach", { u, op: "zone", a: {} }).then(rowOf, () => null);
+    return row === null ? { zone: "UTC", known: false } : pickZone(row, sent);
   };
   const line = async () => {
     const { zone, known } = await read();

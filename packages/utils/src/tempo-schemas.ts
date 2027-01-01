@@ -100,6 +100,7 @@ export const writable = {
     flexibility: z.enum(["fixed", "elastic"]).nullish(),
     dueAt: ms.nullish(),
     dueOn: date.nullish(),
+    doOn: date.nullish(),
     completedAt: ms.nullish(),
     projectId: text.nullish(),
     projectName: text.nullish(),

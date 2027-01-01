@@ -128,6 +128,7 @@ function world(opts: { handles?: string[]; max_hops?: number; rules?: RoomRule[]
         approvals.push(ap);
         return { approval: ap };
       }
+      case "approval": return { approval: approvals.find(x => x.id === a.id) ?? null };
       case "approvals":
         return {
           approvals: approvals.filter(
@@ -662,4 +663,38 @@ describe("P15 cards on screen", () => {
       "drop function if exists public.connect_needs_you(uuid,jsonb);"
     );
   });
+});
+
+test("failed room reads leave the card pending for retry", async () => {
+  const w = world();
+  const fake = fakeAdapter();
+  const deps: EngineDeps = { db: w.db, adapters: {}, adapterFor: () => fake };
+  const id = await cardFor(w, deps);
+  const input = { id, decision: "approved" as const };
+  const broken: EngineDeps = { ...deps, db: (name, args) => args.op === "get" ? Promise.resolve({ room: null }) : w.db(name, args) };
+  expect((await decideApproval(U, input, broken)).ok).toBe(false);
+  expect(w.approvals[0].status).toBe("pending");
+  expect((await decideApproval(U, input, deps)).ok).toBe(true);
+  expect(fake.calls).toHaveLength(1);
+});
+
+test("approval outside the room window keeps the entire request", async () => {
+  const w = world();
+  const fake = fakeAdapter();
+  const deps: EngineDeps = { db: w.db, adapters: {}, adapterFor: () => fake };
+  const body = "@coach send the email to Dana " + "words ".repeat(400) + "tomorrow";
+  const id = await cardFor(w, deps, body);
+  w.messages.length = 0;
+  expect((await decideApproval(U, { id, decision: "approved" }, deps)).ok).toBe(true);
+  expect(fake.calls[0].env.text).toBe(body);
+});
+
+test("decline failures leave the card waiting", async () => {
+  const w = world();
+  const jobs = fakeJobs([job(JOB)]);
+  await w.db("room", { u: U, op: "approval_add", a: { room: ROOM, reason: "send", payload: { from: "coach" }, connect_job_id: JOB } });
+  const result = await decideApproval(U, { id: w.approvals[0].id as string, decision: "declined" },
+    { db: w.db, adapters: {}, jobs: { ...jobs.port, decline: async () => false } });
+  expect(result.ok).toBe(false);
+  expect(w.approvals[0].status).toBe("pending");
 });

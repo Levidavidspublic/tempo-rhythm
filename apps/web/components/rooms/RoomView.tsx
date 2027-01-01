@@ -420,6 +420,7 @@ export function RoomScreen({ id }: { id: string }) {
       const out = await pending;
       if (out.ok !== true) throw new Error(String(out.error ?? "not_sent"));
       if (pendingSend.current === sending) pendingSend.current = null;
+      if (out.suggestionError) setError(t("brief.suggestionError"));
       return !sending.edited && field?.value.trim() === text;
     } catch {
       setError(t("rooms.sendError"));

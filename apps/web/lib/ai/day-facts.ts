@@ -90,7 +90,8 @@ export async function dayFacts(read: Read, zone: string, now: number, inputs: Pr
     from: shift(first, -1), to: shift(dates.at(-1)!, 1), browserZone: zone,
   }).catch(() => null), inputs.catch(() => null)]);
   const quiet = typeof week?.quietFrom === "string" && typeof week.quietTo === "string" ? [week.quietFrom, week.quietTo] : null;
-  const missing = !rows && !Array.isArray(week?.events) ? "unavailable" : "not known";
+  const missing = week ? "not known" : "unavailable";
+  const taskMissing = rows ? "not known" : "unavailable";
   const header = [
     FACTS_PREFIX, dayLine(now, zone), RULES, "Now " + cal.time(now),
     ...(query ? [] : Array.from({ length: 36 }, (_, i) => {
@@ -98,7 +99,7 @@ export async function dayFacts(read: Read, zone: string, now: number, inputs: Pr
       return d + " " + pretty(d).split(" ")[0].slice(0, 3);
     })),
     "bedtime: " + missing, "quiet times: " + (quiet?.join("-") ?? missing),
-    `Unscheduled task start, end and length: ${missing}. Gaps exclude recorded busy and quiet times only.`,
+    `Unscheduled task start, end and length: ${taskMissing}. Gaps exclude recorded busy and quiet times only.`,
   ];
   let line: CalendarLine | undefined;
   const sections: string[][] = [];
@@ -173,7 +174,7 @@ export async function dayFacts(read: Read, zone: string, now: number, inputs: Pr
     }
     header.push(label + " " + date);
     const add = (kind: string, items?: string[]) => {
-      if (!items) header.push(kind + ": " + missing);
+      if (!items) header.push(kind + ": " + (kind === "tasks" ? taskMissing : readable ? missing : "unavailable"));
       else if (!items.length) header.push("no " + kind + " on " + label);
       else {
         header.push(kind + " @" + sections.length);
