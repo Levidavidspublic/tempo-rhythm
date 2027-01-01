@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Lens } from "./Lens";
 import { Sea } from "./Sea";
 import { movement } from "./movement";
+import { keepsLivePaint } from "../../../lib/front-look";
 
 const stillKey = "tempo.still-background";
 let sessionStill: boolean | undefined;
@@ -49,8 +50,9 @@ export function BackgroundSetting() {
   );
 }
 
-export function Look() {
-  const [glass, setGlass] = useState(true);
+/** `path`: where the person is now, from the router. */
+export function Look({ path }: { path?: string | null }) {
+  const [glass, setGlass] = useState(!keepsLivePaint(path ?? ""));
   useEffect(() => (glass ? watchReplies() : undefined), [glass]);
   const still = useStill();
   useEffect(() => {
@@ -63,7 +65,8 @@ export function Look() {
       const query = new URLSearchParams(location.search).get("look");
       let choice = query;
       // The address only shows a look. It must not decide for the next visit on a shared browser.
-      if (query !== "paper" && query !== "glass") {
+      if (query !== "paper" && query !== "glass" && keepsLivePaint(path ?? location.pathname)) choice = "paper";
+      else if (query !== "paper" && query !== "glass") {
         try {
           choice = localStorage.getItem("tempo.look");
         } catch {
@@ -84,7 +87,7 @@ export function Look() {
       solid.removeEventListener("change", display);
       window.removeEventListener("popstate", update);
     };
-  }, []);
+  }, [path]);
   return glass ? (
     <>
       <Sea still={still} />

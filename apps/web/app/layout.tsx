@@ -5,7 +5,8 @@ import { headers } from "next/headers";
 import Script from "next/script";
 import "./globals.css";
 import "@/components/flow/glass/glass.css";
-import { Look } from "@/components/flow/glass/Look";
+import { PageLook } from "@/components/flow/glass/PageLook";
+import { frontPages } from "@/lib/front-look";
 import { ComingSoonOnly } from "@/components/coming-soon/ComingSoonOnly";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { AppProviders, BetaEntry } from "@/lib/insforge/beta-entry";
@@ -18,7 +19,8 @@ import { themeInitScript } from "@/lib/theme-script";
 // beforeInteractive script adds a timer turn before React can hydrate.
 const initialLook = `try {
   const requested = new URLSearchParams(location.search).get("look");
-  const saved = requested === "glass" || requested === "paper" ? requested : localStorage.getItem("tempo.look");
+  const front = new RegExp(${JSON.stringify(frontPages)}).test(location.pathname);
+  const saved = requested === "glass" || requested === "paper" ? requested : front ? "paper" : localStorage.getItem("tempo.look");
   document.documentElement.dataset.look = saved === "paper" ? "paper" : "glass";
 } catch {}`;
 
@@ -77,11 +79,9 @@ export default async function RootLayout({
   const surface = requestSurface(requestHeaders);
   if (surface === "coming-soon" || surface === "launch-only") {
     return (
-      <html lang="en" dir="ltr" data-backend={DATA_BACKEND} data-look="glass" suppressHydrationWarning>
-        <head><Script id="tempo-initial-look" strategy="beforeInteractive">{initialLook}</Script></head>
+      <html lang="en" dir="ltr" data-backend={DATA_BACKEND} data-look="paper">
         <body data-tempo-flow="" style={{ margin: 0, background: "var(--tp-ground)" }}>
           {/* App pages need the providers below. Without this guard they throw when the build prerenders them. */}
-          <Look />
           <ComingSoonOnly>{children}</ComingSoonOnly>
         </body>
       </html>
@@ -107,7 +107,7 @@ export default async function RootLayout({
           />
         </head>
         <body className="antialiased" suppressHydrationWarning>
-          <Look />
+          <PageLook />
           <ThemeProvider>
             <LocaleProvider>{content}</LocaleProvider>
           </ThemeProvider>
