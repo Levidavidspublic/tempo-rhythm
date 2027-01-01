@@ -3,8 +3,8 @@
 -- of that agent nobody works, so a Stop in that moment found nothing to end and the next one started after it.
 -- Every agent counts its stops. An answer brings the counts of its moment along, and the next agent starts only while its
 -- own is still the same. All three hold the locks of Stop, so it makes no difference which of them comes first.
+-- handed: the open turns that another agent started.
 alter table public.room_agents add column stops bigint not null default 0,
-  -- The open turns that another agent started.
   add column handed text[] not null default '{}';
 alter function public.room(uuid,text,jsonb) rename to room_before_handover;
 alter function public.flow_jobs(uuid,text,jsonb) rename to jobs_before_handover;
