@@ -9,6 +9,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { audible } from "./Controls";
 import { Sea } from "./Sea";
 import { Orb } from "./Orb";
+import { Rail } from "../Zen";
+import { DestinationList } from "../shell/Directory";
 
 test("the initial print shows all four wave layers before hydration", () => {
   const page = renderToStaticMarkup(<Sea still />);
@@ -111,6 +113,17 @@ async function timed<T>(name: string, operation: PromiseLike<T>, ms: number): Pr
 
 type PhoneStep = <T>(name: string, operation: PromiseLike<T>, limit?: number) => Promise<T>;
 
+let cachedTailwind: Promise<string> | undefined;
+function tailwindCss(web: string) {
+  cachedTailwind ??= (async () => {
+    const load = createRequire(join(web, "package.json"));
+    const from = join(web, "app/globals.css");
+    const result = await load("postcss")([load("@tailwindcss/postcss")({ base: web })]).process(readFileSync(from, "utf8"), { from });
+    return result.css;
+  })();
+  return cachedTailwind;
+}
+
 /** The real workspace with its real styles, open on a phone. `parts` are the switches that are on. */
 async function openPhone<T>(
   measure: (page: import("@playwright/test").Page, step: PhoneStep) => Promise<T>,
@@ -135,14 +148,10 @@ async function openPhone<T>(
       "--loader", ".svg:file", "--outdir", out,
     ], { timeout: remaining(40_000), killSignal: "SIGKILL" });
     if (!built.success) throw Error(`Phone fixture build failed (${built.signalCode ?? built.exitCode}): ${built.stderr}`);
-    const load = createRequire(join(web, "package.json"));
-    const from = join(web, "app/globals.css");
     const read = (file: string) => readFileSync(file, "utf8");
     const inline = (file: string): string => read(file).replace(/@import "(\.[^"]+)";/g,
       (_, path) => inline(join(dirname(file), path)));
-    const postcss = load("postcss")([load("@tailwindcss/postcss")({ base: web })]);
-    const tailwind = await step<{ css: string }>("Tailwind CSS", postcss.process(read(from), { from }));
-    const css = [tailwind.css, read(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")),
+    const css = [await step("Tailwind CSS", tailwindCss(web)), read(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")),
       read(join(out, "review.fixture.css")), inline(join(import.meta.dir, "glass.css"))].join("\n");
     // Serve the megabytes of script. Through the browser's control pipe they can stall.
     const files: Record<string, [body: string, type: string]> = {
@@ -299,13 +308,15 @@ test("a simple mode still shows three rows and no top bar on a phone", async () 
 
 test("the Coach keeps Send and Help above the edge under the bars of the parts", async () => {
   const seen = await openPhone(async (page, step) => {
-    await step("open Coach", page.evaluate(() => window.reviewFixture.open("/coach")));
-    await step("mode bar", page.locator(".mode-bar").waitFor(), 31_000);
-    await step("Send button", page.getByRole("button", { name: "Send", exact: true }).waitFor(), 31_000);
     const all = [];
     for (const mode of ["Standard", "Advanced", "Simple"]) {
-      await step(`select ${mode}`, page.getByRole("button", { name: mode, exact: true }).click(), 31_000);
-      await step(`wait for ${mode}`, page.locator(`.mode-bar[data-mode="${mode.toLowerCase()}"]`).waitFor(), 31_000);
+      await step("open Settings", page.evaluate(() => window.reviewFixture.open("/settings")));
+      const choice = page.locator("#flow-content .mode-switch");
+      await step("mode switch", choice.waitFor(), 31_000);
+      await step(`select ${mode}`, choice.getByRole("button", { name: mode, exact: true }).click(), 31_000);
+      await step(`wait for ${mode}`, page.locator(`.mode-bar[data-mode="${mode.toLowerCase()}"]`).waitFor({ state: "attached" }), 31_000);
+    await step("open Coach", page.evaluate(() => window.reviewFixture.open("/coach")));
+    await step("Send button", page.getByRole("button", { name: "Send", exact: true }).waitFor(), 31_000);
       all.push({ mode, ...await step(`measure Coach ${mode}`, page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
         const edge = Math.min(box("#flow-content").bottom, innerHeight) + 1;
@@ -429,6 +440,21 @@ test("the phone topbar keeps the whole logo and 44px buttons reachable at 320, 3
   const seen = await openPhone(async page => {
     await page.evaluate(() => window.reviewFixture.open("/today"));
     await page.locator(".topbar .brand .seal").waitFor();
+    // Include the feedback launcher so the narrow topbar is tested at full button count.
+    await page.evaluate(() => {
+      const bar = document.querySelector(".topbar")!;
+      if (!bar.querySelector("[data-feedback]")) {
+        const wrap = document.createElement("div");
+        wrap.setAttribute("data-feedback", "");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "feedback-launch";
+        btn.setAttribute("aria-label", "Something is off");
+        btn.textContent = "!";
+        wrap.append(btn);
+        bar.append(wrap);
+      }
+    });
     const results = [];
     for (const width of [320, 360, 390]) for (const dir of ["ltr", "rtl"]) {
       await page.setViewportSize({ width, height: 844 });
@@ -459,19 +485,189 @@ test("the phone topbar keeps the whole logo and 44px buttons reachable at 320, 3
           barHeight: Math.round(bar.height),
           minSize: Math.min(...buttons.map(b => Math.min(b.w, b.h))),
           allInside: buttons.every(b => b.inside && b.hit),
-          oneRowAt360Plus: vw < 360 || new Set(buttons.map(b => b.top)).size === 1,
+          oneRow: new Set(buttons.map(b => b.top)).size === 1,
         };
       });
-      results.push({ label: `${width}/${dir}`, ...data });
+      // Two-tap sign out via Profile menu on phone.
+      const avatar = page.locator(".topbar button.avatar");
+      await avatar.click();
+      const menuExit = page.locator(".topbar .avatar-menu").getByRole("button", { name: /Sign out|Exit practice/ });
+      const menuProfile = page.locator(".topbar .avatar-menu").getByRole("button", { name: "Profile" });
+      const menuVisible = (await menuExit.isVisible().catch(() => false)) && (await menuProfile.isVisible().catch(() => false));
+      let menuOk = false;
+      if (menuVisible) {
+        menuOk = await page.evaluate(() => {
+          const items = [...document.querySelectorAll<HTMLElement>(".topbar .avatar-menu button")];
+          return items.length === 2 && items.every(el => {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= window.innerWidth && !!hit && el.contains(hit);
+          });
+        });
+        await page.keyboard.press("Escape");
+        await page.locator(".topbar .avatar-menu").waitFor({ state: "detached" });
+      }
+      results.push({ label: `${width}/${dir}`, ...data, menuVisible, menuOk });
     }
-    return results;
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.evaluate(() => document.querySelector(".tf")!.setAttribute("dir", "ltr"));
+    const desktopExitVisible = await page.locator(".topbar > button.exit").isVisible().catch(() => false);
+    return { results, desktopExitVisible };
   }, "FEEDBACK", "MODES", "LOOKS");
-  for (const row of seen) {
+  for (const row of seen.results) {
     expect(row.overflow, row.label).toBe(false);
     expect(row.sealWhole, row.label).toBe(true);
     expect(row.brandEdge, row.label).toBe(true);
     expect(row.minSize, row.label).toBeGreaterThanOrEqual(44);
     expect(row.allInside, row.label).toBe(true);
-    expect(row.oneRowAt360Plus, row.label).toBe(true);
+    expect(row.oneRow, row.label).toBe(true);
+    expect(row.menuVisible, row.label).toBe(true);
+    expect(row.menuOk, row.label).toBe(true);
   }
+  expect(seen.desktopExitVisible).toBe(true);
+}, 60000);
+
+test("number badges stay on one line, show 99+ from 100 and keep the full count for screen readers", async () => {
+  const web = join(import.meta.dir, "../../..");
+  const read = (file: string) => readFileSync(file, "utf8");
+  const inline = (file: string): string => read(file).replace(/@import "(\.[^"]+)";/g,
+    (_, path) => inline(join(dirname(file), path)));
+  const css = [
+    await tailwindCss(web),
+    read(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")),
+    read(join(import.meta.dir, "../flow.css")),
+    inline(join(import.meta.dir, "glass.css")),
+  ].join("\n");
+  const { chromium } = await import("@playwright/test");
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    for (const count of [9, 13, 99, 100]) {
+      const railHtml = renderToStaticMarkup(
+        <Rail screen="today" go={() => {}} counts={{ needsYou: count, notifications: count }} />
+      );
+      const dirHtml = renderToStaticMarkup(
+        <DestinationList
+          choose={() => {}}
+          list={["notifications", "needsYou", "today"]}
+          counts={{ needsYou: count, notifications: count }}
+          current="today"
+        />
+      );
+      await page.setContent(`<!doctype html><html data-look="glass" data-theme="light"><body>
+        <div class="tf" data-tempo-flow data-zen-theme="light" dir="ltr">
+          ${railHtml}
+          <main><div class="content" id="flow-content">${dirHtml}</div></main>
+        </div>
+      </body></html>`);
+      await page.addStyleTag({ content: css });
+      for (const [theme, dir] of [["light", "ltr"], ["dark", "rtl"]] as const) {
+        await page.evaluate(({ theme, dir }) => {
+          document.documentElement.setAttribute("data-theme", theme);
+          const tf = document.querySelector(".tf")!;
+          tf.setAttribute("data-zen-theme", theme);
+          tf.setAttribute("dir", dir);
+        }, { theme, dir });
+        const expectedVisible = count >= 100 ? "99+" : String(count);
+        const check = await page.evaluate(() => {
+          const inspect = (selector: string) => {
+            const btn = document.querySelector<HTMLElement>(selector)!;
+            const badge = btn.querySelector<HTMLElement>(".menu-count")!;
+            const visibleNode = badge.querySelector<HTMLElement>('[aria-hidden="true"]') ?? badge;
+            const range = document.createRange();
+            range.selectNodeContents(visibleNode);
+            const rects = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+            const lines = new Set(rects.map(r => Math.round(r.top))).size;
+            const sr = badge.querySelector(".sr-only")?.textContent?.trim() ?? badge.textContent?.trim();
+            const btnRect = btn.getBoundingClientRect();
+            const badgeRect = badge.getBoundingClientRect();
+            return {
+              visibleText: visibleNode.textContent?.trim(),
+              srText: sr,
+              ariaDescription: btn.getAttribute("aria-description"),
+              lines,
+              inside: badgeRect.left >= btnRect.left - 1 && badgeRect.right <= btnRect.right + 1,
+            };
+          };
+          return {
+            railNeeds: inspect('.rail button[aria-label="Needs your yes"]'),
+            railInbox: inspect('.rail button[aria-label="Inbox"]'),
+            dirNeeds: inspect('.palette-list button[aria-label="Needs your yes"]'),
+            dirInbox: inspect('.palette-list button[aria-label="Inbox"]'),
+          };
+        });
+        for (const [label, item] of Object.entries(check)) {
+          expect(item.visibleText, `${count}/${theme}/${dir}/${label} text`).toBe(expectedVisible);
+          expect(item.srText, `${count}/${theme}/${dir}/${label} sr`).toBe(String(count));
+          expect(item.ariaDescription, `${count}/${theme}/${dir}/${label} desc`).toBe(`${count} waiting`);
+          expect(item.lines, `${count}/${theme}/${dir}/${label} lines`).toBe(1);
+          expect(item.inside, `${count}/${theme}/${dir}/${label} inside`).toBe(true);
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}, 60000);
+
+test("the mode band is a Today-only glass pill and the choice lives in Settings", async () => {
+  const seen = await openPhone(async page => {
+    await page.evaluate(() => window.reviewFixture.open("/today"));
+    await page.locator(".mode-bar .mode-switch").waitFor();
+    const today390 = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>(".mode-bar")!;
+      const pill = document.querySelector<HTMLElement>(".mode-bar .mode-switch")!;
+      const pillButton = pill.querySelector<HTMLElement>("button")!;
+      const barBg = getComputedStyle(bar).backgroundColor;
+      const barBorder = parseFloat(getComputedStyle(bar).borderBottomWidth);
+      const pillRect = pill.getBoundingClientRect();
+      const pillStyle = getComputedStyle(pill);
+      const btnStyle = getComputedStyle(pillButton);
+      return {
+        barTransparent: barBg === "rgba(0, 0, 0, 0)" || barBg === "transparent",
+        barNoBorder: barBorder === 0,
+        pillCompact: pillRect.width < window.innerWidth - 24,
+        hasGlassClass: pill.classList.contains("water-glass"),
+        motionStopped: pillStyle.animationName === "none" &&
+          (btnStyle.transitionProperty === "none" || Number.parseFloat(btnStyle.transitionDuration) <= 0.001),
+      };
+    });
+    // Navigate to Settings at 390: band must be gone, choice must live in Settings.
+    await page.evaluate(() => window.reviewFixture.open("/settings"));
+    await page.locator(".tf[data-screen=settings] .content > fieldset[aria-busy=false]").waitFor();
+    const onSettings = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>(".mode-bar");
+      const barSwitch = document.querySelector(".mode-bar .mode-switch");
+      const settingsSwitch = document.querySelector("#flow-content .mode-switch");
+      return {
+        bandGone: !barSwitch && (!bar || !bar.checkVisibility() || bar.getBoundingClientRect().height === 0),
+        settingsChoicePresent: !!settingsSwitch && settingsSwitch.checkVisibility(),
+      };
+    });
+    // Switch mode in Settings and verify it takes effect and stays when returning to Today.
+    let switchedInSettings = false;
+    const settingsAdvanced = page.locator("#flow-content .mode-switch").getByRole("button", { name: "Advanced", exact: true });
+    if (await settingsAdvanced.isVisible().catch(() => false)) {
+      await settingsAdvanced.click();
+      await page.locator('.mode-bar[data-mode="advanced"]').waitFor({ state: "attached" });
+      await page.evaluate(() => window.reviewFixture.open("/today"));
+      await page.locator('.mode-bar[data-mode="advanced"] .mode-switch button[aria-pressed="true"]').waitFor();
+      switchedInSettings = (await page.locator('.mode-bar .mode-switch button[aria-pressed="true"]').textContent()) === "Advanced";
+    }
+    // Also verify band is gone on Tasks.
+    await page.evaluate(() => window.reviewFixture.open("/tasks"));
+    await page.locator(".tf[data-screen=tasks] .content > fieldset[aria-busy=false]").waitFor();
+    const bandGoneOnTasks = await page.evaluate(() => !document.querySelector(".mode-bar .mode-switch"));
+    return { today390, onSettings, switchedInSettings, bandGoneOnTasks };
+  }, "MODES", "LOOKS");
+  expect(seen.today390).toEqual({
+    barTransparent: true,
+    barNoBorder: true,
+    pillCompact: true,
+    hasGlassClass: true,
+    motionStopped: true,
+  });
+  expect(seen.onSettings).toEqual({ bandGone: true, settingsChoicePresent: true });
+  expect(seen.switchedInSettings).toBe(true);
+  expect(seen.bandGoneOnTasks).toBe(true);
 }, 60000);

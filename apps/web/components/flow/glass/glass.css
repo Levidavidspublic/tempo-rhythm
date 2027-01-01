@@ -2204,10 +2204,38 @@ html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) .coach
 }
 @media (max-width: 356px) {
   html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar {
-    justify-content:flex-start;
-    padding-inline:4px;
-    & .print-controls {gap:4px}
+    justify-content:space-between;
+    padding-inline:2px;
+    gap:0;
+    & .print-controls {gap:0}
   }
+}
+
+/* The phone account menu behind the avatar button keeps rectangular pill rows, not round topbar circles. */
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar .avatar-menu {
+  background:var(--water-solid);
+  color:var(--water-ink);
+  box-shadow:var(--water-depth);
+  border:1px solid var(--tp-line);
+}
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar .avatar-menu button {
+  width:100%;
+  min-width:44px;
+  min-height:44px;
+  padding:8px 14px;
+  border-radius:16px;
+  justify-content:flex-start;
+  gap:10px;
+  background:transparent;
+  color:var(--water-ink);
+  box-shadow:none;
+  white-space:nowrap;
+}
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar .avatar-menu button:hover {
+  background:var(--tp-hover);
+}
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar .avatar-menu button span {
+  display:inline;
 }
 
 /* A window that a part opens from the top bar keeps its own buttons, not the round ones of the bar. */
@@ -2296,6 +2324,14 @@ html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-bar nav.water-g
   padding: 3px;
   gap: 2px;
   border-radius: 999px;
+}
+@media (max-width: 360px) {
+  html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-bar {
+    padding-inline: 6px;
+  }
+  html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-switch button {
+    padding-inline: 8px;
+  }
 }
 /* The bars of the parts take height from the Coach on a phone. Its messages give way and scroll,
    so that Send and Help stay above the edge. A help card keeps its own layout. */
