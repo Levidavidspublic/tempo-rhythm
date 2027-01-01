@@ -92,6 +92,7 @@ const BUNDLE_SUITES = [
   "tests/unit/jan-feeds-planner.test.ts",
   "tests/unit/jan-start-join.test.ts",
   "tests/unit/new-look.test.tsx",
+  "tests/unit/jan-calendar-look.test.tsx",
   "tests/unit/part-tutor.test.ts",
 ];
 
