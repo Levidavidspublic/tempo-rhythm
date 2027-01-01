@@ -45,7 +45,8 @@ async function bundle(ways: "0" | "1") {
           loader: "tsx",
           contents: `import {createRoot} from "react-dom/client";
             ${await Bun.file(path).text()}
-            createRoot(document.body).render(<ConnectAgent/>);`,
+            import {WritingContacts} from "@/components/coach-crisis/WritingContacts";
+            createRoot(document.body).render(<><ConnectAgent/><WritingContacts/></>);`,
         }));
       },
     }],
@@ -521,6 +522,37 @@ test("the medicine lines stand beside what an agent says, and not beside anythin
     const text = await entry.innerText();
     expect(text.includes("ask your doctor or pharmacist")).toBe(["a", "b", "c"].includes(id));
     expect(await entry.locator(phones).count()).toBe(id === "f" ? 1 : 0);
+  }
+  await close();
+});
+
+test("a fresh help reply brings both phone links into reach", async () => {
+  const help = "Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support.";
+  const { page, reply, close } = await openWays({ who: "one" });
+  await page.setViewportSize({ width: 390, height: 380 });
+  const tool = pane(page, "mcp");
+  await tool.getByText("List tools").click();
+  await tool.getByRole("combobox").waitFor();
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const size of ["200%", "100%"]) {
+      await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
+      for (const status of [200, 400]) {
+        await tool.getByRole("textbox").fill(JSON.stringify({ text: "Plan the week", status, size, colorScheme }));
+        reply.next = ({ op }) => op === "call" ? { status, json: status === 200 ? { message: help } : { help } } : undefined;
+        await tool.getByRole("button", { name: "Run tool" }).click();
+        for (const number of ["101", "1201"]) {
+          const link = tool.locator(`output [role=alert] a[href="tel:${number}"]`);
+          const tappable = await link.evaluate(async el => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const r = el.getBoundingClientRect();
+            return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth &&
+              el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+          });
+          expect(tappable, `${number} at ${size} in ${colorScheme} after ${status}`).toBe(true);
+        }
+      }
+    }
   }
   await close();
 });
