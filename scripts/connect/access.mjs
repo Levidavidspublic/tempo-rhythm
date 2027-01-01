@@ -1,0 +1,75 @@
+import {origin,launch,page,signIn,diagnose,visit,button,expect,pane,assert,records} from './session.mjs'
+import {mkdirSync} from 'node:fs'
+const dir='../evidence/access-'+Date.now()
+mkdirSync(dir,{recursive:true})
+console.log(dir)
+const b=await launch()
+let p
+const controls={headers:{'x-tempo-session':'1'},data:{op:'list'}}
+const tokens=async status=>assert.equal((await p.request.post('/api/connect/tokens',controls)).status(),status)
+const denied=async()=>{
+ const r=await p.request.get('/today',{maxRedirects:0})
+ assert.equal(r.status(),307)
+ assert.equal(new URL(r.headers().location,origin).searchParams.get('next'),'/today')
+ await tokens(403)
+}
+try{
+ for(const width of [390,1280]){
+  p=await page(b,width)
+  await denied()
+  const m=await p.request.post('/api/mcp',{data:{}})
+  assert.equal(m.status(),401)
+  assert.ok(m.headers()['www-authenticate']?.startsWith('Bearer'))
+  await p.goto('/sign-in')
+  const field=p.locator('[type=email]')
+  await field.fill('incomplete')
+  await button(p,'Request sign-in code').click()
+  await expect(field).toHaveAttribute('aria-invalid','true')
+  await expect(field).toHaveAccessibleDescription(/Enter an email address/)
+  await p.screenshot({path:dir+'/'+width+'-invalid.png'})
+  await signIn(p,'ada',async p=>{
+    await p.screenshot({path:dir+'/'+width+'-challenge.png'})
+    const field=p.locator('#otp-code')
+    await field.fill('0'.repeat(6))
+    await button(p,'Verify code').click()
+    await p.locator('#otp-error').waitFor()
+    await denied()
+  })
+  console.log('PASS',width,'401 challenge, signed-out 403, inline validation, wrong code denied, correct code accepted')
+  await tokens(200)
+  const {note}=await records(p,'/__local/ids')
+  const readNote='/api/database/records/notes?select=id&id=eq.'+note
+  assert.deepEqual(await records(p,readNote),[{id:note}])
+  await visit(p,'/settings/integrations')
+  await p.locator('input[type=file]').setInputFiles({name:'SKILL.md',mimeType:'text/markdown',buffer:Buffer.from('---\nname: exposure\ndescription: Check camera exposure\n---\n- Review exposure')})
+  await expect(p.getByRole('heading',{name:'exposure'})).toBeVisible({timeout:11000})
+  await p.reload()
+  await expect(p.getByRole('heading',{name:'exposure'})).toBeVisible({timeout:15000})
+  await visit(p,'/journal')
+  await visit(p,'/settings')
+  await button(p,'Sign out').click()
+  await p.waitForURL(u=>u.pathname==='/sign-in')
+  await denied()
+  await p.goBack()
+  await p.waitForURL(u=>u.pathname==='/sign-in' && u.searchParams.get('next')==='/journal')
+  await p.reload()
+  await expect(p.locator('input[type=email]')).toBeVisible()
+  await expect(p.locator('.tf')).toHaveCount(0)
+  console.log('PASS',width,'skill import, reopen, sign-out, Back and reload keep journal private')
+  await signIn(p,'ben')
+  assert.deepEqual(await records(p,readNote),[])
+  const skills=await p.request.post('/api/connect/skills',controls)
+  assert.equal(skills.status(),200)
+  assert.deepEqual((await skills.json()).items,[])
+  console.log('PASS',width,'second approved user cannot read first user note or skills')
+  await p.context().close()
+  for(const name of ['pending','outsider']){
+    p=await page(b,width)
+    await signIn(p,name)
+    await denied()
+    await p.screenshot({path:dir+'/'+width+'-'+name+'.png'})
+    await p.context().close()
+    console.log('PASS',width,name,'planner redirect and 403 connector')
+  }
+ }
+}catch(e){await diagnose(p,e);process.exitCode=1}finally{await b.close()}

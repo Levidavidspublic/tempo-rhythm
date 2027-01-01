@@ -6,34 +6,93 @@
 // run down with it: the 2026-10-28 merge-queue Test job failed 23 KB-64 tests at 30s each plus a
 // beforeEach hook timeout, and the whole run took 962s instead of 279s.
 //
-// So the two groups run apart:
-//   browser  one suite at a time, each in its own bun process, --max-concurrency=1
-//   unit     everything else, in one `bun test` with the same targets as before
-//   all      browser, then unit (`bun run test`; unit runs last because it is the cheap group)
-//
-// No test is skipped or moved: every file bun discovers under tests/unit still runs exactly once.
+// Browser suites and unit files that bundle each get a fresh Bun process. In Bun 1.3.9 a
+// second bundle can read a closed descriptor that now refers to a directory (EISDIR).
+// The remaining unit files share one process. Pass exact ./paths throughout the unit run
+// because bare arguments are substring filters, even when they look like directories.
+// "all" runs browser then unit. "list" emits B browser, D unit root, F file under D,
+// U unit file under tests/unit, including isolated files in their usual F or U group.
+
+import { existsSync } from "node:fs";
 
 const root = `${import.meta.dir}/..`;
 // Every suffix and extension bun test discovers: .test/.spec/_test/_spec with js/jsx/ts/tsx/mjs/cjs/mts/cts.
 const TEST_FILE = /(?:\.test|\.spec|_test|_spec)\.(?:[mc]?[jt]s|[jt]sx)$/i;
 // Anything that looks like a test file; used to fail loudly if TEST_FILE ever misses one.
 const TEST_LIKE = /(?:\.test|\.spec|_test|_spec)\.[^/.]+$/i;
-const BROWSER_SUITE = /^tests\/unit\/(?:kb-[^/]*|tempo-habit-goal-templates)\.test\.tsx$/;
+const BROWSER_SUITE = /^tests\/unit\/(?:(?:kb-[^/]*|tempo-habit-goal-templates)\.test\.tsx|(?:account-recovery|connected-accounts-browser)\.test\.ts)$/;
+
+// Browser suites that live beside their component. Bun does not discover the .browser.ts name, so list them.
+const COMPONENT_BROWSER_SUITES = [
+  "./apps/web/components/flow/Explore.browser.ts",
+  "./apps/web/components/flow/ProposalCard.browser.ts",
+  "./apps/web/components/flow/drafts.browser.ts",
+  "./apps/web/components/flow/planner-forms.browser.ts",
+  "./apps/web/components/flow/reload.browser.ts",
+];
+// Browser files that no command runs, each with its reason. A new one that is neither registered above
+// nor named here stops the run, so that it cannot be forgotten.
+const NOT_RUN_BROWSER_FILES: Record<string, string> = {
+  "apps/web/components/flow/phone.browser.ts": "to be repaired: cannot load the css imports",
+  "apps/web/components/flow/practice.browser.ts": "a script for a running dev server, no test file",
+  "apps/web/components/flow/review.browser.ts": "run by apps/web/components/flow/Flow.test.tsx",
+  "apps/web/english.browser.ts": "a script for a running dev server, no test file",
+};
+// The old bare "convex" argument also selected tools/convex-import/stage.test.ts.
+const UNIT_TARGETS = ["convex", "apps/web/lib", "apps/web/components", "packages", "tools/convex-import"];
+
+// Register Bun.build (including imported build), child builds and helper callers here.
+// Flow runs review.browser.ts, InkStudy uses InkStudyServer and four suites use word-timing.
+const BUNDLE_SUITES = [
+  "apps/web/components/flow/Flow.test.tsx",
+  "apps/web/components/flow/world/world-motion.test.ts",
+  "apps/web/components/motion/InkStudy-browser.test.ts",
+  "apps/web/lib/insforge/e2e-row-store.test.ts",
+  "apps/web/lib/sources/fetch-link.test.ts",
+  "apps/web/lib/start-page-header.test.ts",
+  "packages/utils/src/blocks.test.ts",
+  "tests/unit/entry-view.test.ts",
+  "tests/unit/tempo-link.test.ts",
+  "tests/unit/tempo-pages-checkbox.test.tsx",
+  "tests/unit/wave-answer-text.test.ts",
+  "tests/unit/wave-capture.test.tsx",
+  "tests/unit/wave-coach-look.test.tsx",
+  "tests/unit/wave-craft.test.tsx",
+  "tests/unit/wave-first-look.test.tsx",
+  "tests/unit/wave-formatted-notes.test.ts",
+  "tests/unit/wave-guide.test.tsx",
+  "tests/unit/wave-habits-order.test.tsx",
+  "tests/unit/wave-help-door.test.tsx",
+  "tests/unit/wave-jobs-team.test.tsx",
+  "tests/unit/wave-keys.test.tsx",
+  "tests/unit/wave-long-notes.test.ts",
+  "tests/unit/wave-pages.test.tsx",
+  "tests/unit/wave-page-text.test.ts",
+  "tests/unit/wave-parts.test.tsx",
+  "tests/unit/wave-reach.test.tsx",
+  "tests/unit/wave-reading-time.test.ts",
+  "tests/unit/wave-self.test.tsx",
+  "tests/unit/wave-today-look.test.tsx",
+  "tests/unit/wave-word-timing.test.ts",
+];
 
 const mode = process.argv[2] ?? "all";
 // Optional: name browser suites to run (debugging one suite serially).
 const only = process.argv.slice(3).map((path) => path.replaceAll("\\", "/"));
-if (!["all", "unit", "browser"].includes(mode)) {
+if (!["all", "unit", "browser", "list"].includes(mode)) {
   console.error(
-    `usage: bun scripts/test-suites.ts [all|unit|browser] [browser suite paths...] (got "${mode}")`
+    `usage: bun scripts/test-suites.ts [all|unit|browser|list] [browser suite paths...] (got "${mode}")`
   );
   process.exit(2);
 }
 
-// Bun's own discovery suffixes for tests/unit, so the split cannot drop a file bun would run.
-const discovered = [...new Bun.Glob("tests/unit/**/*").scanSync({ cwd: root, onlyFiles: true })]
-  .map((path) => path.replaceAll("\\", "/"));
-const unitTestFiles = discovered.filter((path) => TEST_FILE.test(path)).sort();
+// Discover once for both list and execution, including untracked tests.
+const discovered = [...UNIT_TARGETS, "tests/unit"].flatMap((dir) =>
+  [...new Bun.Glob(`${dir}/**/*`).scanSync({ cwd: root, onlyFiles: true })]
+    .map((path) => path.replaceAll("\\", "/"))
+    .filter((path) => !path.includes("/node_modules/"))
+);
+const testFiles = discovered.filter((path) => TEST_FILE.test(path)).sort();
 const missed = discovered.filter(
   (path) => TEST_LIKE.test(path) && !TEST_FILE.test(path)
 );
@@ -41,12 +100,51 @@ if (missed.length > 0) {
   console.error(`test-like files TEST_FILE does not match, so they would not run:\n${missed.join("\n")}`);
   process.exit(2);
 }
-const browserSuites = unitTestFiles.filter((path) => BROWSER_SUITE.test(path));
-const unitFiles = unitTestFiles.filter((path) => !BROWSER_SUITE.test(path));
+const browserSuites = [
+  ...testFiles.filter((path) => BROWSER_SUITE.test(path)),
+  ...COMPONENT_BROWSER_SUITES,
+];
+const unitFiles = testFiles.filter((path) => !BROWSER_SUITE.test(path));
+
+const shared = unitFiles.filter((path) => !BUNDLE_SUITES.includes(path));
+
+// Check both directions. A stale registration, overlap or omitted file must stop the run.
+const remaining = new Set([...testFiles, ...COMPONENT_BROWSER_SUITES]);
+for (const path of [...browserSuites, ...BUNDLE_SUITES, ...shared]) {
+  if (!remaining.delete(path) || !existsSync(`${root}/${path}`)) {
+    console.error(`duplicate or missing test suite: ${path}`);
+    process.exit(2);
+  }
+}
+if (remaining.size) {
+  console.error(`test files in no suite:\n${[...remaining].join("\n")}`);
+  process.exit(2);
+}
+
+const listed = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.browser.*"], { cwd: root });
+if (!listed.success) {
+  console.error("git cannot name the browser files of this repo");
+  process.exit(2);
+}
+const forgotten = [...new Set(listed.stdout.toString().split("\0"))]
+  .filter((path) => /\.browser\.[mc]?[jt]sx?$/.test(path) && existsSync(`${root}/${path}`))
+  .filter((path) => !COMPONENT_BROWSER_SUITES.includes(`./${path}`) && !(path in NOT_RUN_BROWSER_FILES));
+if (forgotten.length > 0) {
+  console.error(`browser files that no command runs:\n${forgotten.join("\n")}`);
+  process.exit(2);
+}
 
 if (browserSuites.length === 0) {
   console.error("no registered browser suite found in tests/unit");
   process.exit(2);
+}
+
+if (mode === "list") {
+  const under = unitFiles.filter((path) => !path.startsWith("tests/unit/"));
+  const local = unitFiles.filter((path) => path.startsWith("tests/unit/"));
+  for (const [kind, paths] of Object.entries({ B: browserSuites, D: UNIT_TARGETS, F: under, U: local }))
+    for (const path of paths) console.log(`${kind} ${path}`);
+  process.exit(0);
 }
 
 async function run(args: string[], label: string): Promise<void> {
@@ -79,8 +177,7 @@ if (mode === "all" || mode === "browser") {
 }
 
 if (mode === "all" || mode === "unit") {
-  await run(
-    ["test", "convex", "apps/web/lib", "apps/web/components", "packages", ...unitFiles],
-    `unit tests (${unitFiles.length} files in tests/unit, browser suites excluded)`
-  );
+  console.log(`Unit files: ${unitFiles.length} (${BUNDLE_SUITES.length} isolated, ${shared.length} shared)`);
+  for (const suite of BUNDLE_SUITES) await run(["test", `./${suite}`], suite);
+  if (shared.length) await run(["test", ...shared.map((path) => `./${path}`)], "shared unit tests");
 }
