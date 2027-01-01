@@ -5,9 +5,12 @@ import type { AreaStep } from "../tempo-walk";
 export async function signOutButton(root: Page | Locator) {
   const header = root.locator(".topbar");
   const avatar = header.locator(".avatar");
-  await avatar.waitFor();
+  const out = header.getByRole("button", { name: "Sign out", exact: true });
+  // On the welcome page there is no profile menu yet. Its own Sign out stands in the open.
+  await expect.poll(async () => await avatar.isVisible() || await out.isVisible(), { timeout: 15000 }).toBe(true);
+  if (await out.isVisible()) return out;
   if (await avatar.getAttribute("aria-expanded") === "false") await avatar.click();
-  return header.getByRole("button", { name: "Sign out", exact: true });
+  return out;
 }
 
 /** With the new look the rest of the top bar lies in the menu behind the person. Without it there is nothing to open. */

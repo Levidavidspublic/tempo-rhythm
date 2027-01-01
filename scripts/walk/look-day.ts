@@ -14,7 +14,9 @@ export async function more(page: Page, title: string, action: string) {
   await page.getByRole("menuitem", { name: action, exact: true }).click();
 }
 const dayButton = (page: Page) => page.getByRole("button", { name: /^Day to work on it/ });
-const said = (day: string) => new Date(day + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" });
+// Some browsers write "Fri 1 January" and some "Fri, 1 January".
+const said = (day: string) => new Date(day + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" }).replace(",", "");
+const named = (before: string, day: string) => new RegExp("^" + before + said(day).replace(" ", ",? ") + "$");
 /** The circle that finishes a task, on Today and on Tasks. A line of the new look says what its circle does. */
 export const circle = (page: Page, title: string) => page.getByRole("checkbox", { name: (look ? "Done: " : "") + title, exact: true });
 /** The day that Quick add would plan. */
@@ -23,11 +25,11 @@ export async function plannedDay(page: Page) {
   const words = (await dayButton(page).getAttribute("aria-label"))!.split(": ")[1];
   const at = new Date(words + " 12:00");
   const day = [at.getFullYear(), String(at.getMonth() + 1).padStart(2, "0"), String(at.getDate()).padStart(2, "0")].join("-");
-  assert.equal(said(day), words);
+  assert.equal(said(day), words.replace(",", ""));
   return day;
 }
 export async function expectDay(page: Page, day: string) {
-  if (look) await expect(dayButton(page)).toHaveAttribute("aria-label", "Day to work on it: " + said(day));
+  if (look) await expect(dayButton(page)).toHaveAttribute("aria-label", named("Day to work on it: ", day));
   else await expect(page.locator("input[name=do]")).toHaveValue(day);
 }
 /** Our own month: to the right month, then the day. */
@@ -39,7 +41,7 @@ async function pickIn(page: Page, button: Locator, day: string) {
   await grid.waitFor();
   for (let left = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1 - from.getFullYear() * 12 - from.getMonth(); left; left -= Math.sign(left))
     await page.getByRole("button", { name: left > 0 ? "Month after" : "Month before" }).click();
-  await grid.getByRole("button", { name: said(day), exact: true }).click();
+  await grid.getByRole("button", { name: named("", day) }).click();
 }
 export async function chooseDay(page: Page, day: string) {
   await pickIn(page, dayButton(page), day);
@@ -52,7 +54,7 @@ export async function setRowDay(page: Page, line: Locator, day: string) {
   await expectRowDay(line, day);
 }
 export async function expectRowDay(line: Locator, day: string) {
-  if (look) await expect(line.getByRole("button", { name: "Day: " + said(day), exact: true })).toBeVisible();
+  if (look) await expect(line.getByRole("button", { name: named("Day: ", day) })).toBeVisible();
   else await expect(line.getByLabel("Day")).toHaveValue(day);
 }
 const undo = (page: Page) => page.locator(".undo").getByRole("button", { name: "Undo", exact: true });

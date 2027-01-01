@@ -213,12 +213,13 @@ async function quickPhones(walk: AreaWalk, screen: QuickPage = "today", keyboard
 							await expect(box).toBeFocused();
 							await probe(label);
 							assert.deepEqual(failures, []);
-							if (zoom === 100) assert.ok(await box.evaluate(el => {
+							if (zoom === 100) assert.deepEqual(await box.evaluate(el => {
 								const r = el.getBoundingClientRect();
 								const view = visualViewport!;
-								return r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height &&
-									[2, r.height / 2, r.height - 2].every(y => el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + y)));
-							}), label);
+								const over = [2, r.height / 2, r.height - 2].map(y => document.elementFromPoint(r.left + r.width / 2, r.top + y)).filter(found => !el.contains(found));
+								return r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height && !over.length ? []
+									: [r.top, r.bottom, view.offsetTop, view.height, ...over.map(found => found ? found.tagName + "." + found.className : "nothing")];
+							}), [], label);
 							await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
 							await expect(box).toHaveValue(text);
 							await expect(page.locator('a[href^="tel:"]:visible')).toHaveCount(0);
