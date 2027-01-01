@@ -18,6 +18,9 @@ export const adviceLines = (page: Page) => page.evaluate(async () => {
   const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode())
     for (let at = 0; at < node.textContent!.length; at++) if (node.textContent![at].trim()) letters.push({ node, at });
+  // A letter that cannot be seen has not been read, whatever lies on top.
+  const clear = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+    !/^rgba\(.*, 0\)$|\/ 0\)$|^transparent$/.test(getComputedStyle(el).color);
   const box = ({ node, at }: (typeof letters)[number]) => {
     const range = document.createRange();
     range.setStart(node, at);
@@ -36,11 +39,12 @@ export const adviceLines = (page: Page) => page.evaluate(async () => {
         const shut = getComputedStyle(document.documentElement).overflowY === "hidden";
         if (pane === document.documentElement || pane === document.body && !shut) return false;
         const p = pane.getBoundingClientRect();
-        return y < p.top || y > p.bottom;
+        // The bottom line itself already belongs to what comes below.
+        return y < p.top || y >= p.bottom;
       })) continue;
       const hit = document.elementFromPoint(x, y);
       if (bar?.contains(hit)) covered.add(letter.node.textContent!.slice(0, 30));
-      else if (hit && letter.node.parentElement!.contains(hit)) seen.add(i);
+      else if (hit && letter.node.parentElement!.contains(hit) && clear(letter.node.parentElement!)) seen.add(i);
     }
   };
   const rest = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -62,3 +66,54 @@ export const adviceLines = (page: Page) => page.evaluate(async () => {
   return { covered: [...covered], missed: [...missed], letters: letters.length > 150 };
 });
 export const allRead = { covered: [], missed: [], letters: true };
+
+/**
+ * Scrolls slowly to the end, 40 px at a time, like somebody who reads: first what lies closest around Close, then what
+ * lies around that. `back`: places where the card moved back by itself. `inside`: Close lies whole in the visible part.
+ */
+export const slowScroll = (page: Page) => page.evaluate(async () => {
+  const close = Array.from(document.querySelectorAll("[data-writing-help] button")).find((el) => el.textContent === "Close")!;
+  const rest = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const at = () => Math.round(close.getBoundingClientRect().top);
+  const step = () => {
+    for (let el: Element | null = close.parentElement; el; el = el.parentElement) {
+      if (el !== document.scrollingElement && !/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
+      const before = el.scrollTop;
+      el.scrollTop += 40;
+      if (el.scrollTop > before) return true;
+    }
+    return false;
+  };
+  const back: string[] = [];
+  let last = at(), steps = 0;
+  const watch = async () => {
+    for (let i = 0; i < 7; i++) {
+      await rest(50);
+      const now = at();
+      if (now > last + 1) back.push(last + " to " + now);
+      last = now;
+    }
+  };
+  while (steps < 200 && step()) {
+    steps++;
+    last = Math.min(last, at());
+    await watch();
+  }
+  // The end stays the end.
+  for (let i = 0; i < 3; i++) await watch();
+  const r = close.getBoundingClientRect(), view = visualViewport!;
+  return { back, ended: steps < 200, inside: r.top >= view.offsetTop - 0.5 && r.bottom <= view.offsetTop + view.height + 0.5 };
+});
+export const calm = { back: [], ended: true, inside: true };
+
+/** Presses Close where it lies, without bringing it into view first. */
+export async function pressClose(page: Page) {
+  const at = await page.evaluate(() => {
+    const close = Array.from(document.querySelectorAll("[data-writing-help] button")).find((el) => el.textContent === "Close")!;
+    const r = close.getBoundingClientRect(), view = visualViewport!;
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return { x, y, free: r.top >= view.offsetTop - 0.5 && r.bottom <= view.offsetTop + view.height + 0.5 && close.contains(document.elementFromPoint(x, y)) };
+  });
+  if (!at.free) throw Error("Close cannot be pressed where it lies");
+  await page.mouse.click(at.x, at.y);
+}

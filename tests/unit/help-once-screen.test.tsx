@@ -9,7 +9,7 @@ import ts from "../../apps/web/node_modules/typescript";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
-import { adviceLines, allRead } from "./advice-lines";
+import { adviceLines, allRead, calm, pressClose, slowScroll } from "./advice-lines";
 
 const web = join(import.meta.dir, "../../apps/web");
 const SHARED = "components/coach-crisis/WritingField.tsx";
@@ -553,8 +553,16 @@ for (const how of ["by itself", "online"]) for (const [words, stays] of [[danger
     const { page } = await open("editor#" + encodeURIComponent(words), {}, { late: true });
     try {
       await page.getByText(words).waitFor();
+      // Only the connection can start the next reading: the page never gets to its own five seconds.
+      if (how === "online") await page.evaluate(() => {
+        const timer = window.setTimeout.bind(window);
+        const held: number[] = [];
+        Object.assign(window, { held, setTimeout: (run: TimerHandler, ms = 0, ...rest: unknown[]) =>
+          ms >= 5000 ? held.push(ms) && 0 : timer(run, ms, ...rest) });
+      });
       await page.evaluate(() => (window as never as { fail(error: unknown): void }).fail("offline"));
       await tappable(page);
+      if (how === "online") expect(await page.evaluate(() => (window as never as { held: number[] }).held)).toEqual([5000]);
       expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
       await page.evaluate(how => {
         Object.assign(window, { late: Promise.resolve() });
@@ -583,7 +591,8 @@ test("a page that comes back shows the numbers when the word lists take long", a
 }, 30_000);
 
 // A card that lies over the page, and one that scrolls with it. The app's own frame exists in neither.
-for (const [where, css] of [["over the page", "[data-pane]{position:fixed;inset:0;background:Canvas}"], ["in a page that scrolls", "[data-pane]{overflow:visible!important}"]])
+const cards = [["over the page", "[data-pane]{position:fixed;inset:0;background:Canvas}"], ["in a page that scrolls", "[data-pane]{overflow:visible!important}"]];
+for (const [where, css] of cards)
   for (const height of [220, 300]) for (const size of [100, 200])
   test(`help ${where}: at 390x${height} and ${size} % the numbers have a row of their own`, async () => {
     const { page, field } = await open("card");
@@ -611,6 +620,64 @@ for (const [where, css] of [["over the page", "[data-pane]{position:fixed;inset:
       await withdrawn(page);
       // The page has its own look back.
       expect(await page.evaluate(() => [document.documentElement, document.body].map(el => el.style.cssText))).toEqual(["", ""]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+// The keyboard lies over a page that keeps its height, and can push the visible part down.
+for (const [where, css] of cards) for (const [height, offset] of [[220, 0], [294, 108]]) for (const size of [100, 200]) for (const colorScheme of ["light", "dark"] as const)
+  test(`help ${where}: with the keyboard open at ${height}/${offset}, ${size} % and ${colorScheme}, a slow reader comes to Close and never goes back`, async () => {
+    const { page, field } = await open("card");
+    try {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.addStyleTag({ content: `:root{color-scheme:light dark} html{font-size:${size}%} body{margin:0} ${css} [role=alert] p{font-size:1rem} [role=alert] button{width:390px;font-size:1rem}` });
+      await field.focus();
+      await page.evaluate(([height, offset]) => {
+        Object.defineProperties(visualViewport!, { height: { value: height }, offsetTop: { value: offset } });
+        visualViewport!.dispatchEvent(new Event("resize"));
+      }, [height, offset]);
+      await field.fill(danger.English);
+      await page.locator("[data-writing-help]").waitFor();
+      await page.waitForTimeout(600);
+      expect(await slowScroll(page)).toEqual(calm);
+      expect(await adviceLines(page)).toEqual(allRead);
+      await pressClose(page);
+      await field.blur();
+      await withdrawn(page);
+      expect(await page.evaluate(() => [document.documentElement, document.body].map(el => el.style.cssText))).toEqual(["", ""]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+// Somebody reads in the middle of the card, and the keyboard changes its height or the phone moves the visible part.
+for (const [where, css] of cards)
+  test(`help ${where}: the line somebody reads stays where it is when the row with the numbers moves`, async () => {
+    const { page, field } = await open("card");
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.addStyleTag({ content: `html{font-size:200%} body{margin:0} ${css} [role=alert] p{font-size:1rem} [role=alert] button{width:390px;font-size:1rem}` });
+      await field.focus();
+      const keyboard = (height: number, offset: number) => page.evaluate(([height, offset]) => {
+        Object.defineProperties(visualViewport!, { height: { value: height, configurable: true }, offsetTop: { value: offset, configurable: true } });
+        visualViewport!.dispatchEvent(new Event("resize"));
+      }, [height, offset]);
+      await keyboard(294, 108);
+      await field.fill(danger.English);
+      await page.locator("[data-writing-help]").waitFor();
+      await page.waitForTimeout(600);
+      const line = page.locator("[data-writing-help] button");
+      await line.evaluate(el => { for (let up = el.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) up.scrollTop += 200; });
+      await page.waitForTimeout(400);
+      const at = () => line.evaluate(el => Math.round(el.getBoundingClientRect().top));
+      const start = await at();
+      for (const [height, offset] of [[294, 60], [220, 60], [294, 108], [250, 108], [294, 108]]) {
+        await keyboard(height!, offset!);
+        await page.waitForTimeout(400);
+        expect(Math.abs(await at() - start), [height, offset].join("/")).toBeLessThan(2);
+      }
     } finally {
       await page.close();
     }

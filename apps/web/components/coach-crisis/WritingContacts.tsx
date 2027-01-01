@@ -186,7 +186,7 @@ function freePlace(taken: Box[], view: Box, field: Box, width: number, height: n
   return best;
 }
 
-type Row = { view: string; end: number; frames: Map<HTMLElement, () => void> };
+type Row = { view: string; end: number; reading: boolean; frames: Map<HTMLElement, () => void> };
 /** Changes the look of one element, and tells how to take that back. */
 function dress(el: HTMLElement, look: Record<string, string>) {
   const before = Object.keys(look).map(name => [name, el.style.getPropertyValue(name)] as const);
@@ -200,28 +200,33 @@ function shorten(el: HTMLElement, view: Box, end: number, window: boolean) {
     const page = document.scrollingElement ?? document.documentElement;
     const at = page.scrollTop;
     const top = el.getBoundingClientRect().top + at;
+    // The keyboard can push the visible part down. The page then starts there, with its words where they were.
+    const down = Math.max(0, view.top - top);
+    const margin = parseFloat(getComputedStyle(el).marginTop) + down + "px";
     const html = dress(document.documentElement, { overflow: "hidden" });
-    const body = dress(el, { "box-sizing": "border-box", height: Math.max(0, end - top) + "px", "min-height": "0",
-      "max-height": "none", "margin-bottom": "0", "overflow-y": "auto" });
-    el.scrollTop = at;
+    const body = dress(el, { "box-sizing": "border-box", height: Math.max(0, end - top - down) + "px", "min-height": "0",
+      "max-height": "none", "margin-bottom": "0", "overflow-y": "auto", ...(down ? { "margin-top": margin } : {}) });
+    el.scrollTop = at + down;
     return () => {
       const now = el.scrollTop;
       body();
       html();
-      page.scrollTop = now;
+      page.scrollTop = now - down;
     };
   }
   const fixed = getComputedStyle(el).position === "fixed";
   if (window && fixed) return dress(el, { top: view.top + "px", bottom: "auto", "margin-block": "0",
     translate: "var(--tw-translate-x, 0) 0", "max-height": Math.max(0, end - view.top) + "px" });
   const box = el.getBoundingClientRect();
-  const room = Math.max(0, end - box.top) + "px";
-  if (!fixed) return dress(el, { "max-height": room });
+  if (!fixed) return dress(el, { "max-height": Math.max(0, end - box.top) + "px" });
+  const down = Math.max(0, view.top - box.top);
+  const room = Math.max(0, end - box.top - down) + "px";
   // Something that lies over the page.
   const atEnd = el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2;
-  const undo = dress(el, { bottom: "auto", "box-sizing": "border-box", height: room, "max-height": room,
+  const undo = dress(el, { ...(down ? { top: view.top + "px" } : {}), bottom: "auto", "box-sizing": "border-box", height: room, "max-height": room,
     ...(getComputedStyle(el).overflowY === "visible" ? { "overflow-y": "auto" } : {}) });
   if (atEnd) el.scrollTop = el.scrollHeight;
+  else if (down) el.scrollTop += down;
   return undo;
 }
 /** What lies over the page and reaches into the row, around the help and the field. */
@@ -231,6 +236,18 @@ function layers(field: HTMLElement, end: number) {
     for (let el: HTMLElement | null = start; el && el !== document.body; el = el.parentElement)
       if (!el.matches("[data-writing-contacts]") && getComputedStyle(el).position === "fixed" && el.getBoundingClientRect().bottom > end) found.add(el);
   return found;
+}
+/** Remembers how far the help and the field are scrolled. Returns what puts that back after the row has changed. */
+function keepPlace(field: HTMLElement, card: Element) {
+  const panes = new Map<Element, number>();
+  for (const start of [card, field]) for (let el: Element | null = start; el; el = el.parentElement) panes.set(el, el.scrollTop);
+  const top = card.getBoundingClientRect().top;
+  return (frames: HTMLElement[]) => {
+    for (const [el, at] of panes) if (el.scrollTop !== at) el.scrollTop = at;
+    // A page that starts at another height now is scrolled as much further.
+    const pane = frames.includes(document.body) && frames.findLast(el => el.contains(card));
+    if (pane) pane.scrollTop += card.getBoundingClientRect().top - top;
+  };
 }
 /** Gives the page or window back the room it had. */
 function release(row: { current?: Row }) {
@@ -361,33 +378,53 @@ export function WritingContacts() {
         target.current = new WeakRef(field);
         setClosable(alive(asked) === field);
       }
-      if (over || (available && !node.contains(document.activeElement))) return hide();
+      const quiet = available && !node.contains(document.activeElement);
+      // Somebody who reads the card above the keyboard keeps the row, also while the card shows the numbers itself.
+      // If it came and went, the card would move under the finger.
+      const card = (host === document.body ? document : host).querySelector("[data-writing-help]");
+      const keyboard = !!viewport && viewport.height * viewport.scale < innerHeight - 1;
+      const size = [view.top, view.bottom, view.right].join();
+      const reading = !!card && (keyboard || row.current?.view.startsWith(size + ",") === true);
+      if (over || (quiet && !reading)) return hide();
       show(true);
       node.hidden = false;
       if (node.showPopover && !node.matches(":popover-open")) node.showPopover();
+      // The links come with the next drawing, and call again.
+      if (reading && !node.querySelector("a")) return;
+      if (quiet) node.style.visibility = "hidden";
       const { width, height } = node.getBoundingClientRect();
       const box = field.getBoundingClientRect();
-      const now = [view.top, view.bottom, view.right, Math.round(height)].join();
-      if (row.current && (row.current.view !== now || ![...row.current.frames.keys()].some(el => el.contains(field)))) release(row);
+      const now = [size, Math.round(height)].join();
+      const before = row.current;
+      let keep: ReturnType<typeof keepPlace> | undefined;
+      if (before && (before.view !== now || ![...before.frames.keys()].some(el => el.contains(field)))) {
+        if (card) keep = keepPlace(field, card);
+        release(row);
+      }
       const root = host === document.body ? document : host;
       let place: { left: number; top: number } | undefined;
       if (!row.current) {
         const help = seen(root, helpText, view, node);
         const taken = [...seen(root, controls, view, node), ...help];
-        place = freePlace([...taken, ...seen(root, readingText, view, node)], view, box, width, height) ??
+        if (!reading) place = freePlace([...taken, ...seen(root, readingText, view, node)], view, box, width, height) ??
           freePlace(taken, view, box, width, height);
         if (!place) {
           // Nothing is free. The page or window ends above the links.
           const frame = host === document.body ? field.closest<HTMLElement>(".tf:not(.auth) main") ?? host : host;
           const lies = frame === document.body || getComputedStyle(frame).position === "fixed";
           const end = (lies ? view.bottom : Math.min(view.bottom, frame.getBoundingClientRect().bottom)) - height;
-          row.current = { view: now, end, frames: new Map([[frame, shorten(frame, view, end, host !== document.body)]]) };
-          // Somebody who reads on in the card is not pulled back to the field.
-          if (field === document.activeElement && box.bottom > view.top && box.top < view.bottom) field.scrollIntoView({ block: "nearest" });
+          row.current = { view: now, end, reading, frames: new Map([[frame, shorten(frame, view, end, host !== document.body)]]) };
         }
       }
       if (row.current?.frames.has(document.body)) for (const el of layers(field, row.current.end))
         if (!row.current.frames.has(el)) row.current.frames.set(el, shorten(el, view, row.current.end, false));
+      if (row.current && row.current !== before) {
+        keep?.([...row.current.frames.keys()]);
+        // Somebody who reads on in the card is not pulled back to the field. It only comes out from under the row.
+        const at = field.getBoundingClientRect();
+        if (!(before?.reading && reading) && field === document.activeElement && at.top >= view.top && at.top < view.bottom && at.bottom > row.current.end)
+          field.scrollIntoView({ block: "nearest" });
+      }
       place ??= {
         left: Math.max(view.left, Math.min(box.right, view.right) - width),
         top: row.current!.end,
