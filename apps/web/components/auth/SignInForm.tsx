@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AccessSheet } from "./AccessSheet";
 import { AgeStatement } from "./AgeStatement";
+import { useHelpFound } from "./HelpFound";
 import { HelpNow } from "./HelpNow";
 import { AgentSignIn } from "./AgentSignIn";
 import { DATA_BACKEND } from "@/lib/backend-flag";
@@ -217,8 +218,8 @@ function ConvexSignInForm({ nextPath, ...props }: SignInFormProps) {
     <EmailSignInForm
       {...props}
       nextPath={nextPath}
-      requestEmail={(email) =>
-        sendConvexMagicLink(
+      requestEmail={async (email, stated) =>
+        stated ? sendConvexMagicLink(
           signIn,
           email,
           nextPath,
@@ -226,7 +227,7 @@ function ConvexSignInForm({ nextPath, ...props }: SignInFormProps) {
             typeof document === "undefined" ? null : document.cookie,
             typeof window === "undefined" ? null : window.location.hostname
           )
-        )
+        ) : "Tick the box about your age first."
       }
     />
   );
@@ -259,20 +260,23 @@ function EmailSignInForm({
   const fieldId = `${flow}-email`;
 
   const isSignUp = flow === "sign-up";
+  // The link of the older backend makes an account for an unknown address and cannot tell. So it asks everyone.
+  const asksAge = isSignUp || !otp;
+  const { help, read } = useHelpFound();
   const submitLabel = otp ? "Request sign-in code" : "Send magic link";
   const pendingLabel = otp ? "Requesting code…" : "Sending link…";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (disabled || isLoading) return;
-    if (isSignUp && !stated) {
+    if (asksAge && !stated) {
       setUnstated(true);
       return;
     }
     setIsLoading(true);
     setError("");
     try {
-      const requestError = await requestEmail(email, isSignUp && stated);
+      const requestError = await requestEmail(email, asksAge && stated);
       if (requestError) {
         setError(requestError);
         return;
@@ -353,6 +357,7 @@ function EmailSignInForm({
     <>
       <form className="grid gap-4" onSubmit={handleSubmit}>
         <div className="grid gap-2">
+          {help}
           <Label htmlFor={fieldId}>Email</Label>
           <Input
             id={fieldId}
@@ -361,7 +366,9 @@ function EmailSignInForm({
             dir="ltr"
             spellCheck={false}
             value={email}
+            onPaste={(event) => read(event.clipboardData.getData("text"))}
             onChange={(event) => {
+              read(event.currentTarget.value);
               // The statement belongs to one address. For another one it is asked again.
               if (addressOf(event.currentTarget.value) !== addressOf(email)) setStated(false);
               setEmail(event.currentTarget.value);
@@ -389,8 +396,9 @@ function EmailSignInForm({
             </p>
           )}
         </div>
-        {isSignUp ? (
+        {asksAge ? (
           <AgeStatement
+            signUp={isSignUp}
             stated={stated}
             missing={unstated}
             disabled={busy}
@@ -401,7 +409,7 @@ function EmailSignInForm({
             onMissing={() => setUnstated(true)}
           />
         ) : (
-          otp && <p>First time here, also with an invitation? Create your account first.</p>
+          <p>First time here, also with an invitation? Create your account first.</p>
         )}
         <Button type="submit" size="touch" disabled={busy}>
           {isLoading ? pendingLabel : submitLabel}

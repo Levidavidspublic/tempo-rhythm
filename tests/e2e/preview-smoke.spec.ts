@@ -143,6 +143,8 @@ test.describe("preview smoke", () => {
     }
     await openPreviewPage(page, url("/sign-in"));
     await expect(page.locator("#sign-in-email")).toBeVisible();
+    // Only the older link way asks about the age here, because it cannot tell new people from old ones.
+    await expect(page.locator("#age-statement")).toHaveCount(signInSubmitName(servedContract()) === EMAIL_CODE_SUBMIT ? 0 : 1);
     await expect(
       page.getByRole("button", { name: signInSubmitName(servedContract()), exact: true })
     ).toBeVisible();

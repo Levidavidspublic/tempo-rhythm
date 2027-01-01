@@ -435,15 +435,43 @@ for (const width of [390, 1280]) {
 			await expect(page.getByText("Another code was requested.")).toBeVisible();
 			expect(account.asked).toEqual([[email, true], [email, true]]);
 
-			// Words of danger in the code field: help first, and no word stays in the field.
+			// Words of danger in the code field. In the very moment that the field cuts them, help is there already.
 			const code = page.getByRole("textbox", { name: "Sign-in code", exact: true });
-			await code.evaluate((box) => {
+			const found = page.getByRole("alert").filter({ hasText: "Help is available" });
+			await expect(found).toHaveCount(0);
+			const moment = await code.evaluate(async (box: HTMLInputElement) => {
 				const data = new DataTransfer();
 				data.setData("text", "I took too many pills 418206");
 				box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+				while (!box.value) await Promise.resolve();
+				return [box.value, !!document.querySelector('[role=alert] a[href="tel:1201"]')];
 			});
-			await expect(page.getByRole("alert").filter({ hasText: "Help is available" }).getByRole("link", { name: "1201" })).toBeVisible();
-			await expect(code).toHaveValue("418206");
+			expect(moment).toEqual(["418206", true]);
+
+			// One letter at a time: the field stays empty, and the words are still seen. Nothing keeps them.
+			await button(page, "Use a different email").click();
+			await page.getByRole("link", { name: "Create one" }).click();
+			await field.fill(email);
+			await age.check();
+			await button(page, "Request sign-in code").click();
+			await code.pressSequentially("i want to di");
+			await expect(found).toHaveCount(0);
+			await code.press("e");
+			await expect(found.getByRole("link", { name: "101", exact: true })).toBeVisible();
+			await expect(code).toHaveValue("");
+			expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain("want to");
+
+			// The email field: help stands before the refusal.
+			await button(page, "Use a different email").click();
+			await field.pressSequentially("i want to die");
+			await expect(found).toBeVisible();
+			await field.press("Enter");
+			const refusal = page.getByRole("alert").filter({ hasText: "Enter an email address" });
+			await expect(refusal).toBeVisible();
+			expect((await found.boundingBox())!.y).toBeLessThan((await refusal.boundingBox())!.y);
+			await field.fill(email);
+			await button(page, "Request sign-in code").click();
+			await expect(code).toBeVisible();
 
 			// A reload forgets the address. The numbers stay, above everything, and sign-up starts again.
 			await page.reload();
@@ -479,13 +507,13 @@ for (const width of [390, 1280]) {
 			await ask.getByRole("button", { name: "Close this question" }).click();
 			await expect(ask).toHaveCount(0);
 			await expect(page.getByRole("status").filter({ hasText: "couldn’t save your answer about your age" })).toBeVisible();
-			expect(new Set(account.age.got)).toEqual(new Set(["age_confirm"]));
+			// One press, one request. Closing sent nothing.
+			expect(account.age.got).toEqual(["age_confirm"]);
 
 			// The next visit sends it by itself and asks nothing.
 			account.age.reply = { ask: false };
-			const before = account.age.got.length;
 			await page.reload();
-			await expect.poll(() => account.age.got.length).toBe(before + 1);
+			await expect.poll(() => account.age.got).toEqual(["age_confirm", "age_confirm"]);
 			await expect.poll(kept).toEqual([]);
 			await expect(ask).toHaveCount(0);
 
@@ -494,6 +522,7 @@ for (const width of [390, 1280]) {
 				const gate = Promise.withResolvers<void>();
 				Object.assign(account.age, { hold: gate.promise, reply: late });
 				await page.reload();
+				account.age.got.length = 0;
 				await ask.getByRole("button", { name: "I am at least 13 years old" }).click();
 				await ask.getByRole("button", { name: "Close this question" }).click();
 				await expect(ask).toHaveCount(0);
@@ -505,9 +534,42 @@ for (const width of [390, 1280]) {
 				await page.waitForTimeout(200);
 				await expect(ask).toHaveCount(0);
 				await expect(own).toBeFocused();
+				expect(account.age.got).toEqual(["age_confirm"]);
+				await expect(page.getByRole("status").filter({ hasText: "couldn’t save your answer about your age" })).toHaveCount(late ? 0 : 1);
 				account.age.hold = undefined;
 				await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("tempo:age-answer:")) localStorage.removeItem(key); });
 			}
+
+			// A browser that keeps nothing: that is said, there is another try, and leaving warns.
+			account.age.reply = null;
+			await page.reload();
+			await page.evaluate(() => {
+				const set = Storage.prototype.setItem;
+				Storage.prototype.setItem = function (key, value) {
+					if (key.startsWith("tempo:age-answer:")) throw new DOMException("full", "QuotaExceededError");
+					set.call(this, key, value);
+				};
+			});
+			account.age.got.length = 0;
+			await ask.getByRole("button", { name: "I am at least 13 years old" }).click();
+			await expect(ask.getByRole("alert")).toContainText("not kept on this device either");
+			await ask.getByRole("button", { name: "Close this question" }).click();
+			const loose = page.getByRole("status").filter({ hasText: "It is not kept on this device either." });
+			await expect(loose).toBeVisible();
+			await expect(page.getByText("It is kept on this device")).toHaveCount(0);
+			expect(await kept()).toEqual([]);
+			const leaving = page.waitForEvent("dialog");
+			void page.evaluate(() => location.reload()).catch(() => {});
+			const warning = await leaving;
+			expect(warning.type()).toBe("beforeunload");
+			await warning.dismiss();
+			account.age.reply = { ask: false };
+			await button(page, "Try again").click();
+			await expect(loose).toHaveCount(0);
+			expect(account.age.got).toEqual(["age_confirm", "age_confirm"]);
+			// Saved now, so nothing warns any more.
+			await page.reload();
+			await expect(ask).toHaveCount(0);
 		});
 
 		test("a declined request explains how to start again", async ({

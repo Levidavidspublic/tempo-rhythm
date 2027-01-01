@@ -169,6 +169,12 @@ test.each(nonOtpBackends)("%s keeps magic links on the page and in the modal", (
   const page = renderToStaticMarkup(createElement(SignInPage));
   const modal = renderToStaticMarkup(createElement(SignInForm, { variant: "modal" }));
   expect(page).toContain("Send magic link");
+  // This way cannot tell new people from old ones, so the plain form asks everyone, and the box starts empty.
+  for (const html of [page, modal]) {
+    const box = /<input[^>]*id="age-statement"[^>]*>/.exec(html)?.[0];
+    expect(box).toContain("required");
+    expect(box).not.toContain("checked");
+  }
   expect(page).toContain("/sign-up?next=%2Ftasks%3Fview%3Dweek");
   expect(modal).toContain("Send magic link");
   expect(useConvexAuth).toHaveBeenCalledTimes(1);

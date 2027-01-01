@@ -102,6 +102,14 @@ for (const width of [390, 1280]) {
       await expect(submit).toBeEnabled();
       if (inviteBeta) {
         await expect(submit).toHaveText("Request sign-in code");
+      } else {
+        // The link way asks everyone for the statement. Without it nothing is sent.
+        const age = page.getByRole("checkbox", { name: "I am at least 13 years old.", exact: true });
+        await expect(age).not.toBeChecked();
+        await submit.click();
+        await expect(page.getByRole("alert").filter({ hasText: "Tick this box to get a link." })).toBeVisible();
+        await expect(age).toBeFocused();
+        await expect(page.getByText("We sent a sign-in link")).toHaveCount(0);
       }
     });
 

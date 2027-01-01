@@ -4,12 +4,14 @@ export const AGE_STATEMENT = "I am at least 13 years old.";
 
 /** Never ticked beforehand. A plain checkbox, so that the keyboard and a screen reader use it as any other. */
 export function AgeStatement({
+  signUp = true,
   stated,
   missing,
   disabled,
   onChange,
   onMissing,
 }: {
+  signUp?: boolean;
   stated: boolean;
   missing: boolean;
   disabled: boolean;
@@ -42,7 +44,7 @@ export function AgeStatement({
       </label>
       {missing && (
         <p id="age-statement-error" role="alert">
-          Tick this box to create an account. Tempo is for people who are 13 or older.
+          Tick this box to {signUp ? "create an account" : "get a link"}. Tempo is for people who are 13 or older.
         </p>
       )}
     </div>

@@ -1,24 +1,10 @@
-import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { HelpNow } from "./HelpNow";
+import { useHelpFound } from "./HelpFound";
 
 // A native maxLength clips the clipboard before spaces can be removed.
 export function codeDigits(value: string) {
   return value.replace(/\D/g, "").slice(0, 6);
-}
-
-/**
- * Words of danger that were pasted here, read before they are cut to digits. They stay on this device. The long word
- * lists load only when there are words at all. If they cannot load, help shows too.
- */
-export async function danger(text: string, load = () => import("@/lib/ai/crisis")): Promise<boolean> {
-  if (!/\p{L}/u.test(text)) return false;
-  try {
-    return (await load()).concern(text) !== null;
-  } catch {
-    return true;
-  }
 }
 
 export function CodeField({
@@ -36,16 +22,10 @@ export function CodeField({
   error: boolean;
   onIncomplete: () => void;
 }) {
-  const [help, showHelp] = useState(false);
-  const read = (text: string) => void danger(text).then((yes) => yes && showHelp(true));
+  const { help, read, readTyped } = useHelpFound();
   return (
     <div className="grid gap-2">
-      {help && (
-        <section role="alert">
-          <h2>Help is available</h2>
-          <HelpNow />
-        </section>
-      )}
+      {help}
       <Label htmlFor="otp-code">Sign-in code</Label>
       <Input
         id="otp-code"
@@ -72,8 +52,9 @@ export function CodeField({
           setCode(pasted);
         }}
         onChange={(event) => {
-          // Dropped or filled-in words come this way.
+          // Words first, before they are cut: dropped or filled in at once, or typed one letter at a time.
           read(event.currentTarget.value);
+          readTyped(event.nativeEvent);
           setCode(codeDigits(event.currentTarget.value));
         }}
       />
