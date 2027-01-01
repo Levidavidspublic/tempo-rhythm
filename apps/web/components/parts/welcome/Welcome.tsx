@@ -89,7 +89,7 @@ export default function Welcome({ requested, busy, flow }: {
   const task = rows.tasks?.find(t => t._id === progress.task);
   const step = task?.checklist?.find(s => s.id === progress.step);
   const title = usePlannerText("add:welcome", "", "", { id: "", doOn: "" });
-  const action = usePlannerText("welcome-step");
+  const action = usePlannerText("welcome-step", "", "", { id: "" });
   const draft = stage === "task" ? title : action;
   const gate = useHelpGate();
   const field = useRef<HTMLInputElement>(null);
@@ -182,7 +182,10 @@ export default function Welcome({ requested, busy, flow }: {
     // The persistent client checks the version on the UPDATE itself.
     const write: (...args: [...Parameters<typeof client.update<"tasks">>, number]) => Promise<string> =
       client.update;
-    return write(uid, "tasks", latest._id, { checklist: change(latest.checklist ?? []) }, latest.updatedAt);
+    const steps = latest.checklist ?? [];
+    const checklist = change(steps);
+    if (checklist === steps) return latest._id;
+    return write(uid, "tasks", latest._id, { checklist }, latest.updatedAt);
   }
 
   function submit() {
@@ -206,7 +209,18 @@ export default function Welcome({ requested, busy, flow }: {
         save({ task: send.id, step: undefined, stage: "step" });
       });
     } else if (task) {
-      run(() => changeSteps(steps => [...steps, { id, text, completed: false }]), () => { action.clear(); save({ step: id, stage: "try" }); });
+      const stepId = action.fields.id || id;
+      run(() => {
+        if (!action.fields.id) action.change({ id: stepId });
+        return changeSteps(steps => {
+          const existing = steps.find(s => s.id === stepId);
+          if (existing && existing.text !== text) return fail("stale");
+          return existing ? steps : [...steps, { id: stepId, text, completed: false }];
+        });
+      }, () => {
+        action.clear();
+        save({ step: stepId, stage: "try" });
+      });
     }
   }
 
