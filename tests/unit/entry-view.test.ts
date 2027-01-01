@@ -434,13 +434,13 @@ for (const elapsed of [55_000, 600_000]) {
     await page.clock.runFor(30_000);
     expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
     await page.clock.runFor(25_000);
-    // It is hidden now. The rest of the time may pass in one go.
-    await page.clock.fastForward(elapsed - 55_000);
+    await page.clock.runFor(elapsed - 55_000);
     await paint(page);
+    expect(await page.evaluate("window.answers.length")).toBe(1);
     expect(await page.locator("input").count()).toBe(0);
     expect(await page.getByText("Connecting again...").isVisible()).toBe(true);
     await page.close();
-  });
+  }, 40000);
 }
 
 test("an earlier check answering last leaves the current deadline in place", async () => {
@@ -472,8 +472,8 @@ const field = (page: Page) => page.locator("input");
 const focus = (page: Page) => page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
 
 /** Tabs of one browser. `say` is what the server answers from now on to "who is signed in". */
-async function tabs(count: number, view = live) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 508 } });
+async function tabs(count: number, view = live, hasTouch = false) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 508 }, hasTouch });
   context.setDefaultTimeout(8000);
   let reply = person("Cedar");
   let held: Promise<void> | undefined;
@@ -868,7 +868,7 @@ for (const seconds of [2, 4, 8, 20]) {
 /** The first thing somebody does after a sleep, before any tick has noticed it. */
 const firsts: [string, (page: Page) => Promise<unknown>][] = [
   ["key", (page) => page.keyboard.press("x")],
-  ["tap", (page) => page.evaluate("leaveAt").then((at) => page.mouse.click(...(at as [number, number])))],
+  ["mouse click", (page) => page.evaluate("leaveAt").then((at) => page.mouse.click(...(at as [number, number])))],
   ["text without a key", (page) => page.keyboard.insertText("x")],
   ...["paste", "drop"].map((type): [string, (page: Page) => Promise<unknown>] => [type, (page) =>
     page.evaluate((name) => {
@@ -906,6 +906,76 @@ for (const [label, act] of firsts) {
 }
 
 const seenBack = returns[0]![1];
+for (const href of ["/", "tel:101", "tel:1201"]) {
+  test(`the touch that puts the cover up does not reach ${href} on it, and the next one does`, async () => {
+    const { context, pages, hold } = await tabs(1, live, true);
+    const page = pages[0]!;
+    let answer = hold();
+    await seenBack(page);
+    const link = page.locator(`a[href="${href}"]`);
+    const box = (await link.boundingBox())!;
+    const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    answer();
+    await field(page).waitFor();
+    await page.evaluate(() => {
+      const heard: string[] = [];
+      Object.assign(window, { heard });
+      document.addEventListener("click", (event) => {
+        const to = (event.target as Element).closest("a")?.getAttribute("href");
+        if (!to) return;
+        event.preventDefault();
+        heard.push(to);
+      });
+      const under = document.createElement("button");
+      under.style.cssText = "position:fixed;inset:0;z-index:9";
+      for (const type of ["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "mouseup", "click"])
+        under.addEventListener(type, () => heard.push("page " + type));
+      document.querySelector("main")!.append(under);
+    });
+    answer = hold();
+    await jump(page, 4_000, false);
+    await page.touchscreen.tap(...at);
+    await page.waitForTimeout(400);
+    expect(await page.evaluate("heard")).toEqual([]);
+    expect(await field(page).count()).toBe(0);
+    expect(await link.evaluate((node, [x, y]) => node.contains(document.elementFromPoint(x, y)), at)).toBe(true);
+    await page.touchscreen.tap(...at);
+    await page.waitForFunction("heard.length");
+    // The device sleeps again while the cover is up. Its links work at the first touch.
+    await page.clock.setSystemTime(await page.evaluate("Date.now()") as number + 4_000);
+    await page.touchscreen.tap(...at);
+    await page.waitForFunction("heard.length > 1");
+    expect(await page.evaluate("heard")).toEqual([href, href]);
+    answer();
+    await context.close();
+  }, 40000);
+}
+
+for (const next of ["a key a second later", "the next touch"])
+test(`a touch without a click takes nothing from ${next}`, async () => {
+  const { context, pages, hold } = await tabs(1);
+  const page = pages[0]!;
+  const answer = hold();
+  await page.mouse.move(200, 300);
+  await jump(page, 4_000, false);
+  await page.mouse.down();
+  await page.evaluate(() => document.addEventListener("click", (event) => {
+    event.preventDefault();
+    Object.assign(window, { called: true });
+  }));
+  const number = page.locator('a[href="tel:101"]');
+  if (next === "the next touch") {
+    await page.mouse.up();
+    await number.click();
+  } else {
+    await page.clock.runFor(1_001);
+    await number.press("Enter");
+  }
+  expect(await page.evaluate("window.called")).toBe(true);
+  answer();
+  await context.close();
+}, 40000);
+
 for (const [way, back] of returns)
 for (const [label, reply] of clear) {
   test(`coming back by ${way} to ${label} goes from the cover to the closed screen`, async () => {
@@ -1024,6 +1094,7 @@ test("a question from before the return never opens the newer cover", async () =
   // The same pageshow comes here twice, and is one question.
   await page.waitForTimeout(100);
   expect(waiting.length).toBe(2);
+  await context.close();
 }, 40000);
 
 test("a late focus does not ask twice while the cover waits", async () => {

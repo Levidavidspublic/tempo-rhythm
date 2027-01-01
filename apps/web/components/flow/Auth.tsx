@@ -81,7 +81,14 @@ function PrivatePage({ locked, place, children }: {
   children: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const [page] = useState(() => document.createElement("div"));
+  const [page] = useState(() => {
+    const node = document.createElement("div");
+    // A touch stays with what it began on, even when that is off the screen by now. Then nobody here hears it.
+    const quiet = (event: Event) => { if (!node.isConnected) event.stopImmediatePropagation(); };
+    for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"])
+      node.addEventListener(type, quiet, { capture: true, passive: true });
+    return node;
+  });
   useLayoutEffect(() => {
     if (!locked) {
       host.current?.append(page);
@@ -353,14 +360,31 @@ export function LiveFlow({ path }: { path: string }) {
       asking ||= back;
       check();
     }
-    /** The clock, or the first touch, key or text after a sleep. That one does nothing in the page. */
-    function wake(event?: Event) {
-      if (!slept()) return;
-      foreground(undefined, true);
-      // What can still be seen now, like a number on the cover, keeps working.
-      if (!event || (event.target instanceof Element && event.target.getClientRects().length)) return;
+    function drop(event: Event) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (event.type === "click") letThrough();
+    }
+    const rest = ["touchstart", "touchend", "pointerup", "mousedown", "mouseup", "click"];
+    let restTimer: number | undefined;
+    function letThrough() {
+      window.clearTimeout(restTimer);
+      for (const type of rest) window.removeEventListener(type, drop, true);
+    }
+    /** The clock, or the first touch, key or text after a sleep. The one that puts the cover up does nothing else. */
+    function wake(event?: Event) {
+      if (event?.type === "pointerdown") letThrough();
+      if (!slept()) return;
+      const locked = () => document.body.hasAttribute("data-page-locked");
+      const before = locked();
+      foreground(undefined, true);
+      // On a cover that was there already, a number works at the first touch.
+      if (!event || before || !locked()) return;
+      drop(event);
+      if (event.type !== "pointerdown") return;
+      // The browser still makes a click from this touch, and it would land on the cover.
+      for (const type of rest) window.addEventListener(type, drop, { capture: true, passive: false });
+      restTimer = window.setTimeout(letThrough, 1000);
     }
     const clock = window.setInterval(wake, 1000);
     const off = live.subscribe(foreground);
@@ -377,6 +401,7 @@ export function LiveFlow({ path }: { path: string }) {
       window.removeEventListener("storage", storage);
       off?.();
       window.clearInterval(clock);
+      letThrough();
       for (const type of returns) window.removeEventListener(type, foreground, true);
       for (const type of touches) window.removeEventListener(type, wake, true);
     };
