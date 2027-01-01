@@ -146,7 +146,7 @@ async function start() {
     import React from "${web}/node_modules/react";
     import {createRoot} from "${web}/node_modules/react-dom/client";
     import {LocaleProvider} from "${web}/components/providers/LocaleProvider";
-    import {WritingInput,WritingArea,askWords} from "${web}/components/coach-crisis/WritingField";
+    import {WritingInput,WritingArea,askWords,useWriting} from "${web}/components/coach-crisis/WritingField";
     import {Field,Area,Button} from "${web}/components/flow/ui";
     import {Command,CommandInput} from "${web}/components/ui/command";
     import {callFlow} from "${web}/lib/insforge/flow/operations";
@@ -199,7 +199,14 @@ async function start() {
       return <><WritingArea aria-label="Words" value={text} onChange={e=>write(e.target.value)}/>
         {warning && <div data-pane="" style={{overflowY:"auto"}}><Help typing close={()=>gate.close(warning)}/></div>}</>;
     }})));
-    const Shown={people:People,card:Card,same:Same,chat:()=><><React.Suspense fallback={null}><UniversalChat/></React.Suspense><button type="button">Save</button></>}[kind] ?? Screen;
+    // An editor puts a draft in by itself, a moment after the page is there.
+    function Editor(){
+      const box=React.useRef(null);
+      const writing=useWriting(box);
+      React.useEffect(()=>{ const t=setTimeout(()=>{ const line=document.createElement("p"); line.textContent=decodeURIComponent(location.hash.slice(1)); box.current.firstChild.append(line); },200); return ()=>clearTimeout(t); },[]);
+      return <><div ref={writing}><div contentEditable="true" suppressContentEditableWarning aria-label="Page"/></div><button type="button">Save</button></>;
+    }
+    const Shown={people:People,card:Card,editor:Editor,same:Same,chat:()=><><React.Suspense fallback={null}><UniversalChat/></React.Suspense><button type="button">Save</button></>}[kind] ?? Screen;
     createRoot(document.querySelector("main")).render(<LocaleProvider><Shown/></LocaleProvider>);
   `);
   const built = Bun.spawnSync([process.execPath, "build", file, "--target", "browser", "--outdir", dir, "--define", 'process.env={"NODE_ENV":"production"}']);
@@ -515,6 +522,29 @@ test("the card lets go of its field when the person changes", async () => {
     await page.close();
   }
 }, 30_000);
+
+for (const [words, shown] of [[danger.English, true], [danger.Hebrew, true], ["Buy milk", false]] as const)
+  test(`a page that comes back with “${words}” shows the numbers ${shown ? "before any touch" : "not at all"}`, async () => {
+    const { page } = await open("editor#" + encodeURIComponent(words), {}, { late: true });
+    try {
+      await page.getByText(words).waitFor();
+      await page.waitForTimeout(400);
+      // Nobody has touched it, so nothing shows until the words are read.
+      expect(await page.locator("[data-writing-contacts] a").count()).toBe(0);
+      await page.evaluate(() => (window as never as { arrive(): void }).arrive());
+      if (shown) {
+        await tappable(page);
+        await page.getByRole("button", { name: "Close", exact: true }).click();
+        await page.getByRole("button", { name: "Save" }).focus();
+        await withdrawn(page);
+      } else {
+        await page.waitForTimeout(500);
+        expect(await page.locator("[data-writing-contacts] a").count()).toBe(0);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
 test("on a page without a row of its own the numbers leave the Close at the bottom edge free", async () => {
   const { page, field } = await open("card");
