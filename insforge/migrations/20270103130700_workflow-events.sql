@@ -96,10 +96,11 @@ begin
     result:=public.workflow_clock(u,op,a);
   end if;
   if op='due' then
+    stamp:=clock_timestamp();
     return jsonb_build_object('people',array(
       select jsonb_array_elements_text(result->'people')::uuid
       union
-      (select user_id from public.workflow_events where due<=now() and public.connect_allowed(user_id)
+      (select user_id from public.workflow_events where due<=stamp and public.connect_allowed(user_id)
         and not public.access_is_agent(user_id) group by user_id order by min(due) limit 50)));
   end if;
   if result ? 'error' then return result; end if;
