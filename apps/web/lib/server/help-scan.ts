@@ -3,6 +3,8 @@ import { type Danger, dangerScan } from "../ai/help-scan";
 
 /** Takes the message, the top "text" of a JSON object, out of a body that is too large to keep. */
 function messageOf(take: (words: string) => void) {
+  // A second "text" would run into the first: "I want to die" and "t".
+  let closed = false;
   let depth = 0;
   let quoted = false;
   let naming = false;
@@ -11,7 +13,7 @@ function messageOf(take: (words: string) => void) {
   let escaped = "";
   const plain = /[^"\\]+/y;
   return (part: string) => {
-    for (let i = 0; i < part.length;) {
+    for (let i = 0; i < part.length && !closed;) {
       const c = part[i];
       if (!quoted) {
         i++;
@@ -36,6 +38,7 @@ function messageOf(take: (words: string) => void) {
         }
         escaped = "";
       } else if (c === '"') {
+        closed = !isKey && depth === 1 && key === "text";
         quoted = false;
         i++;
         continue;

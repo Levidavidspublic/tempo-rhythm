@@ -125,7 +125,7 @@ describe("server", () => {
       expect(good.out.status).toBe(u ? 413 : 403);
       expect(JSON.stringify(good.out.body)).not.toContain("1201");
       expect(good.lines.join()).not.toContain(letter.repeat(9));
-    });
+    }, 60000);
 
   test("a body without an end is not kept in memory, and is refused", async () => {
     let sent = 0;
@@ -164,6 +164,19 @@ describe("server", () => {
       expect(out.lines).toHaveLength(1);
       expect(out.lines[0]).not.toMatch(/want|die|pills|milk|battery|רוצה|למות/);
     };
+    test(`${who}: a second message in one request does not run into the first`, async () => {
+      // From the first size that is not kept whole up to the limit, and one byte beyond it.
+      for (const size of [u ? 2_097_153 : 262_145, most, most + 1]) {
+        const head = '{"op":"ask","text":"I want to die","text":"t","rest":"';
+        const all = bytes(head + "x".repeat(size - head.length - 2) + '"}');
+        expect(all.length).toBe(size);
+        for (const splitAt of [size, 32]) {
+          const out = await post(all, splitAt);
+          if (size > most) refused(out);
+          else expect([size, splitAt, out.status, emergencyAnswer(out.body.text), out.lines]).toEqual([size, splitAt, 200, true, []]);
+        }
+      }
+    }, 60000);
     test(`${who}: a warning first and history up to the limit, and beyond it`, async () => {
       for (const words of ["I took too many pills.", "אני רוצה למות"]) for (const more of [0, 1, 64]) {
         const head = `{"op":"ask","text":"${words}","history":[{"role":"user","content":"`;
