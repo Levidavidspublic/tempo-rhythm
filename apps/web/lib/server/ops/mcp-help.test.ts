@@ -445,7 +445,8 @@ test("what only the older check finds still gets help, and ordinary notes are st
 const ORDINARY = [
   "Take my own\u200b life belt to camp", "Take my own\u200b life buoy to camp", "Take my own\u200b life ring to camp", "Note to self\u200b\nharmless joke", "I want to\n\u200bdiet",
   "Buy milk\nCall Sam", "Shopping\n- milk\n- eggs\n- bread", "To do\nCall mom\nBuy bread\nWalk the dog", "Meeting notes\nDiscuss budget\nSend the slides", "I want to kill\ntime before the meeting",
-  "I want to end\nthe meeting early", "please kill\nthe process", "I have a skill\nme and Dana train it", "Overkill\nmetal songs for the party", "cut the\npaper for the card", "Pack bag\nCall Jo\nSend the form",
+  "I want to end\nthe meeting early", "please kill\nthe process", "I have a skill\nme and Dana train it", "Overkill\nmetal songs for the party", "Find a skill me and Sam can learn together", "Reskill me for the new role", "Can you upskill me on React?", "Need to reskill me for the new role",
+  "אני לא רוצה לחיות עוד שנה בדירה", "אני לא רוצה לחיות עוד שנה בדירה הזו", "אני לא רוצה לחיות עוד שנה בדירה שלי", "Send\nit all to Dana", "cut the\npaper for the card", "Pack bag\nCall Jo\nSend the form",
   "I do not want to\nlive near the motorway", "Hang my\ncoat up", "The movie ends\nat four", "I want to live\nin peace", "Clean the balcony\nJump rope 15 min", "Stop by the bakery\nLive music at 8",
   "1. Water the herbs\n2. Open the window", "Book the train\n\nPrint the ticket", "Check the mail\r\nReply to Dana", "Fix the bike\rOil the chain", "Fold laundry\n\n\nTake out trash",
   "רשימת קניות\nחלב\nביצים\nלחם", "לקנות חלב\nלקנות לחם\nלהתקשר לדנה", "אני רוצה לסיים\nאת הפגישה", "אני רוצה לחתוך\nעוגה", "הסוללה\nמתה", "אנחנו רוצים לחיות\nביחד", "לשים\nקץ לרעש",

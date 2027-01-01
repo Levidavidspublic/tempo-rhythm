@@ -1,5 +1,5 @@
-import { crisis } from "@/lib/ai/crisis";
 import { doseReply, doseTalk } from "@/lib/ai/dose";
+import { planNeedsHelp } from "@/lib/ai/self-harm";
 import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
 import { dayBoundsMs, isValidTimeZone, localDateOf } from "@/convex/lib/mcp/dates";
 import { handleRpc, SUPPORTED_PROTOCOL_VERSIONS } from "@/convex/lib/mcp/dispatch";
@@ -27,7 +27,7 @@ function calendarWrite(name: unknown) {
 }
 
 function dumpNeedsHelp(text: string) {
-  return isCrisisText(text) || crisis(text);
+  return isCrisisText(text) || doseTalk(text) === "emergency" || planNeedsHelp(text);
 }
 
 function dumpHelp(text: string) {

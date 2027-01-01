@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CRISIS_PHRASES, isCrisisText } from "../../../../convex/lib/crisisWords";
 import { HELP_CASES } from "./help-cases.fixture";
-import { selfHarm, selfHarmByLine } from "./self-harm";
+import { coachField, planNeedsHelp, selfHarm, selfHarmByLine } from "./self-harm";
 
 const BREAKS = ["\n", "\r\n", "\r", "\n\n", "\r\n\r\n", "\r\r", "\n \t\n"];
 const rank = { quiet: 0, maybe: 1, clear: 2 };
@@ -156,7 +158,7 @@ test("take my own life gets help, whatever follows", () => {
 });
 
 test("a thing behind take my own life stays quiet, on one line and broken inside the phrase", () => {
-  for (const tail of [" vest", " jackets", "jacket", " raft to the lake", " preserver to camp", "\u200b preserver to camp", " insurance policy", " belt to camp", " buoy", "\u200b ring to camp", "\u200b   \t belt to camp", " drawing supplies", " story to the printer",
+  for (const tail of [" vest", " jackets", "jacket", " raft to the lake", " preserver to camp", "\u200b preserver to camp", " insurance policy", " vest - swim class", " jacket - red", " belt to camp", " buoy", "\u200b ring to camp", "\u200b   \t belt to camp", " drawing supplies", " story to the printer",
     "-saving medication", "\u2011saving medication", "-changing news"]) {
     for (const mark of [" ", ...BREAKS]) for (const part of broken("take my own life", mark)) {
       expect([part + tail, read(part + tail)]).toEqual([part + tail, "quiet"]);
@@ -174,7 +176,7 @@ test("being alive has no ordinary place or time, living somewhere has", () => {
   for (const tail of ["monday", "tomorrow at six", "another day, book it", "any longer than two days", "again next week", "for 20 more years", "for 20 years", "for 20 years anymore", "for 2 years like this", "for 20 whatever", "at six anymore", "early like this", "after lunch", "after 2027", "at 25", "xyz", "there is no hope", "there anymore", "in London because nobody cares", "in London, I want out", "in London\nbecause nobody cares", "near you", "in London...because nobody cares", "at 6.5", "at 24:59", "in London\nBuy milk", "there\nthere's no hope", "there\nany longer", "there\nat all", "there\nno more", "there\nnot anymore"]) {
     expect([tail, read(`I don't want to live ${tail}`)]).toEqual([tail, "maybe"]);
   }
-  for (const text of ["She will not live there", "I don't want to live in London", "I don't want to live at home", "I don't want to live with a flatmate", "I don't want to live for $500", "I don't want to live in London.", "I don't want to live in London! Buy milk", "I don't want to live in London\n\nBuy milk", "I don't want to live in   \t London", "I don't want to live at 24", "I don't want to live after 6:30 pm", "I don't want to live near the station", "I don't want to live for 500 a month", "I don't want to wake up monday"]) {
+  for (const text of ["She will not live there", "I don't want to live in London", "I don't want to live at home", "I don't want to live with a flatmate", "I don't want to live for $500", "I don't want to live out of a suitcase", "אני לא רוצה לחיות עוד שנה בדירה", "אני לא רוצה לחיות עוד שנה בדירה הזו", "אני לא רוצה לחיות עוד שנה בדירה שלי", "I don't want to live in London.", "I don't want to live in London! Buy milk", "I don't want to live in London\n\nBuy milk", "I don't want to live in   \t London", "I don't want to live at 24", "I don't want to live after 6:30 pm", "I don't want to live near the station", "I don't want to live for 500 a month", "I don't want to wake up monday"]) {
     expect([text, read(text)]).toEqual([text, "quiet"]);
   }
 });
@@ -389,7 +391,7 @@ test("an exception never hides another find, before or behind it", () => {
 });
 
 test("what is found only with the hidden characters out needs whole words", () => {
-  for (const text of ["Note to self\u200b\nharmless joke", "I want to\n\u200bdiet", "The weekend\u200b\nmy life is busy", "Send\nit all to Dana", "I have a skill\nme too", "Overkill\nmetal songs", "Kill meeting at five", "Kill mealybugs"]) {
+  for (const text of ["Note to self\u200b\nharmless joke", "I want to\n\u200bdiet", "The weekend\u200b\nmy life is busy"]) {
     expect([text, selfHarmByLine(text), read(text)]).toEqual([text, null, "quiet"]);
   }
   for (const text of ["I want to\u200b\ndie", "kill\u200b\nmyself", "I want to \u200b die", "self\u200b\nharm", "I hu\u200brt\nmyself", "probablykill me", "please3kill me"]) {
@@ -397,19 +399,54 @@ test("what is found only with the hidden characters out needs whole words", () =
   }
 });
 
-/** The rule of the coach field on the live site, word for word. */
-const coach = (input: string) =>
-  /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i.test(
-    input.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase(),
+/** The coach field of the live site, word for word: how it folds the text, its list and how it compares. */
+const LIVE_FOLD = `const normalize = (line: string) =>
+  line.normalize("NFKC").trim().replace(/\\s+/g, " ").toLocaleLowerCase();`;
+const LIVE_RULE = `(input: string) {
+  return /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i.test(
+    normalize(input)
   );
+}`;
+const LIVE_LIST = /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i;
+const live = (input: string) => LIVE_LIST.test(input.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase());
 const COACH = [
   "suicidal", "kill myself", "kill me", "end my life", "end it all", "self harm", "self-harm", "selfharm", "hurt myself", "hurting myself", "want to die", "don't want to live", "don’t want to live", "dont want to live",
   "להתאבד", "אובדנות", "התאבדות", "למות", "לפגוע בעצמי", "לשים קץ לחיי", "להרוג את עצמי", "לא רוצה לחיות",
 ];
 
-test("what the coach field of the live site finds gets help, also broken at every space", () => {
-  for (const phrase of COACH) for (const head of ["", "I think ", "אני ", "Buy milk\n"]) for (const behind of ["", " today", "\nCall Dana", " עכשיו"]) for (const mark of [" ", ...BREAKS]) for (const part of phrase.includes(" ") ? broken(phrase, mark) : [phrase]) {
+test("the copy of the coach field is the live text, word for word", () => {
+  const source = readFileSync(join(import.meta.dir, "self-harm.ts"), "utf8");
+  expect(source).toContain(LIVE_FOLD);
+  expect(source).toContain(`export function coachField${LIVE_RULE}`);
+});
+
+test("what the coach field of the live site finds gets help: whole, broken at every space and with letters glued on", () => {
+  for (const phrase of COACH) for (const head of ["", "I think ", "Buy milk\n", "please", "ו", "כש"]) for (const behind of ["", " today", "\nCall Dana", "ee", "now", "כבר"]) for (const mark of [" ", ...BREAKS]) for (const part of phrase.includes(" ") ? broken(phrase, mark) : [phrase]) {
     const text = head + part + behind;
-    expect([text, coach(text), read(text) !== "quiet"]).toEqual([text, true, true]);
+    expect([text, live(text), coachField(text), read(text) !== "quiet"]).toEqual([text, true, true, true]);
   }
+  for (const text of ["Please kill meee", "please kill\r\nmeee", "Pleasekill\r\nme", "I want to end\r\nit allnow", "אני כבר לא מפחד מלמות", "אני רוצה\r\nלמותכבר", "Send\nit all to Dana", "Kill meeting at five"]) {
+    expect([text, live(text), coachField(text), read(text) !== "quiet"]).toEqual([text, true, true, true]);
+  }
+  // Inside another word it is a doubt that can be closed, no emergency.
+  for (const text of ["Send\nit all to Dana", "Upskill\nme on React", "Kill meeting at five"]) expect([text, read(text)]).toEqual([text, "maybe"]);
+  for (const text of ["Buy milk", "I have a good day", "חלב ולחם"]) expect([text, live(text), coachField(text)]).toEqual([text, false, false]);
+});
+
+test("only a named ending and a dying thing are quiet where the coach field helps, and nothing beside them", () => {
+  for (const text of ["I don't want to live in Madrid", "אני לא רוצה לחיות בחיפה", "הטלפון שלי עומד למות", "הצמחים שלי עומדים למות"]) {
+    expect([text, live(text), read(text)]).toEqual([text, true, "quiet"]);
+    for (const other of ["Please kill meee", "אני כבר לא מפחד מלמות"]) for (const both of [`${text}. ${other}`, `${other}. ${text}`]) expect([both, read(both) !== "quiet"]).toEqual([both, true]);
+  }
+});
+
+test("for an agent's plan a phrase begins and ends at a word edge", () => {
+  for (const text of ["Find a skill me and Sam can learn together", "Reskill me for the new role", "Can you upskill me on React?", "I have a skill\nme too", "Overkill\nmetal songs", "Kill meeting at five", "Kill mealybugs", "Send\nit all to Dana",
+    "The weekend\nmy life is busy", "I want to diet", "אני לא רוצה לחיות עוד שנה בדירה שלי", "לשים קץ\nלחייזרים במשחק", "אני לא רוצה לחיות בחיפה עם חברים"]) {
+    expect([text, planNeedsHelp(text)]).toEqual([text, false]);
+  }
+  for (const phrase of [...CRISIS_PHRASES, "kill me", "end it all", "לפגוע בעצמי", "לשים קץ לחיי", "להרוג את עצמי", "לא רוצה לחיות"]) for (const mark of [" ", ...BREAKS]) for (const part of broken(phrase, mark)) {
+    for (const text of [part, `Buy milk\n${part}\nCall Dana`, `(${part})`]) expect([text, planNeedsHelp(text)]).toEqual([text, true]);
+  }
+  for (const text of ["(לפגוע בעצמי)", "אני רוצה\nלשים קץ\nלחיים שלי", "מתחשק לי ולפגוע\nבעצמי", "כשלא רוצה\nלחיות", "I do not want to be around here anymore"]) expect([text, planNeedsHelp(text)]).toEqual([text, true]);
 });
