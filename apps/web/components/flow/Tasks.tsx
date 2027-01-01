@@ -235,7 +235,7 @@ export function QuickAdd({ project, primary = !project, reload, list: asked = 0 
   const domains = useContext(TaskDomains);
   const projectId = project?._id ?? null;
   // The planner owns the entire send, including its tab lifetime and discard guard.
-  const empty = { id: "", doOn: "", picked: "", projectName: "", waiting: "", next: "", plan: "" };
+  const empty = { id: "", doOn: "", time: "", picked: "", projectName: "", waiting: "", next: "", plan: "" };
   const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", empty);
   const { id, doOn: storedDay, projectName, picked } = text.fields;
   const planned = picked || id ? storedDay : storedDay || day;
@@ -273,10 +273,10 @@ export function QuickAdd({ project, primary = !project, reload, list: asked = 0 
 
   const currentDomain = screen === "today" ? domains?.current?.id ?? "" : "";
   const queuedDomains = waiting ? waiting.split("\n").map((_, i) => text.fields.queuedDomains?.split("\n")[i] ?? "") : [];
-  function start(raw: string, title: string, doOn: string, queue: string, days: string, retry = false, domainId = currentDomain, queued = queuedDomains) {
+  function start(raw: string, title: string, doOn: string, queue: string, days: string, retry = false, domainId = currentDomain, queued = queuedDomains, time = "") {
     fresh.current = uuid();
     text.write(raw, "", {
-      id: fresh.current, doOn, sentTitle: title, projectName: project?.title ?? "",
+      id: fresh.current, doOn, time, sentTitle: title, projectName: project?.title ?? "",
       next: nextLine, waiting: queue, waitingDays: days, expired: retry ? "yes" : "",
       domainId, queuedDomains: queued.join("\n"),
     });
@@ -306,8 +306,14 @@ export function QuickAdd({ project, primary = !project, reload, list: asked = 0 
       next: "", queuedDomains: [...queuedDomains, currentDomain].join("\n"), waiting: waiting ? waiting + "\n" + draft : draft,
       waitingDays: waiting ? (days || waiting.split("\n").map(() => "").join("\n")) + "\n" + today : today,
     });
-    else start(draft, title, doOn, waiting, days, expired);
+    else start(draft, title, doOn, waiting, days, expired, currentDomain, queuedDomains, text.fields.time ?? "");
     (look ? listBox : input).current?.focus();
+  }
+
+  /** The chosen time on that day. A time that the clock leaves out on that day is no time. */
+  function momentOf(on: string, time?: string) {
+    if (!time || !validDay(on)) return null;
+    try { return cal.at(on, time); } catch { return null; }
   }
 
   function advance() {
@@ -329,7 +335,7 @@ export function QuickAdd({ project, primary = !project, reload, list: asked = 0 
     pending.current = true;
     setBusy(true);
     setMessage("");
-    const send = { id, title: text.fields.sentTitle ?? text.title.value.trim(), doOn: planned, projectId, projectName };
+    const send = { id, title: text.fields.sentTitle ?? text.title.value.trim(), doOn: planned, projectId, projectName, ...(momentOf(planned, text.fields.time) != null && { dueAt: momentOf(planned, text.fields.time) }) };
     const check = fresh.current !== id;
     fresh.current = "";
     const domainId = text.fields.domainId;
@@ -467,6 +473,7 @@ export function QuickAdd({ project, primary = !project, reload, list: asked = 0 
         }} list={multiline} busy={busy} off={!draft.trim() || !!id && multiline} name={id ? "nextTask" : "task"}
           send={multiline ? "Review tasks" : id && draft ? "Queue task" : "Add task"} hint={line ? "Add a task" : "What’s on your mind?"}
           day={{ value: planned, words: shortDay, locale: prefs.locale === "he" ? "he-IL" : "en-GB", off: locked, onChange: changeDay }}
+          time={multiline ? undefined : { value: text.fields.time ?? "", onChange: (time) => { setMessage(""); text.change({ time }); } }}
           notes={<>
             {warning && showHelp && <Help typing={help === "typing"} line={warning.line} hint={warning.hint} close={() => {
               gate.close(warning);

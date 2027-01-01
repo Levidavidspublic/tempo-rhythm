@@ -44,6 +44,19 @@ test("a place after at, and back again", () => {
   expect(splitPlace("mail a@b.c")).toEqual({ name: "mail a@b.c", place: "" });
   expect(withPlace("Dentist", " ")).toBe("Dentist");
 });
+test("a place in Hebrew, and only when it is one", () => {
+  expect(say("קפה מחר ב-10 בבית הקפה")).toEqual(timed("קפה", "2027-01-04", "10:00", "11:00", "בית הקפה"));
+  expect(say("פגישה אצל דנה מחר ב-10").place).toBe("אצל דנה");
+  expect(say("פגישה בנושא הכסף מחר ב-10")).toMatchObject({ title: "פגישה בנושא הכסף", place: "" });
+});
+test("a part of the day without an hour asks for one, and is never a whole day by itself", () => {
+  for (const [words, title] of [["yoga tomorrow sometime after work", "Yoga"], ["Call Dana after work tomorrow", "Call Dana"], ["יוגה מחר אחרי העבודה", "יוגה"]]) {
+    const u = understand(words, cal, now);
+    expect([words, u.unsure, u.title, u.startsAtMs]).toEqual([words, true, title, null]);
+  }
+  expect(understand("yoga tomorrow after work at 6 pm", cal, now)).toMatchObject({ unsure: false, title: "Yoga" });
+  expect(understand("fair tomorrow all day", cal, now).unsure).toBe(false);
+});
 test("over midnight, and a time that has gone", () => {
   expect(say("party Saturday from 10pm to 2am")).toEqual(timed("Party", "2027-01-09", "22:00", "02:00", "", "2027-01-10"));
   expect(say("tea at 9")).toMatchObject({ day: "2027-01-04" });

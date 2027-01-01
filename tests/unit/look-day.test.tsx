@@ -250,6 +250,58 @@ describe("Tasks", () => {
       }, fresh, size), 20000);
 });
 
+test("Quick add keeps a day and a time, and the next task starts without one", () =>
+  on("/tasks", 390, async (page) => {
+    await page.getByLabel("Quick add").fill("Take the bread out");
+    await page.getByRole("button", { name: "Time: Choose a time" }).click();
+    await page.getByLabel("Time, type a time").fill("15:30");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: /^Time: (3:30|15:30)/ }).waitFor();
+    await page.getByRole("button", { name: "Add task", exact: true }).click();
+    await line(page, "Take the bread out").waitFor();
+    const task = await saved(page, "Take the bread out");
+    expect(await page.evaluate((at) => new Date(at).toTimeString().slice(0, 5), task?.dueAt as number)).toBe("15:30");
+    await page.getByRole("button", { name: "Time: Choose a time" }).waitFor();
+  }), 20000);
+
+test("after a rhythm is saved, the list of what comes back opens as a list", () =>
+  on("/tasks", 1280, async (page) => {
+    await page.getByRole("button", { name: "Book the dentist", exact: true }).click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "Tasks that come back" }).click();
+    await sheet.getByRole("button", { name: /^Save/ }).first().click();
+    await page.waitForTimeout(600);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    if (await page.getByRole("dialog").count()) await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Tasks that come back" }).first().click();
+    await page.getByRole("group", { name: "Task view" }).waitFor();
+    expect(await page.getByRole("button", { name: /^Resume draft/ }).count()).toBe(0);
+  }), 25000);
+
+test("a double tap is one tap: on a circle, on Done, and on Remove at 360", async () => {
+  await on("/tasks", 360, async (page) => {
+    await line(page, "Call the library").locator(".look-tick").dblclick();
+    await page.waitForTimeout(500);
+    expect((await saved(page, "Call the library"))?.status).toBe("done");
+    await menu(page, "Book the dentist");
+    const place = await page.getByRole("menuitem", { name: "Remove", exact: true }).boundingBox();
+    if (!place) throw Error("no place");
+    await page.mouse.click(place.x + place.width / 2, place.y + place.height / 2);
+    await page.waitForTimeout(120);
+    await page.mouse.click(place.x + place.width / 2, place.y + place.height / 2);
+    await page.waitForTimeout(500);
+    expect(await page.getByRole("dialog").count()).toBe(0);
+    await page.locator(".look-gone").getByRole("button", { name: "Undo" }).waitFor();
+  });
+  await on("/today", 390, async (page) => {
+    await page.getByRole("button", { name: "Done: Water the basil" }).dblclick();
+    await page.waitForTimeout(500);
+    expect((await saved(page, "Water the basil"))?.status).toBe("done");
+    expect((await saved(page, "Call the library"))?.status).toBe("todo");
+  });
+}, 30000);
+
 test("a task is saved with its words of danger, and the numbers stay in the window", () =>
   on("/tasks", 390, async (page) => {
     await page.getByRole("button", { name: "Call the library", exact: true }).click();

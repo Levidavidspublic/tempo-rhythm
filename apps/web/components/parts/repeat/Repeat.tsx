@@ -184,7 +184,12 @@ export function Workspace({
       if (edit) {
         delete pending.edits[keyFor(edit)];
         if (change.op === "create" && edit.source === draft) writeDraft("");
-        if (only) return close();
+        if (only) {
+          // Saved is saved: nothing is left that would open this editor again next time.
+          pending.active = undefined;
+          persist();
+          return close();
+        }
         editor();
       }
     } catch (e) {

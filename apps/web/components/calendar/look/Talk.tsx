@@ -76,6 +76,11 @@ export function Talk({ cal, now, shown, items, calm, clash, busy, put, move, cha
       : day(what.day) + ", " + clock.time(what.startsAtMs) + " to " + clock.time(what.endsAtMs!) + (cal.date(what.endsAtMs!) > what.day ? " the next day" : "");
     const beside = what.startsAtMs == null ? undefined : itemsOn(cal, what.day, items).find((item) => item.startsAtMs != null && !item.id.startsWith("quiet:") && item.status !== "skipped" && item.startsAtMs < what.endsAtMs! && item.startsAtMs + duration(item) * minute > what.startsAtMs!);
     if (what.skipped) line = "That time does not exist on this day. Try another one.";
+    // Nothing is put on a whole day when somebody meant an hour.
+    else if (what.unsure) {
+      line = <><b dir="auto"><bdi>{what.title || "That"}</bdi></b>, {day(what.day)}. What time? Write it behind the words, like “at 6 pm”.</>;
+      answers = <Choice onClick={() => change(what, title)}>Choose a time</Choice>;
+    }
     else if (!what.title) line = <><b>{when}.</b> What is it called?</>;
     else {
       line = <><b dir="auto"><bdi>{what.title}</bdi></b>{what.place && <>, <bdi>{what.place}</bdi></>}. {when}.{beside && <> <bdi>{splitPlace(beside.title).name}</bdi> is there too.</>}</>;

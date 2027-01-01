@@ -2,6 +2,7 @@
 
 // The parts of the new look, in one place. A screen puts parts together and never draws one itself.
 // Values: packages/ui/src/theme/look.css. Drawing: look.css beside this file. All states: Bench.tsx.
+import { dropSecondTap, secondTap } from "./tap";
 import { ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Ellipsis, Square, X } from "lucide-react";
 import { Popover as PopoverPart } from "radix-ui";
 import {
@@ -158,7 +159,7 @@ export function Row({ title, name, done, onDone, onOpen, note, more, off, busy, 
       {onDone && (
         // biome-ignore lint/a11y/useSemanticElements: a native box cannot be drawn as a ring with its own press area
         <button type="button" role="checkbox" aria-checked={!!done} aria-label={"Done: " + words} className="look-tick"
-          disabled={off} aria-disabled={busy || undefined} onClick={() => { if (!busy) onDone(!done); }}>
+          disabled={off} aria-disabled={busy || undefined} onClick={(event) => { if (!secondTap(event) && !busy) onDone(!done); }}>
           <i>{done && <Check aria-hidden="true" size={15} strokeWidth={3} />}</i>
         </button>
       )}
@@ -349,7 +350,12 @@ export function Month({ value, choose, locale = "en-GB", min, max, weekStart = 0
   );
 }
 /** A time, as "09:30" in and out. Pick a quarter of an hour, or type any time. */
-export function TimeField({ value, onChange, name, disabled, locale = "en-GB", ...named }: Picker) {
+export function TimeField({ value, onChange, name, disabled, locale = "en-GB", pill, clear, ...named }: Picker & {
+  /** A small white pill instead of a field, for a line with other small choices. Without a time it is only the clock. */
+  pill?: boolean;
+  /** Words for taking the time away again, such as "No time". Without them a time stays. */
+  clear?: string;
+}) {
   const id = useId();
   const [open, set] = useState(false);
   const [typed, type] = useState("");
@@ -367,13 +373,13 @@ export function TimeField({ value, onChange, name, disabled, locale = "en-GB", .
     all[Math.max(0, Math.min(all.length - 1, to))].focus();
   }
   return (
-    <Frame id={id} {...named}>
+    <Frame id={id} {...named} hideLabel={named.hideLabel || pill}>
       <Popover open={open} onOpenChange={set}>
         <PopoverTrigger asChild>
-          <button type="button" id={id} disabled={disabled} className="look-input look-picker" {...noted(id, named)}
+          <button type="button" id={id} disabled={disabled} className={pill ? "look-choice look-pick-pill" : "look-input look-picker"} {...noted(id, named)}
             aria-label={named.label + ": " + (value ? say(value) : "Choose a time")}>
-            <Clock aria-hidden="true" size={19} />
-            <span data-empty={!value || undefined}>{value ? say(value) : "Choose a time"}</span>
+            <Clock aria-hidden="true" size={pill ? 17 : 19} />
+            {(!pill || value) && <span data-empty={!value || undefined}>{value ? say(value) : "Choose a time"}</span>}
           </button>
         </PopoverTrigger>
         <Float label={named.label} onOpenAutoFocus={(event) => {
@@ -392,6 +398,7 @@ export function TimeField({ value, onChange, name, disabled, locale = "en-GB", .
                   event.preventDefault();
                   if (exact) choose(exact);
                 }} />
+              {clear && value && !typed && <Choice onClick={() => choose("")}>{clear}</Choice>}
               {typed && <Choice lead disabled={!exact} onClick={() => exact && choose(exact)}>{exact ? "Set " + say(exact) : "Not a time yet"}</Choice>}
             </div>
             {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would take the styles and the lock of a form */}
@@ -562,6 +569,14 @@ export function Menu({ label, items, children, off, align = "end" }: {
   const dir = useDirection(button);
   // Drawn again when it opens, so its place on the page is looked up then. Looked up later, an open menu would be put down anew and close.
   const [open, set] = useState(false);
+  const finger = useRef<{ x: number; y: number }>(undefined);
+  useLayoutEffect(() => {
+    if (!open) return;
+    finger.current = undefined;
+    const down = (event: PointerEvent) => { finger.current = { x: event.clientX, y: event.clientY }; };
+    document.addEventListener("pointerdown", down, true);
+    return () => document.removeEventListener("pointerdown", down, true);
+  }, [open]);
   return (
     <DropdownMenu modal={false} dir={dir} open={open} onOpenChange={set}>
       <DropdownMenuTrigger asChild>
@@ -572,7 +587,7 @@ export function Menu({ label, items, children, off, align = "end" }: {
       <DropdownMenuContent align={align} sideOffset={6} collisionPadding={12} className="look-menu" aria-label={label}>
         {items.map((item, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the items of one menu do not move
-          <DropdownMenuItem key={i} disabled={item.off} variant={item.danger ? "destructive" : "default"} onSelect={item.onSelect}>
+          <DropdownMenuItem key={i} disabled={item.off} variant={item.danger ? "destructive" : "default"} onSelect={() => { dropSecondTap(finger.current); item.onSelect(); }}>
             {item.icon}<span>{item.label}</span>
           </DropdownMenuItem>
         ))}

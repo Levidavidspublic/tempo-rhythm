@@ -1,4 +1,5 @@
 import { CalendarDays, CalendarRange, ListChecks, NotebookPen, PencilLine, Play, Timer } from "lucide-react";
+import { secondTap } from "@/components/look/tap";
 import { workDay } from "@/lib/quiet";
 import { useQuiet } from "@/lib/quiet-store";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -225,7 +226,7 @@ function FirstStep({ taskId, title, saved, remember, finish }: {
         {focus ? "Open current timer" : "Start"}
       </Lit>
       {!mock && <Quiet ref={stuck} busy={asking} onClick={ask}>{asking ? "Finding a step…" : "I'm stuck"}</Quiet>}
-      {finish && <Quiet onClick={finish} aria-label={"Done: " + title}>Done</Quiet>}
+      {finish && <Quiet onClick={(event) => { if (!secondTap(event)) finish(); }} aria-label={"Done: " + title}>Done</Quiet>}
     </Hero>
   );
   return (

@@ -7,6 +7,8 @@ export type OpenSend = Readonly<{
   id: string;
   title: string;
   doOn: string;
+  /** A time on that day, when the person chose one. */
+  dueAt?: number | null;
   projectId: string | null;
   projectName?: string;
 }>;
@@ -66,6 +68,7 @@ function recoverExpiredQuickAdds() {
         fields: {
           expired: expired ? "yes" : "", waiting, next,
           ...(expired && typeof fields.sentTitle === "string" ? { sentTitle: fields.sentTitle } : {}),
+          ...(expired && typeof fields.time === "string" ? { time: fields.time } : {}),
           ...(waiting && typeof fields.waitingDays === "string" ? { waitingDays: fields.waitingDays } : {}),
           doOn: typeof fields.doOn === "string" && validDay(fields.doOn) ? fields.doOn : "",
         },

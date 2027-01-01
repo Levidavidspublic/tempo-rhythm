@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
+import { signOutButton } from "./part-looks";
 import type { AreaStep } from "../tempo-walk";
 
 const folder = process.env.TEMPO_CALENDAR_PICTURES || "/tmp/tempo-calendar";
@@ -164,6 +165,56 @@ export const steps: AreaStep[] = [
 			}, { timeout: 20000 }).toEqual([30]);
 			await told(page).getByRole("button", { name: "Undo" }).click();
 			await expect.poll(async () => (await kept()).length, { timeout: 15000 }).toBe(0);
+		},
+	},
+	{
+		name: "new look: a sentence is the same event after a reload, slowly, without a network, and for one person only",
+		async run(walk) {
+			const { page, width, flow, rows, user, button: press, signBackIn } = walk;
+			const cal = calendar(await zoneOf(walk));
+			const day = shift(cal.date(), 1);
+			const box = page.getByLabel("Tell Tempo what is on");
+			const tell = async (words: string) => { await box.fill(words); await press("Yes, put it in").click(); };
+			await flow("calendar");
+			const slow = "Slow tea " + width;
+			// A slow answer: one event, also when somebody presses again.
+			await page.route("**/api/**", async (route) => { await new Promise((done) => setTimeout(done, 900)); await route.continue(); });
+			await tell(slow + " tomorrow at 15:00 at the corner");
+			await expect.poll(() => times(walk, slow + " @ the corner"), { timeout: 15000 }).toEqual([[cal.at(day, "15:00"), cal.at(day, "16:00")]]);
+			await page.unroute("**/api/**");
+			await page.reload();
+			await flow("calendar");
+			await goTo(page, cal.date(), day);
+			await expect(event(page, slow)).toContainText("3:00 PM");
+			// No network: the words stay, and nothing is there twice afterwards.
+			const lost = "Lost tea " + width;
+			await page.context().setOffline(true);
+			await tell(lost + " tomorrow at 17:00");
+			await page.waitForTimeout(1500);
+			await expect(box).toHaveValue(new RegExp(lost));
+			await page.context().setOffline(false);
+			await press("Yes, put it in").click();
+			await expect.poll(() => times(walk, lost), { timeout: 15000 }).toEqual([[cal.at(day, "17:00"), cal.at(day, "18:00")]]);
+			// Words that wait are still there after a reload, and only for the person who wrote them.
+			const waiting = "Waiting tea " + width + " on Friday";
+			await box.fill(waiting);
+			await page.waitForTimeout(600);
+			page.once("dialog", (dialog) => void dialog.accept());
+			await page.reload();
+			await expect(box).toHaveValue(waiting);
+			page.once("dialog", (dialog) => void dialog.accept());
+			await (await signOutButton(page)).click();
+			await page.waitForURL(/\/sign-in/);
+			await signBackIn(true);
+			await page.goto(walk.beta + "/calendar");
+			await page.waitForTimeout(1500);
+			assert(!/tea /.test(await page.locator("body").innerText()));
+			assert.equal(await page.locator("textarea").evaluateAll((all) => all.some((one) => /tea /.test((one as HTMLTextAreaElement).value))), false);
+			await (await signOutButton(page)).click();
+			await page.waitForURL(/\/sign-in/);
+			await signBackIn();
+			await rows`update calendar_events set deleted_at = 1 where user_id = ${user.id} and title like '%tea %'`;
+			await flow("calendar");
 		},
 	},
 	{

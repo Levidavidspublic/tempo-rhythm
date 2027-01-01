@@ -15,6 +15,8 @@ export type Understood = {
   endsAtMs: number | null;
   /** The clock of that day has no such time. */
   skipped: boolean;
+  /** "Sometime after work": a part of the day that is no hour yet. The screen asks for one. */
+  unsure: boolean;
   /** "move the dentist to Friday": the name of what should move. */
   move: string;
   said: { day: boolean; time: boolean; length: boolean };
@@ -56,6 +58,10 @@ export function understand(sentence: string, cal: Clock, now: number, shown?: st
 
   // Before the day, because "כל היום" holds the word for today.
   let allDay = !!(take(B + "all day(?: long)?" + E) || take(B + "כל היום" + E));
+
+  // A part of the day that nobody can put on a clock. It is taken out of the name, and a time is asked for.
+  const unsure = !allDay && !!(take(B + "(?:some ?time|at some point)(?: (?:before|after|during) (?:work|school|lunch|dinner|class))?" + E) ||
+    take(B + "(?:before|after) (?:work|school|class)" + E) || take(B + "(?:מתישהו )?(?:אחרי|לפני) (?:העבודה|הלימודים|בית הספר)" + E) || take(B + "מתישהו" + E));
 
   /* ---- The part of the day ---- */
   let part: "morning" | "noon" | "afternoon" | "evening" | "night" | undefined;
@@ -236,9 +242,15 @@ export function understand(sentence: string, cal: Clock, now: number, shown?: st
     place = tidy(split[1]);
     rest = rest.slice(0, split.index);
   }
+  // In Hebrew the place hangs on a letter: "קפה בבית הקפה". Only words that are places, so "פגישה בנושא הכסף" stays a name.
+  const spot = place ? null : rest.match(new RegExp("\\s(?:ב-?(?=ה?(?:בית|משרד|מסעד|רחוב|רח['׳]|פארק|מרפא|סניף|תחנ|קניון|ספרי|בריכ|חדר|אולם|מרכז|קליניק|אוניברסיט|מוזיאון|תיאטרון|קולנוע|חוף|שוק|כיכר|גינ))|(?=אצל ))(.+)$", "u"));
+  if (spot && tidy(rest.slice(0, spot.index))) {
+    place = tidy(spot[1]);
+    rest = rest.slice(0, spot.index);
+  }
   let title = tidy(rest);
   if (/^\p{Ll}/u.test(title)) title = title[0].toUpperCase() + title.slice(1);
-  return { title, place, day, allDay, days, startsAtMs, endsAtMs, skipped, move: moving ? title : "", said };
+  return { title, place, day, allDay, days, startsAtMs, endsAtMs, skipped, unsure: unsure && hour === undefined, move: moving ? title : "", said };
 }
 
 /** An event only has a name. Its place stands behind the name, so every other screen shows it too. */

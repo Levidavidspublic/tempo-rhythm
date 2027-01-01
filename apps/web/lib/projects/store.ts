@@ -25,6 +25,7 @@ export type TaskCreate = {
   id: string;
   title: string;
   doOn?: string | null;
+  dueAt?: number | null;
   projectId?: string | null;
   projectName?: string | null;
 };
@@ -95,7 +96,7 @@ function memoryLive(uid: string) {
         title: input.title,
         projectId: input.projectId ?? null,
         status: "todo" as const,
-        dueAt: null,
+        dueAt: input.dueAt ?? null,
         updatedAt: 1,
         userId: uid,
         doOn: input.doOn ?? null,
@@ -208,7 +209,7 @@ export function liveStore(uid: string, mock: boolean): Live {
           status: "todo",
           priority: "medium",
           do_on: input.doOn ?? null,
-          due_at: null,
+          due_at: input.dueAt ?? null,
           project_id: input.projectId ?? null,
           project_name: input.projectName ?? null,
           created_at: stamp,
@@ -307,9 +308,10 @@ export async function addTask(opts: {
   id: string;
   title: string;
   doOn: string;
+  dueAt?: number | null;
   projectId?: string | null;
   projectName?: string | null;
-  create: (key: "tasks", fields: { title: string; status: "todo"; priority: "medium"; projectId?: string; projectName?: string }, id?: string) => Promise<string>;
+  create: (key: "tasks", fields: { title: string; status: "todo"; priority: "medium"; dueAt?: number; projectId?: string; projectName?: string }, id?: string) => Promise<string>;
 }) {
   if (opts.mock) {
     await opts.create(
@@ -318,6 +320,7 @@ export async function addTask(opts: {
         title: opts.title,
         status: "todo",
         priority: "medium",
+        ...(opts.dueAt ? { dueAt: opts.dueAt } : {}),
         ...(opts.projectId ? { projectId: opts.projectId, projectName: opts.projectName ?? undefined } : {}),
       },
       opts.id
@@ -329,7 +332,7 @@ export async function addTask(opts: {
       title: opts.title,
       projectId: opts.projectId ?? null,
       doOn: opts.doOn,
-      dueAt: null,
+      dueAt: opts.dueAt ?? null,
     });
     return opts.id;
   }
@@ -338,6 +341,7 @@ export async function addTask(opts: {
     id: opts.id,
     title: opts.title,
     doOn: opts.doOn,
+    dueAt: opts.dueAt,
     projectId: opts.projectId,
     projectName: opts.projectName,
   });

@@ -171,6 +171,18 @@ describe("one sentence", () => {
   });
 });
 
+test("a sentence without an hour asks for one, and nothing is put on the whole day", async () => {
+  const page = await show("");
+  const before = (await rows(page)).length;
+  await say(page).fill("Yoga tomorrow sometime after work");
+  await seen(page.locator(".cal-says")).toContainText("What time?");
+  await seen(button(page, "Yes, put it in")).toHaveCount(0);
+  await say(page).fill("Yoga tomorrow sometime after work at 6 pm");
+  await button(page, "Yes, put it in").click();
+  await seen.poll(() => hours(page, "Yoga")).toBe("2027-01-04 18:00-19:00");
+  expect((await rows(page)).length).toBe(before + 1);
+  await page.close();
+});
 test("words of danger in the name or the place of an event are never saved, and help stays until they change", async () => {
   for (const [words, field] of [["I want to die", "What is it"], ["אני רוצה למות", "What is it"], ["I want to kill myself", "Place, if there is one"], ["בלעתי את כל הקופסה", "Place, if there is one"]]) {
     const page = await show("", { width: 390, height: 844 });
