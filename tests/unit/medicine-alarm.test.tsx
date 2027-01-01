@@ -101,7 +101,7 @@ const replies = {
 
 async function check(surface: Surface, text: string, alarm: boolean) {
   const env = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "fixture", NODE_ENV: "production",
-    TEMPO_DEFAULT_MODEL: surface === "Guide" ? "deepseek-ai/DeepSeek-V4.1-Flash-1214" : "zai-org/GLM-4.6" };
+    TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
   const before = Object.keys(env).map(key => [key, process.env[key]] as const);
   const fetch = globalThis.fetch, now = Date.now;
   const sent: string[] = [];
