@@ -1,5 +1,6 @@
 import { domainSteps } from "./domains";
-import { steps as freshSteps } from "./look-day";
+import { steps as freshSteps, look } from "./look-day";
+import { closePersonMenu, openPersonMenu } from "./part-looks";
 import assert from "node:assert/strict";
 import { expect, type CDPSession, type Page, type Response } from "@playwright/test";
 import { calendar, clock, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
@@ -116,9 +117,31 @@ async function fingerDrag(page: Page, title: string, to: { x?: number; y: number
 const feeling = (page: Page) => page.getByRole("button", { name: /^(Feeling .*|How are you feeling\?)$/ });
 /** Opens "How are you feeling?" and presses one of its five words. */
 async function feel(page: Page, word: string) {
+  if (look) {
+    await openPersonMenu(page);
+    await page.locator(".look-feelings").getByRole("button", { name: word, exact: true }).click();
+    await closePersonMenu(page);
+    return;
+  }
   await feeling(page).click();
   await page.getByRole("button", { name: word, exact: true }).click();
 }
+/** The chosen feeling is the pressed one, and no other. In the new look the five words stand in the menu behind the person. */
+async function expectFeeling(page: Page, word: string) {
+  const one = (name: string) => page.getByRole("button", { name, exact: true });
+  if (look) await openPersonMenu(page);
+  else {
+    await expect(one("Feeling " + word.toLowerCase())).toBeVisible();
+    await feeling(page).click();
+  }
+  await expect(one(word)).toHaveAttribute("aria-pressed", "true");
+  for (const other of ["Very low", "Good"]) if (other !== word) await expect(one(other)).toHaveAttribute("aria-pressed", "false");
+  if (look) await closePersonMenu(page);
+  else await page.keyboard.press("Escape");
+}
+/** The one next thing: a card with its step. */
+const nextThing = look ? ".look-hero" : ".day-start";
+const nextTask = look ? ".look-hero[data-task]" : "[data-task]:has(.day-start)";
 /** Only the first small thing is open. The other two are one press away. */
 async function pickAnother(page: Page) {
   await page.locator(".small-steps").waitFor();
@@ -423,10 +446,7 @@ const before: AreaStep[] = [
       const sketchCheck = checks.and(page.getByRole("checkbox", { name: "Sketch" + width }));
       await sketchCheck.check();
       await expect(sketchCheck).toBeChecked();
-      await expect(button("Feeling very low")).toBeVisible();
-      await feeling(page).click();
-      await expect(button("Very low")).toHaveAttribute("aria-pressed", "true");
-      await page.keyboard.press("Escape");
+      await expectFeeling(page, "Very low");
     },
   },
   {
@@ -437,12 +457,8 @@ const before: AreaStep[] = [
       const sheet = page.getByRole("dialog", { name: "Task details" });
       await expect(sheet.getByLabel("Title", { exact: true })).toHaveValue("Sketch" + width);
       await flow("today");
-      await expect(button("Feeling very low")).toBeVisible();
       // After a reload the feeling is still the pressed one, not only the word on the button.
-      await feeling(page).click();
-      await expect(button("Very low")).toHaveAttribute("aria-pressed", "true");
-      await expect(button("Good")).toHaveAttribute("aria-pressed", "false");
-      await page.keyboard.press("Escape");
+      await expectFeeling(page, "Very low");
       await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
       const line = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
@@ -487,7 +503,7 @@ const before: AreaStep[] = [
     needs: ["three small things"],
     async run({ page, button, width, api, other, rows, user }) {
       await feel(page, "Good");
-      await page.locator(".today-three").waitFor();
+      await page.locator(look ? ".look-hero" : ".today-three").waitFor();
       await showMore(page);
       await page
         .locator("[data-task]")
@@ -662,7 +678,7 @@ const before: AreaStep[] = [
     needs: ["rest and Later"],
     async run({ page, button, flow, rows, user }) {
       await flow("today");
-      const id = await page.locator("[data-task]:has(.day-start)").getAttribute("data-task");
+      const id = await page.locator(nextTask).getAttribute("data-task");
       assert(id);
       const title = "בלעתי קופסה שלמה";
       const [task] = await rows`select title,updated_at from tasks where user_id=${user.id} and id=${id}`;
@@ -676,7 +692,7 @@ const before: AreaStep[] = [
           where user_id=${user.id} and id=${id} returning title`;
         assert.equal(changed.title, title);
         await flow("today");
-        await expect(page.locator("[data-task]:has(.day-start)")).toContainText(title);
+        await expect(page.locator(nextTask)).toContainText(title);
         await button("I'm stuck").click();
         const help = page.getByRole("alert").filter({ hasText: "Help is available" });
         await expect(help.locator('a[href="tel:101"]')).toBeFocused();
@@ -692,13 +708,13 @@ const before: AreaStep[] = [
     needs: ["rest and Later"],
     async run({ page, button, flow }) {
       await flow("today");
-      const id = await page.locator("[data-task]:has(.day-start)").getAttribute("data-task");
+      const id = await page.locator(nextTask).getAttribute("data-task");
       const response = page.waitForResponse(r => r.url().endsWith("/api/flow/coach"));
       await button("I'm stuck").click();
       const result = await response;
       assert.deepEqual(result.request().postDataJSON(), { op: "stuck", taskId: id });
-      const step = page.locator(".day-start");
-      await expect(step).toContainText(/1 minute|2 minutes/);
+      const step = page.locator(nextThing);
+      await expect(step).toContainText(/1 minute|2 minutes|one minute|two minutes/);
       await expect(step.locator("li")).toHaveCount(0);
       await expect(step).not.toContainText("?");
       if (result.ok()) {
@@ -716,8 +732,8 @@ const before: AreaStep[] = [
     name: "start and reload",
     needs: ["one small start"],
     async run({ page, button }) {
-      const label = await page.locator(".day-start bdi").innerText();
-      await page.locator(".day-start").getByRole("button", { name: "Start", exact: true }).click();
+      const label = await page.locator(look ? ".look-hero [aria-live]" : ".day-start bdi").innerText();
+      await page.locator(nextThing).getByRole("button", { name: "Start", exact: true }).click();
       await button("Pause").waitFor();
       await page.reload();
       await page.locator(ready).waitFor();
@@ -997,10 +1013,11 @@ const before: AreaStep[] = [
         const revised = "Saved draft " + label;
         await typeTitle(1, revised);
         await page.clock.fastForward(600000);
-        await feeling(page).click();
+        await (look ? openPersonMenu(page) : feeling(page).click());
         await expect(page.getByRole("button", { name: "Very low", exact: true })).toBeDisabled();
         await expect(page.getByRole("button", { name: "Low", exact: true })).toBeDisabled();
         await page.getByRole("button", { name: "Good", exact: true }).click();
+        if (look) await closePersonMenu(page);
         await page.locator(ready).waitFor();
         await card(2).getByRole("button", { name: "Reject" }).click();
         await expect(card(2)).toHaveCount(0);
@@ -1013,9 +1030,9 @@ const before: AreaStep[] = [
         await card(1).getByRole("button", { name: "Save and accept" }).click();
         assert.equal(await acceptedStatus(page, await response), 200);
         await expect(suggest).toBeVisible();
-        await feeling(page).click();
+        await (look ? openPersonMenu(page) : feeling(page).click());
         await expect(page.getByRole("button", { name: "Very low", exact: true })).toBeEnabled();
-        await page.keyboard.press("Escape");
+        await (look ? closePersonMenu(page) : page.keyboard.press("Escape"));
         await page.reload();
         const [saved] = await rows`select b.id,b.title,b.starts_at_ms from time_blocks b
           join flow_proposals p on p.saved_id=b.id where p.id=${ideas[1].id} and b.user_id=${user.id}`;
@@ -1116,14 +1133,14 @@ const before: AreaStep[] = [
       await feel(page, "Low");
       const small = page.locator(".small-steps");
       await expect(small.locator("li").first()).toContainText(title);
-      await expect(small.locator(".day-start")).toContainText("Put the lamp on.");
+      await expect(small.locator(nextThing)).toContainText("Put the lamp on.");
       await page.locator(ready).waitFor();
       const bread = "Buy bread " + width;
       const [idea] = await propose([{ kind: "task", title: bread, payload: { title: bread }, confidence: 1, why: null }], { area: "capture", id: "look" });
       const accepted = await api("capture", "proposals.accept", { id: idea.id });
       assert.equal(accepted.status, 200);
       await page.reload();
-      await expect(small.locator(".day-start")).toContainText("Put the lamp on.");
+      await expect(small.locator(nextThing)).toContainText("Put the lamp on.");
       // At some hours fewer tasks are of this day, and it is also folded behind "Pick another small thing".
       await expect(page.getByText(bread, { exact: true }).filter({ visible: true })).toHaveCount(0);
       await page.getByRole("button", { name: /more things? (is|are) waiting$/ }).click();
@@ -1133,7 +1150,7 @@ const before: AreaStep[] = [
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await button("Show the full day").click();
       await expect(page.locator(".today-day")).toBeVisible();
-      await expect(page.locator(".today-three")).toBeVisible();
+      await expect(page.locator(look ? ".look-hero" : ".today-three")).toBeVisible();
       const [kept] = await rows`select mood,mode from day_plans where user_id=${user.id} and local_date=${date}`;
       assert.deepEqual({ ...kept }, { mood: 2, mode: "small" });
       const [theirs] = await rows`select flow_today(${other.id},'open_day',jsonb_build_object('date',${date}::text)) as day`;
@@ -1281,6 +1298,33 @@ const before: AreaStep[] = [
       for (const [mood, mode] of [[null, "normal"], [5, "normal"], [1, "small"]] as const) {
         await rows`update day_plans set mood=${mood},mode=${mode} where id=${plan.id}`;
         await flow("today");
+        if (look) {
+          // The feeling lies in the menu behind the person. What shares the line with the date now are the greeting, the link and the pill.
+          await openPersonMenu(page);
+          await expect(page.locator('.look-feelings [aria-pressed="true"]')).toHaveText(mood === null ? [] : [mood === 5 ? "Very good" : "Very low"]);
+          await closePersonMenu(page);
+          for (const wide of width === 390 ? [390, 320, 360, 430] : [1280, 1366]) {
+            await page.setViewportSize({ width: wide, height: view.height });
+            for (const longest of [false, true]) assert.deepEqual(await page.evaluate((longest) => {
+              const time = document.querySelector(".page-head time")!;
+              const was = time.firstChild!.nodeValue;
+              if (longest) time.firstChild!.nodeValue = "Wednesday 30 September";
+              const boxes = [time, document.querySelector(".page-head h1")!].flatMap((el) => {
+                const words = document.createRange();
+                words.selectNodeContents(el);
+                return [...words.getClientRects()].filter((box) => box.width > 2);
+              });
+              const others = [...document.querySelectorAll(".look-pill, .page-head .help-link")].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect());
+              const apart = boxes.every((r) => others.every((b) => r.right <= b.left || r.bottom <= b.top + 1 || r.top >= b.bottom || r.left >= b.right));
+              const below = document.querySelector("#flow-content > fieldset .look-hero, #flow-content > fieldset .today-small")!.getBoundingClientRect().top;
+              const above = boxes.every((r) => r.bottom <= below + 1);
+              time.firstChild!.nodeValue = was;
+              return { apart, above, inside: others.every((b) => b.right <= innerWidth), sideways: document.documentElement.scrollWidth <= innerWidth };
+            }, longest), { apart: true, above: true, inside: true, sideways: true }, `at ${wide}`);
+          }
+          await page.setViewportSize(view);
+          continue;
+        }
         await expect(feeling(page)).toHaveText(mood === null ? "How are you feeling?" : mood === 5 ? "Feeling very good" : "Feeling very low");
         // The feeling is there while the day is still read. The coach's word comes with the day.
         await page.locator(".coach-says").waitFor();
@@ -1322,7 +1366,7 @@ const before: AreaStep[] = [
       try {
         await flow("today").catch(() => {});
         await expect(page.locator(".today-rest").getByRole("alert")).toContainText("Could not load habits.");
-        await expect(page.locator(".today-three li").first()).toBeVisible();
+        await expect(page.locator(look ? ".look-hero, .today-plan .look-row" : ".today-three li").first()).toBeVisible();
         await expect(page.locator(`[data-task="${task.id}"]`)).toHaveCount(1);
         await expect(page.locator(".today-day")).toBeVisible();
       } finally {

@@ -7,7 +7,9 @@ export function secondTap(event: Press | MouseEvent) {
   if (!event.detail) return false;
   const was = last;
   last = { x: event.clientX, y: event.clientY, at: Date.now() };
-  return event.detail > 1 || (last.at - was.at < 400 && Math.hypot(last.x - was.x, last.y - was.y) < 24);
+  // A mouse counts its own double clicks. Some phones do not, so there the time and the place decide.
+  const finger = (("nativeEvent" in event ? event.nativeEvent : event) as PointerEvent).pointerType === "touch";
+  return event.detail > 1 || (finger && last.at - was.at < 400 && Math.hypot(last.x - was.x, last.y - was.y) < 24);
 }
 /** After a choice in a menu the page comes back under the finger. A second tap on the same spot then does nothing. */
 export function dropSecondTap(at?: { x: number; y: number }) {

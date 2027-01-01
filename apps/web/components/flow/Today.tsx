@@ -217,7 +217,7 @@ function FirstStep({ taskId, title, saved, remember, finish }: {
     go("tracking");
   }
   if (look) return (
-    <Hero className="today-hero" aria-label="Your next thing" data-long={title.length > 34 || undefined} face={portraitOf(uid, mock)}
+    <Hero className="today-hero" data-task={taskId || undefined} aria-label="Your next thing" data-long={title.length > 34 || undefined} face={portraitOf(uid, mock)}
       note={focus ? "Your timer is running" : minutes === 1 ? "One small thing, one minute" : "One small thing, two minutes"}
       title={<button type="button" onClick={() => go("tasks", taskId)}><bdi>{title}</bdi></button>}
       say={<span aria-live="polite"><AnswerText text={firstStep} /></span>}>
