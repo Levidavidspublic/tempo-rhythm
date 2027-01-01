@@ -642,6 +642,7 @@ export { sendTo, testEndpoint, seal, serverKey, userEndpointResolver } from ${JS
     expect(got.stopDuring).toBe("AbortError");
     expect(got.stopChat).toEqual({ name: "AbortError", sent: 1 });
     expect(got.timeLimit).toEqual({ code: "timeout", sent: 2 });
+    expect(got.empty).toBe(205);
     expect(got.leftOpen).toBe(0);
   }, 30_000);
 });
@@ -662,6 +663,7 @@ const server = https.createServer({ key: fs.readFileSync(at("key.pem")), cert: f
     const kind = req.url.split("/")[1];
     seen.push({ kind, host: req.headers.host, name: req.socket.servername, path: req.url, auth: req.headers.authorization, model: body && JSON.parse(body).model });
     const good = JSON.stringify({ choices: [{ message: { content: "Hello" } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    if (kind === "empty") { res.writeHead(205); res.write("ignored"); return; }
     if (kind === "hang") return;
     if (kind === "redirect") return res.writeHead(307, { location: "/landed" }).end();
     if (kind === "401") return res.writeHead(401).end("no");
@@ -703,6 +705,7 @@ server.listen(0, "127.0.0.1", async () => {
     reset([PUBLIC]); kind = "401"; got.refused = await tried();
 
     const send = app.sendTo(PUBLIC), link = (k) => "https://llm.example.com/" + k;
+    got.empty = (await limit(send(link("empty"), { method: "POST", body: "{}" }))).status;
     const words = new TextDecoder();
     let reader = (await limit(send(link("slow"), { method: "POST", body: "{}" }))).body.getReader();
     got.stream = [words.decode((await limit(reader.read())).value)]; release(); got.stream.push(words.decode((await limit(reader.read())).value));

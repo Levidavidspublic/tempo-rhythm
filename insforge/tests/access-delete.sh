@@ -44,13 +44,24 @@ met() {
   done
   echo "the two connections never met"; exit 1
 }
+wait_open() {
+  local deadline=$((SECONDS + 10))
+  until grep -qx open "$PGHOST/first"; do
+    if ! kill -0 "$1" 2>/dev/null || (( SECONDS >= deadline )); then
+      cat "$PGHOST/first" >&2
+      echo "Deletion did not open" >&2
+      return 1
+    fi
+    sleep 0.05
+  done
+}
 # Holds a deletion open, runs a statement beside it, then lets the deletion go through. Prints what the statement said.
 beside() {
   mkfifo "$PGHOST/hold"
   sql <"$PGHOST/hold" >"$PGHOST/first" 2>&1 & local first=$!
   exec 7>"$PGHOST/hold"
   echo "set role project_admin; begin; $1; select 'open';" >&7
-  until grep -q open "$PGHOST/first"; do sleep 0.05; done
+  wait_open "$first" || exit 1
   sql -c "set role project_admin" -c "$2" >"$PGHOST/second" 2>&1 & local second=$!
   met
   echo "commit;" >&7; exec 7>&-
@@ -80,7 +91,7 @@ mkfifo "$PGHOST/hold"
 sql <"$PGHOST/hold" >"$PGHOST/first" 2>&1 & first=$!
 exec 7>"$PGHOST/hold"
 echo "set role project_admin; begin; delete from auth.users where id='$id'; select 'open';" >&7
-until grep -q open "$PGHOST/first"; do sleep 0.05; done
+wait_open "$first" || exit 1
 said=$(look)
 echo "commit;" >&7; exec 7>&-; wait $first; rm "$PGHOST/hold"
 [ "$said" = '{"here": true}' ] || { echo "a look beside a deletion said: $said"; exit 1; }

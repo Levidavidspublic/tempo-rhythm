@@ -128,6 +128,15 @@ describe("POST /api/flow/tick", () => {
     expect((await tick(request("/api/flow/tick", "POST", { [CRON_HEADER]: "undefined" }))).status).toBe(403);
     expect(cronAllowed(null, undefined)).toBe(false);
   });
+  test("rejects an oversized tick before scheduling work", async () => {
+    process.env.TEMPO_CRON_SECRET = "invented-for-this-test";
+    const response = await tick(new NextRequest("https://example.invalid/api/flow/tick", {
+      method: "POST",
+      headers: { [CRON_HEADER]: "invented-for-this-test" },
+      body: "x".repeat(1025),
+    }));
+    expect(response.status).toBe(413);
+  });
   test("answers the same when it runs twice", async () => {
     process.env.TEMPO_CRON_SECRET = "invented-for-this-test";
     const headers = { [CRON_HEADER]: "invented-for-this-test" };

@@ -30,6 +30,8 @@ async function withInsforgeSession<T>(
     url: process.env.NEXT_PUBLIC_INSFORGE_URL,
     anonKey: process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY,
   };
+  // A second read on this request may already use a rotated token.
+  rejected.delete(request);
   const baseUrl = env.url?.trim();
   const anonKey = env.anonKey?.trim();
   if (!baseUrl || !anonKey || !request.cookies.get(getAccessTokenCookieName())?.value.trim()) {

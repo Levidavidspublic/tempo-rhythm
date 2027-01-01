@@ -1,3 +1,4 @@
+import { parseTempoBlocks } from "@tempo/utils";
 import { doseReply, doseTalk } from "@/lib/ai/dose";
 import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
 import { dayBoundsMs, isValidTimeZone, localDateOf } from "@/convex/lib/mcp/dates";
@@ -55,6 +56,18 @@ function helpReply(value: Record<string, unknown>, text: string) {
 
 function prepare(name: string, a: Input): Input | null {
   if (typeof a.title === "string" && !a.title.trim()) return null;
+  if (name === "note_update" && typeof a.body === "string") {
+    const body = a.body;
+    let cursor = 0;
+    let start = 1;
+    const links = parseTempoBlocks(body).flatMap((part) => {
+      if (part.kind !== "valid" || part.block.type !== "task") return [];
+      start += Array.from(body.slice(cursor, part.start)).length;
+      cursor = part.start;
+      return [{ id: part.block.id, source: part.source, start }];
+    });
+    return { ...a, links };
+  }
   if (name === "today_plan_get") {
     const timezone = String(a.timezone ?? "UTC");
     if (!isValidTimeZone(timezone)) return null;

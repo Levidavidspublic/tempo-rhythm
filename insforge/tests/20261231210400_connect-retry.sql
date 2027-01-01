@@ -30,6 +30,9 @@ do $$ begin
   assert to_regprocedure('public.connect_executor(uuid,text,jsonb)') is not null;
   assert exists (select from public.executor_retired where sealed='orchard' and tries=1);
 end $$;
+-- Simulate confirmation from the worker before its final shutdown.
+select public.executor_cleanup('finish',jsonb_build_object('ids',jsonb_agg(id)))
+  from public.executor_retired where sealed='orchard';
 \ir ../undo/20261231210400_connect_retry.sql
 -- Undo MCP first, then the remaining account objects. Reapply both.
 \ir ../undo/connect_executor.sql
