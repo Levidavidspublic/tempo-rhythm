@@ -902,9 +902,14 @@ for (const [name, times] of [["once", 1], ["for a while", 1e9]] as const) {
         await tab.waitForFunction(([wanted, left]) =>
           document.querySelector<HTMLInputElement>("input[name=title]")?.value === wanted &&
           (!left || !JSON.stringify({ ...sessionStorage }).includes("Quiet words")), [wanted, left] as const);
-        await look(tab);
-        await Bun.sleep(300);
+        // It is a sign-in like every other now: new words are kept.
+        await Bun.sleep(1500);
         expect(await newGoal(tab).inputValue()).toBe(wanted);
+        if (left) {
+          await newGoal(tab).fill("New words");
+          expect(await stored(tab)).toContain("New words");
+          await newGoal(tab).fill("");
+        }
         await open("/goals", tab);
         await newGoal(tab).waitFor();
         expect(await newGoal(tab).inputValue()).toBe(wanted);

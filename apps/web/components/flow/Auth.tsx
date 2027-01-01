@@ -245,8 +245,10 @@ export function LiveFlow({ path }: { path: string }) {
     function settle() {
       const id = owner.current;
       const unread = !!id && signOutNote(id) === UNREADABLE;
-      if (id && blind && !unread && leftSince(id, enteredUnder(id))) signedOut(id);
+      const again = blind && !unread;
       blind = unread;
+      // The words of before go, and whoever is signed in now gets a new screen.
+      if (id && again && leftSince(id, enteredUnder(id))) return check();
       if (!heldDrafts()?.settle?.()) return;
       round.current++;
       setSession((now) => now && { ...now });
