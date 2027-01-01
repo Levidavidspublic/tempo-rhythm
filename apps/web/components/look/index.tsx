@@ -455,8 +455,8 @@ export function MessageBox({ editor, sendDisabled, value, onChange, onSend, onSt
         {children && <div className="look-choices">{children}</div>}
         <div className="look-message-go">
           {tools}
-          {busy && onStop ? <Round aria-label="Stop" onClick={onStop}><Square aria-hidden="true" size={15} fill="currentColor" /></Round>
-            : <Round type="submit" aria-label="Send" busy={busy} disabled={disabled || sendDisabled || empty}>{!busy && <ArrowUp aria-hidden="true" size={20} />}</Round>}
+          {busy && onStop ? <Round key="stop" aria-label="Stop" onClick={event => { event.preventDefault(); onStop(); }}><Square aria-hidden="true" size={15} fill="currentColor" /></Round>
+            : <Round key="send" type="submit" aria-label="Send" busy={busy} disabled={disabled || sendDisabled || empty}>{!busy && <ArrowUp aria-hidden="true" size={20} />}</Round>}
         </div>
       </div>
     </form>
