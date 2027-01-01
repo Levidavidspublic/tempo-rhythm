@@ -287,6 +287,8 @@ export function AnswerLabel({ meta }: { meta: AnswerMeta }) {
 }
 
 export type UniversalChatViewProps = {
+  /** The open conversation. Null before its first answer. */
+  chatId?: string | null;
   models: readonly ModelOption[];
   model: string;
   intensity: Intensity;
