@@ -3,6 +3,7 @@ import { DEFAULT_MODEL_ID, type ModelOption } from "@/lib/ai/models";
 import type { ProviderRow } from "@/lib/server/ops/flow/keys";
 import type { FlowArea } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useFlow } from "../ui";
 import { Quiet } from "./Quiet";
 import { Sheet } from "./Sheet";
@@ -60,7 +61,7 @@ export function Answers({close, options, apply, current, choices, save, models}:
       <h3>Your providers</h3>
       {failed ? <p>Couldn’t load your providers.</p> : !rows ? <output>Loading providers…</output> : <>
         <label>Find a provider or saved model
-          <input type="search" autoComplete="off" value={query} onChange={e=>search(e.target.value)}/>
+          <WritingInput type="search" autoComplete="off" value={query} onChange={e=>search(e.target.value)}/>
         </label>
         {rows.map(row=>{
           const all = row.name.toLowerCase().includes(filter);

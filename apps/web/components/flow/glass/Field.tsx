@@ -1,3 +1,4 @@
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import type { ComponentProps } from "react";
 export function Field({
   label,
@@ -6,7 +7,7 @@ export function Field({
   return (
     <label className="water-field">
       {label}
-      <input autoComplete="off" {...props} />
+      <WritingInput autoComplete="off" {...props} />
     </label>
   );
 }
