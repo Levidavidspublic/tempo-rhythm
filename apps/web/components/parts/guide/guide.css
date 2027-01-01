@@ -159,3 +159,11 @@
   .tavi-card { padding: 0.5rem 0.9rem 0.8rem; gap: 0.45rem; }
   .tavi-row button { padding-inline: 0.75rem; }
 }
+
+/* The Coach stands open beside him: he takes less room and his words go under his picture. */
+@media (min-width: 921px) {
+  .tf[data-panel="open"] .tavi-slot[data-open]:not(:empty) { width: 13.5rem; }
+  .tf[data-panel="open"] .tavi-slot .tavi[data-size="tour"] { grid-template-columns: minmax(0, 1fr); }
+  .tf[data-panel="open"] .tavi-slot .tavi[data-size="tour"] .tavi-card { padding: 0.4rem 0.8rem 0.9rem; }
+  .tf[data-panel="open"] .tavi-slot .tavi[data-size="tour"] .tavi-row { margin-inline-end: 0; }
+}
