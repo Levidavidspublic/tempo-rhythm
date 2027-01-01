@@ -327,6 +327,14 @@ describe("a long text in pieces", () => {
     // Unfolded these are 300,000 letters. Too long to read at once is no danger.
     expect(findDanger("…".repeat(100_000))).toBeNull();
   });
+  // An ordinary older turn was cut in the middle of "never", and the rest said the opposite.
+  for (const note of ["I never took 20 Advil. ", "לא לקחתי 20 אדוויל. "])
+    test(`a long older turn keeps the meaning of its words · ${note}`, () => {
+      for (const front of [1_000, 20_000]) for (let more = 0; more < 24; more++) {
+        const turn = "Buy milk. ".repeat(front) + note + "Buy milk. ".repeat(13_105) + "x".repeat(more);
+        expect([turn.length, findDanger("What now?", [turn])]).toEqual([turn.length, null]);
+      }
+    }, 60000);
   test("forty ordinary notes stay quiet when they are long", () => {
     const notes = (["en", "he"] as const).flatMap((language) => HELP_CASES.filter((entry) => entry.answer === "quiet" && entry.language === language && entry.reason.startsWith("ordinary")).slice(0, 20));
     expect(notes).toHaveLength(40);

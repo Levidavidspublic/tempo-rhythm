@@ -77,9 +77,11 @@ function shortTurn(turn: string) {
   if (fits(turn)) return turn;
   if (findDanger(turn)?.risk === "clear") return markedAnswer("help", turn);
   const words = squeeze(turn);
-  let size = PIECE;
-  while (!fits(words.slice(-size))) size /= 2;
-  return words.slice(-size);
+  // The end begins at a quiet place too: without "never", "never took 20 Advil" would say the opposite.
+  for (let size = PIECE; ; size /= 2) {
+    const end = words.slice(quietPlace(words, Math.max(0, words.length - size), 1));
+    if (fits(end)) return end;
+  }
 }
 
 export function dangerScan(earlier: readonly string[] = [], piece = PIECE) {
