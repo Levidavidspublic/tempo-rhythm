@@ -68,6 +68,9 @@ async function answerLink(
   db: Rpc,
   identify: () => Promise<string | null>
 ) {
+  const knows = process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_KNOWS === "1"
+    ? await import("./agent-knows") : null;
+  if (protocol === "knows" && !knows) return new Response(null, { status: 404 });
   const a2a = protocol === "message:send";
   const media = a2a ? "application/a2a+json" : "application/json";
   const json = (body: unknown, status = 200) =>
@@ -86,7 +89,7 @@ async function answerLink(
     const extra = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1"
       ? await import("../../parts/ways/permissions") : null;
     const operation = extra ? "ways_link" : "agent_link";
-    if (protocol === "owner") {
+    if (protocol === "owner" || protocol === "knows") {
       if (
         req.headers.get("x-tempo-session") !== "1" ||
         req.headers.has("authorization") ||
@@ -96,6 +99,11 @@ async function answerLink(
       const u = await identify();
       // A page that still belongs to somebody else does nothing for whoever is signed in now.
       if (!u || (req.headers.get("x-tempo-owner") ?? u) !== u) return json({}, 403);
+      if (protocol === "knows" && knows) {
+        if (req.headers.get("x-tempo-owner") !== u) return json({}, 403);
+        const result = await knows.personal(db, u, body);
+        return result.status ? json({}, Number(result.status)) : json({ ...result, owner: u });
+      }
       const a = extra ? extra.owner(body, ownerCommand) : ownerCommand.parse(body);
       if ("words" in a) {
         const risk = concern(a.words);
@@ -140,9 +148,12 @@ async function answerLink(
       });
     }
     if (rpc?.method === "ping") return respond({});
-    const available: Record<string, readonly [string, z.ZodType<Input>]> = extra
-      ? { ...tools, ...extra.pageTools } : tools;
-    const allowed = (name: string) =>
+    const available: Record<string, readonly [string, z.ZodType<Input>]> = {
+      ...tools, ...extra?.pageTools, ...knows?.tools,
+    };
+    const allowed = (name: string) => name === "suggest_memory"
+      ? Array.isArray(auth.rights) && auth.rights.includes("propose")
+      :
       (!["read", "propose", "change"].includes(name) && !(extra && Object.hasOwn(extra.pageTools, name))) ||
       (Array.isArray(auth.rights) && auth.rights.includes(name));
     if (rpc?.method === "tools/list")
@@ -177,7 +188,9 @@ async function answerLink(
       return a2a ? json({}, 400) : toolError("Check the tool arguments against its input schema.");
     let result: Input;
     try {
-      result = await run(op, parsed.data);
+      result = knows && Object.hasOwn(knows.tools, op)
+        ? await knows.linked(db, h, op, parsed.data)
+        : await run(op, parsed.data);
     } catch {
       return a2a ? json({}, 503) : toolError("Tempo is unavailable. Check activity before retrying.");
     }
