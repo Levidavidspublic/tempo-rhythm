@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
+import { readTurn } from "../server/help-scan";
 import { doseTalk, withoutMedicine } from "./dose";
 import { withoutRows } from "./dose-rows";
-import { findDanger } from "./help-scan";
+import { dangerScan, findDanger } from "./help-scan";
 import { selfHarm } from "./self-harm";
 
 test("removed rows still supply context for instructions", () => {
@@ -29,10 +30,16 @@ test("a long sentence keeps its opening across pieces", () => {
   expect(findDanger(`There is no reason. ${gap}to go on living`)).toBeNull();
 });
 
-import { readTurn } from "../server/help-scan";
 test("separate repeated message fields are scanned independently", async () => {
   for (const fields of ['"text":"","text":"I want to die"', '"text":"I want to die","text":"t"']) {
     const req = new Request("https://example.invalid", { method: "POST", body: `{${fields}}` });
     expect((await readTurn(req, 5, 200)).danger?.risk).toBe("clear");
   }
+});
+
+
+test("the opening can straddle the retained part of a scan", () => {
+  const scan = dangerScan([], 512);
+  scan.add("a".repeat(248) + " no reason " + "ordinary ".repeat(200) + "go on living");
+  expect(scan.found(true)?.risk).toBe("maybe");
 });

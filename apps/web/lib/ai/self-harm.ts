@@ -92,17 +92,23 @@ function noReason(s: string) {
 export function reasonScan() {
   const open = new Set<RegExp>();
   return (piece: string, overlap = "") => {
-    const lines = piece.normalize("NFKC").replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2]/g, "").toLowerCase().split(/[.!?…;\r\n]+/);
+    const normalize = (s: string) => s.normalize("NFKC").replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2]/g, "").toLowerCase();
+    const lines = normalize(piece).split(/[.!?…;\r\n]+/);
+    const tail = normalize(overlap).split(/[.!?…;\r\n]/, 1)[0];
     for (const [i, line] of lines.entries()) {
       if (i) open.clear();
+      // Both the opening and closing words can straddle the cut.
+      const extended = i === lines.length - 1 ? line + tail : line;
       for (const [start, end] of reasons) {
-        if (open.has(end) && end.test(line)) return true;
-        if (start.test(line)) open.add(end);
+        if (open.has(end) && end.test(extended)) return true;
+        const hit = start.exec(extended);
+        if (hit && hit.index < line.length) {
+          if (end.test(extended.slice(hit.index + hit[0].length))) return true;
+          open.add(end);
+        }
       }
     }
-    // A closing phrase can straddle the start of the next piece.
-    const tail = overlap.split(/[.!?…;\r\n]/, 1)[0].normalize("NFKC").toLowerCase();
-    return [...open].some(end => end.test(lines[lines.length - 1].slice(-30) + tail));
+    return false;
   };
 }
 function possibleHarm(text: string) {
