@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 const HOUR = 3600000;
-const nothing = { coach: false, reminder: false, until: 0 };
+const nothing = { error: false, coach: false, reminder: false, until: 0 };
 
 /**
  * What waits in the message card of a small day. The card is always on the page, folded away, and the line above
@@ -17,6 +17,7 @@ export function useMessage() {
     const look = () => {
       const sent = card.querySelector(".reach-said") && card.querySelector("time")?.dateTime;
       const next = {
+        error: !!card.querySelector(':scope > [role="alert"]'),
         coach: !!sent,
         reminder: !!card.querySelector(":scope > section"),
         until: sent ? Date.parse(sent) + 18 * HOUR : 0,
@@ -34,5 +35,5 @@ export function useMessage() {
     const timer = setTimeout(() => again((n) => n + 1), Math.max(0, seen.until - Date.now()) + 20);
     return () => clearTimeout(timer);
   }, [seen.until]);
-  return { ref, coach: seen.coach, reminder: seen.reminder };
+  return { ref, error: seen.error, coach: seen.coach, reminder: seen.reminder };
 }

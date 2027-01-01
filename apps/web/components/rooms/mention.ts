@@ -25,7 +25,7 @@ export type MentionQuery = { start: number; query: string };
 /** The `@word` being typed just before the caret, or null. `start` is the index of the `@`. */
 export function activeMention(text: string, caret: number): MentionQuery | null {
   const before = text.slice(0, Math.max(0, Math.min(caret, text.length)));
-  const m = /(^|[^A-Za-z0-9_@.-])@([a-z0-9-]{0,30})$/.exec(before);
+  const m = /(^|[^A-Za-z0-9_@.-])@([a-z0-9-]{0,31})$/.exec(before);
   if (!m) return null;
   return { start: before.length - m[2].length - 1, query: m[2] };
 }
@@ -62,8 +62,9 @@ export type ComposerAction =
 /** What a key does in the message box. With the @ list open, arrows move and Enter or Tab picks. */
 export function composerKey(
   key: string,
-  opts: { open: boolean; count: number; active: number; shift?: boolean }
+  opts: { open: boolean; count: number; active: number; shift?: boolean; keyCode?: number }
 ): ComposerAction {
+  if (opts.keyCode === 229) return { action: "none" };
   const { open, count, active } = opts;
   if (open && count > 0) {
     if (key === "ArrowDown") return { action: "move", active: (active + 1) % count };

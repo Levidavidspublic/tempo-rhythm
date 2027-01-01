@@ -198,6 +198,7 @@ function OneProject({
   const [view, setView] = useState<ViewName>(() => start ?? readView(project._id));
   const [note, setNote] = useState("");
   const [stuck, setStuck] = useState("");
+  const [stepFailed, setStepFailed] = useState(false);
   const [wantAdd, setWantAdd] = useState(false);
   const addTask = () => {
     setView("list");
@@ -230,7 +231,7 @@ function OneProject({
         : column === "doing"
           ? { status: "in_progress" as const, waitingFor: null }
           : column === "waiting"
-            ? { status: task.status === "done" ? ("todo" as const) : task.status, waitingFor: waitingFor || "someone" }
+            ? { status: task.status === "done" ? ("todo" as const) : task.status, waitingFor: waitingFor || hold.extras[task._id]?.waitingFor || "someone" }
             : { status: "todo" as const, waitingFor: null };
     run(async () => {
       try {
@@ -281,30 +282,34 @@ function OneProject({
           <p>
             <b>Next small step:</b> <bdi>{next.title}</bdi>
           </p>
+          {stepFailed && <p role="alert">Couldn’t get a step. Try “I’m stuck” again.</p>}
           {stuck && <p>{stuck}</p>}
           <div className="line">
             <Button
               className="primary"
-              onClick={() =>
+              onClick={() => {
+                if (focus) return go("tracking");
                 run(async () => {
                   await saveTask(hold.live, next._id, versionOf(next), {
                     status: "in_progress",
                     waitingFor: null,
                   });
-                  if (!focus) setFocus({ taskId: next._id, label: next.title, startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
+                  setFocus({ taskId: next._id, label: next.title, startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
                   go("tracking");
-                })
-              }
+                });
+              }}
             >
-              Start
+              {focus ? "Open current timer" : "Start"}
             </Button>
             <Button
               onClick={() =>
                 run(async () => {
                   try {
                     const step = await askForStep(next._id);
+                    setStepFailed(false);
                     setStuck(step.firstStep);
                   } catch {
+                    setStepFailed(true);
                     setStuck("Write down one thing you need to begin.");
                   }
                 })

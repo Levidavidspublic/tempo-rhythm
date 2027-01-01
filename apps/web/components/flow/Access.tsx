@@ -325,6 +325,11 @@ function AccessScreen() {
     );
   return (
     <div className="access">
+      {lost && (
+        <div role="alert">
+          Couldn’t refresh the lists. <Button onClick={() => void load().catch(() => {})}>Try again</Button>
+        </div>
+      )}
       <section aria-labelledby="access-people">
         <h2 id="access-people" tabIndex={-1}>
           People

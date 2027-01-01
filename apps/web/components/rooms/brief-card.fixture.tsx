@@ -43,7 +43,7 @@ async function randomRun(from: number, to: number) {
       return (seed >>> 8) % n;
     };
     let word = 0;
-    const fresh = () => `w${run}x${word++}`;
+    const fresh = () => `w${run}x${word++}z`;
     const live = new Map<string, string>();
     const saved = new Set<string>();
     const log: string[] = [];
@@ -824,6 +824,20 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     await form.getByRole("button", { name: "Save brief" }).click();
     await form.getByText("Too long.").waitFor();
     expect(t.sent).toEqual([]);
+    await t.close();
+  });
+
+  test("direct acceptance shows refused help and retries without changing the suggestion", async () => {
+    const t = await mount(width);
+    t.room.answer = { json: { ok: false, error: "help" } };
+    await t.press("Accept");
+    await t.page.getByRole("link", { name: "1201", exact: true }).waitFor();
+    await t.page.getByRole("alert").getByRole("button", { name: "Close" }).click();
+    t.room.answer = { json: { ok: true } };
+    await t.press("Accept");
+    await t.card.waitFor({ state: "detached" });
+    expect(t.sent).toHaveLength(2);
+    expect(t.sent[1]).toEqual({ op: "decide", id: CARD, decision: "approved", revision: 1, acknowledged: true });
     await t.close();
   });
 

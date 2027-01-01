@@ -698,3 +698,14 @@ test("decline failures leave the card waiting", async () => {
   expect(result.ok).toBe(false);
   expect(w.approvals[0].status).toBe("pending");
 });
+
+test("a failed refresh or dashboard read offers retry instead of an empty inbox", () => {
+  for (const issue of [{ refreshFailed: true }, { layoutsFailed: true }]) {
+    const out = html(createElement(NeedsYouView, {
+      state: "ready", items: [], onDecide() {}, onRetry() {}, ...issue,
+    }));
+    expect(out).toContain('role="alert"');
+    expect(out).toContain("Try again");
+    expect(out).not.toContain("Nothing needs you right now.");
+  }
+});

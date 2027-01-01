@@ -714,7 +714,11 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       </div>
     );
   }
-  const panel = (
+  const panel = !data ? (
+    loadFailed ? (
+      <p role="alert">Couldn’t load tasks. <Button onClick={retry}>Try again</Button></p>
+    ) : <output>Loading tasks…</output>
+  ) : (
     <>
       {data?.tasks.length ? (
         <p>

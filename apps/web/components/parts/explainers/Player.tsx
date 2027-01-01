@@ -95,7 +95,15 @@ function Lesson({ scene }: { scene: Scene }) {
         } else silent();
       };
       if (synth && !synth.getVoices().length) {
-        synth.addEventListener("voiceschanged", narrate, { once: true, signal: pending.signal });
+        const timeout = setTimeout(() => {
+          pending.abort();
+          silent();
+        }, 1500);
+        pending.signal.addEventListener("abort", () => clearTimeout(timeout), { once: true });
+        synth.addEventListener("voiceschanged", () => {
+          clearTimeout(timeout);
+          narrate();
+        }, { once: true, signal: pending.signal });
       } else narrate();
     }
     function tick(now: number) {

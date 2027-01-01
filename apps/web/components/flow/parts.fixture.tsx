@@ -393,8 +393,11 @@ function Page() {
     if (name === "toast")
       toast("Saved to Tuesday", { duration: Number.POSITIVE_INFINITY, action: { label: "Undo", onClick: () => {} } });
     else toast.dismiss();
-    if (name === "list")
-      document.querySelector<HTMLElement>("[data-part=fields] [data-slot=select-trigger]")?.focus();
+    if (name === "list") {
+      const energy = document.querySelector<HTMLElement>("[data-part=fields] [data-name=energy]");
+      energy?.focus();
+      energy?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    }
   };
   Object.assign(window, { partsFixture: { show, setTheme, setStill } });
   const go = () => {};

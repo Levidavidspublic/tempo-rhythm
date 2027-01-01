@@ -191,6 +191,8 @@ export function RoomListView({ rooms, state, onNew, onRetry }: RoomListViewProps
 export type NewRoomFormViewProps = {
   form: NewRoomForm;
   tools: readonly ToolOption[];
+  optionsState?: "loading" | "ready" | "error";
+  retryOptions?: () => void;
   showFake: boolean;
   busy?: boolean;
   error?: string | null;
@@ -326,7 +328,11 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         <p className="quiet text-sm" style={{ margin: 0 }}>
           {t("rooms.form.executor")}
         </p>
-        {tools.length === 0 ? (
+        {props.optionsState === "error" ? (
+          <p role="alert">Couldn’t load agent options. <Button onClick={props.retryOptions}>{t("rooms.retry")}</Button></p>
+        ) : props.optionsState === "loading" ? (
+          <output>{t("rooms.loading")}</output>
+        ) : tools.length === 0 ? (
           <p className="tp-small tp-muted" style={{ margin: 0 }}>
             {t("rooms.form.noTools")}
           </p>
@@ -457,15 +463,21 @@ export function RoomsScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    void load();
+  const [optionsState, setOptionsState] = useState<"loading" | "ready" | "error">("loading");
+  const options = useCallback(() => {
+    setOptionsState("loading");
     roomsApi({ op: "options" })
       .then((out) => {
         setTools(Array.isArray(out.tools) ? (out.tools as ToolOption[]) : []);
         setShowFake(out.fake === true);
+        setOptionsState("ready");
       })
-      .catch(() => setTools([]));
-  }, [load]);
+      .catch(() => setOptionsState("error"));
+  }, []);
+  useEffect(() => {
+    void load();
+    options();
+  }, [load, options]);
 
   const create = async () => {
     const picks = picksFrom(form, {
@@ -502,6 +514,7 @@ export function RoomsScreen() {
       // The next person's page stays where it is.
       if (openPerson() !== person) return;
       if (missed.length > 0) {
+        void load();
         setNotice({
           text: t("rooms.form.someAgents").replace("{list}", missed.join(", ")),
           roomId: room.id,
@@ -521,6 +534,8 @@ export function RoomsScreen() {
       <NewRoomFormView
         form={form}
         tools={tools}
+        optionsState={optionsState}
+        retryOptions={options}
         showFake={showFake}
         busy={busy}
         error={error}
