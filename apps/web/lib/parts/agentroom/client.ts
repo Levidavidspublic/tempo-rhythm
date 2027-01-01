@@ -26,7 +26,9 @@ export async function readRoom(uid: string, send: typeof fetch = fetch): Promise
   return view;
 }
 
-/** The Stop that Work together already has. It is asked for here, and nothing new is stopped. */
+/** The Stop all of the Agents page. What it stopped comes back in words, and without them nothing is confirmed. */
 export async function stopAll(send: typeof fetch = fetch) {
-  await ask(send, "/api/connect/agents", { op: "crew", command: { op: "stopAll" } });
+  const reply = (await ask(send, "/api/flow/jobs", { op: "stopAll" })) as { message?: unknown } | null;
+  if (typeof reply?.message !== "string" || !reply.message) throw new RoomError("unavailable");
+  return reply.message;
 }

@@ -39,6 +39,7 @@ import {
   useFlow,
   value,
 } from "./ui";
+import SendTask from "../parts/sendtask/Door";
 
 type Note = Row<"notes">;
 type PageDraft = {
@@ -1093,7 +1094,7 @@ export function Pages() {
   if (screen === "daily" || screen === "weekly") return <PeriodPage period={screen} />;
   if (screen === "page") {
     const note = rows.notes.find((n) => n._id === id);
-    return note ? <MarkdownEditor key={note._id} note={note} /> : <MissingPage />;
+    return note ? <><MarkdownEditor key={note._id} note={note} /><SendTask kind="page" id={note._id} /></> : <MissingPage />;
   }
   if (screen !== "journal" && screen !== "notes") return <Templates key={screen + id} />;
   const journal = screen === "journal";

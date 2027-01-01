@@ -29,6 +29,11 @@ export async function runTick(
     } catch {
       crewOk = false;
     }
+    // Runs that a person started go on while no screen is open.
+    if (process.env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS === "1") {
+      const { tickWorkflows } = await import("@/lib/server/ops/parts/workflows");
+      if (!(await tickWorkflows(db).catch(() => false))) crewOk = false;
+    }
   }
   const [reach, jobs, updates] = results.map(result => result.status === "fulfilled" ? "ok" : "failed");
   const delivery = results[0].status === "fulfilled" ? results[0].value : null;

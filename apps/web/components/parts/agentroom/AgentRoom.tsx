@@ -191,18 +191,17 @@ function Controls({ children }: { children: ReactNode }) {
   );
 }
 
-/** Always one. With Work together on it is that Stop itself, and otherwise the way to the Stop beside each job. */
+/** Always one: the Stop all of the Agents page. An agent account has the Stop beside each job instead. */
 function Stop({ own, done }: { own: boolean; done: () => Promise<void> }) {
   const { go } = useFlow();
   const [busy, lock] = useState(false);
   const [told, tell] = useState("");
-  if (!crew || own) return <Button data-stop="" onClick={() => go("jobs")}>Stop a job in Jobs</Button>;
+  if (own) return <Button data-stop="" onClick={() => go("jobs")}>Stop a job in Jobs</Button>;
   async function stop() {
     lock(true);
     tell("");
     try {
-      await stopAll();
-      tell("The jobs and repeats of Work together are stopped. A program on another computer may still be busy. Background jobs and rooms have their own Stop.");
+      tell(`${await stopAll()} A program on another computer may still be busy.`);
     } catch {
       tell("Tempo couldn’t confirm the stop. Press it again.");
     } finally {
@@ -212,7 +211,7 @@ function Stop({ own, done }: { own: boolean; done: () => Promise<void> }) {
   }
   return (
     <div className="agentroom-stop">
-      <Button data-stop="" aria-disabled={busy} onClick={() => { if (!busy) void stop(); }}>Stop all jobs and repeats</Button>
+      <Button data-stop="" aria-disabled={busy} onClick={() => { if (!busy) void stop(); }}>{crew ? "Stop all jobs and repeats" : "Stop all"}</Button>
       <output>{busy ? "Stopping…" : told}</output>
     </div>
   );

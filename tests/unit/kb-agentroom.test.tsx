@@ -21,7 +21,7 @@ async function bundle(crew: "0" | "1"): Promise<Bundle> {
   const entry = resolve(web, "agentroom-fixture.tsx");
   const config = {
     target: "browser", format: "iife", entrypoints: [entry], loader: { ".svg": "dataurl", ".png": "dataurl", ".woff2": "dataurl" },
-    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_TEMPO_CREW": JSON.stringify(crew), "process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM": '"1"' },
+    define: { "process.env": "{}", "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_TEMPO_CREW": JSON.stringify(crew), "process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM": '"1"' },
     files: { [entry]: `
       import { createRoot } from "react-dom/client";
       import { Context } from "./components/flow/ui";
@@ -94,9 +94,13 @@ async function open(view: View | number, { bundle: code = together, dir = "ltr",
     }
     if (url === "https://tempo.invalid/api/connect/agents") {
       const { command } = request.postDataJSON();
-      if (command.op === "stopAll") server.stops++;
       if (command.op !== "list") server.commands.push(command);
       return route.fulfill({ json: command.op === "list" ? server.board : {} });
+    }
+    if (url === "https://tempo.invalid/api/flow/jobs") {
+      expect(request.postDataJSON()).toEqual({ op: "stopAll" });
+      server.stops++;
+      return route.fulfill({ json: { stopped: true, jobs: 1, message: "Stopped 1 job." } });
     }
     if (url === "https://tempo.invalid/api/flow/updates")
       return route.fulfill({ json: { agents: [], updates: [], settings: { everyMinutes: 15, version: 1 } } });
@@ -242,13 +246,13 @@ test("exactly one Stop on both views, with Work together on", async () => {
     await (view === 503 ? page.getByRole("alert") : page.getByText("As of")).waitFor();
     await one();
     await stops(page).click();
-    await page.getByText(/^The jobs and repeats of Work together are stopped\./).waitFor();
+    await page.getByText(/^Stopped 1 job\./).waitFor();
     expect(server.stops).toBe(1);
     await page.getByRole("button", { name: "Agent settings and jobs", exact: true }).click();
     await page.getByText("Connections and permissions").waitFor();
     await unfold(page);
     // What was said about the stop is still there, and so is every other control of the present page.
-    expect(await page.getByText(/^The jobs and repeats of Work together are stopped\./).isVisible()).toBe(true);
+    expect(await page.getByText(/^Stopped 1 job\./).isVisible()).toBe(true);
     for (const name of ["Start catch-up", "Set daily time", "Disconnect Reader", "Connect agent", "Prepare for review", "Manage saved skills", "Set limit"])
       expect(await page.getByRole("button", { name }).isVisible(), name).toBe(true);
     if (present === full) for (const name of ["Yes, share with Reader", "Accept draft"]) expect(await page.getByRole("button", { name }).isVisible(), name).toBe(true);
@@ -283,15 +287,15 @@ test("a single job, repeat or morning can still be ended, with one more press", 
 test("exactly one Stop on both views, with Work together off", async () => {
   const { page, server, context } = await open(everything, { bundle: alone });
   await page.getByRole("article").first().waitFor();
-  expect(await stops(page).allInnerTexts()).toEqual(["Stop a job in Jobs"]);
+  expect(await stops(page).allInnerTexts()).toEqual(["Stop all"]);
   await stops(page).click();
+  await page.getByText(/^Stopped 1 job\./).waitFor();
   await page.getByRole("button", { name: "Agent settings and jobs", exact: true }).click();
   await page.getByText("No agents are working, and you can start a job here.").waitFor();
-  expect(await stops(page).allInnerTexts()).toEqual(["Stop a job in Jobs"]);
+  expect(await stops(page).allInnerTexts()).toEqual(["Stop all"]);
   await stops(page).click();
-  expect(await page.evaluate("went")).toEqual([["jobs"], ["jobs"]]);
+  await until(() => server.stops === 2);
   expect(await page.getByRole("button", { name: "End only one job or repeat" }).count()).toBe(0);
-  expect(server.stops).toBe(0);
   await context.close();
 });
 

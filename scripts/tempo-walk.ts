@@ -27,6 +27,7 @@ if (process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1") walkAreas.push("part-tutor
 if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1") walkAreas.push("part-games" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1") walkAreas.push("part-calm" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1") walkAreas.push("part-medtimes" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM === "1") walkAreas.push("part-agents" as FlowArea);
 if (process.env.TEMPO_WALK_AREAS?.split(",").includes("screens")) walkAreas.push("screens" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
@@ -128,6 +129,10 @@ const env = {
 	NEXT_PUBLIC_TEMPO_PART_FOCUS: process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS,
 	NEXT_PUBLIC_TEMPO_PART_WORKSHOP: process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_REMINDERS: process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENTROOM: process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENTTALK: process.env.NEXT_PUBLIC_TEMPO_PART_AGENTTALK ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_SENDTASK: process.env.NEXT_PUBLIC_TEMPO_PART_SENDTASK ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_WORKFLOWS: process.env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS ?? "0",
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
 	TEMPO_SURFACE: "invite-beta",
@@ -215,6 +220,11 @@ async function database() {
 const serviceFunctions = new Set([
 	"crew",
 	"crew_tick",
+	"agent_link",
+	"part_agentroom",
+	"part_agenttalk_state",
+	"part_sendtask",
+	"part_workflows",
 	"executor_cleanup",
 	"crew_history",
 	"crew_limit",

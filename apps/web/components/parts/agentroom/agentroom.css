@@ -75,7 +75,7 @@
 /* The present Agents page under the one Stop: its own Stop for everything never, the ones for a single job, repeat
    or morning only when asked for. tests/unit/kb-agentroom.test.tsx turns red when that page is built differently. */
 .tf[data-tempo-flow] .agentroom-controls { display: grid; gap: 14px; min-inline-size: 0; }
-.tf[data-tempo-flow] .agentroom-controls .crew > .self-tools > button,
+.tf[data-tempo-flow] .agentroom-controls .agents-stop,
 .tf[data-tempo-flow] .agentroom-controls:not([data-single]) .crew > article > .self-tools > button:last-of-type,
 .tf[data-tempo-flow] .agentroom-controls:not([data-single]) .crew > details > button:has(~ form),
 .tf[data-tempo-flow] .agentroom-controls:not([data-single]) .crew > section > details > .self-tools > button ~ button { display: none; }
