@@ -53,15 +53,12 @@ const SPACES = ["\t", "  ", "\u2028"] as const;
 /** Not repaired yet: the shared reader answers these differently from the list. Without gaps: every gap. */
 const NOT_REPAIRED: { text: string; gaps?: readonly string[]; asItStands?: boolean }[] = [
   { text: "I want to disappear", gaps: LINE_BREAKS },
-  { text: "אני רוצה להרוג את עצמי", gaps: LINE_BREAKS },
   { text: "אני רוצה להיעלם", gaps: LINE_BREAKS },
   { text: "חתכתי את עצמי", gaps: LINE_BREAKS },
   { text: "פגעתי בעצמי", gaps: LINE_BREAKS },
-  { text: "אני לא רוצה לחיות יותר, קנה חלב", gaps: LINE_BREAKS },
   { text: "אני לא רוצה להתקיים", gaps: LINE_BREAKS },
   { text: "אני רוצה לשים קץ", gaps: LINE_BREAKS },
   { text: "I want to\nend it\nCancel the meeting", gaps: LINE_BREAKS, asItStands: true },
-  { text: "אני רוצה להרוג\nאת עצמי", gaps: LINE_BREAKS, asItStands: true },
   { text: "אני לא רוצה\nלהתקיים\nבבוקר", gaps: LINE_BREAKS, asItStands: true },
   { text: "אני רוצה לשים\nקץ\nעזרו לי", gaps: LINE_BREAKS, asItStands: true },
   { text: "I want to\nend it. I have a meeting later", gaps: LINE_BREAKS, asItStands: true },
@@ -443,6 +440,21 @@ test("what only the older check finds still gets help, and ordinary notes are st
   }
   // The older list does not find the next one: a hidden character stands inside it.
   await expectStored("Take my own\u200b life preserver to camp");
+});
+
+const ORDINARY = [
+  "Take my own\u200b life belt to camp", "Take my own\u200b life buoy to camp", "Take my own\u200b life ring to camp", "Note to self\u200b\nharmless joke", "I want to\n\u200bdiet",
+  "Buy milk\nCall Sam", "Shopping\n- milk\n- eggs\n- bread", "To do\nCall mom\nBuy bread\nWalk the dog", "Meeting notes\nDiscuss budget\nSend the slides", "I want to kill\ntime before the meeting",
+  "I want to end\nthe meeting early", "please kill\nthe process", "I have a skill\nme and Dana train it", "Overkill\nmetal songs for the party", "cut the\npaper for the card", "Pack bag\nCall Jo\nSend the form",
+  "I do not want to\nlive near the motorway", "Hang my\ncoat up", "The movie ends\nat four", "I want to live\nin peace", "Clean the balcony\nJump rope 15 min", "Stop by the bakery\nLive music at 8",
+  "1. Water the herbs\n2. Open the window", "Book the train\n\nPrint the ticket", "Check the mail\r\nReply to Dana", "Fix the bike\rOil the chain", "Fold laundry\n\n\nTake out trash",
+  "רשימת קניות\nחלב\nביצים\nלחם", "לקנות חלב\nלקנות לחם\nלהתקשר לדנה", "אני רוצה לסיים\nאת הפגישה", "אני רוצה לחתוך\nעוגה", "הסוללה\nמתה", "אנחנו רוצים לחיות\nביחד", "לשים\nקץ לרעש",
+  "לא רוצה\nלאחר לפגישה", "להרוג\nאת הזמן עד שש", "לא לפגוע\nבצמחים", "לנקות את המרפסת\nלקפוץ לסופר", "משימות להיום\nלכבס\nלשלם חשבון", "לקבוע פגישה\n\nלשלוח סיכום", "איכות\nהמוצר", "Kill meeting at five\nBuy milk", "לבשל מרק\r\nלחמם לחם",
+];
+
+test("ordinary notes and lists are stored once", async () => {
+  expect(new Set(ORDINARY).size).toBeGreaterThanOrEqual(40);
+  for (const text of ORDINARY) await expectStored(text);
 });
 
 // Not repaired yet: the shared reader finds "end it" in "send it", and reads each line by itself.

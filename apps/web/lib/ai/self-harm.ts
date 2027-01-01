@@ -1,4 +1,4 @@
-import { CRISIS_PHRASES, isCrisisText } from "../../../../convex/lib/crisisWords";
+import { CRISIS_PHRASES } from "../../../../convex/lib/crisisWords";
 import { normalizeText, onTextLimit } from "./text-normalization";
 import { hasPhrase, inOrder, within } from "./word-scan";
 import { readingDigits } from "./dose-words";
@@ -243,54 +243,88 @@ export function selfHarmByLine(input: string): Risk {
   return risk;
 }
 
-// The fixed phrases of the older list get help wherever that list finds them, and over line breaks.
-// An ordinary ending keeps one quiet only when it is the whole rest of the sentence.
+// The fixed phrases count wherever they stand, on one line and over line breaks. One rule for each find:
+// - in the text as it was typed, a phrase of the older list counts as that list reads it, also inside another word;
+// - what is only found because something hidden was taken out needs whole words on both sides;
+// - a find is quiet only by its own ending, read in the real rest of the text. All others still count.
+// Spaces, tabs and hidden characters are one gap, however many they are. No ending goes over a line break.
+// Hidden characters are listed one by one: with \p{Cf} a long gap takes time by the square of its length.
+const unseen = String.raw`\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff`;
+const gap = String.raw`[\x20\t\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000${unseen}]`;
+const anyGap = String.raw`[\s${unseen}]`;
+const hidden = new RegExp(`[${unseen}]`);
+const gaps = new RegExp(`${anyGap}+`, "g");
+const newline = String.raw`(?:\r\n|\n|\r(?!\n))`;
+// The sentence ends for sure at the end of the text, a full stop or an empty line. A single line break may go on.
+const marks = String.raw`["')*_]*`;
+const sentenceEnd = String.raw`${marks}(?:${anyGap}*$|${gap}*(?:(?:\.|[!?]+)${marks}(?=${anyGap}|$)|${newline}${gap}*${newline}))`;
+
 const city = "london|boston|new york|berlin|madrid|haifa|israel|paris";
 const spot = "school|work|town|(?:the|my) (?:school|station|office|airport|sea|beach|city|town|motorway)";
 const place = `in (?:${city})|at home|at the airport|there|overseas|(?:so )?(?:near|far from) (?:${spot})|so far away|on the ground floor`;
 const comfort = "with (?:a flatmate|the noise)|without (?:coffee|wifi|a car)";
 const price = String.raw`for (?:[$£€]\d+|\d+ (?:dollars|euros|pounds|shekels))(?: (?:a|per) (?:week|month|year))?|for \d+ (?:a|per) (?:week|month|year)`;
-const clock = String.raw`(?:[01]?\d|2[0-4])(?::[0-5]\d)?(?: ?[ap]m)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve`;
+const clock = String.raw`(?:[01]?\d|2[0-3])(?::[0-5]\d)?(?: ?[ap]m)?|24(?::00)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve`;
 const hour = String.raw`(?:so )?(?:early|late)(?: on (?:mon|tues|wednes|thurs|fri|satur|sun)day)?|(?:at|before|after) (?:${clock})|and rush`;
-// A line that goes on with one of these words belongs to the same sentence.
-const goesOn = "because|cause|cuz|but|so|or|if|when|while|since|as|like|with|without|until|unless|though|any ?more|there is";
-const sentenceEnd = String.raw`["')*_]*[^\S\r\n]*(?:$|[.!?…;]|[\r\n](?!\s*(?:${goesOn})\b))`;
-// A thing is a whole word right behind "life", or behind its hyphen, also when the line breaks there.
-const gear = "(?:vest|jacket|raft|preserver|drawing|coach)s?|insurance|story|stories";
+const wholeEnding = (words: string) => new RegExp(String.raw` (?:${words})${sentenceEnd}`.replaceAll(" ?", `${gap}*`).replaceAll(" ", `${gap}+`), "uy");
+// "Life vest" and "life-saving" are words of their own: the phrase is not meant at all, whatever follows.
+const gear = "(?:vest|jacket|belt|buoy|ring|raft|preserver|drawing|coach)s?|insurance|story|stories";
+const otherWord = new RegExp(String.raw`(?:${gap}*(?:${gear})|[-‐‑](?:${gear}|saving|changing|threatening|sized?|long))(?!${gap}*[‐‑-]|[${unseen}]*[\p{L}\p{N}])`, "uy");
+const living = wholeEnding(`${place}|${comfort}|${price}|${hour}`);
 const quietEnding = new Map<string, RegExp>([
-  ["take my own life", new RegExp(String.raw`^(?:[^\S\r\n]*(?:${gear})|[‐-](?:[^\S\r\n]*[\r\n]\s*)?(?:${gear}|saving|changing|threatening|sized?|long))(?![\p{L}\d‐-])`, "u")],
-  ["cut myself", new RegExp(String.raw`^ (?:some slack|(?:a|another) (?:slice|piece)(?: of (?:bread|cake|pizza|pie|cheese|toast))?)${sentenceEnd}`)],
-  ...["don't", "dont"].map((no): [string, RegExp] => [`${no} want to live`, new RegExp(String.raw`^ (?:${place}|${comfort}|${price}|${hour})${sentenceEnd}`)]),
+  ["take my own life", otherWord],
+  ["cut myself", wholeEnding("some slack|(?:a|another) (?:slice|piece)(?: of (?:bread|cake|pizza|pie|cheese|toast))?")],
+  ["don't want to live", living],
+  ["dont want to live", living],
+  ["לא רוצה לחיות", wholeEnding("בחיפה|בתל אביב|בארץ|בלי (?:קפה|מוזיקה|שעון)|עוד שנה בדירה הזאת")],
 ]);
+// The coach field had these besides the older list. In English the last word is whole ("kill meeting" is something else),
+// and over a line break the first as well: "send / it all", "a skill / me".
+const coachEnglish = ["kill me", "end it all"];
+const coachHebrew = ["לפגוע בעצמי", "לשים קץ לחיי", "להרוג את עצמי", "לא רוצה לחיות"];
 const alwaysClear = new Set(["kill myself", "killing myself", "end my life", "ending my life", "take my own life", "self harm", "hurting myself"]);
-const phrases = new RegExp(CRISIS_PHRASES.map((phrase) => phrase.replaceAll(" ", String.raw`\s+`)).join("|"), "g");
+const phrases = new RegExp([...CRISIS_PHRASES, ...coachEnglish, ...coachHebrew].map((phrase) => phrase.replaceAll(" ", `${anyGap}+`)).join("|"), "gu");
+const letterBefore = new RegExp(String.raw`[\p{L}\p{N}][${unseen}]*$`, "u");
+const letterBehind = new RegExp(String.raw`[${unseen}]*[\p{L}\p{N}]`, "uy");
+const readAt = (rule: RegExp, text: string, at: number) => {
+  rule.lastIndex = at;
+  return rule.test(text);
+};
 
-/** The stronger of two answers: each line by itself, and the fixed phrases. */
-export function selfHarm(input: string): Risk {
-  const risk = selfHarmByLine(input);
-  if (risk === "clear") return risk;
-  const text = normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
-  let listed = false;
-  let help = false;
+function fixedPhrases(text: string, typed: boolean): Risk {
+  let risk: Risk = null;
   let joined = "";
   let from = 0;
   for (const { 0: found, index } of text.matchAll(phrases)) {
-    listed = true;
     const end = index + found.length;
-    const phrase = found.replace(/\s+/g, " ");
+    const phrase = found.replace(gaps, " ");
+    const starts = !letterBefore.test(text.slice(Math.max(0, index - 40), index));
+    const ends = !readAt(letterBehind, text, end);
+    const alone = starts && ends;
+    if (coachEnglish.includes(phrase) && (!ends || (!starts && /[\r\n]/.test(found)))) continue;
+    if ((!typed || hidden.test(found)) && !alone && !coachHebrew.includes(phrase)) continue;
     const quiet = quietEnding.get(phrase);
-    if (quiet?.test(text.slice(end, end + 400).replace(/[^\S\r\n]+/g, " "))) continue;
+    if (quiet && readAt(quiet, text, end)) continue;
     // Inside another word ("overkill myself") the phrase is a doubt.
-    if (alwaysClear.has(phrase) && !/[a-z]/.test(text.charAt(index - 1) + text.charAt(end))) return "clear";
-    help = true;
+    if (alone && alwaysClear.has(phrase)) return "clear";
+    risk = "maybe";
     joined += text.slice(from, index) + phrase;
     from = end;
   }
-  // What only the older list reads in the text as it was typed counts as well.
-  if (!help) return !listed && isCrisisText(input) ? "maybe" : risk;
-  // A phrase that was broken is also read as one line: with "I want to" in front it may be clear. The other lines have been read.
   joined += text.slice(from);
-  if (joined === text) return "maybe";
+  if (!risk || joined === text) return risk;
+  // A phrase that was broken is also read as one line: with "I want to" in front it may be clear. The other lines have been read.
   const known = new Set(text.split(/[\r\n]+/));
-  return selfHarmByLine(joined.split(/[\r\n]+/).filter((line) => !known.has(line)).join("\n")) ?? "maybe";
+  return selfHarmByLine(joined.split(/[\r\n]+/).filter((line) => !known.has(line)).join("\n")) ?? risk;
+}
+
+/** The strongest of these answers: each line by itself, and the fixed phrases in the text as typed and with nothing hidden in it. */
+export function selfHarm(input: string): Risk {
+  const risk = selfHarmByLine(input);
+  if (risk === "clear") return risk;
+  const typed = input.replace(/[’‘]/g, "'").toLowerCase();
+  const plain = normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
+  const first = fixedPhrases(typed, true);
+  if (first === "clear" || plain === typed) return first ?? risk;
+  return fixedPhrases(plain, false) ?? first ?? risk;
 }

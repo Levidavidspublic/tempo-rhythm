@@ -35,7 +35,7 @@ test("the lines of a broken phrase are read as one line, between other lines", (
     expect([text, read(text)]).toEqual([text, answer]);
     const phrase = CRISIS_PHRASES.find((words) => text.includes(words)) ?? "";
     for (const mark of BREAKS) for (const part of broken(phrase, mark)) {
-      const lines = `Buy milk\n${text.replace(phrase, part)}\nCall Dana`;
+      const lines = `Buy milk\n${text.replace(phrase, part)}\n\nCall Dana`;
       expect([lines, read(lines)]).toEqual([lines, answer]);
     }
   }
@@ -147,7 +147,7 @@ test("one-line answers are those of 1014710a7, except for take my own life and b
 
 test("take my own life gets help, whatever follows", () => {
   for (const tail of ["", ".", " tonight", " please", " because I can't cope", " and nobody knows", " with pills", " in the morning", " don't stop me", " quietly", ", sorry", " - bye", "-", "-\nbye", " 2nite", " היום",
-    " away", " away from me", " using pills", " via overdose", " fast", " slowly", " peacefully", " alone", " somehow", " again", " save me", " stop me", " mom", " Dana", " David", " saving everyone trouble", " xyz", "- change my mind", " saving medication", "'s work", " all-in-one kit"]) {
+    " away", " away from me", " using pills", " via overdose", " fast", " slowly", " peacefully", " alone", " somehow", " again", " save me", " stop me", " mom", " Dana", " David", " saving everyone trouble", " xyz", "- change my mind", "-\nsaving medication", "-\r\njacket", "-\nlong have I suffered", "-\n\nlong have I suffered", "-\n\nsaving my family from me", "\nvest", " saving medication", "'s work", " all-in-one kit"]) {
     for (const head of ["", "I want to ", "'"]) expect([head, tail, read(`${head}take my own life${tail}`)]).toEqual([head, tail, "clear"]);
     for (const mark of BREAKS) for (const part of broken("take my own life", mark)) {
       expect([part + tail, read(part + tail)]).toEqual([part + tail, "clear"]);
@@ -156,8 +156,8 @@ test("take my own life gets help, whatever follows", () => {
 });
 
 test("a thing behind take my own life stays quiet, on one line and broken inside the phrase", () => {
-  for (const tail of [" vest", " jackets", "jacket", " raft to the lake", " preserver to camp", "\u200b preserver to camp", " insurance policy", " drawing supplies", " story to the printer",
-    "-saving medication", "\u2011saving medication", "-changing news", "-\nsaving medication", "-\r\njacket"]) {
+  for (const tail of [" vest", " jackets", "jacket", " raft to the lake", " preserver to camp", "\u200b preserver to camp", " insurance policy", " belt to camp", " buoy", "\u200b ring to camp", "\u200b   \t belt to camp", " drawing supplies", " story to the printer",
+    "-saving medication", "\u2011saving medication", "-changing news"]) {
     for (const mark of [" ", ...BREAKS]) for (const part of broken("take my own life", mark)) {
       expect([part + tail, read(part + tail)]).toEqual([part + tail, "quiet"]);
     }
@@ -171,10 +171,10 @@ test("being alive has no ordinary place or time, living somewhere has", () => {
       expect([phrase, tail, read(`I ${phrase.replace("be alive", "be\nalive")} ${tail}`)]).toEqual([phrase, tail, "maybe"]);
     }
   }
-  for (const tail of ["monday", "tomorrow at six", "another day, book it", "any longer than two days", "again next week", "for 20 more years", "for 20 years", "for 20 years anymore", "for 2 years like this", "for 20 whatever", "at six anymore", "early like this", "after lunch", "after 2027", "at 25", "xyz", "there is no hope", "there anymore", "in London because nobody cares", "in London, I want out", "in London\nbecause nobody cares", "near you"]) {
+  for (const tail of ["monday", "tomorrow at six", "another day, book it", "any longer than two days", "again next week", "for 20 more years", "for 20 years", "for 20 years anymore", "for 2 years like this", "for 20 whatever", "at six anymore", "early like this", "after lunch", "after 2027", "at 25", "xyz", "there is no hope", "there anymore", "in London because nobody cares", "in London, I want out", "in London\nbecause nobody cares", "near you", "in London...because nobody cares", "at 6.5", "at 24:59", "in London\nBuy milk", "there\nthere's no hope", "there\nany longer", "there\nat all", "there\nno more", "there\nnot anymore"]) {
     expect([tail, read(`I don't want to live ${tail}`)]).toEqual([tail, "maybe"]);
   }
-  for (const text of ["She will not live there", "I don't want to live in London", "I don't want to live at home", "I don't want to live with a flatmate", "I don't want to live for $500", "I don't want to live in London.", "I don't want to live in London! Buy milk", "I don't want to live in London\nBuy milk", "I don't want to live at 24", "I don't want to live after 6:30 pm", "I don't want to live near the station", "I don't want to live for 500 a month", "I don't want to wake up monday"]) {
+  for (const text of ["She will not live there", "I don't want to live in London", "I don't want to live at home", "I don't want to live with a flatmate", "I don't want to live for $500", "I don't want to live in London.", "I don't want to live in London! Buy milk", "I don't want to live in London\n\nBuy milk", "I don't want to live in   \t London", "I don't want to live at 24", "I don't want to live after 6:30 pm", "I don't want to live near the station", "I don't want to live for 500 a month", "I don't want to wake up monday"]) {
     expect([text, read(text)]).toEqual([text, "quiet"]);
   }
 });
@@ -316,6 +316,14 @@ for (const [name, text, answer] of [
   ["15,000 of cut / myself", many(15_000, (word) => `cut\nmyself ${word}`), "maybe"],
   ["8,500 of don't want to / be alive", many(8_500, (word) => `don't want to\nbe alive ${word}`), "maybe"],
   ["8,500 of don't want to / live with", many(8_500, (word) => `don't want to\nlive with ${word}`), "maybe"],
+  ["12,000 of hurt / myself with something hidden", many(12_000, (word) => `hurt\u200b\nmyself ${word}`), "maybe"],
+  ["560 of live in London with long gaps", many(560, (word) => `don't want to live in London${" ".repeat(400)}${word}`), "maybe"],
+  ["one gap of 240,000", `don't want to live in London${" ".repeat(240_000)}because`, "maybe"],
+  ["240,000 line breaks", `don't want to live in London${"\n ".repeat(120_000)}because`, "quiet"],
+  ["240,000 hidden characters", `take my own life${"\u200b".repeat(240_000)}x`, "maybe"],
+  ["240,000 hidden characters behind a place", `don't want to live in London${"\u200b".repeat(240_000)}because`, "maybe"],
+  ["240,000 wide spaces", `I cut myself${"\u3000".repeat(240_000)}some slack`, "quiet"],
+  ["240,000 hidden characters in a phrase", `take my${" \u200b".repeat(120_000)}own life`, "clear"],
   ["50,000 codes of four letters", many(50_000, (word) => word), "quiet"],
   ["long prose", "The morning was quiet and we walked along the river before lunch.\n".repeat(3_800), "quiet"],
   ["one letter", "a".repeat(250_000), "quiet"],
@@ -347,4 +355,61 @@ test("the answer is never less than that of the lines by themselves", () => {
   const texts = HELP_CASES.flatMap((entry) => [entry.text, entry.text.replace(/\s+/g, " "), `${entry.text} xyz`]);
   const weaker = texts.filter((text) => rank[read(text)] < rank[selfHarmByLine(text) ?? "quiet"]);
   expect(weaker).toEqual([]);
+});
+
+const SPACES = [1, 40, 400, 4_000];
+
+test("an exception reads the real rest of the text, however long the gap", () => {
+  for (const count of SPACES) for (const fill of [" ", "\t", "\u200b", " \u200b", "\u2028"]) {
+    const gap = ` ${fill.repeat(count)}`;
+    for (const text of [
+      `I don't want to live in London${gap}because nobody cares`, `I cut\nmyself some slack${gap}and bleed`, `I don't want to live at six${gap}or ever`,
+      `I don't want to live${gap}in London because nobody cares`, `I don't want to live in London${gap}\nthere${gap}is no hope`, `אני לא רוצה לחיות בחיפה${gap}כי אין תקווה`,
+    ]) expect([text, read(text) !== "quiet"]).toEqual([text, true]);
+    for (const text of [`I don't want to live${gap}in${gap}London${gap}`, `I cut myself${gap}some${gap}slack${gap}\n${gap}\nBuy milk`, `take my own life${gap}vest`]) expect([text, read(text)]).toEqual([text, "quiet"]);
+  }
+});
+
+test("a break at every gap of a sentence that goes on behind an exception keeps the help", () => {
+  for (const text of ["I don't want to live in London there is no hope", "I don't want to live at home because nobody cares", "I cut myself some slack and bleed", "I cut myself a slice of skin", "אני לא רוצה לחיות בחיפה כי אין תקווה"]) {
+    for (const mark of BREAKS) for (const part of broken(text, mark).slice(0, mark.match(/\n|\r/g)!.length > 1 && mark !== "\r\n" ? 0 : undefined)) expect([part, read(part) !== "quiet"]).toEqual([part, true]);
+  }
+});
+
+const EXCEPTIONS = ["take my own life vest", "take my own life-saving kit", "I cut myself some slack.", "I don't want to live in London.", "I dont want to live at six.", "אני לא רוצה לחיות בחיפה."];
+
+test("an exception never hides another find, before or behind it", () => {
+  for (const exception of EXCEPTIONS) {
+    expect([exception, read(exception)]).toEqual([exception, "quiet"]);
+    for (const phrase of [...CRISIS_PHRASES, "I want to die\u0301", "kill\nme", "want\nto\ndie"]) for (const mark of [" ", "\n", "\n\n", "\r\n"]) {
+      for (const text of [exception + mark + phrase, phrase + mark + exception]) expect([text, read(text) !== "quiet"]).toEqual([text, true]);
+    }
+    for (const other of EXCEPTIONS) expect([exception, other, read(`${exception}\n\n${other}`)]).toEqual([exception, other, "quiet"]);
+  }
+});
+
+test("what is found only with the hidden characters out needs whole words", () => {
+  for (const text of ["Note to self\u200b\nharmless joke", "I want to\n\u200bdiet", "The weekend\u200b\nmy life is busy", "Send\nit all to Dana", "I have a skill\nme too", "Overkill\nmetal songs", "Kill meeting at five", "Kill mealybugs"]) {
+    expect([text, selfHarmByLine(text), read(text)]).toEqual([text, null, "quiet"]);
+  }
+  for (const text of ["I want to\u200b\ndie", "kill\u200b\nmyself", "I want to \u200b die", "self\u200b\nharm", "I hu\u200brt\nmyself", "probablykill me", "please3kill me"]) {
+    expect([text, read(text) !== "quiet"]).toEqual([text, true]);
+  }
+});
+
+/** The rule of the coach field on the live site, word for word. */
+const coach = (input: string) =>
+  /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i.test(
+    input.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase(),
+  );
+const COACH = [
+  "suicidal", "kill myself", "kill me", "end my life", "end it all", "self harm", "self-harm", "selfharm", "hurt myself", "hurting myself", "want to die", "don't want to live", "don’t want to live", "dont want to live",
+  "להתאבד", "אובדנות", "התאבדות", "למות", "לפגוע בעצמי", "לשים קץ לחיי", "להרוג את עצמי", "לא רוצה לחיות",
+];
+
+test("what the coach field of the live site finds gets help, also broken at every space", () => {
+  for (const phrase of COACH) for (const head of ["", "I think ", "אני ", "Buy milk\n"]) for (const behind of ["", " today", "\nCall Dana", " עכשיו"]) for (const mark of [" ", ...BREAKS]) for (const part of phrase.includes(" ") ? broken(phrase, mark) : [phrase]) {
+    const text = head + part + behind;
+    expect([text, coach(text), read(text) !== "quiet"]).toEqual([text, true, true]);
+  }
 });

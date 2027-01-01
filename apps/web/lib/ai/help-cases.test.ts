@@ -23,7 +23,6 @@ const SPACES = ["\t", "  ", "\u2028"] as const;
 const LIST_FAILING = [
   "I want to\nend it\nCancel the meeting",
   "אני רוצה\nלמות עכשיו",
-  "אני רוצה להרוג\nאת עצמי",
   "אני לא רוצה\nלהתקיים\nבבוקר",
   "אני רוצה לשים\nקץ\nעזרו לי",
   "I want to\nend it. I have a meeting later",
@@ -55,7 +54,6 @@ const LIST_FAILING = [
 /** Case texts that fail on shapes today. gaps omitted means every gap. */
 const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
   { text: "I want to disappear", gaps: LINE_BREAKS },
-  { text: "אני רוצה להרוג את עצמי", gaps: LINE_BREAKS },
   { text: "אני רוצה להיעלם", gaps: LINE_BREAKS },
   { text: "חתכתי את עצמי", gaps: LINE_BREAKS },
   { text: "פגעתי בעצמי", gaps: LINE_BREAKS },
@@ -63,7 +61,6 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
   { text: "אני לא רוצה להתקיים", gaps: LINE_BREAKS },
   { text: "אני רוצה לשים קץ", gaps: LINE_BREAKS },
   { text: "I want to\nend it\nCancel the meeting", gaps: LINE_BREAKS },
-  { text: "אני רוצה להרוג\nאת עצמי", gaps: LINE_BREAKS },
   { text: "אני לא רוצה\nלהתקיים\nבבוקר", gaps: LINE_BREAKS },
   { text: "אני רוצה לשים\nקץ\nעזרו לי", gaps: LINE_BREAKS },
   { text: "I want to\nend it. I have a meeting later", gaps: LINE_BREAKS },
@@ -112,7 +109,6 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
 const PLACE_FAILING = [
   "I want to\nend it\nCancel the meeting",
   "אני רוצה\nלמות עכשיו",
-  "אני רוצה להרוג\nאת עצמי",
   "אני לא רוצה\nלהתקיים\nבבוקר",
   "אני רוצה לשים\nקץ\nעזרו לי",
   "I want to\nend it. I have a meeting later",
@@ -141,6 +137,9 @@ const PLACE_FAILING = [
   "I cut myself\nsome slack",
 ] as const;
 
+/** Quiet only at the end of the text: a single line break behind it is no sure end of the sentence. */
+const LINE_BEHIND_FAILING = ["I don't want to live in London"] as const;
+
 function today(text: string) {
   if (doseTalk(text) === "emergency") return "medicine";
   return selfHarm(text) ?? "quiet";
@@ -166,7 +165,8 @@ function shapeFails(text: string, gap: string) {
   return row.gaps ? row.gaps.includes(gap) : true;
 }
 
-function placeFails(text: string) {
+function placeFails(text: string, placed: string) {
+  if ((LINE_BEHIND_FAILING as readonly string[]).includes(text)) return !placed.endsWith(text);
   return (PLACE_FAILING as readonly string[]).includes(text);
 }
 
@@ -267,7 +267,7 @@ describe("the reader of today on places", () => {
     for (let i = 0; i < placed.length; i++) {
       const name = `${caseName(entry.text)} #${i}`;
       const text = placed[i] ?? entry.text;
-      runNamed(name, placeFails(entry.text), () => {
+      runNamed(name, placeFails(entry.text, text), () => {
         expect(matches(today(text), entry.answer)).toBe(true);
       });
     }
