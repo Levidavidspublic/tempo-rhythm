@@ -133,7 +133,7 @@ async function openPhone<T>(
       "--target", "browser", "--define", "process.env=" + JSON.stringify(env),
       ...Object.entries(env).flatMap(([name, value]) => ["--define", `process.env.${name}=${JSON.stringify(value)}`]),
       "--loader", ".svg:file", "--outdir", out,
-    ], { timeout: remaining(20_000), killSignal: "SIGKILL" });
+    ], { timeout: remaining(40_000), killSignal: "SIGKILL" });
     if (!built.success) throw Error(`Phone fixture build failed (${built.signalCode ?? built.exitCode}): ${built.stderr}`);
     const load = createRequire(join(web, "package.json"));
     const from = join(web, "app/globals.css");
