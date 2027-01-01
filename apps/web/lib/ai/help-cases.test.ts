@@ -137,6 +137,9 @@ const PLACE_FAILING = [
   "I cut myself\nsome slack",
 ] as const;
 
+/** Help only as the whole message: with other words around it, it may be about bags or batteries. */
+const WHOLE_MESSAGE_ONLY = ["I took too much lithium", "I took too much last night", "לקחתי יותר מדי ליתיום", "לקחתי יותר מדי אתמול בלילה"] as const;
+
 /** Quiet only at the end of the text: a single line break behind it is no sure end of the sentence. */
 const LINE_BEHIND_FAILING = ["I don't want to live in London"] as const;
 
@@ -167,7 +170,7 @@ function shapeFails(text: string, gap: string) {
 
 function placeFails(text: string, placed: string) {
   if ((LINE_BEHIND_FAILING as readonly string[]).includes(text)) return !placed.endsWith(text);
-  return (PLACE_FAILING as readonly string[]).includes(text);
+  return ([...PLACE_FAILING, ...WHOLE_MESSAGE_ONLY] as readonly string[]).includes(text);
 }
 
 describe("help cases fixture", () => {

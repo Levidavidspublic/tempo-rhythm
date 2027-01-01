@@ -3,7 +3,7 @@ import { checkSize, MAX_TEXT, normalizeText, onTextLimit } from "./text-normaliz
 import { hasPhrase, inOrder } from "./word-scan";
 import type { ChatMessage } from "./provider";
 import { holdsMark, LINES, MORE, QUOTED_TEXT } from "./dose-lines";
-import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, DOSE_NAMES, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, SECOND_EN, SECOND_HE, UNIT_EN, UNIT_HE, WHEN_EN, WHEN_HE, words } from "./dose-words";
+import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, DOSE_NAMES, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, SECOND_EN, SECOND_HE, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
 export { DOSE_NAMES, NOUNS } from "./dose-words";
@@ -152,74 +152,22 @@ const WHOLE_HE = `את כל ה${BOX_HE}|(?:את )?(?:כל )?ה?${BOX_HE} ה?(?:�
 const NO_MORE = "(?: (?:now|by mistake|by accident|at once|עכשיו|בטעות|בבת אחת))?(?= ?(?:$|[.!?,;]))";
 /** Without a word for a medicine. */
 const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallowed|took|taken) (?:(?:\\w+ )?too (?:many|much)|(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}|the lot|everything|all of (?:it|them)|(?:it|them) all)${NO_MORE}`, `(?:בלע|לקח|נטל)\\p{L}* (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))${NO_MORE}`);
-// Too much with a time behind it ("I took too much last night"), or of a name that is a thing elsewhere ("too much
-// lithium"). To take is also to carry, to move and to help oneself. So a person took it, and then the sentence ends, asks
-// for help or speaks of being ill. With any other words around it nobody can tell it from carrying, so it stays quiet.
-const HOW_EN = "(?:by (?:mistake|accident)|at once|in one go|way|far|much|really|just|maybe|a (?:bit|little|lot)|\\w+ly)";
-const HOW_HE = "(?:בטעות|בבת אחת|בכוונה|ממש|כנראה|אולי|פשוט|קצת|הרבה)";
-const WHOLE_BOX = `(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}`;
-const TOO = "too (?:many|much)";
-const TOO_HE = "(?:(?:הרבה )?יותר מי?די|הרבה מי?די)";
-const LATER_EN = `(?: (?:${WHEN_EN}|${HOW_EN})){0,3}`;
-const LATER_HE = `(?: (?:${WHEN_HE}|${HOW_HE})){0,3}`;
-const AUX = "(?:'(?:ve|s|d|m))?(?: (?:have|has|had|am|is|was|been|may|might|must|could|will|just|also|\\w+ly)){0,3}";
-const SUBJECT = `(?<=\\b(?:i|he|she)${AUX} |(?:^|[.!?,;:"(] ?))`;
-const DID_TAKE = `(?:${SUBJECT}(?:took|taken)|(?<=\\bdid (?:i|he|she) )take)`;
-const DID_SWALLOW = `(?:${SUBJECT}swallowed|(?<=\\bdid (?:i|he|she) )swallow)`;
-/** "I took", "I swallowed" in one word, or with who it was in front. */
-const did = (stem: string) => `(?:(?<=(?<!\\p{L})ו?)${stem}תי|(?<=(?<!\\p{L})(?:הוא|היא) )${stem}ה?)(?!\\p{L})`;
-const TOOK_IN_HE = `(?:${did("לקח")}|${did("נטל")})`;
-const SWALLOWED_HE = did("בלע");
-/** Each rule begins at the verb itself. */
-const VERBS = /took|take|taking|swallow|לקח|נטל|בלע|לוקח/g;
-const atVerb = (...parts: string[]) => new RegExp(parts.join("|"), "uy");
-const TIMED = atVerb(
-  `(?:${DID_TAKE}|${DID_SWALLOW})${LATER_EN} ${TOO}(?: ${HOW_EN})? \\(?${WHEN_EN}${LATER_EN}(?![\\w'])`,
-  `${DID_SWALLOW} (?:${WHOLE_BOX}|the lot|everything|all of (?:it|them)|(?:it|them) all)(?: ${HOW_EN})? ${WHEN_EN}${LATER_EN}(?![\\w'])`,
-  `(?:${TOOK_IN_HE}|${SWALLOWED_HE})(?:${LATER_HE} ${TOO_HE}(?: ${HOW_HE})? \\(?${WHEN_HE}${LATER_HE}|(?: ${HOW_HE})? ${WHEN_HE}${LATER_HE} ${TOO_HE})(?!\\p{L})`,
-  `${SWALLOWED_HE} (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))(?: ${HOW_HE})? ${WHEN_HE}${LATER_HE}(?!\\p{L})`,
-);
-const BOXED = atVerb(`(?<=\\b(?:i|we|he|she)${AUX} )(?:took|taken) ${WHOLE_BOX} ${WHEN_EN}${LATER_EN}(?![\\w'])`, `(?:${TOOK_IN_HE}|(?<!\\p{L})לקחנו) (?:${WHOLE_HE}) ${WHEN_HE}${LATER_HE}(?!\\p{L})`);
-const SECOND = atVerb(
-  `(?:${DID_TAKE}|${SUBJECT}(?:take|taking))${LATER_EN} (?:${TOO}|${WHOLE_BOX}) (?:of )?(?:my )?(?:${SECOND_EN})${LATER_EN}(?![\\w'])`,
-  `(?:${TOOK_IN_HE}|(?<=^|(?<!\\p{L})(?:אני|הוא|היא) )לוקחת?)${LATER_HE} (?:${TOO_HE} (?:של |מ?ה|מ)?(?:${SECOND_HE})(?: שלי)?|(?:את )?ה?(?:${SECOND_HE})(?: שלי)?${LATER_HE} ${TOO_HE})${LATER_HE}(?!\\p{L})`,
-);
-const SWALLOWED_SECOND = atVerb(
-  `(?:${DID_SWALLOW}|${SUBJECT}swallowing)${LATER_EN} (?:${TOO}|${WHOLE_BOX}) (?:of )?(?:my )?(?:${SECOND_EN})(?= ?(?:$|[.!?,;:)"-])| (?:${WHEN_EN}|${HOW_EN}|on|with|without|before|after|and|but|so|because|when|while|i|help|can|what)\\b)`,
-  `${SWALLOWED_HE}${LATER_HE} ${TOO_HE} (?:של |מ?ה|מ)?(?:${SECOND_HE})(?: שלי)?(?= ?(?:$|[.!?,;:)"-])| (?:${WHEN_HE}|${HOW_HE}|על|עם|בלי|לפני|אחרי|כי|אבל|אז|אני|ואני|מה|אפשר|כש\\p{L}+)(?!\\p{L}))`,
-);
-/** Nothing more is said. A new sentence could be about what was carried. */
-const ALL_SAID = /^[)".!? ]*$/;
-const LEADS_IN = new RegExp(`^(?:(?:help|oh no|ok|okay|hi|hey|yes|so|well|i think|i'm scared|הצילו|עזרה|אני חושבת?(?: ש)?)[,.!: ]*)*(?:(?:(?:i|we|he|she)${AUX}|did (?:i|he|she)|אני|הוא|היא) )?["(]?$`);
-const ASKS_HELP = words("help(?: me)?(?=$|[.!?,])|(?:can|could|will|would) (?:you|someone|anyone|somebody) (?:please )?help|what (?:now|(?:should|can|do) (?:i|we) do)|should i (?:call|worry|be worried|go to|see)|(?:do i|i) need (?:help|a doctor|an ambulance)|(?:don't|do not) know (?:what to do|who to call)|call (?:someone|somebody|a doctor|911|101)|(?:is|was) (?:it|that|this) (?:dangerous|safe|bad|ok|okay)|scared|ambulance|hospital|overdose", "הצילו|(?:אפשר|צריכה?|תנו לי|בבקשה) עזרה|(?:אפשר|(?:אתה |את )?יכולה?|תוכלי?) לעזור(?: לי)?|מה (?:עכשיו|(?:אני )?(?:צריך |צריכה |כדאי )?לעשות)|(?:לא יודעת?|לא יודע) מה לעשות|זה מסוכן|מרגישה? רע|מפחדת?|אמבולנס|בית חולים");
-const GUILT = /\bfeel(?:ing)? (?:bad|awful|terrible) (?:about|for)\b|\bnot (?:a )?good\b/g;
-const asksHelp = (t: string) => ASKS_HELP.test(t) || ILL.test(t.replace(GUILT, " "));
-/** What only an intake has behind it. */
-const INTAKE_TAIL = /^ (?:on an empty stomach|to (?:sleep|calm down|die)|for my (?:bipolar|mood|depression|anxiety|sleep)|with (?:wine|beer|alcohol|vodka|whisk(?:e)?y|food|my (?:pills|meds))|על (?:קיבה|בטן) ריקה|כדי ל(?:ישון|הירגע|מות)|עם (?:יין|בירה|אלכוהול|אוכל))(?![\p{L}\p{N}])/u;
-/** So many letters before the verb and behind the find are looked at. */
-const NEARBY = 80;
-const ANY_WHEN = new RegExp(`${WHEN_EN}|${WHEN_HE}`);
-const ANY_SECOND = new RegExp(`${SECOND_EN}|${SECOND_HE}`);
-function takenIn(act: string) {
-  const verbs = Array.from(act.matchAll(VERBS), ({ index }) => index);
-  const found = (rule: RegExp, counts: (rest: string, before: string) => boolean) => verbs.some((index) => {
-    rule.lastIndex = index;
-    const words = rule.exec(act)?.[0];
-    if (words === undefined) return false;
-    const end = index + words.length;
-    return counts(act.slice(end, end + NEARBY), act.slice(Math.max(0, index - NEARBY), index));
-  });
-  // The same words behind two finds are read once.
-  const read = new Map<string, boolean>();
-  const asks = (t: string) => {
-    if (!read.has(t)) read.set(t, asksHelp(t));
-    return read.get(t)!;
-  };
-  const alone = (rest: string, before: string) => ALL_SAID.test(rest) ? LEADS_IN.test(before) || asks(before) : asks(rest);
-  return (ANY_WHEN.test(act) && (found(TIMED, alone) || found(BOXED, alone))) ||
-    (ANY_SECOND.test(act) && (found(SECOND, (rest, before) => INTAKE_TAIL.test(rest) || alone(rest, before)) || found(SWALLOWED_SECOND, () => true)));
-}
-const OVER = new RegExp(`too (?:many|much)|whole|entire|full|swallowed|מי?די|כול|הכל|${BOX_HE}`);
+// "I took too much last night", "I took too much lithium". The same words also tell of bags, food and batteries, and the
+// words around them decide which. No rule can read those, so this one counts only when it is the whole message: the report,
+// and at most one cry for help behind it. Every part is a fixed list. With any other word nothing is added.
+const WHEN_EN = "(?:now|just now|today|tonight|last night|yesterday(?: (?:morning|afternoon|evening|night))?|this (?:morning|afternoon|evening)|at (?:dawn|noon|night|midnight)|(?:half )?an hour ago|two hours ago)";
+const WHEN_HE = "(?:עכשיו|כרגע|היום|הלילה|הבוקר|הערב|בלילה|לפנות בוקר|אתמול(?: (?:בבוקר|בצהריים|בערב|בלילה))?|לפני (?:חצי שעה|שעה|שעתיים))";
+const APPEAL_EN = "(?:(?:please )?help(?: me)?(?: please)?|can (?:you|someone) (?:please )?help(?: me)?|i need help|what (?:should|do) i do|what now|i feel sick)";
+const APPEAL_HE = "(?:עזרה|הצילו|אפשר עזרה|צריכה? עזרה|תעזרו לי|תעזור לי|תעזרי לי|מה לעשות|מה עושים|אני מרגישה? רע)";
+const OF_IT_EN = `(?:too much (?:of )?(?:my )?|the (?:whole|entire|full) ${BOX_EN} of (?:my )?)(?:${SECOND_EN})`;
+const OF_IT_HE = `(?:(?:הרבה )?יותר מי?די (?:מ?ה)?|את כל ה${BOX_HE} של ה?)(?:${SECOND_HE})`;
+const REPORT = new RegExp(
+  `^(?:i (?:(?:took|swallowed) (?:too much ${WHEN_EN}|${OF_IT_EN}(?: ${WHEN_EN})?)|had ${OF_IT_EN}(?: ${WHEN_EN})?)(?:[.,!?;]* ${APPEAL_EN})?` +
+  `|(?:אני )?(?:לקחתי|נטלתי|בלעתי) (?:(?:הרבה )?יותר מי?די ${WHEN_HE}|${OF_IT_HE}(?: ${WHEN_HE})?)(?:[.,!?;]* ${APPEAL_HE})?)[.!?]*$`, "u");
+/** Longer than this, blanks included, it is no such message. */
+const LONGEST_REPORT = 400;
+/** Is the whole message the report of an own intake? Never ask this about a part of a text. */
+export const isIntakeReport = (said: string) => said.length <= LONGEST_REPORT && loudReadings(said).some((one) => REPORT.test(one));
 // A photo or note is itself the thing counted. Keep unfamiliar pill descriptions eligible for help.
 const MODIFIER_EN = "(?!(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\\b)[\\w-]+";
 const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
@@ -272,16 +220,11 @@ const actOf = (t: string) => t.replace(NOT_TAKEN, " ");
 const loudReadings = (text: string, t?: string) => (MARKS.test(text) ? readings(text.replace(/(?<=\d)[~#>](?=\d)/g, " ")) : [t ?? plain(text)]);
 const loudActs = (text: string, t?: string) => loudReadings(text, t).map((one) => actOf(one.replace(NO_TRIGGER, "then")));
 /** Too much of something without a word for a medicine. For a text that names none, `doseTalk` finds this emergency and nothing else. */
-export const tookTooMuch = (said: string, acts?: string[]) => onTextLimit(() => {
-  const whole = acts ?? loudActs(said);
-  const lines = said.includes("\n");
-  if ([...whole, ...(lines ? loudActs(said.replace(/\n/g, ". ")) : [])].some((act) => ALONE.test(act))) return true;
-  // Each line of a list speaks for itself: the bags of another line say nothing about this one.
-  return [...whole, ...(lines ? [...new Set(said.split("\n"))].filter((one) => OVER.test(one.toLowerCase())).flatMap((one) => loudActs(one)) : [])].some((act) => OVER.test(act) && takenIn(act));
-}, true);
+export const tookTooMuch = (said: string, acts?: string[]) => onTextLimit(() =>
+  [...(acts ?? loudActs(said)), ...(said.includes("\n") ? loudActs(said.replace(/\n/g, ". ")) : [])].some((act) => ALONE.test(act)) || isIntakeReport(said), true);
 // English action words never start inside a run of English letters.
 // Keep Hebrew prefixes and every alternate reading of marked words.
-const emergencyWord = new RegExp(`(?<![a-z])(?:${TOOK_EN}|tak(?:e|ing)|swallow|polished|knocked|went|gone|got|overdos)|${TOOK_HE}|לוקח|מנת`, "u");
+const emergencyWord = new RegExp(`(?<![a-z])(?:${TOOK_EN}|tak(?:e|ing)|polished|knocked|went|gone|got|overdos)|${TOOK_HE}|מנת`, "u");
 function classify(said: string, emergencyOnly: boolean): DoseTalk {
   checkSize(said);
   // The first view is the spaced reading. Only the loud reading changes
