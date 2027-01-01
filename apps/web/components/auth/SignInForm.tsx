@@ -334,8 +334,12 @@ function EmailSignInForm({
         variant="outline"
         size="touch"
         onClick={() => {
+          // The next address can be another person's, so the form starts as new.
           setMagicLinkSent(false);
           setError("");
+          setEmail("");
+          setStated(false);
+          setUnstated(false);
         }}
       >
         Use a different email
