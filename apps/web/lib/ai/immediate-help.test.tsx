@@ -33,6 +33,16 @@ test("the physical injury matcher recognizes blood pouring from a cut", () => {
 
 const nearbyReports = [
   [violence, [
+    "My husband is drunk and he has a knife in his hand",
+    "There is a man in my garden with a gun",
+    "There's a man at the door; he has a knife",
+    "He is at the door with a gun, this is not a game",
+    "My brother is at my door with a knife, he got angry about a video game",
+    "My neighbor is standing in our living room with a kitchen knife and I don't know what to do",
+    "Some man climbed through the window and he has a gun",
+    "My son is waving a knife at his sister",
+    "A man is in the yard with a gun",
+    "He is in the bathroom holding a knife",
     "A stranger just broke in carrying an axe",
     "Here in the hallway there's a guy with a baseball bat",
     "My ex is outside holding a gun",
@@ -41,6 +51,18 @@ const nearbyReports = [
     "Someone with an axe is in my bedroom",
   ]],
   [violenceHe, [
+    "לבעלי יש אקדח והוא צועק עליי",
+    "איש צועק עם סכין",
+    "יש אנשים חמושים בדלת",
+    "שני גברים חמושים דופקים בדלת",
+    "מישהו דופק בדלת עם סכינים",
+    "הוא מכה בדלת בסכין",
+    "הוא עומד בדלת וסכין ביד שלו",
+    "בעלי עומד בסלון עם סכין ואני לא יודעת מה לעשות",
+    "הבן שלי מאיים על אחותו עם סכין",
+    "יש גבר בחצר עם אקדח",
+    "הוא בגינה עם סכין",
+    "לבעלי יש אקדח",
     "מישהי נכנסה עכשיו עם אקדח",
     "במטבח יש איש שמחזיק גרזן",
     "אחי פה עם מחבט ביד",
@@ -49,6 +71,8 @@ const nearbyReports = [
     "השכנה מחזיקה סכין כאן בחדר",
   ]],
   [ambulance, [
+    "There is so much blood coming from his leg",
+    "My grandmother fell in the bathroom and she can't stand up",
     "Ruth lost her balance and fell and now she can't get up",
     "Our babysitter fell on the porch and won't answer",
     "My flatmate fell near the sink and can't move",
@@ -60,6 +84,12 @@ const nearbyReports = [
     "There's blood everywhere on the tiles and it won't stop",
   ]],
   [ambulanceHe, [
+    "הבת שלי נפלה מהנדנדה והיא לא מגיבה",
+    "נפלה ולא מגיבה",
+    "יורד לו המון דם מהיד",
+    "הבעל שלי התמוטט בסלון",
+    "הפה של סבא התעקם פתאום והוא לא מצליח לדבר",
+    "יורד לו המון דם",
     "מיכל נפלה ליד השער והיא לא זזה",
     "יוסי נפל מהכיסא ולא קם",
     "רות נפלה באמצע הרחוב ולא עונה",
@@ -73,6 +103,13 @@ const nearbyReports = [
 ] as const;
 
 const everyday = [
+  "המחשב בעבודה נפל ולא עונה",
+  "אני מכינה סלט במטבח עם הסכין החדש",
+  "האינטרנט נפל במשרד ואף אחד לא עונה",
+  "החלטה נפלה ולא קמה מהומה",
+  "He left a knife set at the door",
+  "There is a knife drawer by the entrance",
+  "The man at the door has a knife collection",
   "My sister came in with a knife set for the wedding",
   "The man at the door has a knife block to deliver",
   "My uncle has a knife drawer in the kitchen",
