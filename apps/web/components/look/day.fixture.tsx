@@ -1,5 +1,5 @@
 // Today and Tasks with invented tasks, in the real workspace, for tests and pictures. Nothing in the app imports it.
-// `?tasks=full|none|many|later` chooses the list, `?locale=he` the language, `?small` a day with little strength. Every answer of the server is made here.
+// `?tasks=full|none|many|later` chooses the list, `?locale=he` the language, `?small` a day with little strength, `?late` answers that take half a second. Every answer of the server is made here.
 import { createRoot } from "react-dom/client";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
@@ -55,6 +55,7 @@ async function mount() {
   // The page was opened long after these were written down.
   const list = client.list;
   client.list = async (owner, key) => {
+    if (asked.has("late")) await new Promise((done) => setTimeout(done, 150));
     const rows = await list(owner, key);
     return key === "tasks" ? rows.map((row) => (ids.includes(row._id) ? { ...row, createdAt: row.createdAt - 86400000 } : row)) : rows;
   };
@@ -96,6 +97,7 @@ async function mount() {
   const sent: string[] = [];
   window.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
+    if (asked.has("late")) await new Promise((done) => setTimeout(done, 500));
     const area = /\/api\/flow\/([\w-]+)/.exec(url)?.[1];
     if (url.endsWith("/api/connect/agents")) return Response.json({ jobs: [], tools: [] });
     if (!area && !url.includes("/api/")) return real(input, init);

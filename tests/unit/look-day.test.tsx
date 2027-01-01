@@ -213,6 +213,14 @@ describe("Tasks", () => {
       expect(Math.abs(((await task.boundingBox())?.y as number) - before)).toBeLessThan(2);
     }), 20000);
 
+  test("a menu opened at once stays open when answers come in late", () =>
+    on("/tasks?tasks=full&late", 390, async (page) => {
+      await menu(page, "Call the library");
+      await page.waitForTimeout(1300);
+      await choose(page, "Tomorrow");
+      await page.locator(".undo").getByText("Moved to tomorrow").waitFor();
+    }), 20000);
+
   test("tasks that come back are one press away", () =>
     on("/tasks", 390, async (page) => {
       await page.getByRole("button", { name: "Tasks that come back" }).click();
