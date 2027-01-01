@@ -18,7 +18,9 @@ import { undoWindow } from "./practice";
 
 /** The person whose workspace this page shows. It stays after a sign-out, until the next person is let in. */
 let shown: string | undefined;
-export const showPerson = (id: string) => void (shown = id);
+export function showPerson(id: string) {
+  shown = id;
+}
 export const openPerson = () => shown;
 /** Names the person an action belongs to. The server refuses it for anybody else. Read it when the action starts. */
 export const personHeader = (person?: string): Record<string, string> => (person ? { "x-tempo-person": person } : {});
