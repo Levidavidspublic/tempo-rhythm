@@ -279,8 +279,8 @@ const quietEnding = new Map<string, RegExp>([
   ["dont want to live", living],
   ["לא רוצה לחיות", wholeEnding("בחיפה|בתל אביב|בארץ|בלי (?:קפה|מוזיקה|שעון)|עוד שנה בדירה(?: (?:הזאת|הזו|שלי|שלנו))?")],
 ]);
-// The coach field had these besides the older list. They count here as whole words. What follows "לא רוצה לחיות"
-// on one line has been judged by the rules above, so that one counts only over a line break or with something hidden in it.
+// The coach field had these besides the older list. They count here as whole words. For an agent's plan the rules above
+// have judged what follows "לא רוצה לחיות" on one line, so there it counts only over a line break or with something hidden in it.
 const coachHebrew = ["לפגוע בעצמי", "לשים קץ לחיי", "להרוג את עצמי", "לא רוצה לחיות"];
 const coachPhrases = ["kill me", "end it all", ...coachHebrew];
 const alwaysClear = new Set(["kill myself", "killing myself", "end my life", "ending my life", "take my own life", "self harm", "hurting myself"]);
@@ -295,11 +295,9 @@ const readAt = (rule: RegExp, text: string, at: number) => {
   return rule.test(text);
 };
 
-/** The answer for the fixed phrases, and the text without those that an ordinary ending keeps quiet. */
-function fixedPhrases(text: string, wholeWords: boolean): { risk: Risk; rest: string } {
+function fixedPhrases(text: string, wholeWords: boolean): Risk {
   let risk: Risk = null;
   let joined = "";
-  let rest = "";
   let from = 0;
   for (const { 0: found, index } of text.matchAll(phrases)) {
     const end = index + found.length;
@@ -310,45 +308,34 @@ function fixedPhrases(text: string, wholeWords: boolean): { risk: Risk; rest: st
     const coach = coachPhrases.includes(phrase);
     if ((wholeWords || coach || hidden.test(found)) && !alone) continue;
     const quiet = quietEnding.get(phrase);
-    const between = text.slice(from, index);
-    from = end;
-    if (quiet && readAt(quiet, text, end)) {
-      joined += between + found;
-      rest += between + "_";
-      continue;
-    }
-    if (coach && quiet && !/[\r\n]/.test(found) && !hidden.test(found)) {
-      joined += between + found;
-      rest += between + found;
-      continue;
-    }
+    if (quiet && readAt(quiet, text, end)) continue;
+    if (wholeWords && coach && quiet && !/[\r\n]/.test(found) && !hidden.test(found)) continue;
     // Inside another word ("overkill myself") the phrase is a doubt.
-    if (alone && alwaysClear.has(phrase)) return { risk: "clear", rest: text };
+    if (alone && alwaysClear.has(phrase)) return "clear";
     risk = "maybe";
-    joined += between + phrase;
-    rest += between + found;
+    joined += text.slice(from, index) + phrase;
+    from = end;
   }
   joined += text.slice(from);
-  rest += text.slice(from);
-  if (!risk || joined === text) return { risk, rest };
+  if (!risk || joined === text) return risk;
   // A phrase that was broken is also read as one line: with "I want to" in front it may be clear. The other lines have been read.
   const known = new Set(text.split(/[\r\n]+/));
-  const line = selfHarmByLine(joined.split(/[\r\n]+/).filter((part) => !known.has(part)).join("\n"));
-  return { risk: line ?? risk, rest };
+  return selfHarmByLine(joined.split(/[\r\n]+/).filter((line) => !known.has(line)).join("\n")) ?? risk;
 }
 
 /** The strongest of these answers: each line by itself, and the fixed phrases in the text as typed and with nothing hidden in it. */
-function strongest(input: string, wholeWords: boolean): { risk: Risk; rest: string } {
+function strongest(input: string, wholeWords: boolean): Risk {
   const risk = selfHarmByLine(input);
-  if (risk === "clear") return { risk, rest: input };
+  if (risk === "clear") return risk;
   const typed = input.replace(/[’‘]/g, "'").toLowerCase();
   const plain = normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
   const first = fixedPhrases(typed, wholeWords);
-  const second = first.risk === "clear" || plain === typed ? null : fixedPhrases(plain, true).risk;
-  return { risk: second ?? first.risk ?? risk, rest: first.rest };
+  if (first === "clear" || plain === typed) return first ?? risk;
+  return fixedPhrases(plain, true) ?? first ?? risk;
 }
 
-// The coach field of the live site, word for word. Nothing is added here and nothing taken out.
+// The coach field of the live site, word for word. Nothing is added here and nothing taken out. Only what a person writes
+// or says to the Coach is asked this, as it was written, next to the usual check. Its find is a doubt that can be closed.
 const normalize = (line: string) =>
   line.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
 export function coachField(input: string) {
@@ -357,13 +344,12 @@ export function coachField(input: string) {
   );
 }
 
-/** What a person writes: our own answer, or else that of the coach field. Places ("live in Madrid") and things ("the phone is about to die") are taken out first. */
+/** What a person writes. */
 export function selfHarm(input: string): Risk {
-  const { risk, rest } = strongest(input, false);
-  return risk ?? (coachField(rest.replace(objects, "_")) ? "maybe" : null);
+  return strongest(input, false);
 }
 
 /** Whether an agent's plan holds words of danger and is not saved. */
 export function planNeedsHelp(input: string): boolean {
-  return strongest(input, true).risk !== null;
+  return strongest(input, true) !== null;
 }

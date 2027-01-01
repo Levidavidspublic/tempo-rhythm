@@ -30,14 +30,14 @@ export function AnswerText({ text, sources }: { text?: string | null; sources?: 
 export type Warning = { key: string; hint?: string };
 
 /** A dismissal belongs to one draft. An emergency always blocks another send. */
-export function useHelpGate() {
+export function useHelpGate(also?: (text: string) => boolean) {
   const [allowed, allow] = useState<string>();
   function read(text: string, earlier: readonly string[] = [], other?: string): Warning | null {
     const parts = [concern(text, earlier)];
     if (other) parts.push(concern(other), concern(other + "\n" + text));
     const key = JSON.stringify([text, other]);
     if (parts.includes("clear")) return { key };
-    if (!parts.includes("maybe") || allowed === key) return null;
+    if (!(parts.includes("maybe") || also?.(text)) || allowed === key) return null;
     const hint = /[א-ת]/.test(key)
       ? "אם מדובר במשהו אחר, אפשר לסגור וללחוץ שוב."
       : "If this is about something else, close this and press again.";

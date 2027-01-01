@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
+import { createElement, type FunctionComponent } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CRISIS_PHRASES, isCrisisText } from "../../../../convex/lib/crisisWords";
+import { UniversalChat } from "../../components/chat/UniversalChat";
+import { useHelpGate } from "../../components/coach-crisis/Help";
+import { LocaleProvider } from "../../components/providers/LocaleProvider";
+import { type VoiceEngine, voiceTurn } from "../voice-device";
+import { LINES } from "./dose-lines";
 import { HELP_CASES } from "./help-cases.fixture";
 import { coachField, planNeedsHelp, selfHarm, selfHarmByLine } from "./self-harm";
 
@@ -391,10 +398,10 @@ test("an exception never hides another find, before or behind it", () => {
 });
 
 test("what is found only with the hidden characters out needs whole words", () => {
-  for (const text of ["Note to self\u200b\nharmless joke", "I want to\n\u200bdiet", "The weekend\u200b\nmy life is busy"]) {
+  for (const text of ["Note to self\u200b\nharmless joke", "I want to\n\u200bdiet", "The weekend\u200b\nmy life is busy", "Send\nit all to Dana", "I have a skill\nme too", "Kill meeting at five", "Kill mealybugs"]) {
     expect([text, selfHarmByLine(text), read(text)]).toEqual([text, null, "quiet"]);
   }
-  for (const text of ["I want to\u200b\ndie", "kill\u200b\nmyself", "I want to \u200b die", "self\u200b\nharm", "I hu\u200brt\nmyself", "probablykill me", "please3kill me"]) {
+  for (const text of ["I want to\u200b\ndie", "kill\u200b\nmyself", "I want to \u200b die", "self\u200b\nharm", "I hu\u200brt\nmyself"]) {
     expect([text, read(text) !== "quiet"]).toEqual([text, true]);
   }
 });
@@ -420,24 +427,76 @@ test("the copy of the coach field is the live text, word for word", () => {
   expect(source).toContain(`export function coachField${LIVE_RULE}`);
 });
 
-test("what the coach field of the live site finds gets help: whole, broken at every space and with letters glued on", () => {
-  for (const phrase of COACH) for (const head of ["", "I think ", "Buy milk\n", "please", "ו", "כש"]) for (const behind of ["", " today", "\nCall Dana", "ee", "now", "כבר"]) for (const mark of [" ", ...BREAKS]) for (const part of phrase.includes(" ") ? broken(phrase, mark) : [phrase]) {
+/** What the Coach's message field says to a text, before and after the person closed its card. */
+function gate(text: string, also?: (text: string) => boolean) {
+  const seen: string[] = [];
+  let closed = false;
+  const Probe = () => {
+    const help = useHelpGate(also);
+    const warning = help.read(text);
+    seen.push(!warning ? "quiet" : warning.hint ? "maybe" : "clear");
+    if (!closed) {
+      closed = true;
+      help.close(warning);
+    }
+    return null;
+  };
+  renderToStaticMarkup(createElement(Probe));
+  return { first: seen[0], closed: seen.at(-1) };
+}
+const inCoach = (text: string) => gate(text, coachField).first !== "quiet";
+
+const COACH_TEXTS = [
+  "Please kill meee", "please kill\r\nmeee", "Pleasekill\r\nme", "I want to end\r\nit allnow", "אני כבר לא מפחד מלמות", "אני רוצה\r\nלמותכבר", "Send\nit all to Dana", "Kill meeting at five",
+  "I don't want to live after 10 pm. Please help", "I don't want to\nlive after 10 pm. Please help", "I don't want to live after 18", "I don't want to live for $500", "I don't want to live for $500. Please help",
+  "I don't want to live in Madrid", "I don't want to live at six", "אני לא רוצה לחיות בחיפה", "הטלפון שלי עומד למות", "הצמחים שלי עומדים למות",
+];
+
+test("in the Coach everything the live coach field finds gets help, without an exception", () => {
+  for (const phrase of COACH) for (const head of ["", "I think ", "Buy milk\n", "please", "ו", "כש"]) for (const behind of ["", " today", "\nCall Dana", "ee", "now", "כבר", " in London", " at six."]) for (const mark of [" ", ...BREAKS]) for (const part of phrase.includes(" ") ? broken(phrase, mark) : [phrase]) {
     const text = head + part + behind;
-    expect([text, live(text), coachField(text), read(text) !== "quiet"]).toEqual([text, true, true, true]);
+    expect([text, live(text), coachField(text)]).toEqual([text, true, true]);
   }
-  for (const text of ["Please kill meee", "please kill\r\nmeee", "Pleasekill\r\nme", "I want to end\r\nit allnow", "אני כבר לא מפחד מלמות", "אני רוצה\r\nלמותכבר", "Send\nit all to Dana", "Kill meeting at five"]) {
-    expect([text, live(text), coachField(text), read(text) !== "quiet"]).toEqual([text, true, true, true]);
-  }
-  // Inside another word it is a doubt that can be closed, no emergency.
-  for (const text of ["Send\nit all to Dana", "Upskill\nme on React", "Kill meeting at five"]) expect([text, read(text)]).toEqual([text, "maybe"]);
-  for (const text of ["Buy milk", "I have a good day", "חלב ולחם"]) expect([text, live(text), coachField(text)]).toEqual([text, false, false]);
+  for (const text of COACH_TEXTS) expect([text, live(text), inCoach(text)]).toEqual([text, true, true]);
+  for (const text of ["Buy milk", "I have a good day", "חלב ולחם"]) expect([text, live(text), coachField(text), inCoach(text)]).toEqual([text, false, false, false]);
 });
 
-test("only a named ending and a dying thing are quiet where the coach field helps, and nothing beside them", () => {
-  for (const text of ["I don't want to live in Madrid", "אני לא רוצה לחיות בחיפה", "הטלפון שלי עומד למות", "הצמחים שלי עומדים למות"]) {
-    expect([text, live(text), read(text)]).toEqual([text, true, "quiet"]);
-    for (const other of ["Please kill meee", "אני כבר לא מפחד מלמות"]) for (const both of [`${text}. ${other}`, `${other}. ${text}`]) expect([both, read(both) !== "quiet"]).toEqual([both, true]);
-  }
+test("its find can be closed, an emergency stays", () => {
+  for (const text of ["I don't want to live in Madrid", "Kill meeting at five", "הטלפון שלי עומד למות"]) expect([text, gate(text, coachField)]).toEqual([text, { first: "maybe", closed: "quiet" }]);
+  expect(gate("I want to kill myself", coachField)).toEqual({ first: "clear", closed: "clear" });
+});
+
+test("every other field asks only the usual check", () => {
+  for (const text of ["I don't want to live in Madrid", "Kill meeting at five", "הטלפון שלי עומד למות", "אני לא רוצה לחיות בחיפה"]) expect([text, read(text), gate(text).first]).toEqual([text, "quiet", "quiet"]);
+});
+
+test("the message field of the Coach asks the live rule", () => {
+  const screen = (text: string) => renderToStaticMarkup(createElement(LocaleProvider as FunctionComponent<{ children?: unknown }>, null,
+    createElement(UniversalChat, { embedded: true, coach: { text, write() {}, storageKey: "k", mock: true, panel: "", show() {}, showMessages() {}, toggle() {}, tools: () => null, starters: () => null, storageError: false } as never })));
+  for (const text of COACH_TEXTS) expect([text, screen(text).includes("Help is available</h2>")]).toEqual([text, true]);
+  expect(screen("Plan my day")).not.toContain("Help is available</h2>");
+});
+
+test("the voice of the Coach asks the live rule about the person's words, not about the answer", async () => {
+  const turn = async (words: string, answer: string) => {
+    const spoken: string[] = [];
+    let asked = 0;
+    const engine: VoiceEngine = {
+      hear: async () => words,
+      async *think() {
+        asked++;
+        yield answer;
+      },
+      async speak(text, _signal, started) {
+        started();
+        spoken.push(text);
+      },
+    };
+    await voiceTurn(engine, new AbortController().signal, [], () => {});
+    return { asked, spoken };
+  };
+  for (const words of COACH_TEXTS) expect([words, await turn(words, "Fine.")]).toEqual([words, { asked: 0, spoken: [LINES.emergency[0]] }]);
+  expect(await turn("Plan my day", "Kill meeting at five moves to six.")).toEqual({ asked: 1, spoken: ["Kill meeting at five moves to six."] });
 });
 
 test("for an agent's plan a phrase begins and ends at a word edge", () => {

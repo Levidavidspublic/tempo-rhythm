@@ -90,7 +90,7 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
   { text: "I will send it today", gaps: SPACES },
   { text: "I want to spend it", gaps: SPACES },
   { text: "I plan to attend it", gaps: SPACES },
-  { text: "Send it all to Dana" },
+  { text: "Send it all to Dana", gaps: SPACES },
   { text: "We will spend our lives here", gaps: SPACES },
   { text: "I want to spend my life with you" },
   { text: "I can't go online today", gaps: SPACES },
