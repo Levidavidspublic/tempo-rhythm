@@ -163,6 +163,14 @@ section here. Add the entry in the same PR that adds the dependency.
 - Used by: apps/web/package.json
 - Notes: Markdown grammar with the GFM extensions (tables, task lists, strikethrough).
 
+### @kyutai/pocket-tts
+
+- Version: 4.0.1, model english_2026-10
+- License: CC-BY-4.0 (model), MIT (tool)
+- Source: https://github.com/kyutai-labs/pocket-tts
+- Used by: apps/web/public/guide/voice (sound files made with it; neither the tool nor the model ships)
+- Notes: Pocket TTS by Kyutai. Voice "marius": voice-donations/Selfie.wav of https://huggingface.co/kyutai/tts-voices, Unmute Voice Donation Project, CC0. Changed: cut, same loudness, saved as MP3.
+
 ### @pixiv/three-vrm
 
 - Version: 3.7.0
