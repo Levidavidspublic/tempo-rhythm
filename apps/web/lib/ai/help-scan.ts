@@ -67,6 +67,11 @@ function quiet(text: string, at: number, step: -1 | 1) {
 }
 /** The nearest such place from `at` backwards. When there is none, danger stands all around, and `at` is as good as any. */
 function quietPlace(text: string, at: number, step: -1 | 1) {
+  // A single line can qualify the one beside it. Prefer a nearby paragraph
+  // break at both ends of the overlap, keeping those lines together.
+  const from = Math.max(at - NEAR_LETTERS, Math.ceil(at / 2));
+  const paragraph = text.slice(from, at).lastIndexOf("\n\n");
+  if (paragraph >= 0) return from + paragraph + 2;
   for (let i = at, n = 0; i > 0 && n < TRIES; i = back(text, i), n++) if (quiet(text, i, step)) return i;
   return at;
 }
