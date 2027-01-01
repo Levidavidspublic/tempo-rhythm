@@ -1,12 +1,14 @@
 export const testBackend = "https://x6g5k3tt.eu-central.insforge.app";
 // Keep in sync with productionBackend in scripts/factory/hostinger-release.mjs.
-const productionBackend = "https://2idj6qn3.eu-central.insforge.app";
+export const productionBackend = "https://2idj6qn3.eu-central.insforge.app";
 
 export function isTestSite(address: string | undefined, backend: string = testBackend) {
   return backend !== "" && backend !== productionBackend &&
     address?.trim().replace(/\/$/, "") === backend;
 }
 
+/** Not here: ACCOUNTS CONTROLS ROUTER PLANS WAYS MESSAGES. Nor AGENT_CONNECT and AGENT_KNOWS, which do nothing without
+    WAYS, nor AGENTTALK until a real agent has been seen answering. */
 export const testSiteParts = [
   "NEXT_PUBLIC_TEMPO_PART_ADDONS",
   "NEXT_PUBLIC_TEMPO_PART_ANSWERS",
@@ -43,4 +45,15 @@ export const testSiteParts = [
   "NEXT_PUBLIC_TEMPO_PART_OWNER",
   "NEXT_PUBLIC_TEMPO_PART_SWITCHBOARD",
   "NEXT_PUBLIC_TEMPO_PART_PHONEAPP",
+  "NEXT_PUBLIC_TEMPO_PART_HOBBY",
+  "NEXT_PUBLIC_TEMPO_PART_LINKS",
+  "NEXT_PUBLIC_TEMPO_PART_AGENTROOM",
+  "NEXT_PUBLIC_TEMPO_PART_SENDTASK",
+  "NEXT_PUBLIC_TEMPO_PART_WORKFLOWS",
+  "NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN",
+  "NEXT_PUBLIC_TEMPO_PART_AGENT_IF",
+  "NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT",
+  "NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE",
+  "NEXT_PUBLIC_TEMPO_PART_AGENT_YES",
+  "NEXT_PUBLIC_TEMPO_PART_AGENT_BOX",
 ] as const;

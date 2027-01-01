@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import robots from "../../apps/web/app/robots";
 import { parts } from "../../apps/web/lib/parts/switchboard/catalog";
-import { testSiteParts } from "../../apps/web/lib/parts/test-site";
+import { productionBackend, testBackend, testSiteParts } from "../../apps/web/lib/parts/test-site";
 import { betaPagesOpen } from "../../apps/web/lib/surface";
 import { buildPartSettings } from "../../apps/web/next.config";
+import { productionBackend as released } from "../../scripts/factory/hostinger-release.mjs";
 
 const live = "https://2idj6qn3.eu-central.insforge.app";
 const trial = "https://trial.eu-central.insforge.app";
@@ -15,7 +16,8 @@ const beta = {
 };
 const expected = `ADDONS ANSWERS BOARD CALM EXPLAINERS FOCUS GAMES GOALBOARD HELP_VOICE JOURNAL
 LECTURE LOCAL LOOKS MODES OFFLINE PLAY REPEAT ROADMAP ROOMS SCREEN SEARCH SKILLS START STYLE
-TUTOR WELCOME WORKSHOP FEEDBACK MAP CALENDARS MEDTIMES REMINDERS OWNER SWITCHBOARD PHONEAPP`
+TUTOR WELCOME WORKSHOP FEEDBACK MAP CALENDARS MEDTIMES REMINDERS OWNER SWITCHBOARD PHONEAPP
+HOBBY LINKS AGENTROOM SENDTASK WORKFLOWS AGENT_WHEN AGENT_IF AGENT_NEXT AGENT_GIVE AGENT_YES AGENT_BOX`
   .split(/\s+/).map(name => "NEXT_PUBLIC_TEMPO_PART_" + name);
 
 function checkBuild(address: string | undefined, backend: string, open: boolean) {
@@ -53,7 +55,7 @@ test("similar addresses cannot select the test site", () => {
 
 test("only the listed switches open on the test site", () => {
   expect([...testSiteParts].sort()).toEqual([...expected].sort());
-  for (const name of ["ACCOUNTS", "CONTROLS", "ROUTER", "PLANS", "WAYS", "MESSAGES"]) {
+  for (const name of ["ACCOUNTS", "CONTROLS", "ROUTER", "PLANS", "WAYS", "MESSAGES", "AGENTTALK", "AGENT_CONNECT", "AGENT_KNOWS"]) {
     expect(testSiteParts).not.toContain("NEXT_PUBLIC_TEMPO_PART_" + name);
   }
   checkBuild(trial, trial, true);
@@ -65,6 +67,14 @@ test("a host zero closes one test part and a manual one still works on live", ()
   const closed = buildPartSettings({ NEXT_PUBLIC_INSFORGE_URL: trial, [flag]: "0" }, trial);
   expect(closed).toMatchObject({ [flag]: "0" });
   expect(closed.TEMPO_BUILD_PARTS.split(",").sort()).toEqual(expected.filter(name => name !== flag).sort());
+  // A space behind the zero is still a zero.
+  expect(buildPartSettings({ NEXT_PUBLIC_INSFORGE_URL: trial, [flag]: " 0 " }, trial)).toMatchObject({ [flag]: "0" });
   const manual = buildPartSettings({ NEXT_PUBLIC_INSFORGE_URL: live, [flag]: "1" }, trial);
   expect(manual).toMatchObject({ [flag]: "1", TEMPO_BUILD_PARTS: flag, TEMPO_BUILD_TEST_SITE: "0" });
+});
+
+test("the pinned addresses: the test database opens the list, the released one opens nothing", () => {
+  expect(productionBackend).toBe(released);
+  checkBuild(testBackend, testBackend, true);
+  checkBuild(released, testBackend, false);
 });
