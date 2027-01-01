@@ -14,17 +14,18 @@ import { boxNear, writeInto } from "@/lib/ear/field";
 import { type Ear as Listening, type EarEnd, listen } from "@/lib/ear/listen";
 import { namesIn, spell } from "@/lib/ear/names";
 import { dictation } from "@/lib/ear/on";
-import { type EarLang, getPack, hasPack, packSize, packs } from "@/lib/ear/packs";
+import { type EarLang, getPack, hasPack, PackMissing, packSize, packs } from "@/lib/ear/packs";
 import { understood } from "@/lib/ear/times";
 import "./ear.css";
 
-const sentences: Partial<Record<EarEnd | "silent" | "download" | "browser", string>> = {
+const sentences: Partial<Record<EarEnd | "silent" | "absent" | "download" | "browser", string>> = {
   refused: "The microphone is off for Tempo. You can allow it beside the address of this page. Typing always works.",
   missing: "I can’t find a microphone. Plug one in and press the button again. Typing always works.",
   busy: "Another app is using the microphone. Close it there and press the button again. Typing always works.",
   broken: "Listening stopped. Your words are still here. Press the button to go on, or type.",
   silent: "I heard no words. Press the button and try once more, or type.",
   download: "The download did not finish. Try again when you are online. Typing always works.",
+  absent: "Speaking isn’t ready on this site yet. Its files are missing here. Typing always works.",
   browser: "This browser can’t listen on the device. Typing always works.",
 };
 type State =
@@ -183,8 +184,8 @@ function Button({ off }: { off?: boolean }) {
     try {
       await getPack(lang, (part) => { if (!control.signal.aborted) set({ at: "coming", part }); }, control.signal);
       if (!control.signal.aborted) set({ at: "here" });
-    } catch {
-      if (!control.signal.aborted) set({ at: "sorry", why: "download" });
+    } catch (error) {
+      if (!control.signal.aborted) set({ at: "sorry", why: error instanceof PackMissing ? "absent" : "download" });
     }
   }
   const size = packSize(lang);

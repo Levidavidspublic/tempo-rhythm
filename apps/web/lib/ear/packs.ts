@@ -49,8 +49,11 @@ export async function deletePack(lang: EarLang) {
   if (!others.some(Boolean)) await caches.delete(store);
 }
 
+export class PackMissing extends Error {}
 async function fetchFile(file: PackFile, seen: (bytes: number) => void, signal: AbortSignal) {
   const reply = await fetch(address(file), { signal, credentials: "same-origin" });
+  // The site was built without it. Trying again would not help.
+  if (reply.status === 404) throw new PackMissing();
   if (!reply.ok || !reply.body) throw Error("no file");
   const pieces: Uint8Array<ArrayBuffer>[] = [];
   const reader = reply.body.getReader();

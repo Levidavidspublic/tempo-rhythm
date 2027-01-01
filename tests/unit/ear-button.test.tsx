@@ -122,6 +122,17 @@ test("a wrong or broken download is never kept", () => at("/tasks", async (page,
   expect(await page.evaluate(async () => (await (await caches.open("tempo-ear-1")).keys()).length)).toBe(0);
 }, { packs: false }));
 
+test("a site built without the files says so, and typing goes on", () => at("/tasks", async (page, _asked, context) => {
+  await context.route("**/*.pack?*", (route) => route.fulfill({ status: 404, body: "" }));
+  await mic(page).click();
+  await page.getByRole("button", { name: /^Download/ }).click();
+  await page.getByText("Speaking isn’t ready on this site yet. Its files are missing here. Typing always works.").waitFor();
+  const field = page.getByLabel("Quick add", { exact: true });
+  await field.fill("Typed");
+  expect(await field.inputValue()).toBe("Typed");
+  expect(await tracks(page)).toBe(0);
+}, { packs: false }));
+
 test("words stand in the field while somebody speaks, a correction stays, and nothing is sent", () => at("/tasks", async (page) => {
   const field = page.getByLabel("Quick add", { exact: true });
   await field.fill("Today:");

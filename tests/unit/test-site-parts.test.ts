@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import robots from "../../apps/web/app/robots";
 import { parts } from "../../apps/web/lib/parts/switchboard/catalog";
-import { productionBackend, testBackend, testSiteParts } from "../../apps/web/lib/parts/test-site";
+import { dictationFlag, dictationWanted, productionBackend, testBackend, testSiteParts } from "../../apps/web/lib/parts/test-site";
 import { betaPagesOpen } from "../../apps/web/lib/surface";
 import { buildPartSettings } from "../../apps/web/next.config";
 import { productionBackend as released } from "../../scripts/factory/hostinger-release.mjs";
@@ -71,6 +71,18 @@ test("a host zero closes one test part and a manual one still works on live", ()
   expect(buildPartSettings({ NEXT_PUBLIC_INSFORGE_URL: trial, [flag]: " 0 " }, trial)).toMatchObject({ [flag]: "0" });
   const manual = buildPartSettings({ NEXT_PUBLIC_INSFORGE_URL: live, [flag]: "1" }, trial);
   expect(manual).toMatchObject({ [flag]: "1", TEMPO_BUILD_PARTS: flag, TEMPO_BUILD_TEST_SITE: "0" });
+});
+
+test("speaking is on with an exact 1 only, or unset on the test site, for the page and for the download", () => {
+  const flag = dictationFlag;
+  for (const address of [trial, live]) for (const value of [undefined, "1", "0", " 1", "1 ", " 0 ", "", "true", "yes", "01", "on"]) {
+    const env = { NEXT_PUBLIC_INSFORGE_URL: address, ...(value === undefined ? {} : { [flag]: value }) };
+    const on = value === "1" || (value === undefined && address === trial);
+    const built: Record<string, string> = buildPartSettings(env, trial);
+    expect([address, value, built[flag]]).toEqual([address, value, on ? "1" : "0"]);
+    expect(built.TEMPO_BUILD_PARTS.split(",").includes(flag)).toBe(on);
+    expect(dictationWanted(env, address === trial)).toBe(on);
+  }
 });
 
 test("the pinned addresses: the test database opens the list, the released one opens nothing", () => {
