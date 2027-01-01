@@ -1381,6 +1381,7 @@ require("node:module").syncBuiltinESMExports();`,
 				async run() {
 					await page.goto(beta + "/sign-in");
 					await page.locator("input[type=email]").fill(user.email);
+					await page.locator("#age-statement").check();
 					await button("Request sign-in code").click();
 					await page.locator("#otp-code").waitFor();
 					await page.locator("#otp-code").fill(inbox.get(user.email)!);
