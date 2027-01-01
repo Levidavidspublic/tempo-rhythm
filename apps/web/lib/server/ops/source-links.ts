@@ -5,7 +5,7 @@
 // link with its reason code, and nothing else is stored.
 import type { NextRequest } from "next/server";
 import { isChatId } from "../../conversationHistory";
-import { chunkText } from "../../sources/chunk";
+import { ChunkLimit, chunkText } from "../../sources/chunk";
 import {
   fetchLink,
   LINK_MAX_URL_CHARS,
@@ -112,7 +112,13 @@ export async function linkOp(
       link: await saveFailed(u, rawUrl, got.code, chatId, db),
     };
   }
-  const chunks = chunkText(got.text);
+  let chunks: string[];
+  try {
+    chunks = chunkText(got.text);
+  } catch (error) {
+    if (!(error instanceof ChunkLimit)) throw error;
+    return { error: error.message, code: "too_big", link: await saveFailed(u, rawUrl, "too_big", chatId, db) };
+  }
   if (chunks.length === 0) {
     return {
       error: LINK_MESSAGES.empty,

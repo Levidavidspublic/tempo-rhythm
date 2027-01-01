@@ -3,7 +3,7 @@
 // (insforge/migrations/20261221040000_tempo-sources.sql). The raw file is never stored.
 import type { NextRequest } from "next/server";
 import { isChatId } from "../../conversationHistory";
-import { chunkText } from "../../sources/chunk";
+import { ChunkLimit, chunkText } from "../../sources/chunk";
 import {
   cleanName,
   extractSource,
@@ -86,7 +86,13 @@ export async function uploadOp(
   const found = extractSource(name, file.size, file.bytes);
   if (!found.ok) return { error: found.message, code: found.code };
   if (!name) return { error: UPLOAD_MESSAGES.bad_type, code: "bad_type" };
-  const chunks = found.status === "ready" ? chunkText(found.text) : [];
+  let chunks: string[];
+  try {
+    chunks = found.status === "ready" ? chunkText(found.text) : [];
+  } catch (error) {
+    if (!(error instanceof ChunkLimit)) throw error;
+    return { error: error.message, code: "too_big" };
+  }
   if (found.status === "ready" && chunks.length === 0) {
     return { error: UPLOAD_MESSAGES.empty, code: "empty" };
   }
