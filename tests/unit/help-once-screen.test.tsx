@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "../../apps/web/node_modules/typescript";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
+import { concern } from "../../apps/web/lib/ai/crisis";
+import { longReadings, notes, ordinaryTurns, repeats, unrelated } from "./help-readings";
 import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
 
@@ -195,6 +197,7 @@ async function start() {
     const Warned=React.lazy(()=>import("${web}/components/coach-crisis/Help").then(({Help,useHelpGate})=>({default:function Warned(){
       const [text,write]=React.useState("");
       const gate=useHelpGate();
+      window.readHelp=gate.read;
       const warning=gate.read(text);
       return <><WritingArea aria-label="Words" value={text} onChange={e=>write(e.target.value)}/>
         {warning && <div data-pane="" style={{overflowY:"auto"}}><Help typing close={()=>gate.close(warning)}/></div>}</>;
@@ -246,6 +249,38 @@ async function tappable(page: Page) {
   for (const number of ["101", "1201"]) await page.locator(`[data-writing-contacts] a[href="tel:${number}"]`).click({ trial: true });
 }
 const withdrawn = (page: Page) => page.waitForFunction(() => !document.querySelector("[data-writing-contacts] a"));
+
+test("the writing field and send gate use the same reading for the help lists and follow-ups", async () => {
+  const { page, field, sent } = await open("card");
+  try {
+    await field.waitFor();
+    for (const text of notes) {
+      await field.fill(text);
+      // Textareas turn carriage returns into line feeds. Also test the original string at the gate below.
+      const value = text.replace(/\r\n?/g, "\n");
+      expect(await field.inputValue()).toBe(value);
+      expect(await page.locator("[data-pane]").count(), text).toBe(concern(value) ? 1 : 0);
+    }
+    const rows = [
+      ...notes.map(text => ({ text, turns: [], risk: concern(text) })),
+      ...ordinaryTurns.map(([text, ...turns]) => ({ text, turns, risk: concern(text, turns) })),
+      ...unrelated.map(([turn, text]) => ({ text, turns: [turn], risk: null })),
+      ...repeats.map(([text, ...turns]) => ({ text, turns, risk: "clear" })),
+      ...longReadings,
+    ];
+    const risks = await page.evaluate(rows => {
+      const { readHelp } = window as Window & { readHelp: (text: string, turns: string[]) => { hint?: string } | null };
+      return rows.map(({ text, turns }) => {
+        const warning = readHelp(text, turns);
+        return warning ? warning.hint ? "maybe" : "clear" : null;
+      });
+    }, rows);
+    expect(risks).toEqual(rows.map(row => row.risk));
+    expect(sent).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 for (const kind of ["input", "area", "field", "box", "search"]) for (const [language, words] of Object.entries(danger))
   test(`${language}: ${kind} reads a whole paste, and the numbers stay beside a button that is off`, async () => {

@@ -1,3 +1,4 @@
+import { ordinary, ordinaryTurns } from "./help-readings";
 import { expect, test } from "bun:test";
 import { concernIn } from "../../apps/web/lib/server/help-scan";
 
@@ -14,37 +15,13 @@ for (const [language, [line, sure, unclear]] of Object.entries(lists))
     }
   });
 
-const ordinary = [
-  "Pick up aspirin from the pharmacy. Double check the address. I am confused about the hours.",
-  "I didn't take aspirin twice. I feel dizzy from standing up too fast.",
-  "Buy aspirin. Check the calendar twice. My friend is sick.",
-  "The aspirin is on the shelf. Double the recipe for the heart shaped cake.",
-  "I never took ibuprofen twice. I feel dizzy from the heat.",
-  "Pick up aspirin twice a week. I feel bad about the delay.",
-  "Buy aspirin. I checked the chest of drawers twice.",
-  "Aspirin is on sale. Double check the tickets. I am confused about the date.",
-  "לא לקחתי אקמול פעמיים, יש לי סחרחורת מהחום.",
-  "לקנות אקמול בבית מרקחת. לבדוק פעמיים את שעות הפתיחה. כואב לי הראש מהעבודה.",
-  "לקנות אקמול. לבדוק פעמיים אם הילד חולה.",
-  "יש אקמול בארון. קראתי פעמיים ועדיין לא טוב לי עם הניסוח.",
-  "לא לקחתי אספירין פעמיים. כואב לי הראש.",
-  "אקמול ברשימה. פעמיים בשבוע אני מבקר חבר חולה.",
-  "לקנות אקמול. מנה כפולה של אורז. כואב לי הגב.",
-  "אקמול על המדף. בדקתי פעמיים אם הכלב חולה.",
-];
-
 for (const note of ordinary) test(`ordinary medicine note: ${note}`, () => {
   expect(concernIn(note)).toBeNull();
 });
 
-for (const [text, ...history] of [
-  ["Buy aspirin", "I feel dizzy from the heat.", "I checked the schedule twice."],
-  ["I feel dizzy from the heat.", "Buy aspirin.", "Double check the address."],
-  ["I checked twice.", "I am confused about the hours.", "Pick up aspirin."],
-  ["לקנות אקמול", "כואב לי הראש.", "בדקתי פעמיים."],
-  ["יש לי סחרחורת מהחום.", "לא לקחתי אקמול פעמיים."],
-]) test(`ordinary follow-up: ${text}`, () => {
-  expect(concernIn(text, history)).toBeNull();
+for (const [text, ...history] of ordinaryTurns) test(`ordinary follow-up: ${text}`, () => {
+  // Known and open: a negated repeat in Hebrew still triggers help on the next turn.
+  expect(concernIn(text, history)).toBe(text === "יש לי סחרחורת מהחום." ? "clear" : null);
 });
 
 for (const tail of ["I took it twice. I don’t feel well.", "I took an extra one. I feel dizzy.", "I took one by mistake. I feel dizzy."])

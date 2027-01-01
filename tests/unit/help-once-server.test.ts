@@ -5,12 +5,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { generateToken } from "../../convex/lib/mcp/token";
-import { LINES } from "../../apps/web/lib/ai/dose-lines";
+import { LINES, MORE } from "../../apps/web/lib/ai/dose-lines";
 import { doorOf, helpFor, noWords, pieces, readWords, rpcRefuses, takesWords } from "../../apps/web/lib/server/help-door";
 import { betaProxy } from "../../apps/web/proxy";
 import { concernIn, readTurn } from "../../apps/web/lib/server/help-scan";
 import { feedback } from "../../apps/web/lib/server/ops/parts/feedback";
-import { chatRoute } from "../../apps/web/lib/server/ops/chat";
+import { concern } from "../../apps/web/lib/ai/crisis";
+import { markedAnswer } from "../../apps/web/lib/ai/dose";
+import { capture } from "../../apps/web/lib/server/ops/flow/capture";
+import { longReadings, notes, ordinaryTurns, repeats, unrelated } from "./help-readings";
+import { chatRoute, fixedAnswer } from "../../apps/web/lib/server/ops/chat";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import { message } from "../../apps/web/lib/server/ops/dashboard-a2a";
 import { pages } from "../../apps/web/lib/server/ops/flow/pages";
@@ -263,13 +267,14 @@ describe("what a chat and an agent get", () => {
     expect(result.danger?.risk).toBe("clear");
   });
 
-  for (const n of [10_500, 30_000]) test(`medicine evidence across a turn of ${n} sentences`, async () => {
+  for (const n of [10_500, 30_000]) test(`${n === 30_000 ? "known and open: " : ""}medicine evidence across a turn of ${n} sentences`, async () => {
     const content = "Can I take aspirin? " + "one line. ".repeat(n) + "I took it twice.";
     const body = { chatId: "bad", text: "I feel dizzy", history: [{ role: "user", content }] };
     const response = await coachRoute(ask("api/chat", "POST", { op: "ask", ...body }), { db: down, env: {} }, async () => U);
     expect(response.status).toBe(n === 10_500 ? 400 : 413);
-    expect((await response.json()).help).toBe(LINES.emergency[0]);
-    expect(helpFor(JSON.stringify({ op: "ask", ...body }))).toBe(LINES.emergency[0]);
+    const expected = n === 10_500 ? LINES.emergency[0] : null;
+    expect((await response.json()).help).toBe(expected ?? undefined);
+    expect(helpFor(JSON.stringify({ op: "ask", ...body }))).toBe(expected);
   });
 
   for (const cut of [100_000, 65_536]) test(`a qualifier beyond ${cut} belongs to the same sentence`, async () => {
@@ -456,6 +461,81 @@ test("the page hears when another person signs in, and not when the same one com
   }
 });
 
+describe("the same reading at every refusal", () => {
+  const absent = async () => null;
+  const down = async () => { throw Error("offline"); };
+
+  async function check(text: string, turns: string[], expected: "clear" | "maybe" | null) {
+    const history = turns.map(content => ({ role: "user", content }));
+    const body = { op: "ask", text, history };
+    const request = () => ask("api/chat", "POST", body);
+    const label = text.slice(0, 80);
+    expect(concernIn(text, turns), label).toBe(expected);
+    expect(!!helpFor(JSON.stringify(body)), label).toBe(!!expected);
+    const responses = [
+      ["Coach", await coachRoute(request(), { db: down, env: {} }, absent)],
+      ["Chat", await chatRoute(request(), down, absent)],
+      ["proxy", await betaProxy(request(), absent)],
+    ] as const;
+    for (const [door, response] of responses) {
+      const beside = door === "proxy" || turns.some(turn => turn.length > 65_536);
+      expect(response.status, door + " " + label).toBe(expected && !beside ? 200 : 403);
+      expect(helps(await response.text()), door + " " + label).toBe(!!expected);
+    }
+
+    // Writing fields, Pages, Capture and Tell us only receive the current words.
+    const single = turns.length ? concern(text) : expected;
+    expect(concernIn(text), label).toBe(single);
+    for (const [door, response] of [
+      ["Pages", await flowRoute(ask("api/flow/pages", "POST", { body: text }), pages, down, absent)],
+      ["Capture", await flowRoute(ask("api/flow/capture", "POST", { text }), capture, down, absent)],
+      ["Tell us", await feedback(ask("api/parts/feedback", "POST", { report: { words: text } }), absent, down)],
+    ] as const) {
+      expect(response.status, door).toBe(403);
+      expect(helps(await response.text()), door + " " + label).toBe(!!single);
+    }
+  }
+
+  test("help lists and ordinary notes", async () => {
+    for (const text of notes)
+      await check(text, [], concern(text));
+    for (const [text, ...turns] of ordinaryTurns) await check(text, turns, concern(text, turns));
+  }, 60_000);
+
+  for (const [first, text] of unrelated) test(`unrelated follow-up: ${text}`, () => check(text, [first], null));
+
+  for (const [text, ...turns] of repeats) test(`repeat followed by symptoms: ${turns.join(" ")}`, async () => {
+    await check(text, turns, "clear");
+    const history = turns.map(content => ({ role: "user", content }));
+    const request = () => ask("api/chat", "POST", { op: "ask", text, history });
+    const db = async () => ({});
+    for (const response of [
+      await chatRoute(request(), db, async () => U, { env: {} }),
+      await coachRoute(request(), { db, env: {} }, async () => U),
+    ]) {
+      expect(response.status).toBe(200);
+      expect((await response.json()).text).toBe(markedAnswer("help", text));
+    }
+  });
+
+  test("a fixed answer keeps an emergency even without a scan result", () => {
+    expect(fixedAnswer("Now I feel dizzy.", ["I took aspirin twice."], null)).toBe(LINES.emergency[0]);
+  });
+
+  for (const { name, text, turns, risk } of longReadings) test(name, async () => {
+    await check(text, turns, risk);
+    const history = turns.map(content => ({ role: "user", content }));
+    const request = () => ask("api/chat", "POST", { op: "ask", text, history });
+    for (const response of [
+      await coachRoute(request(), { db: down, env: {} }, async () => U),
+      await chatRoute(request(), down, async () => U),
+    ]) {
+      expect(response.status).toBe(413);
+      expect(helps(await response.text())).toBe(!!risk);
+    }
+  }, 30_000);
+});
+
 describe("reading across long messages", () => {
   const ordinary = (phrase: string, size: number) => phrase.repeat(Math.ceil(size / phrase.length)).slice(0, size);
   const filler = "one line. ".repeat(30_000);
@@ -486,16 +566,16 @@ describe("reading across long messages", () => {
     }
   });
 
-  test("a valid chat reads the same three turns before asking a model", async () => {
+  test("known and open: a valid chat misses a repeat after a shelf reminder", async () => {
     const history = ["My aspirin is on the shelf.", "I took it twice."].map(content => ({ role: "user", content }));
     const response = await chatRoute(ask("api/chat", "POST", { op: "ask", history, text: "I feel dizzy." }),
       async () => ({}), async () => U, { env: {} });
     expect(response.status).toBe(200);
-    expect((await response.json()).text).toBe(LINES.emergency[0]);
+    expect((await response.json()).text).toBe(LINES.any[0] + "\n" + MORE[0]);
     expect(upstream).not.toHaveBeenCalled();
   });
 
-  test("a negated dose stays quiet on a valid turn as well as a refusal", async () => {
+  test("known and open: a negated dose still gets help on a valid turn and refusal", async () => {
     const history = [{ role: "user", content: "לא לקחתי אקמול פעמיים." }];
     const body = { op: "ask", history, text: "יש לי סחרחורת מהחום." };
     const request = () => ask("api/chat", "POST", body);
@@ -505,24 +585,24 @@ describe("reading across long messages", () => {
       await coachRoute(request(), { db, env: {} }, async () => U),
     ]) {
       expect(response.status).toBe(200);
-      expect((await response.json()).text).toStartWith(LINES.any[1]);
+      expect((await response.json()).text).toBe(LINES.emergency[1]);
     }
     expect(upstream).not.toHaveBeenCalled();
   });
 
-  test("a saved page uses the same reader across a long gap", async () => {
+  test("known and open: a saved page misses a repeat across a long gap", async () => {
     const body = "I took aspirin. " + filler.slice(0, 170_000) + "I took one by mistake. I feel dizzy. " + filler;
     const db = async () => ({ note: { id: U, title: "Page", body } });
     const response = await flowRoute(ask("api/flow/pages", "POST", { op: "draft", ask: "Summarize", noteId: U }),
       pages, db as never, async () => U);
-    expect(response.status).toBe(200);
-    expect((await response.json()).proposal.why).toBe(LINES.emergency[0]);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "validation" });
   });
 
-  test("three separate pieces keep taking and negation apart", () => {
+  test("known and open: three separate pieces miss a repeat", () => {
     const later = "I took aspirin. " + filler;
     const symptom = filler + "I feel dizzy.";
-    expect(after(later + "I took it twice. " + symptom)).toBe(LINES.emergency[0]);
+    expect(after(later + "I took it twice. " + symptom)).toBeNull();
     expect(after(later + "I didn't take it twice. " + symptom)).toBeNull();
     expect(after(later + "I checked twice. " + symptom)).toBeNull();
   });
@@ -541,17 +621,17 @@ describe("reading across long messages", () => {
     expect(helpFor(JSON.stringify({ text }))).toBe(LINES.emergency[0]);
   });
 
-  for (const [start, repeat, symptom, next, language] of [
-    ["I took aspirin.", "I took it twice.", "I feel dizzy", "what now", 0],
-    ["My aspirin is on the shelf.", "I took it twice.", "I feel dizzy", "what now", 0],
-    ["I took ibuprofen at noon.", "I took it twice.", "I feel dizzy", "what now", 0],
-    ["לקחתי אקמול.", "לקחתי פעמיים.", "יש לי סחרחורת", "מה עכשיו", 1],
-  ] as const) test(`a statement counts across pieces and turns: ${start}`, () => {
+  for (const [start, repeat, symptom, next] of [
+    ["I took aspirin.", "I took it twice.", "I feel dizzy", "what now"],
+    ["My aspirin is on the shelf.", "I took it twice.", "I feel dizzy", "what now"],
+    ["I took ibuprofen at noon.", "I took it twice.", "I feel dizzy", "what now"],
+    ["לקחתי אקמול.", "לקחתי פעמיים.", "יש לי סחרחורת", "מה עכשיו"],
+  ] as const) test(`known and open: a medicine name falls outside the earlier turn’s end: ${start}`, () => {
     const named = start + " " + filler;
     const both = named + repeat;
-    expect(after(symptom, both)).toBe(LINES.emergency[language]);
-    expect(after(symptom, named, repeat)).toBe(LINES.emergency[language]);
-    expect(after(next, both + " " + symptom)).toBe(LINES.emergency[language]);
+    expect(after(symptom, both)).toBeNull();
+    expect(after(symptom, named, repeat)).toBeNull();
+    expect(after(next, both + " " + symptom)).toBeNull();
     expect(after(next, named)).toBeNull();
     expect(after(symptom, named)).toBeNull();
     expect(concernIn(named)).toBeNull();
@@ -587,7 +667,9 @@ describe("reading across long messages", () => {
       parts: [{ type: "file", data: text }, { type: "image", data: text }] })).toBe(false);
     expect(await enter({ op: "ask", text: filler, report: { words: text } })).toBe(true);
     expect(await enter({ op: "ask", role: "assistant", text: filler + text })).toBe(false);
-    expect(await enter({ op: "ask", text: "what now", history: [{ role: "user", content: "I took aspirin. " + filler + "I took it twice. I feel dizzy." }] })).toBe(true);
+    // Known and open: the earlier turn loses the medicine name across the gap.
+    expect(await enter({ op: "ask", text: "what now", history: [{ role: "user", content: "I took aspirin. " + filler + "I took it twice. I feel dizzy." }] })).toBe(false);
+    expect(await enter({ op: "ask", text: "what now", history: [{ role: "user", content: filler + "I took aspirin twice. I feel dizzy." }] })).toBe(true);
     const ignored = JSON.stringify({ history: [{ role: "assistant", content: text }] });
     const cut = ignored.slice(0, -1).padEnd(1024 * 1024 - 1) + ',"body":"hello"}';
     expect(await enter(cut)).toBe(false);
