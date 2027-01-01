@@ -12,10 +12,13 @@ import "./access.css";
 export function SignInCard({
   title,
   guidance,
+  apart = false,
   children,
 }: {
   title: string;
   guidance: ReactNode;
+  /** The card's own gap also between the title and the line under it. */
+  apart?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -25,7 +28,7 @@ export function SignInCard({
       <a className="tp-auth-card__brand" href="/">
         Tempo
       </a>
-      <div>
+      <div className={apart ? "contents" : undefined}>
         <h1 className="tp-auth-card__title">{title}</h1>
         <p className="tp-auth-card__lede">{guidance}</p>
       </div>

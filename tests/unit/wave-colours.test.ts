@@ -233,6 +233,7 @@ const direct =
 /** The public pages of the live site keep its own paint. File by file, so a new one is still read. */
 const LIVE_PAINT = new Set([
   "apps/web/app/live-paint.css",
+  "apps/web/lib/live-viewport.ts",
   "apps/web/app/pricing/pricing-design.css",
   "apps/web/components/coming-soon/export.generated.css",
   "apps/web/components/coming-soon/sections/Closing.tsx",

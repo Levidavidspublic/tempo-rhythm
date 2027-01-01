@@ -1,4 +1,7 @@
 import type { ReactNode } from "react";
+import { liveViewport } from "@/lib/live-viewport";
+
+export const viewport = liveViewport;
 
 /** Keeps the paint of the live site on this page. See app/live-paint.css. */
 export default function TermsLayout({ children }: { children: ReactNode }) {

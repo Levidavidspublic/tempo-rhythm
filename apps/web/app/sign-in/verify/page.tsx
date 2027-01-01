@@ -46,6 +46,7 @@ function VerifyCode() {
   if (!challenge) {
     return (
       <SignInCard
+        apart
         title="Request a new code"
         guidance="Enter your email on the sign-in page to start again."
       >
