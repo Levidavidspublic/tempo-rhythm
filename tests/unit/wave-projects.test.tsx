@@ -29,7 +29,7 @@ import {
 import { matches } from "../../apps/web/lib/projects/match";
 import { cardHasFocus, dragEnded, samePointer } from "../../apps/web/lib/projects/board";
 import * as insforge from "../../apps/web/lib/insforge/client";
-import { createTask, liveStore, memoryStore, readTask, saveNote, saveTask, shownVersion } from "../../apps/web/lib/projects/store";
+import { createTask, liveStore, loadExtras, memoryStore, readTask, saveNote, saveTask, shownVersion } from "../../apps/web/lib/projects/store";
 import {
   settleQuickAdd,
   type OpenSend,
@@ -808,4 +808,13 @@ test("an emergency during task breakdown gives help instead of a first step", ()
     expect(html).not.toContain("Start here:");
   }
   expect(renderToStaticMarkup(createElement(StepAnswer, { text: "Open the window." }))).toContain("Start here:");
+});
+
+test("missing live storage rejects the metadata read", async () => {
+  const getter = spyOn(insforge, "default").mockReturnValue(null);
+  try {
+    await expect(loadExtras("person", false)).rejects.toMatchObject({ code: "unavailable" });
+  } finally {
+    getter.mockRestore();
+  }
 });

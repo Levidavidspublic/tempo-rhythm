@@ -39,6 +39,7 @@ import {
   Field,
   Form,
   Missing,
+  Problem,
   To,
   useFlow,
   value,
@@ -58,9 +59,12 @@ const VIEW_WORDS: Record<ViewName, string> = {
 function useProjectState() {
   const { mock, uid } = useFlow();
   const [state, setState] = useState(() => (mock ? mockSnapshot() : { extras: {}, versions: {}, resting: {}, noteVersions: {} }));
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
   const reload = () => {
     if (mock) {
       setState(mockSnapshot());
+      setFailed(false);
       return Promise.resolve();
     }
     return loadExtras(uid, mock).then(setState);
@@ -68,17 +72,28 @@ function useProjectState() {
   useEffect(() => {
     if (mock) {
       setState(mockSnapshot());
+      setFailed(false);
       return;
     }
-    void loadExtras(uid, mock).then(setState);
-  }, [mock, uid]);
-  return { ...state, reload, live: liveStore(uid, mock) };
+    let current = true;
+    void loadExtras(uid, mock).then(
+      (next) => {
+        if (!current) return;
+        setState(next);
+        setFailed(false);
+      },
+      () => { if (current) setFailed(true); },
+    );
+    return () => { current = false; };
+  }, [mock, uid, attempt]);
+  return { ...state, failed, retry: () => retry((n) => n + 1), reload, live: liveStore(uid, mock) };
 }
 
 /** The projects list, one project, and its four views. */
 export function ProjectsArea({ tasks }: { tasks: Task[] }) {
   const { screen, rows, id } = useFlow();
   const hold = useProjectState();
+  if (hold.failed) return <Problem action={{ label: "Try again", onClick: hold.retry }} />;
   const projects = rows.notes.filter((n) => n.pageType === "project");
   if (screen === "projects") return <ProjectList projects={projects} tasks={tasks} hold={hold} />;
   const project = projects.find((p) => p._id === id);
