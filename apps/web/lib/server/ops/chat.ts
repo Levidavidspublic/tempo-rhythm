@@ -122,6 +122,7 @@ export type ChatReply =
       meta: AnswerMeta & { receipt?: Receipt };
       calendarLine?: CalendarLine;
       modelFailed?: true;
+      cut?: true;
       chatId: string | null;
       answerId?: string;
       vote?: -1 | 1;
@@ -587,7 +588,7 @@ async function answerOp(
     });
     return account ? account.verify(result) : result;
   };
-  let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "key" | "byok" | "intensityApplied">;
+  let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "key" | "byok" | "intensityApplied" | "cut">;
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
   let modelFailed = false;
@@ -847,6 +848,7 @@ async function answerOp(
   }
   return {
     text: answerText,
+    ...(process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && out.cut && !modelFailed && { cut: true as const }),
     ...(calendarLine && !emergencyAnswer(answerText) && !answerText.split("\n").some(phoneLine)
       && !onTextLimit(() => {
         const words = normalizeText(answerText).replace(/[\p{M}\p{Cf}]/gu, "").replace(/\s+/g, " ");
