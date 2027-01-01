@@ -1041,7 +1041,8 @@ test("the word that a session ended does not stop the question about a sign-out"
 }, 60000);
 
 // Two hundred random orders. What was typed before a sign-out never comes back, what was typed after it is never lost.
-const lanes = 4, orders = 50;
+// Two lanes and fresh tabs keep the browser below a few hundred megabytes.
+const lanes = 2, orders = 100;
 const seed = Number(process.env.ORDER_SEED ?? 20270101);
 test(`${lanes * orders} random orders with one failed read or write each`, async () => {
   await Promise.all(Array.from({ length: lanes }, async (_, lane) => {
@@ -1095,7 +1096,7 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
       await newGoal(other).waitFor();
     };
     for (let order = 0; order < orders; order++) {
-      if (order && order % 10 === 0) {
+      if (order && order % 5 === 0) {
         await tabs();
         away = false;
         // What only the old tab had went with it. What the device keeps is still there.
