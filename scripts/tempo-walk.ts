@@ -133,6 +133,7 @@ const env = {
 	NEXT_PUBLIC_TEMPO_PART_WAYS: process.env.NEXT_PUBLIC_TEMPO_PART_WAYS ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_AGENT_YES: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_YES ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_REMINDERS: process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_AGENTROOM: process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM ?? "0",
@@ -225,6 +226,7 @@ async function database() {
 // read, write, grant, function and row rule runs in the disposable Postgres.
 const serviceFunctions = new Set([
 	"agent_next",
+	"agent_connect",
 	"part_agent_yes",
 	"ways_link",
 	"part_ways",

@@ -75,6 +75,11 @@ async function answerLink(
   try {
     if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== media)
       return json({}, 415);
+    if (req.headers.has("x-tempo-keys") || /^Bearer ak_/i.test(req.headers.get("authorization") ?? "")) {
+      if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT !== "1") return new Response(null, { status: 404 });
+      const { connectKey } = await import("../../parts/agent-connect/server");
+      return await connectKey(req, protocol, db, identify, answerLink);
+    }
     const raw = await readWords(req, 32768);
     if (!raw) return json({}, 400);
     const body: unknown = JSON.parse(raw);

@@ -49,6 +49,7 @@ export const parts: readonly Part[] = [
   row(null, "Accounts", "NEXT_PUBLIC_TEMPO_PART_ACCOUNTS", account, false, "Change a preference and reopen it.", pending),
   row(null, "Who does this", "NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE", account, false, "Open a task, choose a practice agent and read its answer.", pending),
   row(null, "A yes for your agents", "NEXT_PUBLIC_TEMPO_PART_AGENT_YES", account, false, "Open Agents and say no to an example request.", pending, ["NEXT_PUBLIC_TEMPO_CREW"]),
+  row(null, "Agent keys", "NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT", account, true, "Make and withdraw an agent key.", pending),
   row(null, "Next from your agents", "NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT", [...account, "TEMPO_CRON_SECRET"], false, "Open Agents and check that one thing is on top.", pending),
   row(null, "Add-ons", "NEXT_PUBLIC_TEMPO_PART_ADDONS", account, false, "Open the shelf and inspect an add-on.", pending),
   row(null, "AI connections", "NEXT_PUBLIC_TEMPO_PART_WAYS", account, true, "Check available connections without sending a prompt.", pending, ["TEMPO_WAYS_CLAUDE", "TEMPO_WAYS_CHATGPT"]),
