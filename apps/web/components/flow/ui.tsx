@@ -669,11 +669,3 @@ export const statuses = {
   done: "Done",
   cancelled: "Cancelled",
 };
-export function Remove({ onClick }: { onClick: () => Promise<unknown> }) {
-  const { run } = useFlow();
-  return (
-    <Button className="remove" onClick={() => run(onClick)}>
-      Remove
-    </Button>
-  );
-}

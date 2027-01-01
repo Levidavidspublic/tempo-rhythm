@@ -1,3 +1,4 @@
+import { useRemovalRows } from "./Removal";
 import { dashboardStyle, styles } from "../../lib/dashboards/styles";
 import { Dashboards } from "./Dashboards";
 import { Card, CardContent } from "@/components/ui/card";
@@ -5,11 +6,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { searchItems } from "./shell/search";
 import { ArrowUpRight, CheckSquare, FileText } from "lucide-react";
-import { Activity, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { week } from "@/lib/insforge/flow/dates";
 import { StartHere } from "@/components/help/StartHere";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
-import { Prose, usePlannerText } from "./Pages";
+import { Drafts, Prose } from "./Pages";
 import { isAuth, routes, type Screen, screens } from "./routes";
 import {
   Area,
@@ -19,7 +20,6 @@ import {
   Form,
   Links,
   Missing,
-  Remove,
   Select,
   To,
   useFlow,
@@ -96,8 +96,15 @@ function DashboardGallery({ children }: { children: React.ReactNode }) {
 export function Explore() {
   const { screen, id, account } = useFlow();
   const input = useRef<HTMLInputElement>(null);
-  const draft = usePlannerText("search:" + screen);
-  const query = draft.title.value;
+  const drafts = useContext(Drafts);
+  const scope = "form:search:" + screen;
+  const [query, setQuery] = useState(() => drafts?.searches?.get(scope) ?? "");
+  function changeSearch(value: string) {
+    setQuery(value);
+    if (value) drafts?.searches?.set(scope, value);
+    else drafts?.searches?.delete(scope);
+    drafts?.flush();
+  }
   const gate = useHelpGate();
   const [closed, dismiss] = useState(false);
   const [period, choose] = useState("week");
@@ -143,7 +150,7 @@ export function Explore() {
       onChange={(e) => {
         gate.reset();
         dismiss(false);
-        draft.title.onChange(e);
+        changeSearch(e.target.value);
       }}
     />
     {warning && closed && <Help folded line={warning.line} />}
@@ -160,7 +167,7 @@ export function Explore() {
     </>
   );
   function clearSearch() {
-    draft.clear();
+    changeSearch("");
     input.current?.focus();
   }
   if (screen === "search") return <>{search}<SearchResults query={query} clear={clearSearch} /></>;
@@ -378,7 +385,8 @@ function StudyWithBoard() {
 }
 
 function Study() {
-  const { id, go, reload, rows, create, update, remove, run } = useFlow();
+  const { id, go, reload, rows, create, update, run } = useFlow();
+  const draw = useRemovalRows("flow_items");
   const [reveal, set] = useState("");
   const [edit, select] = useState("");
   const [scores, score] = useState<Record<string, boolean>>({});
@@ -397,6 +405,34 @@ function Study() {
     if (gamesOn) run(() => update("flow_items", id, { enabled: success }), saved);
     else saved();
   }
+  const cards = draw(rows.flow_items, (c, remove) => (
+    <Card key={c._id}>
+      <CardContent className="stack">
+        <h2 dir="auto">{c.title}</h2>
+        {gamesOn && !c.enabled && <p>Practice again</p>}
+        {(!gamesOn || c.enabled) && c._id in scores && (
+          <small>
+            {scores[c._id] ? "Remembered" : "Practice again"}
+          </small>
+        )}
+        {reveal === c._id ? (
+          <>
+            <p className="whitespace-pre-wrap" dir="auto">{c.body}</p>
+            <div className="line">
+              <Button onClick={() => rate(c._id, true)}>I knew it</Button>
+              <Button onClick={() => rate(c._id, false)}>Again</Button>
+            </div>
+          </>
+        ) : (
+          <Button onClick={() => set(c._id)}>Reveal</Button>
+        )}
+        <div className="line">
+          <Button onClick={() => select(c._id)}>Edit</Button>
+          {remove}
+        </div>
+      </CardContent>
+    </Card>
+  ));
   return (
     <>
       {playing && Games && <Suspense fallback={<output>Opening games…</output>}><Games /></Suspense>}
@@ -439,37 +475,10 @@ function Study() {
             defaultValue={current?.body}
           />
         </Form>
-        {!!rows.flow_items.length && (
+        {!!cards.length && (
           <div className="stack">
             <h2>Practice</h2>
-            {rows.flow_items.map((c) => (
-              <Card key={c._id}>
-                <CardContent className="stack">
-                  <h2 dir="auto">{c.title}</h2>
-                  {gamesOn && !c.enabled && <p>Practice again</p>}
-                  {(!gamesOn || c.enabled) && c._id in scores && (
-                    <small>
-                      {scores[c._id] ? "Remembered" : "Practice again"}
-                    </small>
-                  )}
-                  {reveal === c._id ? (
-                    <>
-                      <p className="whitespace-pre-wrap" dir="auto">{c.body}</p>
-                      <div className="line">
-                        <Button onClick={() => rate(c._id, true)}>I knew it</Button>
-                        <Button onClick={() => rate(c._id, false)}>Again</Button>
-                      </div>
-                    </>
-                  ) : (
-                    <Button onClick={() => set(c._id)}>Reveal</Button>
-                  )}
-                  <div className="line">
-                    <Button onClick={() => select(c._id)}>Edit</Button>
-                    <Remove onClick={() => remove("flow_items", c._id)} />
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+            {cards}
           </div>
         )}
       </div>
