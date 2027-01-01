@@ -16,6 +16,7 @@ import { betaScreens, routes, screenName, type Screen } from "../apps/web/compon
 import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../apps/web/lib/insforge/flow/contract";
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { VERSION } from "../apps/web/lib/first-words";
+import { parts } from "../apps/web/lib/parts/switchboard/catalog";
 import { firstWordsStore } from "../apps/web/lib/server/first-words";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
@@ -27,6 +28,9 @@ if (process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1") walkAreas.push("part-tutor
 if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1") walkAreas.push("part-games" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1") walkAreas.push("part-calm" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1") walkAreas.push("part-medtimes" as FlowArea);
+if (process.env.TEMPO_WALK_AREAS?.split(",").includes("all-parts")) walkAreas.push("all-parts" as FlowArea);
+/** TEMPO_WALK_ALL_PARTS=1 switches every part on, as on the test site. */
+const allParts = process.env.TEMPO_WALK_ALL_PARTS === "1";
 if (process.env.TEMPO_WALK_AREAS?.split(",").includes("screens")) walkAreas.push("screens" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
@@ -142,6 +146,7 @@ const env = {
 	AI_PROVIDER: "fake",
 	...(process.env.NEXT_PUBLIC_TEMPO_CREW === "1" ? { NEXT_PUBLIC_TEMPO_CREW: "1" } : {}),
 	NODE_EXTRA_CA_CERTS: join(root, "local.crt"),
+	...(allParts ? Object.fromEntries(parts.map(({ flag }) => [flag, process.env[flag] ?? "1"])) : {}),
 };
 /** Which check failed, and where. Never the values: an assertion can hold saved text or a code. */
 function failure(error: unknown) {
@@ -337,7 +342,8 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 		}
 		let sql: string;
 		if (url.pathname.startsWith("/api/database/rpc/")) {
-			assert((admin ? serviceFunctions : functions).has(name));
+			// With every part on, the server may ask each function the database gives it.
+			assert((admin && allParts) || (admin ? serviceFunctions : functions).has(name));
 			const args = Object.entries(body).map(
 				([k, v]) =>
 					identifier(k) +

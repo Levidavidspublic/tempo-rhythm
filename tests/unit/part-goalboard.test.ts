@@ -309,7 +309,7 @@ test("titles keep their words", () => {
 });
 
 test("the database step opens nothing to a browser and touches no older row", () => {
-  const sql = readFileSync(new URL("../../insforge/migrations/20270103123900_goalboard.sql", import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../../insforge/migrations/20270103127600_goalboard.sql", import.meta.url), "utf8");
   expect(sql).not.toMatch(/\bgrant\b(?!s)/i);
   expect(sql).not.toMatch(/create policy|alter table public\.|realtime/i);
   expect(sql).toContain("revoke execute on function public.flow_goals(uuid,text,jsonb) from public, anon, authenticated;");
