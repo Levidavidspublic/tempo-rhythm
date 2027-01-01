@@ -10,7 +10,15 @@ import { concern } from "@/lib/ai/crisis";
 import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
 import { clearTabState, tabStateStore } from "@/lib/tab-state";
 
-const AgentKeys = process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT === "1"
+/** The build puts the value in. Where nobody did, the part is off and the page still opens. */
+function keysOn() {
+  try {
+    return process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT === "1";
+  } catch {
+    return false;
+  }
+}
+const AgentKeys = keysOn()
   ? dynamic(() => import("@/lib/parts/agent-connect/AgentKeys")) : null;
 const Remote = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1" ? dynamic(() => import("@/lib/parts/ways/RemoteTools")) : null;
 
