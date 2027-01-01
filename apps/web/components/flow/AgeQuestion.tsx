@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AGE_STATEMENT } from "@/components/auth/AgeStatement";
 import { callAccess } from "@/lib/access/client";
+import { until } from "@/lib/self/client";
 import { Button } from "./ui";
 import "./age-question.css";
 
@@ -56,7 +57,7 @@ function deliver(owner: string): Promise<boolean> {
   const signal = AbortSignal.timeout(PATIENCE);
   const work = async () => {
     for (let answer = keptAnswer(owner); answer; ) {
-      await callAccess(answer, { id: owner }, (input, init) => fetch(input, { ...init, signal }));
+      await callAccess(answer, { id: owner }, until(signal));
       // A yes that came after a no is sent as well.
       const now = keptAnswer(owner);
       if (now === answer) forget(owner);
@@ -64,7 +65,8 @@ function deliver(owner: string): Promise<boolean> {
     }
     return true;
   };
-  const turn: Promise<boolean> = (navigator.locks ? navigator.locks.request(place(owner), { signal }, work) : work())
+  const inTurn = async () => (navigator.locks ? await navigator.locks.request(place(owner), { signal }, work) : await work());
+  const turn = inTurn()
     .catch(() => false)
     .finally(() => sending.delete(owner));
   sending.set(owner, turn);
