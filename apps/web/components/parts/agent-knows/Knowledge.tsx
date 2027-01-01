@@ -84,6 +84,7 @@ function Editor({ uid }: { uid: string }) {
     wait(true);
     tell("");
     try {
+      if (!navigator.onLine) throw Error("offline");
       await ask(uid, command);
       if (saving) change(blank());
       try {
@@ -129,10 +130,9 @@ function Editor({ uid }: { uid: string }) {
       <div data-help-first="" className="stack">
         {danger && <Help typing />}
         {medicine && <p><AnswerText text={medicine} /></p>}
-        <label>{draft.id ? "Change your line" : "New line"}
-          <textarea ref={field} rows={3} dir="auto" style={{ width: "100%" }} value={draft.words}
-            onChange={e => change({ ...draft, words: e.target.value })} />
-        </label>
+        <label htmlFor="agent-memory-line">{draft.id ? "Change your line" : "New line"}</label>
+        <textarea id="agent-memory-line" ref={field} rows={3} dir="auto" style={{ width: "100%" }} value={draft.words}
+          onChange={e => change({ ...draft, words: e.target.value })} />
         {fragile && <p role="alert">This browser cannot keep your draft after a reload.</p>}
         {forced ? <p>Only you</p> : <label><input type="checkbox" checked={draft.private}
           onChange={e => change({ ...draft, private: e.target.checked })} /> Private · Only you</label>}
