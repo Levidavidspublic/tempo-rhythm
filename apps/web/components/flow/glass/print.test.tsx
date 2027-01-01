@@ -315,8 +315,8 @@ test("the Coach keeps Send and Help above the edge under the bars of the parts",
       await step("mode switch", choice.waitFor(), 31_000);
       await step(`select ${mode}`, choice.getByRole("button", { name: mode, exact: true }).click(), 31_000);
       await step(`wait for ${mode}`, page.locator(`.mode-bar[data-mode="${mode.toLowerCase()}"]`).waitFor({ state: "attached" }), 31_000);
-    await step("open Coach", page.evaluate(() => window.reviewFixture.open("/coach")));
-    await step("Send button", page.getByRole("button", { name: "Send", exact: true }).waitFor(), 31_000);
+      await step("open Coach", page.evaluate(() => window.reviewFixture.open("/coach")));
+      await step("Send button", page.getByRole("button", { name: "Send", exact: true }).waitFor(), 31_000);
       all.push({ mode, ...await step(`measure Coach ${mode}`, page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
         const edge = Math.min(box("#flow-content").bottom, innerHeight) + 1;

@@ -119,7 +119,7 @@ test("hosted settings, owner decision, RTL keyboard and account change before th
   try {
     await page.getByRole("link", { name: "Owner", exact: true }).waitFor();
     expect(await button(page,"Local").count()).toBe(0);
-    await page.locator('.tf[data-looks][data-zen-theme=dark][dir=rtl] .mode-bar').waitFor();
+    await page.locator('.tf[data-looks][data-zen-theme=dark][dir=rtl] #flow-content .mode-switch').waitFor();
     for (const name of names) {
       const entry = button(page, name);
       expect(await entry.count()).toBe(1);
