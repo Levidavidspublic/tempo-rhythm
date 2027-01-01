@@ -37,7 +37,7 @@ type CookieCall = {
 
 const cookieCalls: CookieCall[] = [];
 const cookieStore = {
-  get: () => undefined,
+  get: (name: string) => (name === "tempo-age-tick" ? { value: "kept" } : undefined),
   set: (
     nameOrCookie: string | { name: string; value: string },
     value?: string,
@@ -91,6 +91,8 @@ function cleared(name: string): CookieCall[] {
 }
 
 function assertCookiesCleared() {
+  // The remembered tick about the age goes with every chosen sign-out.
+  expect(cleared("tempo-age-tick").map((call) => call.options)).toEqual([{ path: "/", maxAge: 0 }]);
   for (const name of ["insforge_access_token", "insforge_refresh_token"]) {
     const matches = cleared(name);
     expect(matches.length).toBeGreaterThan(0);

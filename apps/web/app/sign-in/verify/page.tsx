@@ -15,6 +15,7 @@ import {
   requestInsforgeCode,
   SignInErrorMessage,
 } from "@/components/auth/SignInForm";
+import { forgetTick } from "@/lib/access/age-tick";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { useSignUpOpen } from "@/lib/insforge/beta-entry";
 
@@ -136,7 +137,10 @@ function VerifyCode() {
         className="min-h-11 font-semibold text-foreground underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         disabled={pending === "verify"}
         onClick={() => {
-          if (clearPendingInsforgeOtp()) router.push(signInHref);
+          if (!clearPendingInsforgeOtp()) return;
+          // The next address can be another person's, so the box about the age is asked anew.
+          forgetTick();
+          router.push(signInHref);
         }}
       >
         Use a different email

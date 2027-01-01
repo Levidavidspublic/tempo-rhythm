@@ -150,6 +150,11 @@ const en: LegalDoc = {
           "Tempo sets sign-in cookies to keep you signed in. The form for the waiting list sets one for a day, to limit repeats. Tempo uses no advertising or tracking cookies.",
           "Your browser keeps a few settings for this device in its local storage, such as theme, text size, the reading font and names you give to chats. When you are signed in, display choices from Settings are saved with your account too.",
           "Your browser also keeps some words you have not saved yet, for example on a page, so that a reload doesn't lose them. If your browser allows it, it also keeps your answer to the age question until that is saved.",
+          ...(byCode
+            ? [
+                "If you tick the box about your age on the sign-in page, your browser can remember that for up to 90 days, so that you need not tick it each time. It keeps a fingerprint of your email address for that, not the address. It goes when you sign out, take the tick away or choose “Use a different email”.",
+              ]
+            : []),
           "The fonts come with the website itself, so loading a page doesn't contact a font service.",
         ],
       ],

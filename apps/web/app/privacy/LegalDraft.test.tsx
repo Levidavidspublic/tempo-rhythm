@@ -112,6 +112,7 @@ for (const { page, other, ids } of [
       expect(html).not.toContain("whole text to be sorted");
       expect(html).not.toMatch(/brain dump (?:is|isn't) (?:not )?kept as one text/);
       expect(html).toContain("If your browser allows it, it also keeps your answer to the age question until that is saved.");
+      expect(html.includes("your browser can remember that for up to 90 days")).toBe(backend === "insforge");
       // Every company and every kind of words that the code can send, with the condition it has there.
       expect(html).toContain(
         "Together is a second company for the AI model. It is used only when it is set up, and when DeepInfra is not set up, is busy or does not answer."

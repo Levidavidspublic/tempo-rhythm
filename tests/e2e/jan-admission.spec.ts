@@ -940,6 +940,56 @@ for (const width of [390, 1280]) {
 			}
 		});
 
+		test("where sign-up is closed, the tick is remembered for its one address until somebody leaves", async ({ page, context }) => {
+			const account = await admission(context, "pending");
+			await page.addInitScript(() => Object.assign(window, { signUpClosed: true }));
+			const field = page.getByRole("textbox", { name: "Email", exact: true });
+			const age = page.getByRole("checkbox", { name: "I am at least 13 years old.", exact: true });
+			const kept = async () => (await context.cookies()).filter(({ name }) => name === "tempo-age-tick");
+			const visit = async () => {
+				await page.goto(`${origin}/sign-in`);
+				await expect(field).toBeEditable();
+				await expect(age).not.toBeChecked();
+				await field.pressSequentially(email);
+			};
+			await visit();
+			await expect(age).not.toBeChecked();
+			expect(await kept()).toEqual([]);
+			await age.check();
+			await button(page, "Request sign-in code").click();
+			await expect(button(page, "Verify code")).toBeVisible();
+			await expect.poll(async () => (await kept()).length).toBe(1);
+			expect((await kept())[0]!.value).toMatch(/^[\da-f]{32}\.[\da-f]{64}$/);
+
+			// The same address again: ticked. Any other one: asked.
+			await visit();
+			await expect(age).toBeChecked();
+			await field.fill("somebody-else@example.invalid");
+			await expect(age).not.toBeChecked();
+			await page.waitForTimeout(300);
+			await expect(age).not.toBeChecked();
+			await field.fill(" " + email.toUpperCase());
+			await expect(age).toBeChecked();
+			await button(page, "Request sign-in code").click();
+			await expect(button(page, "Verify code")).toBeVisible();
+			expect(account.asked).toEqual([[email, true], [email, true]]);
+
+			// A different email, or the tick taken away: the next one is asked again.
+			await button(page, "Use a different email").click();
+			await expect(field).toBeEditable();
+			expect(await kept()).toEqual([]);
+			await field.fill(email);
+			await page.waitForTimeout(300);
+			await expect(age).not.toBeChecked();
+			await age.check();
+			await button(page, "Request sign-in code").click();
+			await expect.poll(async () => (await kept()).length).toBe(1);
+			await visit();
+			await expect(age).toBeChecked();
+			await age.uncheck();
+			expect(await kept()).toEqual([]);
+		});
+
 		test("a declined request explains how to start again", async ({
 			page,
 			context,
