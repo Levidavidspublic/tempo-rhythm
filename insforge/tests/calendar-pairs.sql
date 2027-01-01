@@ -48,5 +48,13 @@ begin
   insert into public.outreach_settings(user_id,timezone,created_at,updated_at) values(u,'UTC',1,1);
   r := public.flow_today(u,'check_time',jsonb_build_object('key','event:'||e,'start',at_ms+43200000,'end',at_ms+43800000));
   assert r#>>'{overlap,hits,0,title}'='Quiet time',r::text;
+  update public.outreach_settings set quiet_from='11:00',quiet_to='12:30' where user_id=u;
+  update public.time_blocks set title='Break',starts_at_ms=starts_at_ms,ends_at_ms=ends_at_ms where id=b;
+  assert exists(select from public.time_blocks where id=b and title='Break');
+  begin
+    update public.time_blocks set starts_at_ms=starts_at_ms+60000 where id=b;
+    raise exception 'unchecked block move';
+  exception when sqlstate 'PT409' then null;
+  end;
 end $$;
 rollback;
