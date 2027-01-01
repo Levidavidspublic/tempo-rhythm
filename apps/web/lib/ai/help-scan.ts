@@ -2,6 +2,7 @@
 // A text that fits the reader is read whole. Only a longer one is read in pieces, and a cut decides nothing:
 // it stands behind a finished sentence or beside quiet words, and two neighbours share 60 whole words.
 import { concern } from "./crisis";
+import { reasonScan } from "./self-harm";
 import { markedAnswer } from "./dose";
 import { MAX_TEXT } from "./text-normalization";
 
@@ -87,6 +88,7 @@ export function dangerScan(earlier: readonly string[] = [], piece = PIECE) {
   const turns = earlier.slice(-3).map(shortTurn);
   let rest = "";
   let whole = true;
+  const continued = reasonScan();
   let found: Danger | null = null;
   const sure = () => found?.risk === "clear";
   function look(words: string) {
@@ -105,7 +107,9 @@ export function dangerScan(earlier: readonly string[] = [], piece = PIECE) {
       look(rest.slice(0, cut));
       const shared = back(rest, cut, SHARED);
       const next = quietPlace(rest, Math.max(shared, Math.ceil(cut / 2), cut - SHARED_LETTERS), 1);
-      rest = rest.slice(next > cut / 4 ? next : Math.ceil(cut / 4));
+      const discard = next > cut / 4 ? next : Math.ceil(cut / 4);
+      if (!found && continued(rest.slice(0, discard), rest.slice(discard, cut))) found = { risk: "maybe", words: rest.slice(0, cut) };
+      rest = rest.slice(discard);
     }
   }
   return {
@@ -119,6 +123,7 @@ export function dangerScan(earlier: readonly string[] = [], piece = PIECE) {
       if (!last || sure() || !rest) return found;
       if (!whole || !fits(rest)) pieces();
       if (!sure()) look(rest);
+      if (!whole && !found && continued(rest)) found = { risk: "maybe", words: rest };
       rest = "";
       return found;
     },

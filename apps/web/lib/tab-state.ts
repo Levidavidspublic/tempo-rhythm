@@ -100,7 +100,9 @@ export const ofNow = () => (person ? { of: person } : {});
 export function opensHere(of: unknown): boolean | typeof UNREADABLE {
   if (waiting) return UNREADABLE;
   // Without a session of its own it was let through with the tab.
-  return typeof of !== "string" || opensFor(idOf(person), of);
+  const open = typeof of !== "string" || opensFor(idOf(person), of);
+  if (open === UNREADABLE) waiting = true;
+  return open;
 }
 
 /**
@@ -113,8 +115,7 @@ export function adoptTab(id: string, anyway = false): "same" | "changed" | typeo
   const mine = look("sessionStorage", PERSON);
   const flow = mine === "" ? look("sessionStorage", "tempo:flow:tab:v1") : "";
   if (note === UNREADABLE || mine === UNREADABLE || flow === UNREADABLE) {
-    // This page has let this person in already, and nothing says otherwise.
-    if (!waiting && idOf(person) === id) return "same";
+    if (idOf(person) === id) waiting = true;
     if (!anyway) return UNREADABLE;
     person = `${id} ${IN_DOUBT}`;
     waiting = true;
@@ -127,7 +128,7 @@ export function adoptTab(id: string, anyway = false): "same" | "changed" | typeo
   } catch {
     // Then whoever this page knew last.
   }
-  const same = opensFor(id, before) === true;
+  const same = idOf(before) === id && (note === "" || before.endsWith(` ${IN_DOUBT}`) || before === `${id} ${note}`);
   const changed = waiting || (!same && idOf(person) === id);
   waiting = false;
   // Words without a mark yet get the present one. Otherwise the session keeps its own.

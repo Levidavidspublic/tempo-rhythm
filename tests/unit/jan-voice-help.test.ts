@@ -76,6 +76,9 @@ test("local reading is synchronous, language-specific and independent of consent
       await playAnswer("a", replies.emergency[0], "en", deny);
     }
     expect(checks).toBe(5);
+    const pending = playAnswer("b", "A later answer", "en", async () => true);
+    stopSpeaking();
+    await pending;
     expect(said).toHaveLength(0);
   } finally {
     stopSpeaking();

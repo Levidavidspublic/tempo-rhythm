@@ -399,3 +399,21 @@ for (const lookup of [404, 503, 200]) {
       }
     }));
 }
+
+for (const page of [false, true]) {
+  test(`a rotated session survives an identity outage on ${page ? "navigation" : "refresh"}`, () =>
+    afterAccessExpires(async ({ visit, jar, advance, rotations, setStatus }) => {
+      const probe = () => visit("/api/auth/insforge/refresh", "POST");
+      setStatus(503);
+      const response = await (page ? visit("/today", "GET", navigation) : probe());
+      expect(response.status).toBe(page ? 503 : 403);
+      expect(response.headers.has("x-tempo-session-ended")).toBe(false);
+      expect(response.cookies.has("insforge_refresh_token")).toBe(true);
+      expect(response.cookies.get("insforge_refresh_token")?.value).not.toBe(jar.get("insforge_refresh_token")?.value);
+      for (const c of response.cookies.getAll()) jar.set(c);
+      advance(31000);
+      setStatus(200);
+      expect((await probe()).status).toBe(200);
+      expect(rotations()).toBe(1);
+    }));
+}

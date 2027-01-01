@@ -92,3 +92,11 @@ test("Markdown and ZIP share four million UTF-8 bytes in either order", async ()
   }
   expect(saved).toEqual([31, 31]);
 });
+
+test("a ZIP comment can end with another end signature", async () => {
+  const archive = Buffer.from(zip([skill(80)]), "base64");
+  expect(await send([archive.toString("base64")])).toEqual({ done: true, saved: [1] });
+  archive.writeUInt16LE(4, archive.length - 2);
+  const commented = Buffer.concat([archive, Buffer.from([80, 75, 5, 6])]);
+  expect(await send([commented.toString("base64")])).toEqual({ done: true, saved: [1] });
+});

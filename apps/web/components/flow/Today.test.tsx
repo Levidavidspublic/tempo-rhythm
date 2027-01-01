@@ -8,7 +8,7 @@ import { routes } from "./routes";
 import { Today } from "./Today";
 import { Context, type View } from "./ui";
 
-function renderDay(titles: string[]) {
+function renderDay(titles: string[], focus?: View["focus"]) {
   const { client, account } = practice();
   const uid = account.user.id;
   const day = "2026-12-27";
@@ -33,7 +33,7 @@ function renderDay(titles: string[]) {
     day, cal: calendar("UTC"), prefs: { locale: "en" },
     device: { plainMode: false, reducedMotion: true, largeText: false, readingMode: false },
     answers: {}, memoryReview: [], draft: "", connection: null, queue: [],
-    setFocus: noop, setMemoryReview: noop, answer: noop, run: noop, exit: noop,
+    focus, setFocus: noop, setMemoryReview: noop, answer: noop, run: noop, exit: noop,
     toggle: noop, go: noop, setDraft: noop, refreshAccount: async () => {},
     preferences: async () => {},
   };
@@ -62,5 +62,13 @@ test("Today without tasks keeps Quick add and the day without a phantom step", (
   expect(html).toContain("Add task");
   expect(html).toContain("No plans yet.");
   expect(html).not.toContain("day-start");
+  expect(html).not.toContain("Start</button>");
+});
+
+test("a stopped timer has to be settled before starting the suggested step", () => {
+  const html = renderDay(["Plan"], {
+    startedAt: 1, pausedAt: 2, pausedMs: 0, stopped: true, taskId: null, label: "Earlier",
+  });
+  expect(html).toContain("Open stopped timer");
   expect(html).not.toContain("Start</button>");
 });

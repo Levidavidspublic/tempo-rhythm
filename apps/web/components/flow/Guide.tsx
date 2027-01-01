@@ -62,6 +62,8 @@ export function Guide() {
 function SessionGuide() {
   const [person] = useState(openPerson);
   const [available, setAvailable] = useState<boolean>();
+  const [failedAttempt, setFailedAttempt] = useState<number>();
+  const [attempt, checkSettings] = useState(0);
   const [fake, setFake] = useState(false);
   const [retry, setRetry] = useState(false);
   const current = useRef<string | null>(null);
@@ -157,6 +159,8 @@ function SessionGuide() {
         !matchMedia("(max-width: 640px)").matches &&
         !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)
     );
+    setAvailable(undefined);
+    setFailedAttempt(undefined);
     request({ op: "settings" }, signal, person).then(
       (result) => {
         if (!signal.aborted) {
@@ -165,7 +169,7 @@ function SessionGuide() {
         }
       },
       () => {
-        if (!signal.aborted) setAvailable(false);
+        if (!signal.aborted) setFailedAttempt(attempt);
       }
     );
     window.addEventListener("pagehide", stop);
@@ -174,7 +178,7 @@ function SessionGuide() {
       window.removeEventListener("pagehide", stop);
       stop();
     };
-  }, [stop, person]);
+  }, [stop, person, attempt]);
 
   function start() {
     const active: Session = { controller: new AbortController(), count: 0, next: 0 };
@@ -377,7 +381,9 @@ function SessionGuide() {
           <p>This model can’t read pictures here.</p>
         </>
       )}
-      {available === undefined && <p>Checking what’s available…</p>}
+      {failedAttempt === attempt ? (
+        <p role="alert">Couldn’t check picture support. <Button onClick={() => checkSettings(n => n + 1)}>Try again</Button></p>
+      ) : available === undefined && <p>Checking what’s available…</p>}
       {available && (
         <>
           {sharing && (

@@ -56,7 +56,7 @@ export async function paintedContrast(page: Page) {
   const at = await lines(page);
   const withText = (await page.screenshot({ animations: "disabled", caret: "hide" })).toString("base64");
   const style = await page.addStyleTag({
-    content: "*, *::before, *::after, ::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; transition: none !important; }",
+    content: "*, *::before, *::after, ::placeholder { -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; transition: none !important; }",
   });
   const without = (await page.screenshot({ animations: "disabled", caret: "hide" })).toString("base64");
   await style.evaluate((el) => (el as HTMLElement).remove());

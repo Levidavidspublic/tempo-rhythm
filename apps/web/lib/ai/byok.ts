@@ -239,10 +239,7 @@ export function sendTo(address: string): Send {
           },
         });
         const empty = status === 204 || status === 205;
-        if (empty) {
-          over();
-          res.resume();
-        }
+        if (empty) void stream.cancel();
         resolve(new Response(empty ? null : stream, { status, headers: { "content-type": res.headers["content-type"] ?? "" } }));
       });
       req.end(body);

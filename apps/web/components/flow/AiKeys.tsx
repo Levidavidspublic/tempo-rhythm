@@ -663,7 +663,7 @@ function Providers() {
     read: (id) =>
       void change(id, async () => {
         await load();
-        return { text: "Connected. The key works." };
+        return { text: "Key list loaded." };
       }),
     remove: (row, key) =>
       void change(

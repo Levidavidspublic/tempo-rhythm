@@ -326,3 +326,15 @@ test("a reply preserves words across byte boundaries", async () => {
   } });
   expect((await chat(base, deps({ DEEPINFRA_API_KEY: KEY }, [() => new Response(reply)]))).text).toBe("שלום");
 }, 2000);
+
+test("invalid token counts discard the entire usage pair", async () => {
+  for (const n of [-1, 0.5, false]) {
+    const reply = () => Response.json({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: n, completion_tokens: 2 } });
+    expect(await chat(base, deps({ DEEPINFRA_API_KEY: KEY }, [reply]))).toMatchObject({ tokensIn: 0, tokensOut: 0 });
+  }
+});
+
+test("embedding coordinates must be finite numbers", async () => {
+  const reply = () => Response.json({ data: [{ embedding: Array(1024).fill(null) }] });
+  await expect(embed(["one"], deps({ DEEPINFRA_API_KEY: KEY }, [reply]))).rejects.toMatchObject({ code: "bad_response" });
+});

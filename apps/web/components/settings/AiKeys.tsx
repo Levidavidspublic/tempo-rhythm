@@ -150,9 +150,9 @@ export function AiKeysView({
                         className="tp-btn tp-btn--secondary"
                         type="button"
                         aria-describedby={stateId}
-                        aria-disabled={state === "testing" || busy !== null ? true : undefined}
+                        aria-disabled={test?.state === "testing" || busy !== null ? true : undefined}
                         onClick={() => {
-                          if (state !== "testing" && busy === null) onTest?.(k.id);
+                          if (test?.state !== "testing" && busy === null) onTest?.(k.id);
                         }}
                       >
                         <span>{t("aik.test")}</span>
@@ -289,7 +289,7 @@ async function call(input: Record<string, unknown>): Promise<Record<string, unkn
     cache: "no-store",
     redirect: "error",
   });
-  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const data = (await res.json()) as Record<string, unknown>;
   if (!res.ok && !data.code) throw Error(String(res.status));
   return data;
 }
@@ -306,7 +306,8 @@ export function AiKeys() {
     setLoadError(false);
     try {
       const out = await call({ op: "list" });
-      setKeys(Array.isArray(out.keys) ? (out.keys as AiKeyRow[]) : []);
+      if (!Array.isArray(out.keys)) throw Error("Missing key list");
+      setKeys(out.keys as AiKeyRow[]);
     } catch {
       setLoadError(true);
     }

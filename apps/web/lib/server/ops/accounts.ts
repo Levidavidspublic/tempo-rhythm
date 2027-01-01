@@ -52,7 +52,10 @@ export async function accounts(
   provider?: Provider & { resolve?: typeof resolveHost },
 ): Promise<AccountResult> {
   const env = provider?.env ?? process.env;
-  if (!env.EXECUTOR_API_URL || env.TEMPO_EXECUTOR_ENABLED !== "true") return {};
+  if (!env.EXECUTOR_API_URL || env.TEMPO_EXECUTOR_ENABLED !== "true") {
+    if (a.op === "list") return {};
+    throw Error("Executor unavailable");
+  }
   const client = executor(u, db, provider, true);
   const store = (op: string, fields: Input = {}) =>
     db("connected_accounts", { u, op, a: fields });

@@ -700,3 +700,10 @@ test("a checklist update cannot replace a newer task after the read", async () =
     user_id: uid, id: key, deleted_at: null, updated_at: "2",
   });
 });
+
+test("generic task reads project the planned day", async () => {
+  const { api, calls, state } = fixture();
+  state.read = () => ok([{ ...row, do_on: "2027-01-03" }]);
+  expect((await api.list(uid, "tasks"))[0]).toMatchObject({ doOn: "2027-01-03" });
+  expect(calls.find(c => c.table === "tasks")?.columns).toContain("do_on");
+});

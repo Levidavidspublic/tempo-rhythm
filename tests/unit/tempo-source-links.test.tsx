@@ -343,6 +343,7 @@ describe("P08 route", () => {
 
   test("no session header or signed out gives 403 and nothing is fetched", async () => {
     const { db, calls } = fakeDb();
+    const deps = { resolve: resolver(), fetcher: fetcher(() => html(PAGE)) };
     const noHeader = await sourcesLinkRoute(
       new Request("http://localhost/api/sources/link", {
         method: "POST",
@@ -356,6 +357,7 @@ describe("P08 route", () => {
     expect(noHeader.status).toBe(403);
     const signedOut = await sourcesLinkRoute(request(JSON.stringify({ url: "https://example.com/" })), db, async () => null, deps);
     expect(signedOut.status).toBe(403);
+    expect(deps.fetcher.calls).toHaveLength(0);
     expect(calls.length).toBe(0);
   });
 
@@ -374,4 +376,11 @@ describe("P08 route", () => {
     expect((await sourcesLinkRoute(request("{nope"), db, signedIn, deps)).status).toBe(400);
     expect((await sourcesLinkRoute(request("{}"), db, signedIn, deps)).status).toBe(400);
   });
+});
+
+test("failed URLs retain the path beyond the title limit", async () => {
+  const { db, calls } = fakeDb();
+  const url = "https://example.com/" + "a".repeat(300);
+  await linkOp(A, url, CHAT, db, { resolve: async () => { throw Error(); } });
+  expect(calls[0].args.a).toMatchObject({ url });
 });

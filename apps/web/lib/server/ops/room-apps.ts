@@ -34,7 +34,7 @@ export function reviewedTools(env: Environment = process.env): Reviewed {
           { path: "tools.paper.append", field: "line" },
         ]
       : JSON.parse(env.TEMPO_AGENT_TOOLS || "[]");
-    if (!Array.isArray(entries)) return [];
+    if (!Array.isArray(entries)) throw Error();
     // Only an explicit operator review can allow an immediate lookup. Everything
     // else follows the existing write grant, preview, digest and receipt flow.
     const list = entries.flatMap((entry): Reviewed => {
@@ -46,6 +46,7 @@ export function reviewedTools(env: Environment = process.env): Reviewed {
     });
     return list.filter((t) => list.filter((x) => x.path === t.path).length === 1);
   } catch {
+    console.warn("Invalid room tool configuration");
     return [];
   }
 }

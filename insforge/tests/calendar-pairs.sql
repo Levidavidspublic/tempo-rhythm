@@ -23,6 +23,8 @@ begin
   assert public.flow_today(v,'check_time',r->'overlap')='{}';
   assert public.flow_today(u,'check_time',(r->'overlap')||jsonb_build_object('keep',r#>'{overlap,hits}'))='{}';
   assert public.flow_today(u,'move',a) ? 'item';
+  update public.time_blocks set title='Short rest',starts_at_ms=starts_at_ms,ends_at_ms=ends_at_ms where id=b;
+  assert exists(select from public.time_blocks where id=b and title='Short rest');
   update public.calendar_events set starts_at_ms=at_ms+60000 where id=e;
   begin
     insert into public.calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
@@ -46,5 +48,13 @@ begin
   insert into public.outreach_settings(user_id,timezone,created_at,updated_at) values(u,'UTC',1,1);
   r := public.flow_today(u,'check_time',jsonb_build_object('key','event:'||e,'start',at_ms+43200000,'end',at_ms+43800000));
   assert r#>>'{overlap,hits,0,title}'='Quiet time',r::text;
+  update public.outreach_settings set quiet_from='11:00',quiet_to='12:30' where user_id=u;
+  update public.time_blocks set title='Break',starts_at_ms=starts_at_ms,ends_at_ms=ends_at_ms where id=b;
+  assert exists(select from public.time_blocks where id=b and title='Break');
+  begin
+    update public.time_blocks set starts_at_ms=starts_at_ms+60000 where id=b;
+    raise exception 'unchecked block move';
+  exception when sqlstate 'PT409' then null;
+  end;
 end $$;
 rollback;

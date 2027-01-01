@@ -47,7 +47,7 @@ function BetaSignInStatus({ access }: { access: string }) {
   }
 
   const pending = access === "pending";
-  useWaiting(pending);
+  const checkFailed = useWaiting(pending);
   const approved = access === "approved";
   return (
     <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
@@ -74,6 +74,7 @@ function BetaSignInStatus({ access }: { access: string }) {
       >
         {pending && (
           <div className="grid gap-3">
+            {checkFailed && <p role="alert">Couldn’t check approval. We’ll try again automatically.</p>}
             <h2 className="font-serif text-2xl">What happens next</h2>
             <p>Keep this page open. Tempo opens automatically once you’re approved.</p>
             <p>You can also leave and sign in later with the same email.</p>
