@@ -14,24 +14,27 @@ export function dangerous(text: string): boolean {
 
 type Typed = Pick<InputEvent, "data" | "inputType">;
 /**
- * The last characters that were typed into a field that keeps no letters. In the memory of this page only: they are
- * never stored, sent or logged. A phone keyboard sends the word so far each time, so that part takes its own place.
+ * The last characters that were typed or pasted into a field that keeps no letters. In the memory of this page only:
+ * they are never stored, sent or logged. A phone keyboard sends the word so far each time, longer or shorter, so that
+ * part takes its own place. What comes in is given back whole, so a long paste is read before it is cut.
  */
 export function lastTyped() {
   let before = "";
   let word = "";
   return ({ data, inputType }: Typed) => {
+    const text = data ?? "";
     if (inputType === "insertCompositionText") {
-      if (!(data ?? "").startsWith(word)) before += word;
-      word = data ?? "";
-    } else {
-      before += word;
-      word = "";
-      if (inputType.startsWith("delete")) before = before.slice(0, -1);
-      else before += data ?? "";
+      if (!text.startsWith(word) && !word.startsWith(text)) before += word;
+      before = before.slice(-LONGEST);
+      word = text;
+      return before + word;
     }
-    before = before.slice(-LONGEST);
-    return before + word;
+    before = (before + word).slice(1 - LONGEST);
+    word = "";
+    if (inputType === "deleteWordBackward") before = before.replace(/\S+\s*$/, "");
+    else if (/^delete.*Backward$/.test(inputType)) before = before.slice(0, -1);
+    else before += text;
+    return before;
   };
 }
 
@@ -43,8 +46,9 @@ export function useHelpFound() {
     read: (text: string) => {
       if (dangerous(text)) find(true);
     },
-    readTyped: (event: Event) => {
-      if (event instanceof InputEvent && dangerous(typed(event))) find(true);
+    /** The same look at what came in just now, together with what came before it. */
+    readTyped: (event: Typed) => {
+      if (dangerous(typed(event))) find(true);
     },
   });
   return { ...reader.current, help: found ? <HelpFound /> : null };

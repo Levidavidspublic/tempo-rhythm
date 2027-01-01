@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import { type AgentSignIn, signInAgentAccount } from "../../lib/access/agent";
 import { arrive, hasAccount, keepStatement } from "../../lib/access/age";
+import { AGE_TICK } from "../../lib/access/age-tick";
 import { type Attempt, allowed, visitorAddress } from "../../lib/access/attempts";
 import { accessRpc, serverWork } from "../../lib/access/db";
 import { startSession, deadlineCookie } from "../../lib/access/renew";
@@ -189,6 +190,8 @@ export async function signOutInsforge(): Promise<void> {
     }
   }
   clearAuthCookies(store, { options: sessionCookieOptions });
+  // Whoever signs in next on this device is asked about their age again.
+  if (store.get(AGE_TICK)) store.set(AGE_TICK, "", { path: "/", maxAge: 0 });
   if (store.get(deadlineCookie)) store.set(deadlineCookie, "", { secure: true, httpOnly: true, path: "/", maxAge: 0 });
   if (agent)
     store.set(AGENT_COOKIE, "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useHelpFound } from "./HelpFound";
 
 // A native maxLength clips the clipboard before spaces can be removed.
@@ -21,6 +22,16 @@ export function CodeField({
   onIncomplete: () => void;
 }) {
   const { help, read, readTyped } = useHelpFound();
+  const field = useRef<HTMLInputElement>(null);
+  // The field shows no letters, so Backspace often changes nothing in it. Only this event tells of it then.
+  useEffect(() => {
+    const box = field.current;
+    const deletes = (event: InputEvent) => {
+      if (event.inputType.startsWith("delete")) readTyped(event);
+    };
+    box?.addEventListener("beforeinput", deletes);
+    return () => box?.removeEventListener("beforeinput", deletes);
+  }, [readTyped]);
   return (
     <div className="tp-field">
       {help}
@@ -28,6 +39,7 @@ export function CodeField({
         Sign-in code
       </label>
       <input
+        ref={field}
         className="tp-input"
         data-slot="input"
         id="otp-code"
@@ -47,7 +59,9 @@ export function CodeField({
         }}
         onPaste={(event) => {
           const text = event.clipboardData.getData("text");
+          // Alone, and behind what was typed before it. Then it may be cut.
           read(text);
+          readTyped({ data: text, inputType: "insertFromPaste" });
           const pasted = codeDigits(text);
           if (pasted.length !== 6) return;
           event.preventDefault();
@@ -55,9 +69,13 @@ export function CodeField({
         }}
         onChange={(event) => {
           // Words first, before they are cut: dropped or filled in at once, or typed one letter at a time.
-          read(event.currentTarget.value);
-          readTyped(event.nativeEvent);
-          setCode(codeDigits(event.currentTarget.value));
+          const { value } = event.currentTarget;
+          read(value);
+          // A paste and a deletion were read before. What is dropped or filled in brings no words of its own, so the field's count.
+          const { data, inputType } = event.nativeEvent as InputEvent;
+          if (inputType !== "insertFromPaste" && !inputType?.startsWith("delete"))
+            readTyped({ data: data ?? value, inputType: inputType ?? "" });
+          setCode(codeDigits(value));
         }}
       />
     </div>
