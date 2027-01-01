@@ -728,9 +728,9 @@ const keepSteps: AreaStep[] = [
 			const other = await page.context().newPage();
 			try {
 				await other.goto(new URL("/tasks", page.url()).href);
-				await other.getByRole("checkbox", { name: title, exact: true }).click();
+				await circle(other, title).click();
 				await expect.poll(async () => (await read())[0].status).toBe("done");
-				await expect(other.getByRole("checkbox", { name: title, exact: true })).toBeChecked();
+				await expect(circle(other, title)).toBeChecked();
 				await page.bringToFront();
 				await verify(true);
 				await expect(editor).toContainText("keep words across tabs");
@@ -926,17 +926,26 @@ const keepSteps: AreaStep[] = [
 			const first = await read();
 			expect(first).toHaveLength(1);
 			const box = page.getByRole("checkbox", { name: title, exact: true });
+			// On Tasks the new look keeps finished tasks folded away.
+			const seen = async (place: string) => {
+				if (!look || place !== "tasks") return box;
+				const one = circle(page, title);
+				if (!await one.isVisible()) await page.getByText(/^Completed/).first().click();
+				return one;
+			};
 			for (const place of places) for (const checked of [true, false]) {
 				await flow(place);
-				await box.click();
+				await (await seen(place)).click();
 				await expect.poll(async () => Array.from(await read())).toEqual([{id: first[0].id, status: checked ? "done" : "todo"}]);
 				await page.reload();
 				// The daily list is read separately after the note loads.
-				await box.waitFor({ state: "visible" });
-				await expect(box).toBeChecked({ checked });
+				if (look && place === "tasks") await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+				const again = await seen(place);
+				await again.waitFor({ state: "visible" });
+				await expect(again).toBeChecked({ checked });
 				for (const other of places.filter(p => p !== place)) {
 					await flow(other);
-					await expect(box).toBeChecked({ checked });
+					await expect(await seen(other)).toBeChecked({ checked });
 				}
 			}
 		},
