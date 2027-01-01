@@ -24,7 +24,7 @@ import {
   stopOne,
   takeAnswer,
 } from "../../../parts/agenttalk/model";
-import { readBodyLimited } from "../../read-body";
+import { readWords } from "../../help-door";
 import { isAgent, readBetaIdentity } from "../../../access/session";
 import { betaAccess } from "../../../insforge/beta-admission";
 import { propose } from "../flow/proposals";
@@ -220,7 +220,7 @@ export async function act(
 export async function handle(request: NextRequest, db: Rpc = rpc, env = process.env) {
   if (!talkOn(env)) return closed();
   try {
-    const raw = await readBodyLimited(request, 256 * 1024);
+    const raw = await readWords(request, 256 * 1024);
     if (raw !== null) {
       const dangerFirst = dangerInAll([raw]);
       if (dangerFirst) return reply(dangerFirst, 422);

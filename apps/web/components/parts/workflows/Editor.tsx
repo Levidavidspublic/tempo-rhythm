@@ -1,3 +1,4 @@
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { type FormEvent, useId } from "react";
 import { type Agent, most } from "../../../lib/parts/workflows/contract";
 import { helper, highest, money, mustAsk } from "../../../lib/parts/workflows/rules";
@@ -28,7 +29,7 @@ function StepFields({ step, n, last, agents, change, move, remove }: {
         {/* No maxLength: a cut would take words away without a sound. */}
         <label>
           What should happen?
-          <textarea
+          <WritingArea
             dir="auto"
             rows={2}
             value={step.words}
@@ -50,7 +51,7 @@ function StepFields({ step, n, last, agents, change, move, remove }: {
           <>
             <label>
               Most it may cost, in cents
-              <input
+              <WritingInput
                 inputMode="numeric"
                 dir="ltr"
                 value={step.cents}
@@ -117,7 +118,7 @@ export function Editor({ draft, agents, busy, set, save, close, discard }: {
     >
       <label>
         Name
-        <input
+        <WritingInput
           dir="auto"
           name="name"
           autoComplete="off"

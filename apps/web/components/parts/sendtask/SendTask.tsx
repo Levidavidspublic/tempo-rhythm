@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { AnswerText, Help, useHelpGate, type Warning } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
@@ -166,7 +167,7 @@ function Sheet({ kind, id }: { kind: Kind; id: string }) {
             ))}
           </select>
           <label htmlFor={`${field}-sentence`}>What is wanted, in one sentence</label>
-          <textarea id={`${field}-sentence`} value={sentence} maxLength={280} onChange={(event) => remember(event.target.value)} />
+          <WritingArea id={`${field}-sentence`} value={sentence} maxLength={280} onChange={(event) => remember(event.target.value)} />
           <p>{seeLead}</p>
           <p className="plain">{view.sees ?? "Only this item."}</p>
           <p>{costLine}</p>
@@ -181,7 +182,7 @@ function Sheet({ kind, id }: { kind: Kind; id: string }) {
             <div>
               <p>The result is a proposal. Nothing on this item changes until you accept.</p>
               <label htmlFor={`${field}-result`}>Change the result</label>
-              <textarea id={`${field}-result`} className="plain" value={edit} onChange={(event) => setEdit(event.target.value)} />
+              <WritingArea id={`${field}-result`} className="plain" value={edit} onChange={(event) => setEdit(event.target.value)} />
               <p className="plain">{edit}</p>
               <button type="button" onClick={() => { void decide("accept"); }} disabled={!!view.changed}>Accept</button>
               <button type="button" onClick={() => { void decide("reject"); }}>Reject</button>

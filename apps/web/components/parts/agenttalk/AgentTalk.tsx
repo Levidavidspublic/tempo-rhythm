@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { MakeTask, useMessageLink } from "@/components/parts/agent-give/Door";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
@@ -216,7 +217,7 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
         ))}
         <label>
           Round limit
-          <input
+          <WritingInput
             aria-label="Round limit"
             type="number"
             min={1}
@@ -227,7 +228,7 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
         </label>
         <label>
           Money limit in cents
-          <input
+          <WritingInput
             aria-label="Money limit in cents"
             type="number"
             min={0}
@@ -270,7 +271,7 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
       {chat || (room && room.started) ? (
         <form onSubmit={submit}>
           <label htmlFor="agenttalk-words">Your words</label>
-          <textarea
+          <WritingArea
             id="agenttalk-words"
             value={draft}
             onChange={(event) => keep(event.target.value)}
