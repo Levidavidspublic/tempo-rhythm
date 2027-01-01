@@ -51,7 +51,7 @@ function Editor({ uid }: { uid: string }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const locked = useRef(false);
   const danger = useMemo(() => findDanger(draft.words), [draft.words]);
-  const medicine = useMemo(() => !danger && draft.words && conversationRoute(draft.words).own, [danger, draft.words]);
+  const medicine = useMemo(() => !danger && draft.words && conversationRoute(draft.words, []).own, [danger, draft.words]);
   const forced = useMemo(() => onlyMe(draft.words), [draft.words]);
 
   function change(next: Draft) {

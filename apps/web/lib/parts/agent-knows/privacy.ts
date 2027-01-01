@@ -9,5 +9,5 @@ const health = /\b(?:private|confidential|danger|self.harm|suicid\w*|health\w*|m
 export function onlyMe(words: string) {
   const clean = words.normalize("NFKC").replace(/[\p{M}\p{Cf}]/gu, "");
   return health.test(clean) || ILL.test(clean.toLowerCase()) || !!findDanger(words) ||
-    saysMedicine(words) || needsDeviceVoice(words) || !!conversationRoute(words).own;
+    saysMedicine(words) || needsDeviceVoice(words) || !!conversationRoute(words, []).own;
 }
