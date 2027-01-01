@@ -859,6 +859,164 @@ test("another person signs in while a yes is on its way: nothing of the first is
   await t.close();
 }, LIMIT);
 
+const kept = (page: Page) => page.evaluate(() => JSON.stringify(Object.entries(sessionStorage).sort()));
+/** Each way to have something on its way. It ends with the press; its answer is still held. */
+const counted = () => new Server().add({ id: "course" }, [
+  tickItem("a", "0", "Pages", { kind: "count", have: 1, total: 5 } as Partial<Item>), tickItem("b", "0", "Matrices"),
+]);
+type Screen = Awaited<ReturnType<typeof open>>;
+const list = (page: Page) => page.getByLabel("Your list, one item on each line");
+const onItsWay: Record<string, (t: Screen, server: Server) => Promise<() => void>> = {
+  async make(t, server) {
+    await t.button("New dashboard").click();
+    await list(t.page).fill("Secret lesson");
+    await t.button("Show me the parts").click();
+    await t.page.getByLabel("Name", { exact: true }).fill("Secret course");
+    const free = held(server);
+    await t.button("Yes, make this").click();
+    return free;
+  },
+  async outline(t, server) {
+    await t.button("New dashboard").click();
+    await list(t.page).fill("Secret lesson");
+    const free = held(server);
+    await t.button("Show me the parts").click();
+    return free;
+  },
+  async add(t, server) {
+    await t.button("Add a list").click();
+    await list(t.page).fill("Secret lesson");
+    await t.button("Show me the parts").click();
+    server.instead.add = { status: 200, body: { board: server.boards.get("course")!.board } };
+    const free = held(server);
+    await t.button("Yes, add this").click();
+    return free;
+  },
+  async edit(t, server) {
+    await t.button("Edit").click();
+    await t.page.getByLabel("Name", { exact: true }).fill("Secret course");
+    const free = held(server);
+    await t.button("Save").click();
+    return free;
+  },
+  async item(t, server) {
+    await t.button(/^Phase 0/).click();
+    await t.button("Change: Matrices").click();
+    await t.page.getByLabel("Name", { exact: true }).fill("Secret lesson");
+    const free = held(server);
+    await t.button("Save").click();
+    return free;
+  },
+};
+for (const [what, press] of Object.entries(onItsWay))
+  test(`a late answer to ${what} leaves the next person's typed words, screen and storage alone`, async () => {
+    // Straight to the next person, and by way of a sign-out.
+    for (const out of [false, true]) {
+      const server = counted();
+      const t = await open(server, { at: ["add", "edit", "item"].includes(what) ? ["goal", "course"] : ["goals"] });
+      const free = await press(t, server);
+      await seen.poll(() => server.sent(what).length).toBe(1);
+      const before = server.calls.length;
+      if (out) {
+        await t.become("");
+        await seen(t.page.getByText("Signed out")).toBeVisible();
+      }
+      await t.become("two", "goals");
+      await t.button("New dashboard").click();
+      await list(t.page).fill("Precious words");
+      const [storage, screen] = [await kept(t.page), await t.page.locator(".content").innerText()];
+      expect(storage).toContain("Precious words");
+      expect(storage).not.toContain("Secret");
+      free();
+      await t.page.waitForTimeout(400);
+      expect(await kept(t.page)).toBe(storage);
+      expect(await t.page.locator(".content").innerText()).toBe(screen);
+      expect(await list(t.page).inputValue()).toBe("Precious words");
+      expect(await t.page.evaluate(() => (window as unknown as { reloads?: number }).reloads ?? 0)).toBe(0);
+      expect(server.calls.slice(before).map(({ op, account }) => op + " " + account)).toEqual(["list two"]);
+      await t.reload();
+      await t.button("New dashboard").click();
+      expect(await list(t.page).inputValue()).toBe("Precious words");
+      await t.close();
+    }
+  }, LIMIT);
+
+test("the same person on another page: a late yes still clears the words that were saved", async () => {
+  const server = new Server();
+  const t = await open(server);
+  const free = await onItsWay.make(t, server);
+  await seen.poll(() => server.sent("make").length).toBe(1);
+  await t.become("one", "tracking");
+  expect(await kept(t.page)).toContain("Secret course");
+  free();
+  await seen.poll(() => t.page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toBeNull();
+  expect(await t.page.evaluate(() => (window as unknown as { at: string[] }).at)).toEqual(["tracking"]);
+  await t.close();
+}, LIMIT);
+
+test("Change sends the count no more after another person signed in, or after it was closed", async () => {
+  for (const next of ["two", "one"]) {
+    const server = counted();
+    const t = await open(server, { at: ["goal", "course"] });
+    await t.button(/^Phase 0/).click();
+    await t.button("Change: Pages").click();
+    await t.page.getByLabel("Name", { exact: true }).fill("Pages read");
+    await t.page.getByLabel("Finished", { exact: true }).fill("3");
+    const free = held(server);
+    await t.button("Save").click();
+    await seen.poll(() => server.sent("item").length).toBe(1);
+    if (next === "two") await t.become("two", "goals");
+    else await t.page.getByRole("form", { name: "Change: Pages" }).getByRole("button", { name: "Close" }).click();
+    free();
+    await t.page.waitForTimeout(400);
+    expect(server.sent("count")).toEqual([]);
+    if (next === "one") {
+      // Not sent, so it is not dropped either.
+      const count = await t.page.evaluate(() => {
+        const pages = new Map(JSON.parse(JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1")!).data).pages) as Map<string, { fields: { have: string } }>;
+        return pages.get("form:goalboard:item:a")?.fields.have;
+      });
+      expect(count).toBe("3");
+    }
+    await t.close();
+  }
+}, LIMIT);
+
+test("closing Change cancels a save waiting behind a tick", async () => {
+  const server = counted();
+  const t = await open(server, { at: ["goal", "course"] });
+  await t.button(/^Phase 0/).click();
+  const free = held(server);
+  await t.page.getByRole("checkbox", { name: "Matrices" }).click();
+  await seen.poll(() => server.sent("tick").length).toBe(1);
+  await t.button("Change: Pages").click();
+  await t.page.getByLabel("Finished", { exact: true }).fill("3");
+  await t.button("Save").click();
+  await t.page.getByRole("form", { name: "Change: Pages" }).getByRole("button", { name: "Close" }).click();
+  free();
+  await seen(t.button(/^Undo/)).toBeVisible();
+  await t.button("Change: Pages").click();
+  await seen(t.page.getByLabel("Finished", { exact: true })).toHaveValue("3");
+  expect(server.sent("count")).toEqual([]);
+  await t.close();
+}, LIMIT);
+
+test("ticks that wait in line are not sent after another person signed in", async () => {
+  const server = course();
+  const t = await open(server, { at: ["goal", "course"] });
+  await t.button(/^Phase 0/).click();
+  const free = held(server);
+  await t.page.getByRole("checkbox", { name: "Vectors" }).click();
+  await t.page.getByRole("checkbox", { name: "Matrices" }).click();
+  await seen.poll(() => server.sent("tick").length).toBe(1);
+  await t.become("two", "goals");
+  free();
+  await seen(t.page.getByText("See how far you are")).toBeVisible();
+  await t.page.waitForTimeout(400);
+  expect(server.sent("tick")).toHaveLength(1);
+  await t.close();
+}, LIMIT);
+
 test("the list of goals with a dashboard belongs to the person who is signed in", async () => {
   const both = "Course row,Plain goal";
   const server = course();

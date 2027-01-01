@@ -1,8 +1,8 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
-import { usePlannerText } from "@/components/flow/Pages";
+import { Drafts, usePlannerText } from "@/components/flow/Pages";
 import { Area, Button, Field, useFlow } from "@/components/flow/ui";
 import { Checkbox } from "@/components/ui/checkbox";
 import { uuid } from "@/lib/insforge/flow/contract";
@@ -19,6 +19,7 @@ import {
   type ProposedItem,
   type ProposedPart,
 } from "@/lib/parts/goalboard/types";
+import { heldDrafts } from "@/lib/self/morning";
 import { ask, failed, failWords, many } from "./client";
 
 const problems: Record<OutlineProblem, string> = {
@@ -88,6 +89,19 @@ export function tooLong(title: string, means = "") {
   if (means.length > MAX_MEANS)
     return `“Done means” is longer than ${MAX_MEANS} characters. Make it shorter first.`;
   return "";
+}
+
+/** Stop as soon as the session is released, even before React removes the old screen. */
+export function useCurrentScreen() {
+  const drafts = useContext(Drafts);
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return useCallback(() => mounted.current && heldDrafts() === drafts, [drafts]);
 }
 
 type Danger = { hint?: string; keys: string[] };
@@ -167,7 +181,8 @@ export default function Make({
   made: (board: Board) => void;
 }) {
   const { uid } = useFlow();
-  const draft = usePlannerText(`goalboard:${board ? `add:${board.id}` : "new"}`, "", "", {
+  const scope = `goalboard:${board ? `add:${board.id}` : "new"}`;
+  const draft = usePlannerText(scope, "", "", {
     way: "paste",
     kind: "goal",
     private: "",
@@ -188,13 +203,8 @@ export default function Make({
   const [problem, tell] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const looking = !!parts;
-  const live = useRef(true);
-  useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-    };
-  }, []);
+  const current = useCurrentScreen();
+  const drafts = useContext(Drafts);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the next step of the form begins at its heading
   useEffect(() => {
     heading.current?.focus();
@@ -218,7 +228,7 @@ export default function Make({
         ...input,
         ...(danger.dismissed && { dismissed: true }),
       });
-      if (!live.current || danger.showing()) return;
+      if (!current() || danger.showing()) return;
       if ("help" in answer) danger.answer(answer.sure);
       else if ("problem" in answer) tell(problems[answer.problem]);
       else if (answer.outline.full && "link" in input && !input.from) {
@@ -228,9 +238,9 @@ export default function Make({
       } else if (!answer.outline.parts.some((part) => part.items.length)) tell(problems.empty);
       else look(answer.outline);
     } catch (error) {
-      if (live.current) tell(failWords(failed(error).code));
+      if (current()) tell(failWords(failed(error).code));
     } finally {
-      if (live.current) wait(false);
+      if (current()) wait(false);
     }
   }
   function read() {
@@ -301,6 +311,7 @@ export default function Make({
     // One id for this proposal, also after a lost answer or a reload, so a second yes makes no second goal.
     const id = fields.id || uuid();
     if (!fields.id) draft.change({ id });
+    const submitted = drafts?.pages.get(`form:${scope}`);
     wait(true);
     tell("");
     try {
@@ -319,18 +330,32 @@ export default function Make({
             },
             ...said,
           });
+      // A successful save can clear its own unchanged draft after navigation.
+      // Never clear a replacement draft or call back into a closed screen.
+      if (!current()) {
+        if (
+          drafts &&
+          heldDrafts() === drafts &&
+          submitted &&
+          drafts.pages.get(`form:${scope}`) === submitted &&
+          !("help" in answer)
+        ) {
+          draft.clear();
+        }
+        return;
+      }
       // The same id is kept, so a second yes after Help makes no second goal.
-      if (live.current && danger.showing()) return;
+      if (danger.showing()) return;
       if ("help" in answer) {
-        if (live.current) danger.answer(answer.sure);
+        danger.answer(answer.sure);
         return;
       }
       draft.clear();
       made(answer.board);
     } catch (error) {
-      if (live.current) tell(failWords(failed(error).code));
+      if (current()) tell(failWords(failed(error).code));
     } finally {
-      if (live.current) wait(false);
+      if (current()) wait(false);
     }
   }
   const change = (key: number, patch: Partial<PartDraft>) =>

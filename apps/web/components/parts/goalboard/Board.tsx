@@ -38,7 +38,7 @@ import {
   useTypedPercent,
 } from "./client";
 import "./goalboard.css";
-import Make, { Pages, Tick, tooLong, useDanger } from "./Make";
+import Make, { Pages, Tick, tooLong, useCurrentScreen, useDanger } from "./Make";
 
 type Without = (without: ReadonlySet<string>) => ReactNode;
 const nobody: ReadonlySet<string> = new Set();
@@ -97,38 +97,32 @@ function List({ children }: { children: () => ReactNode }) {
   const [making, make] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   // Another person can sign in while an answer is on its way. It may not move that person's screen.
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
+  const here = useCurrentScreen();
   const load = useCallback(() => {
     let live = true;
     setTrouble(undefined);
     ask(uid, "list", {}).then(
       (answer) => {
-        if (!live) return;
+        if (!live || !here()) return;
         rememberBoards(uid, answer.boards);
         setBoards(answer.boards);
       },
-      (error) => live && setTrouble(failed(error).code)
+      (error) => live && here() && setTrouble(failed(error).code)
     );
     return () => {
       live = false;
     };
-  }, [uid]);
-  useEffect(load, []);
+  }, [here, uid]);
+  useEffect(load, [load]);
   if (making)
     return (
       <Make
         close={() => {
           make(false);
-          requestAnimationFrame(() => opener.current?.focus());
+          requestAnimationFrame(() => here() && opener.current?.focus());
         }}
         made={(board) => {
-          if (!here.current) return;
+          if (!here()) return;
           rememberBoard(uid, board);
           reload?.();
           go("goal", board.id);
@@ -191,7 +185,7 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
   const [waiting, setWaiting] = useState<ReadonlySet<string>>(nobody);
   const [form, setForm] = useState<"edit" | "add">();
   const [onToday, setOnToday] = useState(() => todayGoal(uid));
-  const live = useRef(true);
+  const current = useCurrentScreen();
   // The newest state for work that waits in line. One thing is sent at a time, so a revision is never old by our own hand.
   const now = useRef<{ board?: Goal; open?: Open }>({});
   const line = useRef<Promise<unknown>>(Promise.resolve());
@@ -199,16 +193,18 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
 
   const showBoard = useCallback(
     (next: Goal) => {
+      if (!current()) return;
       now.current.board = next;
       rememberBoard(uid, next);
-      if (live.current) setBoard(next);
+      setBoard(next);
     },
-    [uid]
+    [current, uid]
   );
   const showOpen = useCallback((next?: Open) => {
+    if (!current()) return;
     now.current.open = next;
-    if (live.current) setOpen(next);
-  }, []);
+    setOpen(next);
+  }, [current]);
   const showItem = useCallback(
     (item: Item) => {
       const { open } = now.current;
@@ -227,14 +223,14 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
   const read = useCallback(
     async (want: Open) => {
       const { board } = now.current;
-      if (!board) return;
+      if (!board || !current()) return;
       try {
         const answer = await ask(uid, "items", {
           board: board.id,
           part: want.part,
           after: want.at.at(-1),
         });
-        if (now.current.open?.part === want.part)
+        if (current() && now.current.open?.part === want.part)
           showOpen({
             ...want,
             items: answer.items.slice(0, PAGE),
@@ -242,41 +238,42 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
             trouble: undefined,
           });
       } catch (error) {
-        if (now.current.open?.part === want.part)
+        if (current() && now.current.open?.part === want.part)
           showOpen({ ...now.current.open, trouble: failed(error).code });
       }
     },
-    [showOpen, uid]
+    [current, showOpen, uid]
   );
 
   const load = useCallback(
     () =>
       inLine(async () => {
+        if (!current()) return;
         try {
           let answer: { board: Goal };
           try {
             answer = await ask(uid, "open", { board: id });
           } catch (error) {
-            if (failed(error).code !== "missing") throw error;
+            if (failed(error).code !== "missing" || !current()) throw error;
             // The address can hold the goal's own id: from search, an old link or another screen.
             const { boards }: { boards: BoardLine[] } = await ask(uid, "list", {});
-            if (!live.current) return;
+            if (!current()) return;
             rememberBoards(uid, boards);
-            const mine = boards.find((one) => one.goal === id);
-            if (!mine) return setPlain(true);
-            answer = await ask(uid, "open", { board: mine.id });
+            const own = boards.find((one) => one.goal === id);
+            if (!own) return setPlain(true);
+            answer = await ask(uid, "open", { board: own.id });
           }
+          if (!current()) return;
           showBoard(answer.board);
           setTrouble(undefined);
           if (now.current.open) await read(now.current.open);
         } catch (error) {
-          if (live.current) setTrouble(failed(error).code);
+          if (current()) setTrouble(failed(error).code);
         }
       }),
-    [id, inLine, read, showBoard, uid]
+    [current, id, inLine, read, showBoard, uid]
   );
   useEffect(() => {
-    live.current = true;
     void load();
     const again = () => {
       if (document.visibilityState === "visible" && now.current.board) void load();
@@ -284,7 +281,6 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
     document.addEventListener("visibilitychange", again);
     window.addEventListener("online", again);
     return () => {
-      live.current = false;
       document.removeEventListener("visibilitychange", again);
       window.removeEventListener("online", again);
     };
@@ -294,7 +290,7 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
   async function act<Op extends GoalOp>(
     op: Op,
     input: (board: Goal) => Ask<Op>,
-    { item, done }: { item?: string; done?: string } = {}
+    { item, done, active }: { item?: string; done?: string; active?: () => boolean } = {}
   ) {
     if (item && waiting.has(item)) return false;
     if (item) setWaiting((old) => new Set(old).add(item));
@@ -303,24 +299,27 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
     try {
       return await inLine(async () => {
         const before = now.current.board;
-        if (!before) return false;
+        // It may have waited in line while another person signed in.
+        if (!before || !current() || (active && !active())) return false;
         const answer = await ask(uid, op, input(before));
+        if (!current()) return false;
         if ("help" in answer) return answer;
         if ("board" in answer) showBoard(answer.board);
         if ("item" in answer) showItem(answer.item);
-        if ("gone" in answer && live.current) setGone(answer.undo);
-        if (done && live.current) say(done);
+        if ("gone" in answer) setGone(answer.undo);
+        if (done) say(done);
         return answer;
       });
     } catch (error) {
+      if (!current()) return false;
       const { code, board, item: newest } = failed(error);
       if (board) showBoard(board);
       if (newest) showItem(newest);
-      if (live.current) tell(code === "stale" ? `${CHANGED}.` : failWords(code));
+      tell(code === "stale" ? `${CHANGED}.` : failWords(code));
       if ((code === "stale" && !board) || code === "missing") void load();
       return false;
     } finally {
-      if (item && live.current)
+      if (item && current())
         setWaiting((old) => {
           const next = new Set(old);
           next.delete(item);
@@ -335,7 +334,7 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
 
   async function undo(offer: UndoOffer, board: string) {
     const answer = await act("undo", () => ({ board, undo: offer.id }), { done: "Taken back." });
-    if (!live.current || !answer || !("gone" in answer || "board" in answer)) return;
+    if (!current() || !answer || !("gone" in answer || "board" in answer)) return;
     if (offer.what === "make" || offer.what === "remove" || offer.what === "edit") reload?.();
     if ("board" in answer) {
       setGone(undefined);
@@ -343,7 +342,7 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
       if (open && answer.board.parts.some((part) => part.id === open.part))
         await inLine(() => read(open));
       else showOpen(undefined);
-      heading.current?.focus();
+      if (current()) heading.current?.focus();
     } else go("goals");
   }
 
@@ -380,6 +379,7 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
         board={board}
         close={() => setForm(undefined)}
         made={(next) => {
+          if (!current()) return;
           showBoard(next);
           setForm(undefined);
           say("Added.");
@@ -446,7 +446,7 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
                 (b) => ({ board: b.id, rev: b.rev, ...patch, ...(dismissed && { dismissed }) }),
                 { done: moved && patch.date ? `New date: ${dayWords(patch.date)}` : "Saved." }
               );
-              if (answer && "board" in answer) reload?.();
+              if (current() && answer && "board" in answer) reload?.();
               return answer;
             }}
           />
@@ -475,7 +475,8 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
             <Button
               className="remove"
               onClick={async () => {
-                if (await act("remove", (b) => ({ board: b.id, rev: b.rev }))) reload?.();
+                const answer = await act("remove", (b) => ({ board: b.id, rev: b.rev }));
+                if (current() && answer) reload?.();
               }}
             >
               Remove goal
@@ -494,9 +495,9 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
             const from = here ? (here.at.length - 1) * PAGE : 0;
             const turn = (at: Open["at"]) => {
               const want = { part: part.id, at };
-              void inLine(() => read(want)).then(() =>
-                document.getElementById(`part-${part.id}`)?.focus()
-              );
+              void inLine(() => read(want)).then(() => {
+                if (current()) document.getElementById(`part-${part.id}`)?.focus();
+              });
             };
             return (
               <li key={part.id}>
@@ -512,7 +513,7 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
                     void inLine(() => read(want));
                     // Another part closed above this one. Keep the pressed line in sight.
                     requestAnimationFrame(() =>
-                      button.scrollIntoView({ block: "nearest", behavior: "instant" })
+                      current() && button.scrollIntoView({ block: "nearest", behavior: "instant" })
                     );
                   }}
                 >
@@ -546,10 +547,10 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
                                 { item: item.id }
                               );
                               // The task moved along with it.
-                              if (answer && item.kind === "task") reload?.();
+                              if (current() && answer && item.kind === "task") reload?.();
                               return answer;
                             }}
-                            rename={(title, dismissed) =>
+                            rename={(title, dismissed, active) =>
                               act(
                                 "item",
                                 (b) => ({
@@ -559,10 +560,10 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
                                   title,
                                   ...(dismissed && { dismissed }),
                                 }),
-                                { item: item.id }
+                                { item: item.id, active }
                               )
                             }
-                            count={(have, total) =>
+                            count={(have, total, active) =>
                               act(
                                 "count",
                                 (b) => ({
@@ -572,9 +573,7 @@ function Opened({ id, ordinary }: { id: string; ordinary: () => ReactNode }) {
                                   have,
                                   total,
                                 }),
-                                {
-                                  item: item.id,
-                                }
+                                { item: item.id, active }
                               )
                             }
                           />
@@ -700,6 +699,7 @@ function Edit({
     date: board.date ?? "",
   });
   const danger = useDanger();
+  const current = useCurrentScreen();
   const [problem, tell] = useState("");
   const [busy, wait] = useState(false);
   // Help stays above the two texts when an answer brings another version.
@@ -730,6 +730,7 @@ function Edit({
         if (Object.keys(patch).length) {
           wait(true);
           const answer = await save(patch, danger.dismissed);
+          if (!current()) return;
           wait(false);
           if (!answer || danger.showing()) return;
           if (asked(answer)) return danger.answer(answer.sure);
@@ -781,8 +782,8 @@ type RowProps = {
   item: Item;
   busy: boolean;
   tick: (on: boolean, step?: number) => Saved;
-  rename: (title: string, dismissed: boolean) => Saved;
-  count: (have: number | null, total: number | null) => Saved;
+  rename: (title: string, dismissed: boolean, active: () => boolean) => Saved;
+  count: (have: number | null, total: number | null, active?: () => boolean) => Saved;
 };
 function Row({ item, busy, tick, rename, count }: RowProps) {
   const { go } = useFlow();
@@ -883,6 +884,7 @@ function Change({
     total: counts?.total?.toString() ?? "",
   });
   const danger = useDanger();
+  const current = useCurrentScreen();
   const [problem, tell] = useState("");
   const [busy, wait] = useState(false);
   // Help stays above the two texts when an answer brings another version.
@@ -911,12 +913,15 @@ function Change({
           return tell("Finished can’t be more than the total.");
         wait(true);
         const answers = [
-          title !== item.title && (() => rename(title, danger.dismissed)),
-          counts && (have !== counts.have || total !== counts.total) && (() => count(have, total)),
+          title !== item.title && (() => rename(title, danger.dismissed, current)),
+          counts && (have !== counts.have || total !== counts.total) && (() => count(have, total, current)),
         ];
         for (const send of answers) {
           if (!send) continue;
+          // Closed after the first of two: the second is not sent, and stays in the draft.
+          if (!current()) return;
           const answer = await send();
+          if (!current()) return;
           if (!answer || asked(answer) || danger.showing()) {
             wait(false);
             if (asked(answer) && !danger.showing()) danger.answer(answer.sure);
