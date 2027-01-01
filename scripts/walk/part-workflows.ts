@@ -245,6 +245,9 @@ async function walk() {
       const clock = await open({ width });
       await say(clock, "Start by itself · Off");
       await click(clock, "Choose a time");
+      const frequency = clock.getByLabel("How often?");
+      await expect(frequency).toHaveValue(width === 390 ? "daily" : "once");
+      await frequency.selectOption("daily");
       await say(clock, "At most $0.70 per run · $4.90 per week");
       await clock.getByLabel("How often?").selectOption("chosen");
       await clock.getByLabel("Monday").check();
