@@ -8,12 +8,21 @@ import { type ComponentProps, type Ref, useCallback, useEffect, useRef } from "r
 import { awaitWords, judgeWriting, meantWriting, needHelp, watchWriting } from "./WritingContacts";
 
 let reading: Promise<unknown> | undefined;
+let again: ReturnType<typeof setTimeout> | undefined;
+let pause = 5000;
 /** The word lists come with the first visit to a field, so a page without one stays light. */
 function readWords() {
   reading ??= import("@/lib/server/help-scan").then(({ concernIn }) => {
     judgeWriting(concernIn);
     return concernIn;
-  }).catch(() => { reading = undefined; });
+  }).catch(() => {
+    reading = undefined;
+    // Words that nobody could read keep the numbers. They are read as soon as the lists come.
+    clearTimeout(again);
+    again = setTimeout(readWords, pause);
+    pause = Math.min(pause * 2, 60_000);
+    window.addEventListener("online", readWords, { once: true });
+  });
   return reading;
 }
 function loadWords() {
@@ -57,7 +66,8 @@ function bind(root: HTMLElement) {
 
 /**
  * The ref of a writing box, or of the element around an editor. Words that come into a box without the person, like a
- * draft after a reload, are read too. Until that is done nothing shows, so that a page with saved words stays quiet.
+ * draft after a reload, are read too. A page with saved words stays quiet while that is being done. When the lists
+ * cannot be loaded, or take long, the numbers come by themselves.
  */
 export function useWriting<T extends HTMLElement>(ref?: Ref<T>, value?: unknown) {
   const box = useRef<T>(null);
@@ -69,7 +79,14 @@ export function useWriting<T extends HTMLElement>(ref?: Ref<T>, value?: unknown)
     const look = () => {
       const field = root.matches("input, textarea") ? root : root.querySelector<HTMLElement>("[contenteditable=true]");
       if (!field || field.contains(document.activeElement) || !meantWriting(field).trim()) return;
-      void readWords().then((read) => { if (read && !gone) watchWriting(field); });
+      const show = (read?: unknown) => {
+        clearTimeout(slow);
+        if (gone) return;
+        if (!read) awaitWords();
+        watchWriting(field);
+      };
+      const slow = setTimeout(show, 3000);
+      void readWords().then(show);
     };
     look();
     // An editor puts its text in later, and by itself.

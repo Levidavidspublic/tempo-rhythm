@@ -9,6 +9,7 @@ import ts from "../../apps/web/node_modules/typescript";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
+import { adviceLines, allRead } from "./advice-lines";
 
 const web = join(import.meta.dir, "../../apps/web");
 const SHARED = "components/coach-crisis/WritingField.tsx";
@@ -227,7 +228,7 @@ async function open(kind: string, answer: object = {}, { status = 409, late = fa
   page.setDefaultTimeout(5000);
   const sent: string[] = [];
   await page.route("**/*", (route) => {
-    if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: "<body><main></main></body>" });
+    if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: (kind === "card" ? "<!doctype html>" : "") + "<body><main></main></body>" });
     sent.push(route.request().url());
     return route.fulfill({ status, json: answer });
   });
@@ -546,31 +547,74 @@ for (const [words, shown] of [[danger.English, true], [danger.Hebrew, true], ["B
     }
   }, 30_000);
 
-test("on a page without a row of its own the numbers leave the Close at the bottom edge free", async () => {
-  const { page, field } = await open("card");
+// Nobody knows what such words mean, so the numbers come. When the lists are there after all, ordinary words lose them.
+for (const how of ["by itself", "online"]) for (const [words, stays] of [[danger.English, true], [danger.Hebrew, true], ["Buy milk", false]] as const)
+  test(`a page that comes back with “${words}” shows the numbers without any touch when it cannot be read, and is read again ${how}`, async () => {
+    const { page } = await open("editor#" + encodeURIComponent(words), {}, { late: true });
+    try {
+      await page.getByText(words).waitFor();
+      await page.evaluate(() => (window as never as { fail(error: unknown): void }).fail("offline"));
+      await tappable(page);
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+      await page.evaluate(how => {
+        Object.assign(window, { late: Promise.resolve() });
+        if (how === "online") dispatchEvent(new Event("online"));
+      }, how);
+      if (!stays) return void await withdrawn(page);
+      await page.waitForTimeout(how === "online" ? 600 : 5600);
+      await tappable(page);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      await page.getByRole("button", { name: "Save" }).focus();
+      await withdrawn(page);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+test("a page that comes back shows the numbers when the word lists take long", async () => {
+  const { page } = await open("editor#" + encodeURIComponent("Buy milk"), {}, { late: true });
   try {
-    await page.setViewportSize({ width: 390, height: 300 });
-    await page.addStyleTag({ content: "body{margin:0} [data-pane]{position:fixed;inset:0;background:Canvas} [role=alert] p,h2,h3{font-size:30px} [role=alert] button{width:390px}" });
-    // Close takes the whole end of the page, where the numbers would go first.
-    await field.fill(danger.English);
-    const close = page.getByRole("alert").getByRole("button", { name: "Close", exact: true });
-    await page.locator("[data-pane]").evaluate(pane => { pane.scrollTop = pane.scrollHeight; });
-    await page.waitForTimeout(600);
-    const at = await close.evaluate(el => {
-      const r = el.getBoundingClientRect();
-      const across = Array.from({ length: 40 }, (_, i) => r.left + 2 + i * (r.width - 4) / 39);
-      return { bottom: innerHeight - r.bottom, free: across.every(x => [r.top + 2, r.top + r.height / 2, r.bottom - 2].every(y => el.contains(document.elementFromPoint(x, y)))) };
-    });
-    expect(at.bottom).toBeLessThan(30);
-    expect(at.free).toBe(true);
     await tappable(page);
-    await close.click();
-    await field.blur();
+    await page.evaluate(() => (window as never as { arrive(): void }).arrive());
     await withdrawn(page);
   } finally {
     await page.close();
   }
 }, 30_000);
+
+// A card that lies over the page, and one that scrolls with it. The app's own frame exists in neither.
+for (const [where, css] of [["over the page", "[data-pane]{position:fixed;inset:0;background:Canvas}"], ["in a page that scrolls", "[data-pane]{overflow:visible!important}"]])
+  for (const height of [220, 300]) for (const size of [100, 200])
+  test(`help ${where}: at 390x${height} and ${size} % the numbers have a row of their own`, async () => {
+    const { page, field } = await open("card");
+    try {
+      await page.setViewportSize({ width: 390, height });
+      // Close takes the whole end, where the numbers would go first.
+      await page.addStyleTag({ content: `html{font-size:${size}%} body{margin:0} ${css} [role=alert] p{font-size:1rem} [role=alert] button{width:390px;font-size:1rem}` });
+      await field.fill(danger.English);
+      await page.locator("[data-writing-help]").waitFor();
+      expect(await adviceLines(page)).toEqual(allRead);
+      const close = page.getByRole("alert").getByRole("button", { name: "Close", exact: true });
+      const free = await close.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const across = Array.from({ length: 40 }, (_, i) => r.left + 2 + i * (r.width - 4) / 39);
+        return across.every(x => [r.top + 2, r.top + r.height / 2, r.bottom - 2].every(y => el.contains(document.elementFromPoint(x, y))));
+      });
+      expect(free).toBe(true);
+      const taps = await page.evaluate(() => ["101", "1201"].map(number => Array.from(document.querySelectorAll(`a[href="tel:${number}"]`)).some(a => {
+        const r = a.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight && [2, r.width / 2, r.width - 2].every(x => [2, r.height / 2, r.height - 2].every(y => a.contains(document.elementFromPoint(r.left + x, r.top + y))));
+      })));
+      expect(taps).toEqual([true, true]);
+      await close.click();
+      await field.blur();
+      await withdrawn(page);
+      // The page has its own look back.
+      expect(await page.evaluate(() => [document.documentElement, document.body].map(el => el.style.cssText))).toEqual(["", ""]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
 test("the chat shows help that comes with a refusal, and keeps the message", async () => {
   const { page } = await open("chat", { help: LINES.emergency[0] }, { status: 403 });

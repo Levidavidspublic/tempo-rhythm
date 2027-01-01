@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { conversationRoute } from "../../apps/web/lib/ai/crisis";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { mount, open, prepare } from "./jan-help-page";
+import { adviceLines, allRead } from "../unit/advice-lines";
 
 const lines = [
   "If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.",
@@ -463,14 +464,8 @@ for (const colorScheme of ["light", "dark"] as const)
         await expect(close).toHaveCount(1);
         await settled(page);
         expect(await helpLayers(page)).toEqual(clear);
-        // The advice keeps its height: a whole button, and a line of the text above it.
-        const details = await close.evaluate(el => {
-          const card = el.closest("[data-writing-help]")!;
-          const view = visualViewport!;
-          const r = card.getBoundingClientRect();
-          return { room: Math.min(r.bottom, view.offsetTop + view.height) - Math.max(r.top, view.offsetTop), button: el.getBoundingClientRect().height };
-        });
-        expect(details.room).toBeGreaterThanOrEqual(details.button);
+        // Every line of the advice comes into sight, and none lies under the numbers.
+        expect(await adviceLines(page)).toEqual(allRead);
         await close.evaluate((el, edge) => {
           for (let up = el.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) {
             const r = el.getBoundingClientRect(), pane = up.getBoundingClientRect(), view = visualViewport!;
