@@ -53,12 +53,18 @@ async function randomRun(from: number, to: number) {
       revision: 1,
     };
     const id = crypto.randomUUID();
+    let fails = false;
+    let gone = false;
+    let until = 0;
     const note = () => {
       const all = JSON.stringify(brief);
       for (const w of live.keys()) if (all.includes(w)) saved.add(w);
     };
     const row = () => ({ id, room_id: room, reason: "plan", payload: { briefSuggestion: card?.suggestion, revision: card?.revision } });
     const answer = (body: { op: string; decision: string; revision: number; edit?: object }) => {
+      if (gone && body.op === "get") return { room: null };
+      if (gone && (body.op === "approvals" || body.op === "needs_you")) return { approvals: [], items: [] };
+      if (gone) return { ok: false, error: "no_room" };
       if (body.op === "get") return { room: { id: room, title: "Garden", purpose: null }, agents: [], messages: [], brief };
       if (body.op === "approvals") return { approvals: card ? [row()] : [] };
       if (body.op === "needs_you")
@@ -81,10 +87,11 @@ async function randomRun(from: number, to: number) {
       card = rest ? { suggestion: rest as Record<string, unknown>, revision: card.revision + 1 } : null;
       return { ok: true, ...(rest && { kept: true }), ...(!changed && { same: true }) };
     };
-    window.fetch = (async (url: string, init?: { body?: string }) =>
-      String(url) === "/api/rooms"
-        ? new Response(JSON.stringify(answer(JSON.parse(init?.body ?? "{}"))), { status: 200 })
-        : new Response("{}", { status: 404 })) as never;
+    window.fetch = (async (url: string, init?: { body?: string }) => {
+      if (String(url) !== "/api/rooms") return new Response("{}", { status: 404 });
+      if (fails) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify(answer(JSON.parse(init?.body ?? "{}"))), { status: 200 });
+    }) as never;
     const turn = () =>
       new Promise<void>((done) => {
         const { port1, port2 } = new MessageChannel();
@@ -111,7 +118,7 @@ async function randomRun(from: number, to: number) {
     win.mountFresh(room, run % 3 === 2);
     for (let i = 0; i < 50 && !cardOf(); i++) await settle();
     for (let step = 0; step < 24; step++) {
-      const what = ["edit", "type", "type", "type", "other", "other", "echo", "save", "save", "clash", "clash", "cancel", "reject", "dismiss", "leave"][chance(15)];
+      const what = ["edit", "type", "type", "type", "other", "other", "echo", "save", "save", "clash", "clash", "cancel", "reject", "dismiss", "leave", "the read fails", "the room is gone"][chance(17)];
       const editing = boxes(false).length > 0;
       if (what === "edit" && !editing) button("edit")?.click();
       else if (what === "cancel" && editing) button("edit")?.click();
@@ -168,9 +175,29 @@ async function randomRun(from: number, to: number) {
         card = null;
         look();
         count("left the list");
+      } else if (what === "the read fails") {
+        // A tap in the meantime fails as well.
+        fails = true;
+        until = 1 + chance(3);
+        look();
+        count(what);
+      } else if (what === "the room is gone" && chance(2) === 0) {
+        gone = true;
+        until = Math.max(until, 2 + chance(3));
+        look();
+        count(what);
       } else continue;
       log.push(what);
       await settle();
+      check();
+      // A lost connection and a room that cannot be seen come back after a while, mostly.
+      if ((fails || gone) && --until <= 0) {
+        fails = false;
+        gone = gone && run % 7 === 0;
+        look();
+        log.push("back");
+        await settle();
+      }
       check();
     }
   }
@@ -198,13 +225,15 @@ beforeAll(async () => {
               path.endsWith("/link.tsx")
                 ? "export default ({ href, ...props }) => <a href={href} {...props} />;"
                 : `
-              import { useEffect, useState } from "react";
+              import { Activity, useEffect, useState } from "react";
               import { createRoot } from "react-dom/client";
               // The address changes without a new screen, as when a person follows a link to another room.
               function Room() {
                 const [id, setId] = useState("${ROOM}");
-                useEffect(() => { window.go = setId; }, []);
-                return <RoomScreen id={id} />;
+                const [covered, cover] = useState(false);
+                window.go = setId;
+                window.cover = cover;
+                return <Activity mode={covered ? "hidden" : "visible"}><RoomScreen id={id} /></Activity>;
               }
               import { LocaleProvider } from "@/components/providers/LocaleProvider";
               import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
@@ -252,7 +281,7 @@ async function mount(width: number, path = "/rooms", suggested: object = suggest
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const sent: Record<string, unknown>[] = [];
-  const room = { waiting: true, gone: false, suggested, revision: 1, answer: { json: { ok: true } } as Answer, onSend: () => {} };
+  const room = { waiting: true, gone: false, fails: false, suggested, revision: 1, answer: { json: { ok: true } } as Answer, onSend: () => {} };
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -262,6 +291,7 @@ async function mount(width: number, path = "/rooms", suggested: object = suggest
         body: "<!doctype html><body><div class='tf' data-tempo-flow data-screen='room' style='display:block;height:100dvh'><main style='height:100dvh'><header>Tempo</header><div class='content'></div></main></div></body>",
       });
     if (url.pathname !== "/api/rooms") return route.fulfill({ status: 404, json: {} });
+    if (room.fails) return route.abort();
     const body = request.postDataJSON();
     const row = {
       id: CARD,
@@ -330,7 +360,7 @@ test("300 random sequences: every typed line is in a box, under Not sent, saved,
   const counts = await page.evaluate(() => (window as unknown as { randomRun: (a: number, b: number) => Promise<Record<string, number>> }).randomRun(0, 300));
   expect(errors).toEqual([]);
   // The run only counts when everything in it really happened.
-  for (const what of ["typed", "other", "echo", "saved in part", "saved", "rejected", "dismissed", "left the list"])
+  for (const what of ["typed", "other", "echo", "saved in part", "saved", "rejected", "dismissed", "left the list", "the read fails", "the room is gone"])
     expect([what, (counts[what] ?? 0) > 20]).toEqual([what, true]);
   await page.close();
 }, 120000);
@@ -658,6 +688,56 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     await t.press("Dismiss: Purpose");
     await t.card.waitFor({ state: "detached" });
     await t.page.getByText("This room isn't here.").waitFor();
+    await t.close();
+  });
+
+  test("the room is gone, a read fails, the connection is back: unsent words stand there the whole time", async () => {
+    for (const end of ["dismissed", "back"]) {
+      const t = await mount(width);
+      const unsent = t.card.getByLabel("Not sent: Purpose", { exact: true });
+      const stands = async () => {
+        await look(t.page);
+        await t.page.waitForTimeout(200);
+        expect(await unsent.inputValue()).toBe("Grow beans");
+      };
+      await t.press("Edit");
+      await t.purpose.fill("Grow beans");
+      await t.press("Cancel");
+      t.room.gone = true;
+      await stands();
+      await t.page.getByText("This room isn't here.").waitFor();
+      t.room.fails = true;
+      await stands();
+      await stands();
+      t.room.fails = false;
+      await stands();
+      if (end === "back") {
+        // The room can be read again. The card is open to an answer, and the words still wait for their own.
+        t.room.gone = false;
+        await stands();
+        expect(await t.page.getByText("This room isn't here.").count()).toBe(0);
+        t.room.fails = true;
+        await stands();
+      }
+      await t.press("Dismiss: Purpose");
+      await unsent.waitFor({ state: "detached" });
+      await t.close();
+    }
+  });
+
+  test("the page is covered while the sign-in is checked: words stay on a card that left the list", async () => {
+    const t = await mount(width);
+    await t.press("Edit");
+    await t.purpose.fill("Grow beans");
+    await t.press("Cancel");
+    t.room.waiting = false;
+    await look(t.page);
+    await t.page.waitForTimeout(200);
+    for (const covered of [true, false]) {
+      await t.page.evaluate((on) => (window as unknown as { cover: (on: boolean) => void }).cover(on), covered);
+      await t.page.waitForTimeout(200);
+    }
+    expect(await t.card.getByLabel("Not sent: Purpose", { exact: true }).inputValue()).toBe("Grow beans");
     await t.close();
   });
 

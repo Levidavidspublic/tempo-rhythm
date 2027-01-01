@@ -330,7 +330,8 @@ export function RoomScreen({ id }: { id: string }) {
       setState("ready");
     } catch {
       if (alive.current && generation.current === request)
-        setState((s) => (s === "ready" ? s : "error"));
+        // Only a first read can fail as a whole. Later ones leave what stands there, with the typed words in it.
+        setState((s) => (s === "loading" ? "error" : s));
     } finally {
       if (generation.current === request) loading.current = false;
     }
@@ -355,12 +356,6 @@ export function RoomScreen({ id }: { id: string }) {
   const [asked, setAsked] = useState<readonly string[]>([]);
   const known = useRef(new Map<string, NeedsYouItem>());
   for (const item of data?.approvals ?? []) known.current.set(item.id, item);
-  // The address can change without a new screen. A card belongs to its own room.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new id is the reason to clear
-  useEffect(() => {
-    setWords([]);
-    setAsked([]);
-  }, [id]);
   const onKeep = useCallback((card: string, keep: boolean) => {
     const without = (ids: readonly string[]) => ids.filter((other) => other !== card);
     setWords((ids) => (keep ? [...without(ids), card] : without(ids)));
@@ -474,7 +469,9 @@ export function RoomScreen({ id }: { id: string }) {
   };
   const waitingWords = [...new Set([...words, ...asked.filter((card) => !answered(card))])]
     .filter((card) => !data?.approvals.some((a) => a.id === card))
-    .flatMap((card) => known.current.get(card) ?? []);
+    .flatMap((card) => known.current.get(card) ?? [])
+    // The address can change without a new screen. A card belongs to its own room.
+    .filter((item) => item.where.href === `/rooms/${id}`);
   // Typed words, and why they were not saved, stay in sight when the room is deleted meanwhile.
   const gone = state === "missing" && data?.room.id === id && waitingWords.length > 0;
   if ((state === "missing" && !gone) || state === "error" || !data)
