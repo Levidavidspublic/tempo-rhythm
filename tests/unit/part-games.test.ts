@@ -93,3 +93,14 @@ test("separators inside cards cannot make a changed label correct", async () => 
     }
   } finally { Math.random = random; }
 });
+
+test("overlapping practice calls add one row and undo removes it", async () => {
+  const { studyCards } = await import("../../apps/web/lib/parts/games/study");
+  const card = { front: "Q", back: "A" };
+  let saved = 0;
+  const cards = studyCards([], { add: async () => String(++saved), remove: async () => saved--, mark: async () => {} });
+  await Promise.all([cards.practiceAgain(card), cards.practiceAgain(card)]);
+  expect(cards.items).toHaveLength(1);
+  await cards.undo(card);
+  expect([saved, cards.items.length]).toEqual([0, 0]);
+});
