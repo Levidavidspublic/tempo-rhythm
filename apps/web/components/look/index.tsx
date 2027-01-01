@@ -527,8 +527,10 @@ export function Segment<T extends string>({ label, options, value, onChange, gla
 export function Menu({ label, items, children, off, align = "end" }: {
   label: string; items: MenuItem[]; children?: ReactNode; off?: boolean; align?: "start" | "end";
 }) {
+  // Drawn again when it opens, so its place on the page is looked up then. Looked up later, an open menu would be put down anew and close.
+  const [open, set] = useState(false);
   return (
-    <DropdownMenu modal={false}>
+    <DropdownMenu modal={false} open={open} onOpenChange={set}>
       <DropdownMenuTrigger asChild>
         <button type="button" className="look-quiet look-more" aria-label={children ? undefined : label} disabled={off}>
           {children ?? <Ellipsis aria-hidden="true" size={20} />}
