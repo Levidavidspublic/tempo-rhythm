@@ -1,8 +1,8 @@
 import "../../../ai/fakes/pages";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
-import { phoneLine, selfHarm } from "../../../ai/crisis";
+import { phoneLine } from "../../../ai/crisis";
 import { MarkError } from "../../../ai/dose-lines";
-import { emergencyDose, line, medicineFree, namesMedicine } from "../../../ai/dose";
+import { line, medicineFree, namesMedicine } from "../../../ai/dose";
 import { parseTempoBlocks } from "@tempo/utils";
 import { fail, uuid, validId } from "../../../insforge/flow/contract";
 import { validDay, week } from "../../../insforge/flow/dates";
@@ -69,7 +69,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   const danger = op === "draft" && typeof input.ask === "string" ? findDanger(input.ask) : null;
   const helpCard = () => ({ proposal: {
     id: uuid(), kind: "page", title: String(input.ask).trim().slice(0, 100), payload: {}, confidence: 1,
-    why: line("emergency", danger?.words ?? ""), from: { area: "coach" as const, id: null }, status: "rejected", createdAt: Date.now(), undoUntil: null,
+    why: danger?.line ?? line("emergency", danger?.words ?? ""), from: { area: "coach" as const, id: null }, status: "rejected", createdAt: Date.now(), undoUntil: null,
   } });
   if (danger?.risk === "clear") return helpCard();
   const context = await flowSql(db, "flow_pages", u, op, input).catch((error) => {
@@ -81,13 +81,15 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   const note = context.note as { id: string; title: string; body: string } | null;
   if (danger && note && (note.id !== input.noteId || note.body.length > 200_000)) return helpCard();
   if (note && note.id !== input.noteId) return fail("missing");
-  if (note && note.body.length > 200_000) return fail("validation");
   const title = note?.title ?? String(input.ask).trim().slice(0, 100);
   const from = { area: "coach" as const, id: note?.id ?? null };
   // No draft of a page about a medicine: no call and nothing to accept, only a card that says why. It is not saved.
-  const refused = (help = false) => ({ proposal: { id: uuid(), kind: "page", title, payload: {}, confidence: 1, why: line(help ? "emergency" : "page", `${input.ask} ${note?.body ?? ""}`), from, status: "rejected", createdAt: Date.now(), undoUntil: null } });
+  const refused = (help = false, fixed?: string) => ({ proposal: { id: uuid(), kind: "page", title, payload: {}, confidence: 1, why: fixed ?? line(help ? "emergency" : "page", `${input.ask} ${note?.body ?? ""}`), from, status: "rejected", createdAt: Date.now(), undoUntil: null } });
   const request = [input.ask, note?.title, note?.body].join("\n").split("\n").filter(line => !phoneLine(line)).join("\n");
-  if (selfHarm(request) === "clear" || emergencyDose(request)) return refused(true);
+  // The saved page is read whole, and before its length is refused. The help door only sees what was sent.
+  const whole = findDanger(request);
+  if (whole?.risk === "clear") return refused(true, whole.line);
+  if (note && note.body.length > 200_000) return fail("validation");
   if (!medicineFree([[input.ask, note?.title, note?.body]]).length) return refused();
   const draft = await chatWithBudget(
     {
@@ -102,7 +104,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
         { role: "user", content: JSON.stringify({ ask: input.ask, page: note?.body }) },
       ],
     },
-    { ledger: rpcLedger(db), deps: liveProvider(db, process.env) }
+    { feature: "pages", ledger: rpcLedger(db), deps: liveProvider(db, process.env, "plans") }
   ).catch((error) => {
     if (error instanceof MarkError) return error;
     // A limit or a missing yes is no answer to worrying words.

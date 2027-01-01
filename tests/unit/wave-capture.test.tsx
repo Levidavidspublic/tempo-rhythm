@@ -410,6 +410,14 @@ test("too much in front of another thing on the same line is a card with the num
   }
 });
 
+test("the AI gets what is left after the sentences about medicine, as the privacy page says", async () => {
+  for (const [text, left] of [["Buy bread. Take medication at 8.", ["Buy bread."]], ["Take medication at 8.", []], ["Buy bread.", ["Buy bread."]]] as const) {
+    const asked: string[] = [];
+    await sortDump(text, { cal, today: "2027-01-04", projects: [] }, (rest) => { asked.push(rest.trim()); return '{"items":[]}'; });
+    expect(asked).toEqual([...left]);
+  }
+});
+
 describe("break_down", () => {
   beforeEach(() => {
     context = { title: "Measure the wall", description: null, checklist: [{ id: "old", text: "Find a pen", completed: true }] };

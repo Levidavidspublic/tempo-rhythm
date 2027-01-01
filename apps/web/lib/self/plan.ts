@@ -290,7 +290,7 @@ export async function makePlan(g: Given, ask: (messages: ChatMessage[], brief: b
     (text) => readPlan(text ?? "", g),
     // The good part of the first answer is still good. Not when the model says that this needs help or is about a medicine.
     (error) => {
-      if (error instanceof MarkError) throw error;
+      if (error instanceof MarkError || error?.code === "own_key") throw error;
       return null;
     }
   );

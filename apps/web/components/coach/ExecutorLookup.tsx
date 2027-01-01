@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useAction, useConvexAuth } from "convex/react";
 import Link from "next/link";
 import { Component, type ReactNode, useId, useRef, useState } from "react";
@@ -87,7 +88,7 @@ export function ExecutorLookupView({
             {t("exec.look.label")}
           </label>
           <div className="tp-composer__bar" style={{ flexWrap: "wrap", gap: "var(--tp-space-2)" }}>
-            <input
+            <WritingInput
               id={inputId}
               className="tp-input ig-grow"
               type="text"

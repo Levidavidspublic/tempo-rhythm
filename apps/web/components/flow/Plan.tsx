@@ -1,3 +1,6 @@
+import { useQuiet } from "@/lib/quiet-store";
+import { bands, workDay } from "@/lib/quiet";
+import { QuietTimes } from "./Quiet";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MoodPick } from "@/components/today/MoodPick";
@@ -5,19 +8,21 @@ import { Struck } from "@/components/today/TaskLine";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  type Proposal,
+  type Proposal as CardData,
   type Details,
   type Level,
   type Row,
   uuid,
 } from "@/lib/insforge/flow/contract";
-import { dateWords, dayLists } from "@/lib/projects/board";
+import { dateWords, dayLists, taskDay } from "@/lib/projects/board";
 import { words, zoneLabel } from "@/lib/time/words";
 import { calendar, minutes } from "@/lib/insforge/flow/dates";
 import { callFlow, checkTime } from "@/lib/insforge/flow/operations";
 import { ProposalCard } from "./ProposalCard";
 import { usePlannerText } from "./Pages";
 import { Button, Context, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
+
+type Proposal = CardData & { answeredBy?: string };
 
 // Match the Workspace clock before a preference has been saved, keeping the JSON contract intact.
 export function callToday<T = Record<string, unknown>>(op: string, input: Record<string, unknown>, onTimeChoice?: (at: number) => void) {
@@ -152,6 +157,7 @@ function DayCard({ card, planZone, onEdit, onRefused }: {
       <Context.Provider value={{ ...flow, cal }}>
         <ProposalCard area="today" proposal={proposal} onRefused={onRefused} />
       </Context.Provider>
+      {card.answeredBy && <div className="answer-label">{card.answeredBy}</div>}
       {repair && (
         <Button className="primary" onClick={() => run(async () => {
           const out = await callToday<{ proposal?: Proposal }>("accept_repaired_block", { id: card.id });
@@ -200,7 +206,12 @@ export async function refreshDay(uid: string, today: string, zone: string) {
 }
 
 export function useDay(date: string, hint?: { taskId: string; text: string }, editing = false, chosen?: () => void) {
-  const { mock, rows, run, day: today, cal, screen, uid } = useFlow();
+  const flow = useFlow();
+  const { mock, rows, run, cal, screen, uid } = flow;
+  const quiet = useQuiet(flow);
+  const instant = Date.now();
+  const today = screen === "today" ? date : workDay(cal, instant, quiet.settings.edge);
+  const muted = (!quiet.ready && !quiet.error) || bands(quiet.settings.rules, instant, instant+1, "Suggestions").length > 0;
   const zone = cal.timeZone;
   const [state, set] = useState<DayState>();
   const [list, setList] = useState<Proposal[]>([]);
@@ -228,8 +239,11 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
     });
   }, [list, refusals]);
   const refused = refusals.filter(p => p.from.id === "today:" + date);
-  const remaining = list.filter(p => !refused.some(r => r.id === p.id));
+  const remaining = list.filter(p => !refused.some(r => r.id === p.id) &&
+    (drafts.has(p.id) || p.status !== "pending" || (!muted && !bands(quiet.settings.rules,
+      Number(p.payload.startsAtMs), Number(p.payload.endsAtMs), undefined, true).length)));
   const { cards, pending, canSuggest } = suggestionState(remaining, drafts, now);
+  const [receipt, setReceipt] = useState<{ ids: string[]; label?: string }>();
   const [full, noSpace] = useState(false);
   const [error, failed] = useState(false);
   useEffect(() => {
@@ -331,12 +345,13 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
           less
         </small>
       )}
-      {canSuggest && (
+      {canSuggest && !muted && (
         <Button
           className={screen === "today" ? undefined : "primary"}
           onClick={() =>
             run(async () => {
-              const result = await callToday<Cards>("suggest_day", { date });
+              const result = await callToday<Cards & { answeredBy?: string }>("suggest_day", { date });
+              setReceipt({ ids: result.proposals.map(p => p.id), label: result.answeredBy });
               noSpace(!result.proposals.length);
             })
           }
@@ -349,6 +364,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
         <DayCard key={p.id} card={p} planZone={state.plan.timezone} onEdit={onEdit}
           onRefused={card => setRefusals(old => [...old.filter(p => p.id !== card.id), card])} />
       ))}
+      {receipt?.label && cards.some(p => receipt.ids.includes(p.id) && !p.answeredBy) && <output className="answer-label">{receipt.label}</output>}
     </section>
   );
   const steps = (first?: ReactNode) =>
@@ -363,6 +379,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
         onStep={onStep}
       >
         {first}
+        {screen === "today" && small && <QuietTimes />}
       </SmallSteps>
     );
   return {
@@ -470,8 +487,10 @@ export function Plan({ day }: { day: string }) {
   const ids = intention.fields.top.split(",").filter((id) => openTasks.some((r) => r._id === id));
   if (intention.review) return intention.review;
   const { current, earlier, future } = dayLists(openTasks, day, cal);
-  // A saved pick stays checked until the person removes it, even after a day change.
-  const available = [...current, ...earlier.filter((r) => ids.includes(r._id)), ...future.filter((r) => ids.includes(r._id))];
+  // Every open task can be picked. The day's own come first, then what is left over, then what is planned for later.
+  const on = (r: Row<"tasks">) => taskDay(r, day, cal).day ?? "";
+  const byDay = (a: Row<"tasks">, b: Row<"tasks">) => on(a).localeCompare(on(b));
+  const available = [...current, ...earlier.sort(byDay), ...future.sort(byDay)];
   return (
     <section>
       <Form

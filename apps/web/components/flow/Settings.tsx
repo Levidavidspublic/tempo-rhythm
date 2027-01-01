@@ -1,16 +1,37 @@
+import { Transfer } from "./Transfer";
 import { CONTACT_EMAIL } from "@/lib/contact";
 import { ReturnToNotice } from "./FirstWords";
 import { DeleteAccount } from "./DeleteAccount";
 import { Skills } from "./Skills";
 import { Executor } from "./Executor";
 import { TokensCard } from "./Connections";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { deviceZone, presentZone, type SavedZone } from "@/lib/ai/now";
 import { type Fields, fail, reason } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Notifications } from "./Reach";
 import { routes, type Screen } from "./routes";
 import { Area, Button, Empty, Field, Form, Missing, Select, To, useFlow, value } from "./ui";
+
+const ways = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1";
+export const hasSettingsParts = ways ||
+  process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" ||
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1" ||
+  process.env.NEXT_PUBLIC_TEMPO_PART_START === "1" ||
+  process.env.NEXT_PUBLIC_TEMPO_PART_SKILLS === "1" ||
+  process.env.NEXT_PUBLIC_TEMPO_PART_LOCAL === "1" ||
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLANS === "1" ||
+  process.env.NEXT_PUBLIC_TEMPO_PART_LOOKS === "1" ||
+  process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS === "1" ||
+  process.env.NEXT_PUBLIC_TEMPO_PART_OWNER === "1" ||
+  process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1";
+
+const Parts = hasSettingsParts ? lazy(() => import("./PartSettings")) : null;
+
+export function WorkspaceSettings({ local }: { local: boolean }) {
+  const { uid } = useFlow();
+  return Parts && <Suspense fallback={null}><Parts key={uid} local={local} /></Suspense>;
+}
 
 /** The zone goes along only when the person touched that field: the database counts a zone that is sent as chosen. */
 export function zonePatch(touched: boolean, typed: string): { timeZone?: string } {
@@ -190,6 +211,7 @@ export function Settings() {
         <section>Connections are off in practice.</section>
       ) : (
         <>
+          {ways && !account.access?.isAgent && <WorkspaceSettings local={false} />}
           <Executor />
           <Skills />
           <TokensCard />
@@ -215,6 +237,7 @@ export function Settings() {
             </>
           )}
         </section>
+        {!mock && !account.access?.isAgent && <Transfer key={uid} />}
         <DeleteAccount />
         </>
       );
@@ -304,8 +327,9 @@ export function Settings() {
             <h2 dir="auto">{account.profile?.name}</h2>
             <bdi dir="ltr">{account.user.email}</bdi>
           </section>
+          {hasSettingsParts && <WorkspaceSettings local={false} />}
           <div className="tiles settings-list">
-            {!mock && (
+            {!mock && process.env.NEXT_PUBLIC_TEMPO_PART_SKILLS !== "1" && (
               <Button
                 aria-label="Skills"
                 aria-expanded={showSkills}

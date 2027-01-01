@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -177,7 +178,7 @@ export function HabitSheet({
               <label className="tp-label" htmlFor={`${id}-name`}>
                 {t("hb.nh.name")}
               </label>
-              <input
+              <WritingInput
                 ref={nameInput}
                 className="tp-input"
                 id={`${id}-name`}

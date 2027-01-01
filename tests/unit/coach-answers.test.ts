@@ -147,7 +147,7 @@ test("Stop cancels the provider and a deadline leaves the question saved", async
     const result = await coachRoute(request({}, "application/json", controller.signal),
       { ...deps, deadlineMs: stop ? 3000 : 100 }, identity);
     expect(result.status).toBe(stop ? 503 : 504);
-    expect(calls).toEqual(["begin", "model"]);
+    expect(calls).toEqual(["begin", "model", "release"]);
   }
 });
 

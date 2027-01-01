@@ -1,7 +1,10 @@
+import { MapKit } from "../parts/map/Door";
+import { Hold, MessagesDoor } from "../parts/messages/Door";
+import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useVoice } from "@/lib/guide/voice";
 import { TaskReview, useReviewHelp } from "./TaskReview";
 import { invalidPlan, planItems, replan, type ReviewRow } from "./task-review";
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
+import { fail, type Proposal as CardData, uuid } from "@/lib/insforge/flow/contract";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Label } from "@/components/ui/label";
@@ -12,6 +15,8 @@ import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Loading, To, useFlow } from "./ui";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
+
+type Proposal = CardData & { answeredBy?: string };
 
 export type CaptureDraft = {
   text: string;
@@ -300,6 +305,7 @@ function Cards({
             </div>
             {p.status === "pending" && notes[p.id] && <p>{notes[p.id]}</p>}
             <ProposalCard proposal={p} area="capture" onChange={change} />
+            {p.answeredBy && <div className="answer-label">{p.answeredBy}</div>}
             <ReplyHelp text={p.why} quoted />
           </li>
         ))}
@@ -329,6 +335,7 @@ function FromBefore({
             {notes[p.id] && <p>{notes[p.id]}</p>}
             {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
             <ProposalCard proposal={p} area="capture" onChange={change} />
+            {p.answeredBy && <div className="answer-label">{p.answeredBy}</div>}
             <ReplyHelp text={p.why} quoted />
           </li>
         ))}
@@ -338,6 +345,7 @@ function FromBefore({
 }
 
 export function Capture() {
+  const [mapping, openMap] = useState(false);
   const { day, create, client, uid, cal, run, go, screen, mock } = useFlow();
   const drafts = useContext(Drafts);
   const [initial] = useState(() => drafts?.capture);
@@ -373,6 +381,8 @@ export function Capture() {
     });
   }, []);
   const { cards, add, change: updateCard, load, failed, notes } = useCards(mock, null, reconcileEdits);
+  // Only the current sort owns the box. Keep its words in memory for immediate Undo.
+  const batch = useRef<{ text: string; ids: Set<string>; pending: Set<string> } | null>(null);
   function change(next: Proposal) {
     // The reply can outlive this screen. Clear only the edit that was actually submitted.
     const draft = drafts?.capture;
@@ -381,11 +391,27 @@ export function Capture() {
       delete remaining[next.id];
       keepDraft(drafts, { ...draft, edits: remaining });
     }
+    const current = batch.current;
+    if (current?.ids.has(next.id)) {
+      if (next.status === "accepted") {
+        current.pending.delete(next.id);
+        if (!current.pending.size) {
+          const kept = drafts?.capture;
+          if (drafts && kept?.noteId === noteId && kept.text === current.text) {
+            keepDraft(drafts, { ...kept, text: "" });
+          }
+          set(words => words === current.text ? "" : words);
+        }
+      } else if (next.status === "undone") {
+        if (!current.pending.size) set(words => words || current.text);
+        current.pending.add(next.id);
+      }
+    }
     updateCard(next);
   }
   const [modelFailed, setModelFailed] = useState(false);
   const [sorting, setSorting] = useState(false);
-  const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
+  const [sorted, setSorted] = useState<{ ids: string[]; later: string[]; answeredBy?: string }>();
   const [result, setResult] = useState<string[] | null>(null);
   const [hold, setHold] = useState(false);
   const [pins, setPins] = useState<Record<string, CardPlace>>({});
@@ -396,6 +422,14 @@ export function Capture() {
   const [reply, setReply] = useState<string>();
   const [help, setHelp] = useState<"typing" | "closed" | "send">("typing");
   const box = useRef<HTMLTextAreaElement>(null);
+  const mapBtn = useRef<HTMLButtonElement>(null);
+  const mapClosed = useRef(false);
+  const latest = useRef(text);
+  latest.current = text;
+  const heard = useRef("");
+  const [field, setField] = useState<HTMLTextAreaElement | null>(null);
+  const [StylePick, setStylePick] = useState<((props: { initial: Element }) => ReactNode) | null>(null);
+  const [styleFailed, setStyleFailed] = useState(false);
   const gate = useHelpGate();
   const worried = gate.read(text);
   const rowHelp = useReviewHelp(reviewing ? rows : [], worried ? undefined : text);
@@ -472,7 +506,18 @@ export function Capture() {
     showOpenCard(form);
     return true;
   }
-  // Not through run(): it would say "Saved", and sorting saves nothing.
+  // Keep the original independently of model output and later decisions on individual cards.
+  async function saveOriginal() {
+    if (!keep || saved) return;
+    await create("notes", { title: "Brain dump", body: text, pageType: "brain-dump" }, noteId);
+    setSaved(true);
+  }
+  const original = saved && (
+    <div className="line">
+      <output>Original saved in Pages.</output>
+      <To screen="page" id={noteId}>Open original in Pages</To>
+    </div>
+  );
   function trySort() {
     if (worried) return setHelp("send");
     if (stopForOpenCard()) return;
@@ -485,7 +530,8 @@ export function Capture() {
     setSorting(true);
     setSorted(undefined);
     try {
-      const out = await callFlow<Found & { later: string[]; help?: string; modelFailed?: boolean }>("capture", "split", {
+      await saveOriginal();
+      const out = await callFlow<Found & { later: string[]; answeredBy?: string; help?: string; modelFailed?: boolean }>("capture", "split", {
         text,
         timeZone: cal.timeZone,
       });
@@ -501,8 +547,11 @@ export function Capture() {
       }
       add(out, entryStart);
       const ids = out.proposals.map((p) => p.id);
+      // A partial sort or a separate task review can still contain unsaved words.
+      batch.current = !out.modelFailed && !out.later.length && !rows.length && latest.current === text
+        ? { text, ids: new Set(ids), pending: new Set(ids) } : null;
       setResult(ids);
-      setSorted({ ids, later: out.later });
+      setSorted({ ids, later: out.later, answeredBy: out.answeredBy });
     } catch (error) {
       setModelFailed(true);
       run(() => Promise.reject(error));
@@ -522,17 +571,56 @@ export function Capture() {
   function edit(next: string) {
     gate.reset();
     setHelp("typing");
+    if (next !== text) {
+      batch.current = null;
+      setNoteId(uuid());
+      setSaved(false);
+    }
     set(next);
     if (!next) propose([]);
     setSorted(undefined);
   }
+  const holdBox = (node: HTMLTextAreaElement | null) => {
+    box.current = node;
+    setField((was) => (was === node ? was : node));
+  };
+  const voice = useVoice((words) => {
+    if (!words || words === heard.current) return;
+    heard.current = words;
+    edit([latest.current, words].filter(Boolean).join("\n"));
+  });
+  if (!voice.listening) heard.current = "";
+  useEffect(() => voice.stop, [voice.stop]);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_TEMPO_PART_STYLE !== "1") return;
+    let live = true;
+    void import("../parts/style/Selection")
+      .then((mod) => {
+        if (live) setStylePick(() => mod.default);
+      })
+      .catch(() => {
+        if (live) setStyleFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!mapping && mapClosed.current) mapBtn.current?.focus();
+    if (mapping) mapClosed.current = true;
+  }, [mapping]);
   const showHelp = worried && help !== "closed";
-  if (!reviewing)
-    return (
+  const tools = !showHelp && screen === "dump" && !mock;
+  const partsOn =
+    process.env.NEXT_PUBLIC_TEMPO_PART_MAP === "1" ||
+    process.env.NEXT_PUBLIC_TEMPO_PART_MESSAGES === "1" ||
+    process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1";
+  const dump = !reviewing ? (
       <div className="capture-layout">
         <div className="capture stack">
+          <div data-style-host="">
           <Area
-            ref={box}
+            ref={holdBox}
             label="What’s on your mind?"
             rows={cards.length || showHelp ? 5 : 12}
             placeholder="Everything. Any order. Fragments are fine."
@@ -541,16 +629,33 @@ export function Capture() {
             aria-describedby={tooLong ? "capture-long" : undefined}
             onChange={(e) => edit(e.target.value)}
           />
+          </div>
           {showHelp && (
-            <Help hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
+            <Help line={worried.line} hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
               <p>Your text stays here. It was not sent to the AI.</p>
               {hold && <output>{holdSort}</output>}
             </Help>
           )}
+          {(tools || voice.listening) && partsOn && voice.canTalk && (
+            <Button
+              disabled={sorting}
+              onClick={() => {
+                void voice.talk();
+              }}
+            >
+              {voice.listening ? "Stop listening" : "Speak"}
+            </Button>
+          )}
+          {tools && partsOn && voice.error && <p role="alert">Voice is unavailable. You can still type.</p>}
+          {MapKit && tools &&
+            <Button ref={mapBtn} disabled={sorting} onClick={() => !stopForOpenCard() && openMap(true)}>Mind map and tools</Button>}
+          {tools && <MessagesDoor owner={uid} draft={text} edit={edit} locked={sorting} />}
+          {tools && StylePick && field && <StylePick initial={field} />}
+          {tools && styleFailed && <p role="alert">Style could not open. You can still write here.</p>}
           <div className="capture-actions">
             {screen === "dump" && (
               <Label>
-                <Checkbox checked={keep} onCheckedChange={(checked) => toggle(checked === true)} />
+                <Checkbox checked={keep} disabled={sorting} onCheckedChange={(checked) => toggle(checked === true)} />
                 Also keep the original as a note
               </Label>
             )}
@@ -578,6 +683,7 @@ export function Capture() {
               </Button>
             )}
           </div>
+          {original}
           <p className="quiet">Review tasks makes one task per line for today.</p>
           {tooLong && (
             <p id="capture-long">
@@ -590,6 +696,7 @@ export function Capture() {
           {!showHelp && staleNote && <output>{staleSort}</output>}
           {sorting && <Loading rows={2}>Reading your words. This can take a minute.</Loading>}
           <output>{sorted && sortedWords(sorted.ids, cards)}</output>
+          {sorted?.answeredBy && !cards.some(p => sorted.ids.includes(p.id) && p.answeredBy) && <output className="answer-label">{sorted.answeredBy}</output>}
           {!!sorted?.later.length && (
             <div>
               <h2>Left as it is</h2>
@@ -606,7 +713,7 @@ export function Capture() {
               )}
             </div>
           )}
-          {!!sorted?.ids.length && !sorted.later.length && (
+          {!!text && !!sorted?.ids.length && !sorted.later.length && (
             <Button onClick={() => edit("")}>Clear the box</Button>
           )}
         </div>
@@ -642,6 +749,7 @@ export function Capture() {
               {decided.map((p) => (
                 <div key={p.id}>
                   <ProposalCard proposal={p} area="capture" onChange={change} />
+                  {p.answeredBy && <div className="answer-label">{p.answeredBy}</div>}
                   <ReplyHelp text={p.why} quoted />
                 </div>
               ))}
@@ -650,12 +758,30 @@ export function Capture() {
           )}
         </div>
       </div>
-    );
+    ) : null;
+  if (!reviewing) {
+    if (MapKit && mapping && !mock && screen === "dump")
+      return (
+        <Hold fail={<>{dump}<p role="alert">The map could not open. You can still write here.</p></>}>
+          <Suspense
+            fallback={
+              <>
+                {dump}
+                <Loading>Opening your map…</Loading>
+              </>
+            }
+          >
+            <MapKit key={uid} draft={text} write={edit} close={() => openMap(false)} />
+          </Suspense>
+        </Hold>
+      );
+    return dump;
+  }
   return (
     <section>
       <h2>{planDay === day ? "Review for today" : `Review for ${longDate.format(new Date(planDay))}`}</h2>
       <TaskReview help={rowHelp} rows={rows} change={propose} capture />
-      {saved && <output>Original note saved.</output>}
+      {original}
       <Button
         className="primary"
         disabled={rowHelp.blocked || !!invalidPlan(rows)}
@@ -663,14 +789,7 @@ export function Capture() {
         onClick={() =>
           run(
             async () => {
-              if (keep && !saved) {
-                await create(
-                  "notes",
-                  { title: "Brain dump", body: text, pageType: "brain-dump" },
-                  noteId
-                );
-                setSaved(true);
-              }
+              await saveOriginal();
               const result = await client.addPlan(
                 uid,
                 planItems(rows, cal)

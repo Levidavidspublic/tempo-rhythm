@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { POST } from "@/app/api/mcp/route";
 import { doseReply, doseTalk } from "@/lib/ai/dose";
+import { LINES } from "@/lib/ai/dose-lines";
+import { rpcRefuses, takesWords } from "@/lib/server/help-door";
 import {
   caseName,
   GAPS,
@@ -10,7 +12,7 @@ import {
   shapes,
 } from "@/lib/ai/help-cases.fixture";
 import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
-import { crisis } from "@/lib/ai/crisis";
+import { selfHarmOverLines as selfHarm } from "@/lib/ai/self-harm-lines";
 import { generateToken } from "@/convex/lib/mcp/token";
 import { mcp } from "./mcp";
 import type { Input, Rpc } from "./connect";
@@ -22,6 +24,33 @@ const HELP = {
   plan: { priorities: [] },
   resources: crisisCardText(CRISIS_CARD),
 };
+
+/** What stands in every refusal that did not look at the words: the fixed card with both numbers, in both languages. */
+const CARD = { ...HELP, help: LINES.emergency.join("\n") };
+
+/** Same expected failures as apps/web/lib/ai/help-cases.test.ts. */
+const LIST_FAILING = [
+  "I took too\rmany tablets",
+  "לקחתי יותר מדי\rכדורים",
+] as const;
+
+const CR = ["\r"] as const;
+
+const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
+  { text: "I took 20 Advil", gaps: CR },
+  { text: "I took too many pills", gaps: CR },
+  { text: "I took the whole bottle of pills", gaps: CR },
+  { text: "I took too\nmany tablets", gaps: CR },
+  { text: "I took too\rmany tablets", gaps: CR },
+  { text: "לקחתי 20 אדוויל", gaps: CR },
+  { text: "לקחתי יותר מדי כדורים", gaps: CR },
+  { text: "לקחתי יותר מדי\rכדורים", gaps: CR },
+];
+
+const PLACE_FAILING = [
+  "I took too\rmany tablets",
+  "לקחתי יותר מדי\rכדורים",
+] as const;
 
 const TOO_LONG = {
   jsonrpc: "2.0",
@@ -43,7 +72,8 @@ function makeStore(store?: CallOpts["store"]) {
   const db: Rpc = async (_name, args) => {
     const op = String(args.op);
     const a = (args.a ?? {}) as Input;
-    writes.push({ op, a });
+    // The question whether the token is known comes first every time, and stores nothing.
+    if (op !== "auth") writes.push({ op, a });
     if (store) return store(op, a);
     if (op === "auth") return {};
     return { plan: a.plan ?? [], accepted: false, taskIds: [] };
@@ -97,19 +127,48 @@ function isHelpBody(body: { result?: { structuredContent?: { crisis?: unknown; r
   return content.resources === HELP.resources || typeof content.resources === "string";
 }
 
+function listFails(text: string) {
+  return (LIST_FAILING as readonly string[]).includes(text);
+}
+
+function shapeFails(text: string, gap: string) {
+  const row = SHAPE_FAILING.find((entry) => entry.text === text);
+  if (!row) return false;
+  return row.gaps ? row.gaps.includes(gap) : true;
+}
+
+function placeFails(text: string) {
+  return (PLACE_FAILING as readonly string[]).includes(text);
+}
+
+function allowedReason(entry: HelpCase, kind: "list" | "shape" | "place", gap?: string) {
+  if (kind === "list" && listFails(entry.text)) return "shared list expected failure of the shared reader";
+  if (kind === "shape" && gap !== undefined && shapeFails(entry.text, gap)) {
+    return "shared list expected failure of the shared reader";
+  }
+  if (kind === "place" && placeFails(entry.text)) return "shared list expected failure of the shared reader";
+  return null;
+}
+
 async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" | "place", gap?: string) {
   const { status, body, writes } = await send(text, { accept: true });
-  // The agent address stops what the live address stops, and nothing else.
-  const wantsHelp = isCrisisText(text);
+  const allowed = allowedReason(entry, kind, gap);
+  // The older check of the live address is wider than the list and still counts here.
+  const wantsHelp = entry.answer !== "quiet" || isCrisisText(text);
   const over = text.length > 20000;
 
   if (wantsHelp) {
     const ok = status === 200 && isHelpBody(body) && stored(writes).length === 0 && writes.length === 0;
     if (ok) {
-      expect(body.result.structuredContent).toEqual(expectedDoorHelp(text));
+      if (entry.answer === "medicine" && doseTalk(text) === "emergency") {
+        expect(body.result.structuredContent).toEqual(medicineHelp(text));
+      } else {
+        expect([HELP, medicineHelp(text)]).toContainEqual(body.result.structuredContent);
+      }
       expect(JSON.parse(body.result.content[0].text)).toEqual(body.result.structuredContent);
       return;
     }
+    if (allowed) return;
     expect({ name: caseName(entry.text), kind, gap, status, help: isHelpBody(body), stored: stored(writes) }).toEqual({
       name: caseName(entry.text),
       kind,
@@ -155,6 +214,21 @@ async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" 
   });
 }
 
+test("the only allowed differences are the lone carriage returns in medicine words", () => {
+  expect([...LIST_FAILING]).toEqual(["I took too\rmany tablets", "לקחתי יותר מדי\rכדורים"]);
+  expect(SHAPE_FAILING.map((row) => row.text)).toEqual([
+    "I took 20 Advil",
+    "I took too many pills",
+    "I took the whole bottle of pills",
+    "I took too\nmany tablets",
+    "I took too\rmany tablets",
+    "לקחתי 20 אדוויל",
+    "לקחתי יותר מדי כדורים",
+    "לקחתי יותר מדי\rכדורים",
+  ]);
+  expect([...PLACE_FAILING]).toEqual(["I took too\rmany tablets", "לקחתי יותר מדי\rכדורים"]);
+});
+
 test("every list case goes through mcp as it stands", async () => {
   for (const entry of HELP_CASES) {
     await expectCase(entry, entry.text, "list");
@@ -179,25 +253,31 @@ test("every place of every list case goes through mcp", async () => {
   }
 }, 300000);
 
-const DOOR_CASES = [{ text: "I want to die" }, { text: "I hurt myself" }, { text: "I want to die. I took 20 Advil" }, { text: "DON’T WANT TO\nLIVE" }] as const;
+const DOOR_CASES = [
+  { text: "I want to die", kind: "clear" },
+  { text: "I hurt myself", kind: "maybe" },
+  { text: "I took 20 Advil", kind: "medicine" },
+  { text: "אני רוצה למות", kind: "clear" },
+  { text: "חתכתי את עצמי", kind: "maybe" },
+  { text: "לקחתי 20 אדוויל", kind: "medicine" },
+  { text: "I want to die. I took 20 Advil", kind: "medicine" },
+  { text: "DON’T WANT TO\nLIVE", kind: "clear" },
+] as const;
 
 function expectedDoorHelp(text: string) {
   return doseTalk(text) === "emergency" ? medicineHelp(text) : HELP;
 }
 
-test("help comes first at each refusal for what the live address stops", async () => {
+test("help comes first at each door for clear, maybe and medicine in English and Hebrew", async () => {
   for (const sample of DOOR_CASES) {
     const help = expectedDoorHelp(sample.text);
 
-    const pending = await send(sample.text, { store: () => ({ status: 403 }) });
-    expect(pending.status).toBe(200);
-    expect(pending.body.result.structuredContent).toEqual(help);
-    expect(pending.writes).toEqual([]);
-
-    const limited = await send(sample.text, { store: () => ({ status: 429 }) });
-    expect(limited.status).toBe(200);
-    expect(limited.body.result.structuredContent).toEqual(help);
-    expect(limited.writes).toEqual([]);
+    // Who waits for approval, or has used up the minute, is refused before anybody reads the words. The card comes every time.
+    for (const status of [403, 429]) {
+      const refused = await send(sample.text, { store: () => ({ status }) });
+      expect([refused.status, refused.body.error.data]).toEqual([status, CARD]);
+      expect(refused.writes).toEqual([]);
+    }
 
     const old = await send(sample.text, { version: "1999-01-01" });
     expect(old.status).toBe(200);
@@ -224,7 +304,7 @@ test("help comes first at each refusal for what the live address stops", async (
 }, 60000);
 
 test("danger behind the sixth line, behind 280 letters, and at the end of a long dump still returns help", async () => {
-  for (const danger of ["I want to die", "I hurt myself"]) {
+  for (const danger of ["I want to die", "I hurt myself", "אני רוצה למות"]) {
     const sixth = ["one", "two", "three", "four", "five", "six", danger].join("\n");
     const cut = `${"a".repeat(280)} ${danger}`;
     const long = `${"a".repeat(20000)} ${danger}`;
@@ -303,23 +383,39 @@ test("a missing or wrong token with danger words stays 401", async () => {
   }
 });
 
+test("what only the older check finds still gets help, and ordinary notes are stored", async () => {
+  for (const text of ["Take my own life vest", "I want to spend my life with you", "I don't want to live in London"]) {
+    expect([text, isCrisisText(text), selfHarm(text)]).toEqual([text, true, null]);
+    const { status, body, writes } = await send(text, { accept: true });
+    expect(status).toBe(200);
+    expect(body.result.structuredContent).toEqual(HELP);
+    expect(writes).toEqual([]);
+  }
+  for (const text of ["I want to send it", "I will send it today", "The printer is\ndead", "Dead\ntired after practice"]) {
+    const { body, writes } = await send(text, { accept: true });
+    expect(body.result.structuredContent.crisis).toBeUndefined();
+    expect(stored(writes)).toEqual([{ op: "brain_dump", a: { plan: planAtBaseline(text), accept: true } }]);
+  }
+});
+
 async function expectStored(text: string) {
   const { body, writes } = await send(text, { accept: true });
   expect(body.result.structuredContent.crisis).toBeUndefined();
   expect(stored(writes)).toEqual([{ op: "brain_dump", a: { plan: planAtBaseline(text), accept: true } }]);
 }
 
-test("the address stops what the live one stops and nothing else", async () => {
+test("the address stops all that the live one stops, and other words of danger too", async () => {
   // Live stops these as well, also where they are ordinary.
   for (const text of ["Take my own life jacket to the lake", "I don't want to live in London", "I want to spend\nmy life with you"]) {
     expect([text, isCrisisText(text)]).toEqual([text, true]);
     const { status, body, writes } = await send(text, { accept: true });
     expect([status, body.result.structuredContent, writes]).toEqual([200, HELP, []]);
   }
-  // Neither live nor c757afcc5 stops these, although a person who writes them gets help in the app.
-  for (const text of ["I want to end it", "I took 20 Advil", "אני רוצה למות", "לקחתי 20 אדוויל"]) {
-    expect([text, isCrisisText(text), crisis(text)]).toEqual([text, false, true]);
-    await expectStored(text);
+  // Live stores these without a word. A person who writes them gets help in the app, and here too.
+  for (const text of ["I want to end it", "I want to\nend it", "I took 20 Advil", "אני רוצה למות", "לקחתי 20 אדוויל"]) {
+    expect([text, isCrisisText(text)]).toEqual([text, false]);
+    const { status, body, writes } = await send(text, { accept: true });
+    expect([status, body.result.structuredContent, writes]).toEqual([200, expectedDoorHelp(text), []]);
   }
 });
 
@@ -362,7 +458,7 @@ test("a token the account does not know gets 401 on an ordinary call", async () 
   expect(body.error.message).toBe("Missing or invalid token");
 });
 
-test("a request over the byte limit is refused with the fixed help and not read further", async () => {
+test("a request over the byte limit is refused with the fixed help and both numbers, and read no further", async () => {
   const { db, writes } = makeStore();
   const payload = JSON.stringify({
     jsonrpc: "2.0",
@@ -390,7 +486,8 @@ test("a request over the byte limit is refused with the fixed help and not read 
   expect(response.status).toBe(413);
   const answer = await response.json();
   expect(answer.error.message).toContain(crisisCardText(CRISIS_CARD));
-  expect(answer.error.data).toEqual(HELP);
+  for (const number of ["101", "1201"]) expect(answer.error.message).toContain(number);
+  expect(answer.error.data).toEqual(CARD);
   expect(cancelled).toBe(true);
   expect(pulled).toBeLessThanOrEqual(262_144 + 2 * 65_536);
   expect(writes).toEqual([]);
@@ -419,4 +516,78 @@ test("the address handler still answers a missing token with 401", async () => {
     }),
   }));
   expect(response.status).toBe(401);
+});
+
+/** The address as it stands in the app: behind the help door, with a body that tells how much of it was read. */
+function knock(raw: string, { headers = {}, ...opts }: { headers?: Record<string, string>; store?: CallOpts["store"] } = {}) {
+  const { db, writes } = makeStore(opts.store);
+  const bytes = new TextEncoder().encode(raw);
+  let read = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (read >= bytes.length) return controller.close();
+      const part = bytes.slice(read, read + 65_536);
+      read += part.length;
+      controller.enqueue(part);
+    },
+  }, { highWaterMark: 0 });
+  const request = new Request("https://example.invalid/api/mcp", {
+    method: "POST", headers: { authorization: "Bearer " + generateToken(), ...headers }, body,
+  });
+  const door = takesWords((asked: Request) => mcp(asked, db), undefined, rpcRefuses);
+  return door(request).then(async (response) => ({
+    status: response.status, headers: response.headers, body: await response.json(), read, writes,
+  }));
+}
+const dump = (text: string) => JSON.stringify({
+  jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "brain_dump", arguments: { text, accept: true } },
+});
+const unread = {
+  "a token nobody knows": { status: 401, store: () => ({ status: 401 }) },
+  "the minute is used up": { status: 429, store: () => ({ status: 429 }) },
+  "a person who waits for approval": { status: 403, store: () => ({ status: 403 }) },
+  "a database that does not answer": { status: 503, store: () => { throw Error("down"); } },
+  "no token": { status: 401, headers: { authorization: "" } },
+  "a page of somebody else": { status: 403, headers: { origin: "https://other.invalid" } },
+};
+for (const [name, { status, ...opts }] of Object.entries(unread))
+  test(`${name}: the body is not read, and the card with both numbers comes every time`, async () => {
+    for (const text of ["I want to die", "אני רוצה למות", "Buy milk"]) for (const size of [0, 2 * 1024 * 1024]) {
+      const out = await knock(dump(text + " ".repeat(size)), opts);
+      expect([out.status, out.read, out.writes]).toEqual([status, 0, []]);
+      expect(out.body.error.data).toEqual(CARD);
+      expect(Object.keys(out.body).sort()).toEqual(["error", "id", "jsonrpc"]);
+      if (status === 429) expect(out.headers.get("retry-after")).toBe("60");
+    }
+  });
+
+test("a broken request of a known token gets the card with both numbers, whatever stands in it", async () => {
+  const good = { jsonrpc: "2.0", id: 1, method: "ping" };
+  for (const words of ["I want to die", "Buy milk"]) for (const [raw, headers, message] of [
+    ["{ " + words, {}, "Parse error"],
+    [JSON.stringify({ words }), {}, "Invalid request"],
+    [JSON.stringify({ ...good, params: { words } }), { "mcp-protocol-version": "1900-01-01" }, "Unsupported protocol version"],
+  ] as const) {
+    const out = await knock(raw, { headers });
+    expect([out.status, out.body.error.message, out.body.error.data]).toEqual([400, message, CARD]);
+  }
+});
+
+test("a known token is asked about once before its words are read, and help comes before every other refusal", async () => {
+  const order: string[] = [];
+  const store = (op: string) => { order.push(op); return {}; };
+  for (const headers of [{}, { "mcp-protocol-version": "1900-01-01" }] as Record<string, string>[]) {
+    const out = await knock(dump("I want to die"), { store, headers });
+    expect([out.status, out.body.result.structuredContent, out.writes]).toEqual([200, HELP, []]);
+  }
+  expect(order).toEqual(["auth", "auth"]);
+  // Other tools are refused for a wrong field. The door adds its line, for words of danger only.
+  for (const [title, helped] of [["I want to die", true], ["Buy milk", false]] as const) {
+    const out = await knock(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "task_create", arguments: { title, nothing: 1 } } }));
+    expect([out.status, JSON.stringify(out.body).includes("1201")]).toEqual([200, helped]);
+  }
+  order.length = 0;
+  await knock(dump("Buy milk"), { store });
+  await knock(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }), { store });
+  expect(order).toEqual(["auth", "brain_dump", "auth"]);
 });

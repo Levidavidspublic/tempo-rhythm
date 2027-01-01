@@ -44,8 +44,11 @@ export async function open(page: Page, path: string, allowed = true, more: objec
     const data = req.method() === "POST" ? req.postDataJSON() : {};
     if (data.op === "first_words")
       return route.fulfill({ json: { allowed, owner: data.owner, version: data.version } });
+    if (data.op === "private.open") return route.fulfill({ json: { entries: [] } });
+    if (data.op === "settings" && req.url().endsWith("/api/flow/reach"))
+      return route.fulfill({ json: { coachOff: false, settings: { slowed: false, browserOn: false } } });
     if (data.op === "ask") return route.abort();
-    return route.fulfill({ json: { items: [], models: [], chats: [], ...more } });
+    return route.fulfill({ json: { items: [], models: [], chats: [], jobs: [], tools: [], ...more } });
   });
   await page.goto("https://local.invalid/" + path);
   // The field can be ready before the inbox count or the second capture read.

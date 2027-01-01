@@ -1,0 +1,47 @@
+/* Three times the name: the screens draw every section without a box. */
+.tf[data-tempo-flow] .agentnext.agentnext.agentnext {
+  padding: 18px;
+  border: 1px solid var(--tp-line-strong);
+  border-radius: 16px;
+  background: var(--tp-paper);
+}
+.tf[data-tempo-flow] .agentnext {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+  max-inline-size: 44rem;
+  color: var(--tp-ink);
+  font: 400 1.0625rem/1.5 var(--tp-font-sans, system-ui);
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .agentnext > * { min-inline-size: 0; }
+.tf[data-tempo-flow] .agentnext p { margin: 0; }
+.tf[data-tempo-flow] .agentnext :is(.agentnext-eyebrow, .agentnext-quiet) { color: var(--tp-ink-muted); font-size: 0.9375rem; }
+.tf[data-tempo-flow] .agentnext h2 { margin: 0; font: 500 1.5rem/1.25 var(--tp-font-serif, Georgia); }
+.tf[data-tempo-flow] .agentnext h3 { margin: 8px 0 0; font-size: 1rem; font-weight: 600; }
+.tf[data-tempo-flow] .agentnext-words { white-space: pre-wrap; unicode-bidi: plaintext; }
+.tf[data-tempo-flow] .agentnext-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.tf[data-tempo-flow] .agentnext ul { margin: 0; padding-inline-start: 1.1rem; display: grid; gap: 4px; }
+.tf[data-tempo-flow] .agentnext output:empty { display: none; }
+.tf[data-tempo-flow] .agentnext :is(button, .agentnext-link, summary) {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  block-size: auto;
+  white-space: normal;
+  text-align: start;
+}
+.tf[data-tempo-flow] .agentnext summary { cursor: pointer; padding-block: 8px; }
+.tf[data-tempo-flow] .agentnext summary b { color: var(--tp-accent); text-decoration: underline; text-underline-offset: 4px; }
+.tf[data-tempo-flow] .agentnext-link {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-weight: 600;
+  color: var(--tp-accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.tf[data-tempo-flow] .agentnext-link[data-main] { background: var(--tp-accent); color: var(--tp-on-accent); text-decoration: none; }
+.tf[data-tempo-flow] .agentnext :is(a, button, summary, h2):focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 3px; }

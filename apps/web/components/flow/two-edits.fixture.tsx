@@ -20,7 +20,7 @@ async function bundleFixture() {
             import {Workspace} from "./App";
             import {practice} from "../../lib/insforge/flow/practice";
             const {client,account}=practice();
-            account.user.id="example";
+            account.user.id=localStorage.getItem("testAccount") || "example";
             account.profile={...account.profile,onboardedAt:1};
             client.list=async(_,key)=>key==="notes"?[await (await fetch("/row")).json()].filter(Boolean):
               key==="tasks"||key==="goals"?await (await fetch("/"+key+"-rows")).json():[];
@@ -63,6 +63,7 @@ afterAll(async () => {
 for (const width of [390, 1280]) test("two browsers keep both endings across reload at " + width, async () => {
   const note = { _id: crypto.randomUUID(), title: "Ending", body: "Opening", pageType: "plain" };
   let removed = false;
+  let moved = false;
   const added: string[] = [];
   let plannerRemoved = false;
   const server = serve({
@@ -84,6 +85,7 @@ for (const width of [390, 1280]) test("two browsers keep both endings across rel
       if (path === "/row" && req.method === "GET") return Response.json(removed ? null : note);
       if (path === "/row" || path === "/api/flow/pages") {
         const input = await req.json() as { op?: string; title: string; body: string; before?: string };
+        if (input.op === "private.draft") return Response.json({ ordinary: !moved, moved: moved ? note._id : null, removed: removed && !moved });
         if (input.op && input.op !== "save_tasks") return Response.json({});
         if (removed || (input.before !== undefined && input.before !== note.body))
           return Response.json({ error: "stale" }, { status: 409 });
@@ -119,9 +121,8 @@ for (const width of [390, 1280]) test("two browsers keep both endings across rel
     await phone.context().setOffline(true);
     await phone.reload();
     const offline = phone.getByLabel("Your draft");
-    expect(await offline.inputValue()).toContain("Opening phone");
-    await phone.getByRole("button", { name: "Copy draft" }).press("Enter");
-    await phone.locator("output").filter({ hasText: /Copied|Text selected/ }).waitFor();
+    expect(await offline.inputValue()).toBe("");
+    expect(await phone.evaluate(() => JSON.stringify(localStorage).includes("Opening phone"))).toBe(true);
     await phone.context().setOffline(false);
     await phone.getByRole("button", { name: "Try again" }).click();
     await both.waitFor();
@@ -345,8 +346,113 @@ for (const width of [390, 1280]) test("two browsers keep both endings across rel
       }
     }
     expect(failures).toEqual([]);
+    moved = true;
+    await phone.reload();
+    await phone.getByText(/This page is now in Private/).waitFor();
+    expect(await phone.getByLabel("Your draft", { exact: true }).count()).toBe(0);
+    expect(await phone.evaluate(() => JSON.stringify(localStorage).includes("Opening precious words"))).toBe(true);
   } finally {
     await Promise.all(browsers.flatMap(browser => browser.contexts().map(context => context.close())));
     server.stop(true);
   }
 }, 90000);
+
+for (const width of [390, 1280]) test("Private offers the device draft at " + width, async () => {
+  const id = crypto.randomUUID();
+  const note = { _id: id, title: "Lakes", body: "Blue water", pageType: "plain" };
+  let moved = false;
+  const entry = { id, title: note.title, body: note.body, kind: "page", day: "2026-01-01", rev: 1, tags: "", score: null };
+  const server = serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(req) {
+      const path = new URL(req.url).pathname;
+      if (path === "/row") return Response.json(moved ? null : note);
+      if (path === "/api/flow/pages") {
+        const input = await req.json();
+        if (input.account !== "example") return Response.json({ entries: [], ordinary: true, removed: false });
+        if (input.op === "private.move") moved = true;
+        if (input.op === "private.save") {
+          if (input.rev !== entry.rev) return Response.json({ error: "conflict" }, { status: 409 });
+          entry.rev++;
+          entry.body = input.body;
+        }
+        return Response.json({ entry, entries: moved ? [entry] : [], moved: moved ? id : null, ordinary: !moved });
+      }
+      if (path === "/app.js") return new Response(js, { headers: { "Content-Type": "application/javascript" } });
+      if (path === "/tracking" || path.startsWith("/week/") || path.startsWith("/notes/"))
+        return new Response('<!doctype html><meta charset=utf-8><body><script src="/app.js"></script>', { headers: { "Content-Type": "text/html" } });
+      return Response.json([]);
+    },
+  });
+  const [a, b] = await Promise.all(browsers.map(browser => browser.newPage({ viewport: { width, height: 844 } })));
+  const path = server.url + "notes/" + id;
+  const open = async (tab: typeof a) => {
+    await tab.goto(server.url + "tracking");
+    await tab.getByRole("button", { name: "Private pages and log" }).click();
+    await tab.getByRole("button", { name: "New private page" }).waitFor();
+  };
+  try {
+    for (const tab of [a, b]) {
+      tab.setDefaultTimeout(5000);
+      tab.on("dialog", d => d.accept());
+    }
+    await a.goto(path);
+    await a.getByText("Markdown source", { exact: true }).click();
+    await a.context().setOffline(true);
+    await a.getByLabel("Edit the whole page").fill("Green water");
+    await open(b);
+    await b.getByText("Make a saved page or journal entry private").click();
+    await b.getByRole("button", { name: "Show saved pages" }).click();
+    await b.getByRole("button", { name: "Make private · Lakes" }).click();
+    await b.getByText("Moved to Private.").waitFor();
+    await a.context().setOffline(false);
+    for (const again of [false, true]) {
+      if (again) await a.reload();
+      await a.getByText(/This page is now in Private/).waitFor();
+      expect(await a.locator("textarea").count()).toBe(0);
+      expect(await a.locator("body").innerText()).not.toContain("Green water");
+    }
+    await a.evaluate(() => localStorage.setItem("testAccount", "second"));
+    await open(a);
+    const draft = a.getByLabel("Unsaved words", { exact: true });
+    expect(await draft.count()).toBe(0);
+    await a.evaluate(id => {
+      localStorage.setItem("tempo:page:second:page:" + id, JSON.stringify({
+        title: "Lakes", body: "Shared copy", inline: "", base: { title: "Lakes", body: "Blue water" },
+      }));
+    }, id);
+    await a.goto(path);
+    await a.getByText(/This page is no longer available/).waitFor();
+    expect(await a.locator("textarea").count()).toBe(0);
+    expect(await a.evaluate(() => JSON.stringify(localStorage).includes("Shared copy"))).toBe(true);
+    await a.evaluate(() => localStorage.setItem("testAccount", "example"));
+    await open(a);
+    expect(await draft.inputValue()).toContain("Green water");
+    await a.getByRole("button", { name: "Copy draft" }).click();
+    await a.getByText(/Copied|Text selected/).waitFor();
+    expect(entry.body).toBe("Blue water");
+    await a.getByRole("button", { name: "Add to page" }).click();
+    await draft.waitFor({ state: "detached" });
+    expect(entry.body).toBe("Blue water\n\nLakes\n\nGreen water");
+    expect(await a.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain("Green water");
+    await a.evaluate(() => {
+      localStorage.setItem("tempo:page:example:weekly:2026-01-05", JSON.stringify({
+        title: "Lakes", body: "Weekly ending", inline: "One more line", base: { title: "Lakes", body: "Blue water" },
+      }));
+    });
+    await a.goto(server.url + "week/2026-W02");
+    await a.getByText(/This page is now in Private/).waitFor();
+    expect(await a.locator("textarea").count()).toBe(0);
+    await open(a);
+    expect(await draft.inputValue()).toContain("Weekly ending\n\nOne more line");
+    await a.getByRole("button", { name: "Discard draft" }).click();
+    expect(await draft.count()).toBe(1);
+    await a.getByRole("button", { name: "Yes, discard" }).click();
+    await draft.waitFor({ state: "detached" });
+    expect(await a.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain("Weekly ending");
+    expect(entry.rev).toBe(2);
+  } finally {
+    await Promise.all([a.context().close(), b.context().close()]);
+    server.stop(true);
+  }
+}, 45000);

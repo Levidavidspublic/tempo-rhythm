@@ -1,6 +1,7 @@
 // Operations of the access area (docs/contracts/tempo-wave.md section 6): who comes in, and the agent test account.
 // The rules live in SQL: insforge/migrations/20261224170100_access-functions.sql. It checks the admin again itself.
 import "../../../ai/fakes/access";
+import { budgetRpc } from "../../../ai/budget";
 import { makeAgentUser } from "../../../access/agent";
 import { checkYes, goneTicket, removeUser } from "../../../access/delete";
 import { hashPassword, usablePassword } from "../../../access/password";
@@ -77,6 +78,12 @@ export const makeAccess =
         checkYes(input.ticket, kind, target);
       };
       return { state: await remove(target, db, undefined, still) };
+    }
+    if (op === "agent_visits") {
+      // Only after flow_access has checked this person's active admin role.
+      const visits = await flowSql(db, "flow_access", u, op, a);
+      const summary = await budgetRpc(db, "summary", {}).catch(() => ({} as Input));
+      return summary.budget ? { ...visits, budget: summary.budget } : visits;
     }
     if (op !== "agent_set_password") return flowSql(db, "flow_access", u, op, a);
 

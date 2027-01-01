@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -640,7 +641,7 @@ export function TaskViewsScreen({ view, projectSlug: slug }: TaskViewsScreenProp
         <div className="tk-create__grid">
           <label className="tp-field tk-create__title">
             <span className="tp-label">{t("editor.taskTitle")}</span>
-            <input
+            <WritingInput
               ref={titleInputRef}
               aria-label={t("editor.taskTitle")}
               aria-invalid={titleHintShown || undefined}
@@ -666,7 +667,7 @@ export function TaskViewsScreen({ view, projectSlug: slug }: TaskViewsScreenProp
           </label>
           <label className="tp-field">
             <span className="tp-label">{t("tasks.project")}</span>
-            <input
+            <WritingInput
               aria-label={t("tasks.project")}
               className="tp-input"
               dir="auto"
@@ -798,7 +799,7 @@ export function TaskViewsScreen({ view, projectSlug: slug }: TaskViewsScreenProp
         {/* Its aria-label stays a literal: tests/unit/task_checklists.test.ts reads it from this source. */}
         <label className="tp-field">
           <span className="tp-label">{t("tasks.checklist")}</span>
-          <textarea
+          <WritingArea
             aria-label="Checklist steps"
             className="tp-textarea"
             dir="auto"

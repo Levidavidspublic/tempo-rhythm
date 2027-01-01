@@ -3,6 +3,7 @@ import { BLOCK_CODEC_LIMITS } from "./blocks";
 
 // Shared field definitions adapted from the #2267 client. Keep the write
 // schemas separate so a read projection can never grant write access.
+const modeFields = () => ({ tempoMode: z.enum(["simple", "standard", "advanced"]).optional() });
 const text = z.string();
 export const required = text.refine((value) => value.trim().length > 0);
 export const id = z.uuid().refine((value) => value === value.toLowerCase());
@@ -26,6 +27,7 @@ export const identity = z.object({
   user: z.object({ id, email, emailVerified: z.literal(true) }),
 });
 export const gate = z.strictObject({
+  legacy_convex_id: z.string().nullish(),
   user_id: id,
   approval_status: status,
   role: z.enum(["user", "admin"]).nullable(),
@@ -177,6 +179,8 @@ export const writable = {
     warmPaper: flag.nullish(),
     saveSound: flag.nullish(),
     coachWebSearch: flag.optional(),
+    ...(process.env.NEXT_PUBLIC_TEMPO_PART_MODES === "1"
+      ? modeFields() : {} as ReturnType<typeof modeFields>),
   }),
   coach_settings: z.strictObject({ dial: ms.min(0).max(10).optional(), panicUntil: ms.nullish() }),
   memories: z.strictObject({
@@ -290,7 +294,7 @@ export type Ms = number;
 export type Day = string;
 export type User = z.output<typeof identity>["user"];
 export type Approval = z.output<typeof approval>;
-export type Access = { status: Approval["status"]; isAdmin: boolean; email: string; paid: boolean };
+export type Access = { status: Approval["status"]; isAdmin: boolean; isAgent?: boolean; email: string; paid: boolean };
 export type Profile = z.output<typeof profile>;
 export type Account = {
   user: User;

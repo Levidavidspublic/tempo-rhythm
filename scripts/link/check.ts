@@ -253,7 +253,7 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 		if (!real) {
 			await page.locator("[data-component=Composer] textarea").pressSequentially("Good morning", { delay: 20 });
 			await button("Send").click();
-			await page.getByText(/From your notes: start with one small step|This is a test answer from the fake provider/).first().waitFor();
+			await page.getByText(/Start with one small step\. Based on (?:Tempo guide|file|link|past chat)\b|This is a test answer from the fake provider/).first().waitFor();
 		}
 		await shot("chat");
 		pass(`${width} the chat names its model: ${label}`);

@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -100,7 +101,7 @@ export function TemplateRun({ templateId }: { templateId: string }) {
         <label className="tp-label" htmlFor="template-run-title">
           {t("tplRun.title")}
         </label>
-        <input
+        <WritingInput
           className="tp-input"
           id="template-run-title"
           dir="auto"

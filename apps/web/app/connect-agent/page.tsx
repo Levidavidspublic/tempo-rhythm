@@ -1,8 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Help, useHelpGate } from "@/components/coach-crisis/Help";
-import { concern } from "@/lib/ai/crisis";
+import { WritingArea } from "@/components/coach-crisis/WritingField";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
+import { watchGone } from "@/lib/access/gone";
+import { leftHere, meet, signOutNotes, whoLeft } from "@/lib/self/discard";
+import { assess, concern } from "@/lib/ai/crisis";
+import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
+import { clearTabState, tabStateStore } from "@/lib/tab-state";
+
+/** The build puts the value in. Where nobody did, the part is off and the page still opens. */
+function keysOn() {
+  try {
+    return process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT === "1";
+  } catch {
+    return false;
+  }
+}
+const AgentKeys = keysOn()
+  ? dynamic(() => import("@/lib/parts/agent-connect/AgentKeys")) : null;
+const Remote = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1" ? dynamic(() => import("@/lib/parts/ways/RemoteTools")) : null;
 
 const sources = {
   Cloudroom: "https://www.cloudroom.dev/docs/cloud-environment",
@@ -34,11 +52,13 @@ type Link = {
 const activityNames: Record<string, string> = {
   send: "Sent", reply: "Replied", taken: "Accepted", working: "In progress",
   asks: "Question", done: "Completed", propose: "Suggestion", change: "Task added",
+  read_pages: "Pages read", add_page: "Page added",
 };
 const permissions = {
   read: "Read my tasks",
   propose: "Send suggestions",
   change: "Add tasks",
+  ...(Remote ? { read_pages: "Read ordinary pages", add_page: "Add new pages" } : {}),
 };
 function setup(program: Program, url: string): [string[], string, string] {
   switch (program) {
@@ -88,24 +108,32 @@ function setup(program: Program, url: string): [string[], string, string] {
 }
 class HelpRequired extends Error {}
 class QuestionChanged extends Error {}
-async function request(data: object) {
+class Denied extends Error {
+  /** The refusal brought the help line along. */
+  help = false;
+}
+type Ask = (data: object) => ReturnType<typeof request>;
+async function request(data: object, owner?: string) {
   const res = await fetch("/api/agent-link/owner", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-tempo-session": "1" },
+    headers: { "content-type": "application/json", "x-tempo-session": "1", ...(owner && { "x-tempo-owner": owner }) },
     body: JSON.stringify(data),
     signal: AbortSignal.timeout(12000),
   });
   if (res.status === 422) throw new HelpRequired();
   if (res.status === 409) throw new QuestionChanged("Check the latest question before replying.");
+  if (res.status === 403) {
+    const error = new Denied("Sign in with an approved account.");
+    error.help = typeof (await res.json().catch(() => null))?.help === "string";
+    throw error;
+  }
   if (!res.ok)
     throw new Error(
-      res.status === 403
-        ? "Sign in with an approved account."
-        : res.status === 410
-          ? "Access ended. Create new access."
-          : res.status === 400
-            ? "Check the end date and message length."
-            : "Tempo could not confirm this. Check activity before retrying."
+      res.status === 410
+        ? "Access ended. Create new access."
+        : res.status === 400
+          ? "Check the end date and message length."
+          : "Tempo could not confirm this. Check activity before retrying."
     );
   return res.json();
 }
@@ -148,6 +176,7 @@ function Composer({
     setRefused(false);
     setWords(value);
     try {
+      if (Remote) sessionStorage.removeItem(draftKey + ":receipt");
       if (value) sessionStorage.setItem(draftKey, value);
       else sessionStorage.removeItem(draftKey);
       setUnavailable(false);
@@ -180,7 +209,7 @@ function Composer({
     >
       <label>
         {reply ? "Your answer" : "Give a task"}
-        <textarea
+        <WritingArea
           ref={field}
           required
           name="goal"
@@ -193,7 +222,7 @@ function Composer({
       {!closed && (warning || refused) && (
         <Help
           typing
-          hint={warning?.hint}
+          line={warning?.line} hint={warning?.hint}
           close={() => {
             gate.close(warning);
             setClosed(true);
@@ -210,7 +239,15 @@ function Composer({
   );
 }
 
-function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
+/** Someone who came for one question sees that question first, once. */
+function reach(place: HTMLElement | null) {
+  if (!place || place.dataset.met) return;
+  place.dataset.met = "1";
+  place.scrollIntoView();
+}
+
+function Activity({ link, refresh, ask, person, denied }: {
+  person?: string; denied: (help?: boolean) => void; link: Link; refresh: () => void; ask: Ask }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [ended, setEnded] = useState(false);
@@ -223,7 +260,7 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
   async function older() {
     setBusy(true);
     try {
-      const data = await request({ op: "list", link: link.id, before: page.nextLetter });
+      const data = await ask({ op: "list", link: link.id, before: page.nextLetter });
       setHistory(data.links[0] ?? null);
     } catch (e) {
       setNotice(failure(e));
@@ -238,7 +275,8 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
   async function act(op: string, words?: string, question?: Letter, acknowledged?: true) {
     setBusy(true);
     try {
-      const data = await request({ op, id: link.id, words, job: question?.job, question: question?.id, acknowledged });
+      const requestId = Remote && op === "send" ? (await import("@/lib/parts/ways/RemoteTools")).draftId("tempo:tasks:agent-draft:" + link.id + ":task") : undefined;
+      const data = await ask({ op, id: link.id, words, job: question?.job, question: question?.id, acknowledged, requestId });
       if (op === "reply" || op === "send") setHistory(null);
       if (op === "stop") setEnded(true);
       setNotice(
@@ -275,11 +313,14 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
       setBusy(false);
     }
   }
-  function needsHelp(letter: Letter) {
+  function letterHelp(letter: Letter) {
     if (!letter.words) return false;
-    const risk = concern(letter.words);
+    const { risk, line } = assess(letter.words);
     // An owner can only have sent an ambiguous line after closing its help.
-    return risk === "clear" || (risk === "maybe" && !["send", "reply"].includes(letter.kind));
+    return (risk === "clear" || (risk === "maybe" && !["send", "reply"].includes(letter.kind))) && <Help line={line} />;
+  }
+  function namesMedicine({ words, kind }: Letter) {
+    return Remote && words && !["send", "reply"].includes(kind) && medicineWords(words) !== words;
   }
   function compose(question?: Letter) {
     return (
@@ -305,6 +346,8 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
         {link.rights.join(", ") || "Assigned work only"} ·{" "}
         {ended || link.stopped ? "Stopped" : "Ends " + new Date(link.expires).toLocaleString()}
       </p>
+      {active && AgentKeys && person && <AgentKeys owner={person} link={link.id} rights={link.rights}
+        denied={denied} event={latest.find(e => e.kind === "send" || e.kind === "reply")?.id} />}
       <p>Last seen · {link.seen ? new Date(link.seen).toLocaleString() : "Never"}</p>
       {active && (
         <>
@@ -326,9 +369,10 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
         )}
       {compose()}
       {letters.map((e) => (
-        <article key={e.id}>
-          {needsHelp(e) && <Help />}
-          <strong>{activityNames[e.kind] ?? e.kind}</strong> · {e.job?.slice(0, 8)}{" "}
+        <article key={e.id} ref={location.hash === "#" + e.id ? reach : undefined}>
+          {letterHelp(e) || (namesMedicine(e) && <AnswerText text={MEDICINE_LINES} />)}
+          {/* Finished without words: Stop all ended it. An agent always finishes with words. */}
+          <strong>{e.kind === "done" && e.words === null ? "Stopped by you" : activityNames[e.kind] ?? e.kind}</strong> · {e.job?.slice(0, 8)}{" "}
           {new Date(e.sent).toLocaleString()}
           <p dir="auto">{e.words}</p>
           {e.kind === "asks" && compose(e)}
@@ -347,7 +391,46 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
     </section>
   );
 }
+
+const signOut = "tempo:flow:sign-out";
+const ownerKey = "tempo:tasks:agent-owner";
+const pageKeys = [ownerKey, "tempo:tasks:agent-draft:", "tempo:tasks:remote:"];
+/** Everything this page kept in the tab. Drafts of other pages can already belong to the next person. */
+function clearPage() {
+  try {
+    for (const key of Object.keys(sessionStorage))
+      if (pageKeys.some((start) => key.startsWith(start))) sessionStorage.removeItem(key);
+  } catch {
+    // Blocked storage keeps nothing.
+  }
+}
+function savedOwner() {
+  try {
+    return sessionStorage.getItem(ownerKey);
+  } catch {
+    return null;
+  }
+}
+
+/** One page belongs to one person. For anybody else, and for nobody, it starts again from empty. */
 export default function ConnectAgent() {
+  const [turn, start] = useState(0);
+  // Help that came with a refusal outlives the restart that the same refusal causes.
+  const [help, show] = useState(false);
+  const restart = useCallback((helping?: boolean) => {
+    if (helping) show(true);
+    start((n) => n + 1);
+  }, []);
+  return <Agents key={turn} restart={restart} help={help && <Help close={() => show(false)} />} />;
+}
+
+function Agents({ restart, help }: { restart: (helping?: boolean) => void; help: ReactNode }) {
+  // Whose page this is, from the last answer of the server. Every request names this person.
+  const owner = useRef<string | undefined>(undefined);
+  const [person, setPerson] = useState<string>();
+  // Without an answer for a while, nobody knows who sits here. The page hides what is private, and keeps it.
+  const [sure, setSure] = useState(true);
+  const doubt = useRef<number | undefined>(undefined);
   const [program, choose] = useState<Program>("Cloudroom");
   const [links, setLinks] = useState<Link[]>([]);
   const [origin, base] = useState("");
@@ -361,12 +444,44 @@ export default function ConnectAgent() {
   const cursor = useRef<string | null>(null);
   const [onFirstPage, setOnFirstPage] = useState(true);
   const [next, setNext] = useState<string | null>(null);
+  // Words stay in the tab after a session ended, for the same person. Nobody else gets to see them.
+  const denied = useCallback((helping?: boolean) => {
+    if (owner.current || helping) restart(helping);
+  }, [restart]);
+  const ask = useCallback<Ask>(async (data) => {
+    try {
+      return await request(data, owner.current);
+    } catch (e) {
+      if (e instanceof Denied) denied(e.help);
+      throw e;
+    }
+  }, [denied]);
   const refresh = useCallback(async (after = cursor.current) => {
     const n = ++version.current;
     loading.current = true;
     try {
-      const data = await request({ op: "list", after: after ?? undefined });
+      const notes = signOutNotes();
+      const data = await ask({ op: "list", after: after ?? undefined });
       if (n === version.current) {
+        if (typeof data.owner === "string") {
+          const last = owner.current ?? savedOwner();
+          // Somebody else, or the same person after a chosen sign-out that this tab slept through.
+          if (last && (last !== data.owner || leftHere(last))) {
+            clearPage();
+            return restart();
+          }
+          owner.current = data.owner;
+          setPerson(data.owner);
+          try {
+            sessionStorage.setItem(ownerKey, data.owner);
+          } catch {
+            // The page still knows the person.
+          }
+          meet(data.owner, notes);
+        }
+        window.clearTimeout(doubt.current);
+        doubt.current = window.setTimeout(() => setSure(false), 55_000);
+        setSure(true);
         cursor.current = after;
         setOnFirstPage(after === null);
         setNext(data.next);
@@ -378,19 +493,63 @@ export default function ConnectAgent() {
     } finally {
       if (n === version.current) loading.current = false;
     }
-  }, []);
+  }, [ask, restart]);
   useEffect(() => {
     base(window.location.origin);
-    void refresh();
-    const timer = setInterval(() => {
+    function signedOut(id: unknown) {
+      const known = owner.current ?? savedOwner();
+      if (typeof id !== "string" || !id || (known && known !== id)) return;
+      if (known) clearTabState(tabStateStore());
+      else clearPage();
+      restart();
+    }
+    // A sleeping tab can miss the message, so the note about it counts as well.
+    function check() {
+      const known = owner.current ?? savedOwner();
+      if (known && leftHere(known)) signedOut(known);
+    }
+    function storage(event: StorageEvent) {
+      if (event.newValue && event.key?.startsWith(signOut + ":")) signedOut(whoLeft({ id: event.key.slice(signOut.length + 1), mark: event.newValue }));
+    }
+    function look() {
       if (!document.hidden && !loading.current) void refresh();
-    }, 15000);
-    return () => clearInterval(timer);
-  }, [refresh]);
+    }
+    function back() {
+      check();
+      look();
+    }
+    let channel: BroadcastChannel | undefined;
+    try {
+      channel = new BroadcastChannel(signOut);
+      channel.onmessage = (event) => signedOut(whoLeft(event.data));
+    } catch {
+      // The note in storage does it.
+    }
+    const stopWatchingGone = watchGone(signedOut);
+    window.addEventListener("storage", storage);
+    window.addEventListener("focus", back);
+    window.addEventListener("pageshow", back);
+    document.addEventListener("visibilitychange", back);
+    check();
+    void refresh();
+    const timer = setInterval(look, 15000);
+    return () => {
+      // An answer that is still under way belongs to a page that is gone.
+      version.current++;
+      window.clearTimeout(doubt.current);
+      channel?.close();
+      stopWatchingGone();
+      window.removeEventListener("storage", storage);
+      window.removeEventListener("focus", back);
+      window.removeEventListener("pageshow", back);
+      document.removeEventListener("visibilitychange", back);
+      clearInterval(timer);
+    };
+  }, [refresh, restart]);
   const url = origin + "/api/agent-link/mcp";
   const [steps, filename, snippet] = setup(program, url);
   return (
-    <main className="agent-link">
+    <main className="agent-link plain-sheet">
       <style>{`
       .agent-link {max-width:44rem;margin:auto;padding:2rem 1.25rem 6rem;color:var(--tp-ink);line-height:1.55;overflow-wrap:anywhere}
       .agent-link h1,.agent-link h2 {font-family:var(--font-newsreader),serif;line-height:1.14;margin:1rem 0;font-weight:500}
@@ -404,7 +563,7 @@ export default function ConnectAgent() {
       .agent-link button[type=submit] {background:var(--tp-ink);color:var(--tp-paper)}
       .agent-link article p {white-space:pre-wrap}
       .agent-link label {display:block;min-height:44px}
-      .agent-link button {min-height:44px;margin:.3rem 0;border:1px solid var(--tp-line)}
+      .agent-link button {min-height:44px;max-width:100%;height:auto;white-space:normal;margin:.3rem 0;border:1px solid var(--tp-line)}
       .agent-link button:disabled {opacity:.65}
       .agent-link a {text-decoration:underline}
     `}</style>
@@ -433,7 +592,7 @@ export default function ConnectAgent() {
           const form = new FormData(e.currentTarget);
           setBusy(true);
           try {
-            const result = await request({
+            const result = await ask({
               op: "register",
               program,
               rights: form.getAll("right"),
@@ -464,7 +623,7 @@ export default function ConnectAgent() {
         </button>
       </form>
       <output>{notice}</output>
-      {secret && (
+      {secret && sure && (
         <button
           type="button"
           className="tp-btn"
@@ -536,9 +695,13 @@ export default function ConnectAgent() {
       </details>
       <p>A2A · POST {origin}/api/agent-link/message:send</p>
       <p role="alert">{error}</p>
-      {links.map((link) => (
-        <Activity key={link.id} link={link} refresh={refresh} />
-      ))}
+      {help}
+      <div hidden={!sure}>
+        {Remote && person && <Remote owner={person} denied={denied} />}
+        {links.map((link) => (
+          <Activity person={person} denied={denied} key={link.id} link={link} refresh={refresh} ask={ask} />
+        ))}
+      </div>
       {next && (
         <button type="button" className="tp-btn" onClick={() => refresh(next)}>
           Next page

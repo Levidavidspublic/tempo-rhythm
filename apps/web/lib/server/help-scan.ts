@@ -2,6 +2,31 @@
 import { LINES } from "../ai/dose-lines";
 import { type Danger, dangerScan, findDanger } from "../ai/help-scan";
 
+export const concernIn = (text: string, earlier: readonly string[] = []) => findDanger(text, earlier)?.risk ?? null;
+
+/** Decode at most the allowed prefix, even when one network chunk crosses the limit. */
+export async function* readPrefix(request: Request, most: number) {
+  if (!request.body) return;
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        yield { part: decoder.decode(), bytes };
+        return;
+      }
+      const remaining = most - bytes;
+      bytes += value.byteLength;
+      yield { part: decoder.decode(value.subarray(0, remaining), { stream: true }), bytes };
+      if (bytes >= most) return;
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}
+
 /** Takes the message, the top "text" of a JSON object, out of a body that is too large to keep. */
 function messageOf(take: (words: string) => void) {
   // A second "text" would run into the first: "I want to die" and "t".
@@ -51,14 +76,16 @@ function messageOf(take: (words: string) => void) {
       if (isKey) key = (key + words).slice(0, 8);
       else if (depth === 1 && key === "text") take(words);
     }
+    return closed;
   };
 }
 
 /**
  * The body as text, up to `keep` bytes. A larger one is not kept: only its message is read for danger, up to `most` bytes.
+ * Above `firstTextLimit`, also preserve the first text field even if a duplicate hides it in JSON.parse.
  * `unread`: it was larger than that or broke off, so nobody knows what stands in it.
  */
-export async function readTurn(request: Request, keep: number, most: number): Promise<{ raw: string | null; danger: Danger | null; unread: boolean }> {
+export async function readTurn(request: Request, keep: number, most: number, firstTextLimit = keep): Promise<{ raw: string | null; danger: Danger | null; unread: boolean }> {
   if (!request.body) return { raw: "", danger: null, unread: false };
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
@@ -71,10 +98,14 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > most) return { raw: null, danger: null, unread: true };
       if (bytes > keep && raw !== null) {
         feed(raw);
         raw = null;
+      }
+      if (bytes > most) {
+        // Only a complete message can have a reading. The request itself is still unread.
+        const closed = feed(decoder.decode(value.subarray(0, most - (bytes - value.byteLength)), { stream: true }));
+        return { raw: null, danger: closed ? scan.found(true) : null, unread: true };
       }
       const part = decoder.decode(value, { stream: true });
       if (raw === null) feed(part);
@@ -86,7 +117,11 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
   } finally {
     void reader.cancel().catch(() => {});
   }
-  if (raw !== null) return { raw: raw + decoder.decode(), danger: null, unread: false };
+  if (raw !== null) {
+    raw += decoder.decode();
+    if (bytes <= firstTextLimit) return { raw, danger: null, unread: false };
+    feed(raw);
+  }
   return { raw, danger: scan.found(true), unread: false };
 }
 
@@ -97,7 +132,8 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
 export async function refusedHelp(request: Request): Promise<{ help?: string }> {
   if (!request.headers.has("x-tempo-person")) return {};
   const line = (hebrew: boolean) => ({ help: LINES.emergency[hebrew ? 1 : 0] });
-  const { raw } = await readTurn(request, 512 * 1024, 1024 * 1024);
+  const { raw, danger: scanned } = await readTurn(request, 512 * 1024, 1024 * 1024);
+  if (scanned?.line) return { help: scanned.line };
   if (raw === "") return {};
   const words: string[] = [];
   const collect = (value: unknown) => {
@@ -111,5 +147,6 @@ export async function refusedHelp(request: Request): Promise<{ help?: string }> 
     return line(raw === null ? /^he\b/i.test(request.headers.get("accept-language") ?? "") : /\p{Script=Hebrew}/u.test(raw));
   }
   const danger = findDanger(words.join("\n"));
+  if (danger?.line) return { help: danger.line };
   return danger ? line(/\p{Script=Hebrew}/u.test(danger.words)) : {};
 }

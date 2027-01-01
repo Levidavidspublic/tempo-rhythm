@@ -4,7 +4,7 @@ import { DATA_BACKEND } from "./lib/backend-flag";
 import { E2E_WIRING_ROUTES } from "./lib/e2eWiringRoutes";
 import { GONE_HEADER } from "./lib/access/client";
 import { sessionForRequest } from "./lib/access/renew";
-import { isAccessAdmin, isAgent, readBetaIdentity } from "./lib/access/session";
+import { AGENT_COOKIE, isAccessAdmin, isAgent, readBetaIdentity } from "./lib/access/session";
 import { betaAccess, type BetaIdentity } from "./lib/insforge/beta-admission";
 import { readInsforgeEntryIdentity } from "./lib/insforge/server-session";
 import {
@@ -25,6 +25,7 @@ import {
   ACCESS_ROUTE,
   appProxyApplies,
   BETA_API_POSTS,
+  betaPart,
   betaPagesOpen,
   betaSignOutPath,
   sameOriginSignOut,
@@ -163,6 +164,26 @@ const PAID_PATH =
 const CLOSED_TO_AGENT =
   /^\/(?:rooms|needs-you|settings\/ai-keys|billing|api\/(?:rooms|ai-keys|flow\/(?:rooms|keys)))(?:\/|$)/;
 
+// Help stands here too, as in components/coach-crisis/HelpLines.tsx. The page needs no script and no session.
+const CALL = "display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:1.25rem";
+const CONNECTING_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Tempo Flow</title>
+<body style="font-family:sans-serif;margin:0;height:100dvh;display:flex;flex-direction:column">
+<header style="display:flex;justify-content:space-evenly;padding:8px">
+<a href="tel:101" aria-label="101 for an emergency" style="${CALL}">101</a>
+<a href="tel:1201" aria-label="1201 for emotional support" style="${CALL}">1201</a>
+</header>
+<main style="overflow:auto;padding:0 1rem">
+<p>Connecting again...</p>
+<p>In Israel, call 101 for an emergency or 1201 for emotional support.</p>
+<p>If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust.</p>
+</main></body></html>`;
+
+/** The refusal with the fixed help line, when a request that is refused here holds words of danger. */
+async function refusedWithHelp(request: NextRequest): Promise<NextResponse | null> {
+  const { doorHelp } = await import("./lib/server/help-door");
+  const help = await doorHelp(request);
+  return help === null ? null : NextResponse.json({ help }, { status: 403 });
+}
 /** Exact visitor pages. GET and HEAD only. Checked after actions and framework data, before PAID_PATH. */
 const PUBLIC_VISITOR_PAGES = new Set(["/about", "/about/amit", "/pricing", "/contact"]);
 
@@ -177,6 +198,7 @@ export async function betaProxy(
   const signIn = pathname === "/sign-in" || pathname === "/sign-in/verify";
   const closed = () => publicSurfaceResponse(request, { action: "not-found" });
 
+  if (pathname === "/tutor" && process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR !== "1") return closed();
   if (request.nextUrl.buildId || headers.has("x-nextjs-data"))
     return closed();
   if (action)
@@ -184,15 +206,37 @@ export async function betaProxy(
   if (reading && PUBLIC_VISITOR_PAGES.has(pathname)) return NextResponse.next();
   if (PAID_PATH.test(pathname)) return closed();
 
+  // Match only the two crew task operations. The handler requires an agent
+  // bearer and verifies task membership, independently of browser sessions.
+  if (pathname.startsWith("/api/a2a/tasks/")) {
+    const crew = process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
+    const task = /^\/api\/a2a\/tasks\/[\da-fA-F]{8}-[\da-fA-F]{4}-4[\da-fA-F]{3}-[89abAB][\da-fA-F]{3}-[\da-fA-F]{12}(:cancel)?$/.exec(pathname);
+    if (!crew || !task || method !== (task[1] ? "POST" : "GET") ||
+        headers.has("origin") || headers.has("cookie")) return closed();
+    return NextResponse.next();
+  }
+  const reminders = process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1" && pathname === "/api/flow/reminders";
+  if (reminders && method === "GET" && request.nextUrl.searchParams.has("stop")) return NextResponse.next();
+
   // No session here. The route checks the same secret again.
   if (pathname === TICK_PATH)
     return method === "POST" && cronAllowed(headers.get(CRON_HEADER))
       ? NextResponse.next()
       : closed();
 
+  const part = betaPart(request.nextUrl, method, headers);
+  if (part === null || part?.access === "paid") return closed();
+  if (part?.access === "public" || part?.access === "delivery" || part?.access === "feed" || part?.access === "machine")
+    return NextResponse.next();
+
   // The browser fetches its message worker by itself. A static file, without private data.
   if (pathname === "/sw.js" && method === "GET") return NextResponse.next();
 
+  const workshop = process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1";
+  if (!workshop && ["/workshop", "/workshop-share", "/api/flow/workshop"].includes(pathname)) return closed();
+  if (workshop && ((reading && pathname === "/workshop-share") ||
+      (method === "POST" && pathname === "/api/flow/workshop" && headers.has("x-workshop-view"))))
+    return NextResponse.next();
   const launch = decideLaunchRequest(pathname, method, false);
   // The launch allowlist selects the exact connector paths. Their handlers own admission.
   const connector = launch.action === "next" && pathname.startsWith("/api/connect/");
@@ -255,11 +299,11 @@ export async function betaProxy(
   // private content until a fresh request passes admission.
   if (reconnect && method === "GET" && !apiRequest && betaRoute(pathname) &&
       (headers.get("sec-fetch-dest") === "document" || headers.get("rsc") === "1")) {
-    return new NextResponse("Connecting again...", {
+    return new NextResponse(CONNECTING_PAGE, {
       status: 503,
       headers: {
         "cache-control": "private, no-store",
-        "content-type": "text/plain; charset=utf-8",
+        "content-type": "text/html; charset=utf-8",
         "retry-after": "5",
         refresh: "5",
       },
@@ -280,7 +324,9 @@ export async function betaProxy(
     return finish(response);
   }
   if (access !== "approved") {
-    if (pathname === "/api/chat" && method === "POST")
+    // Help comes before this refusal too: no address behind the entry sees these words.
+    const help = apiRequest && !reading ? await refusedWithHelp(request) : null;
+    if (!help && pathname === "/api/chat" && method === "POST")
       console.warn(JSON.stringify({ place: "access", code: access, model: "unselected", time: Date.now() }));
     // Someone who is signed in but not approved is not told that these screens exist.
     if (access !== "signed-out" && (HIDDEN_FROM_PENDING.has(pathname) || ROOM_PATH.test(pathname)))
@@ -290,24 +336,33 @@ export async function betaProxy(
         ? NextResponse.redirect(
             new URL(`/sign-in?${new URLSearchParams({ next: pathname + search })}`, request.url)
           )
-        : new NextResponse("Forbidden", { status: 403 });
+        : help ?? new NextResponse("Forbidden", { status: 403 });
     response.headers.set("cache-control", "no-store");
     return finish(response);
   }
 
   // The same 404 as the admin's screen below gives it, for every method.
-  if (isAgent(identity) && CLOSED_TO_AGENT.test(pathname)) return finish(closed());
+  const agent = isAgent(identity);
+  if (agent && CLOSED_TO_AGENT.test(pathname)) return finish(closed());
   if (pathname === ACCESS_ADMIN_PATH && !(reading && (await isAccessAdmin(identity)))) return finish(closed());
 
   const statusPage = pathname === "/coach-status" && reading;
   const statusApi = pathname === "/api/coach-status" && (reading || method === "POST");
   if ((statusPage || statusApi) && !(await isAccessAdmin(identity))) return finish(closed());
 
+  if (part?.access === "owner" || part?.access === "personal") {
+    if (agent || headers.has("authorization")) return finish(closed());
+    if (part.access === "owner" && (
+      request.cookies.has(AGENT_COOKIE) || !identity || identity.user.id !== process.env.TEMPO_OWNER_ID ||
+      (part.switchboard && identity.user.id !== process.env.TEMPO_SWITCHBOARD_OWNER_ID)
+    )) return finish(closed());
+  }
+  if (part?.redirect) return finish(NextResponse.redirect(new URL(part.redirect, request.url)));
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
     (reading && pathname === "/explainers" && process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS === "1") ||
-    statusPage || statusApi || (reading && betaRoute(pathname)) ||
-    (method === "POST" && BETA_API_POSTS.has(pathname)) ||
+    part || statusPage || statusApi || (reading && betaRoute(pathname)) ||
+    (method === "POST" && (reminders || BETA_API_POSTS.has(pathname) || (workshop && pathname === "/api/flow/workshop"))) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
     const response = NextResponse.next(forward());
@@ -325,6 +380,8 @@ function withPreviewSignInHint(response: Response, cookies: string[]): Response 
 /** Picks the surface first: coming-soon requests never reach the app's sign-in proxy. */
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
   if (request.nextUrl.pathname === "/explainers" && process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS !== "1")
+    return publicSurfaceResponse(request, { action: "not-found" });
+  if (request.nextUrl.pathname === "/api/feedback" && process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK !== "1")
     return publicSurfaceResponse(request, { action: "not-found" });
   const surface = requestSurface(request.headers, request.nextUrl.hostname);
   if (surface === "invite-beta") return betaProxy(request);

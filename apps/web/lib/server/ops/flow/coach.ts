@@ -11,6 +11,7 @@ import { contextWithoutRetired } from "../../../ai/coach-memory";
 import { ASK_NEXT, readStuck, stuckAsksAi, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
 import { personClock, withFreshClock, withSaveRule } from "../../../ai/now";
 import { markedAnswer } from "../../../ai/dose";
+import { findDanger } from "../../../ai/help-scan";
 import { MarkError } from "../../../ai/dose-lines";
 import { stuckRoute, stuckTask } from "../../../ai/stuck-dose";
 import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "../../../ai/retired-guard";
@@ -46,6 +47,9 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   }
   if (op !== "stuck") return fail("validation");
 
+  const danger = typeof input.text === "string" && findDanger(input.text);
+  if (danger && danger.line) return { firstStep: danger.line, minutes: 1, askNext: ASK_NEXT, alone: true };
+
   // The steps so far travel in the text. Only the person's own words look for a task.
   const taskId = givenId(input, "taskId");
   const state = readStuck(given(input, "text", 20000) ?? "");
@@ -71,7 +75,7 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
     const facts = await stepFacts((name, op, args) => flowSql(db, name, u, op, args), (await clockNow.zone()).zone, guard, process.env);
     const out = await chatWithBudget(
       { userId: u, intensity: "fast", json: true, messages: withSaveRule([...facts, ...messages]) },
-      { ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
+      { feature: "coach", ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
     );
     return out.text;
   })).catch((error) => {

@@ -1093,24 +1093,30 @@ export const steps: AreaStep[] = [{
     const { page, flow, rows, user, other } = walk;
     await clean(walk);
     const id = crypto.randomUUID();
-    const [goal] = await rows`insert into goals(user_id,title,status,created_at,updated_at) values(${other.id},'Private goal','completed',1,1) returning id`;
+    const planted = { goal: "Private goal", routine: "Private routine", step: "Private step", focus: "Private focus" };
+    const unseen = async () => {
+      for (const words of Object.values(planted)) await expect(page.getByText(words)).toHaveCount(0);
+    };
+    const [goal] = await rows`insert into goals(user_id,title,status,created_at,updated_at) values(${other.id},${planted.goal},'completed',1,1) returning id`;
     await rows`insert into flow_items(id,user_id,kind,title,body,enabled,created_at,updated_at)
-      values(${id},${other.id},'routine','Private routine','Private step',true,1,1)`;
+      values(${id},${other.id},'routine',${planted.routine},${planted.step},true,1,1)`;
     const [block] = await rows`insert into focus_blocks(user_id,started_at_ms,duration_ms,label,created_at,updated_at)
-      values(${other.id},1,600000,'Private focus',1,1) returning id`;
+      values(${other.id},1,600000,${planted.focus},1,1) returning id`;
     try {
       for (const path of ["goals","routines","tracking"]) {
         await flow(path);
         await expect(page.getByText("What you add will show up here.")).toBeVisible();
-        await expect(page.getByText(/Private/)).toHaveCount(0);
+        if (path === "tracking") await expect(page.getByRole("button", { name: "Private pages and log" })).toBeVisible();
+        await unseen();
       }
       await expect(page.getByRole("heading",{name:"0 minutes total",exact:true})).toBeVisible();
       await flow("goals/progress");
       await expect(page.getByRole("heading",{name:"0 / 0 completed",exact:true})).toBeVisible();
+      await unseen();
       for (const path of ["goals/"+goal.id,"routines/"+id]) {
         await flow(path);
         await expect(page.getByText("This item is unavailable.")).toBeVisible();
-        await expect(page.getByText(/Private/)).toHaveCount(0);
+        await unseen();
       }
       // Past the screens too: the tester's own sign-in reads and changes none of them.
       await rows.begin(async tx=>{

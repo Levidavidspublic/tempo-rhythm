@@ -477,7 +477,7 @@
   flex: none;
   overflow-y: auto;
   overscroll-behavior: contain;
-  max-height: max(calc(var(--phone-height) + 54px), 45%);
+  max-height: min(100%, max(calc(var(--phone-height) + 54px), 45%));
   scroll-padding-top: var(--phone-height);
 }
 /* Help that takes the place of the message has the whole space. */
@@ -496,6 +496,14 @@
   margin: 0;
   line-height: 1.25;
   padding-block: 4px;
+}
+.tf[data-tempo-flow] .coach-contacts[data-tight] p:has(> a[href^="tel:"]) { position: static; }
+.tf[data-tempo-flow] .coach-contacts[data-tight] { scroll-padding-top: 0; }
+/* A three-number sentence can be taller than the space above a phone
+   keyboard at large text sizes. Keep its last link within scrolling reach. */
+.tf[data-tempo-flow] .coach-contacts p:has(> a:nth-of-type(3)) {
+  max-height: 45dvh;
+  overflow-y: auto;
 }
 /* At double text size adjacent glyph boxes can extend into a link. */
 .tf[data-tempo-flow] [data-quick-help] > .writing-phones a[href^="tel:"],
@@ -568,7 +576,7 @@
   background: var(--tp-paper);
 }
 .tf[data-tempo-flow] [data-help-sheet] > .writing-phones > p { line-height: 1.25; }
-.tf[data-tempo-flow] [data-help-sheet] > .writing-phones > div { max-height: 44px; }
+.tf[data-tempo-flow] [data-help-sheet] > .writing-phones > div { max-height: max(44px, 2.2rem); }
 .tf[data-tempo-flow] [role="dialog"] > .writing-phones {
   position: sticky;
   bottom: var(--help-inset);
@@ -588,6 +596,15 @@
   overscroll-behavior: contain;
 }
 
+/* The glass sheet rounds the page corners and raises alerts over sibling controls.
+   Keep the phone row clear of both while the draft is open. */
+html[data-look="glass"] .tf[data-tempo-flow] #flow-content:has(.coach-contacts) {
+  border-radius: 0;
+}
+html[data-look="glass"] .tf [role="dialog"]:has(> .writing-phones) > form {
+  isolation: isolate;
+}
+
 /* Reserve one editable line above the phone row on a short keyboard viewport. */
 .tf[data-tempo-flow] main[data-quick-help] > section.writing-phones[role] {
   padding: 2px 12px;
@@ -595,7 +612,8 @@
   border-radius: 0;
 }
 .tf[data-tempo-flow] main[data-quick-help] > .writing-phones > div {
-  max-height: 44px;
+  /* One whole button, also with large letters. */
+  max-height: max(44px, 2.2rem);
 }
 .tf[data-tempo-flow] main[data-quick-help] > .writing-phones > p {
   line-height: 1.25;

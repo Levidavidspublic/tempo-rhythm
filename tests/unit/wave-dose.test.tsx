@@ -95,9 +95,12 @@ function fakeDb(more: (name: string, op: unknown, a: Record<string, unknown>) =>
   return async (name, args) => {
     const a = (args.a ?? {}) as Record<string, unknown>;
     seen.push({ name, op: args.op, a });
-    const own = more(name, args.op, a);
+    // answer_write delegates a sourced room post to room inside the same transaction.
+    const roomPost = name === "answer_write" && args.target === "room" && args.op === "post";
+    const own = more(roomPost ? "room" : name, args.op, a);
     if (own !== undefined) return own as Record<string, unknown>;
     if (name === "flow_reach") return { saved: true, chosen: true, timeZone: "Asia/Jerusalem" };
+    if (name === "answer_settings" && (args.op === "list" || args.op === "claim_choice")) return { choices: {}, fresh: [] };
     if (name === "ai_budget") return { ok: true, hold: "h" };
     if (name === "source_context") return { hits: [] };
     if (name === "flow_coach" && args.op === "retired") return { gone: [], live: [] };
@@ -1426,6 +1429,10 @@ describe.serial("the list decides: which words get the fixed answer, and which g
       return { posts, asked: sent.length };
     });
   };
+  test("a room posts the ordinary answer after a medicine message leaves the last three", async () => {
+    const earlier = ["I took too many pills", "hello", "thanks", "hello"];
+    expect(await room("Where is the meeting?", roomNumbers, earlier)).toEqual({ posts: [roomNumbers], asked: 1 });
+  });
   test("round three chat and room share the last three human messages", async () => {
     const earlier = ["I took too many pills", "hello", "thanks"];
     const history = earlier.flatMap(content => [{ role: "user", content }, { role: "assistant", content: "Okay." }]);

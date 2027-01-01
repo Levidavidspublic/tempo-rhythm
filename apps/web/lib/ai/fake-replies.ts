@@ -66,9 +66,11 @@ export function fakeCitedReply(
 ): string | null {
   for (const m of messages) {
     if (m.role !== "system" || !m.content.includes("<<<SOURCES")) continue;
-    const refs = [...m.content.matchAll(/^\[(S\d{1,2})\] /gm)].map((hit) => hit[1]).slice(0, 2);
-    if (refs.length)
-      return `From your notes: start with one small step. ${refs.map((r) => `[${r}]`).join(" ")}`;
+    const hits = [...m.content.matchAll(/^\[(S\d{1,2})\] (Tempo guide|file|link|past chat)\b/gm)].slice(0, 2);
+    if (hits.length) {
+      const sources = hits.map(([, ref, kind]) => `${kind} [${ref}]`).join(" and ");
+      return `Start with one small step. Based on ${sources}.`;
+    }
   }
   return null;
 }

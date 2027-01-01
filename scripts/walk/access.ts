@@ -25,6 +25,30 @@ const expect = strict.configure({ timeout: 20_000 });
 /** For scripts/tempo-walk.ts, once `flowAreas` names this area: an approved tester is still not an admin. */
 export const steps: AreaStep[] = [
 	{
+		name: "a tester can preview their own export and inspect answer choices",
+		async run({ page, flow }) {
+			await flow("tasks");
+			await expect(page.locator(".content")).toBeVisible();
+			await flow("settings/privacy");
+			const transfer = page.locator("section.set-card").filter({ has: page.getByRole("heading", { name: "My things", exact: true }) });
+			await expect(transfer).toContainText(/\d+ pages?, \d+ tasks?/);
+			const [file] = await Promise.all([
+				page.waitForEvent("download"),
+				transfer.getByRole("button", { name: "Download my things" }).click(),
+			]);
+			await transfer.getByLabel("Choose my file").setInputFiles({
+				name: file.suggestedFilename(), mimeType: "application/zip", buffer: await Bun.file(await file.path()).bytes().then(bytes => Buffer.from(bytes)),
+			});
+			await expect(transfer.getByText("In this file", { exact: true })).toBeVisible();
+			await transfer.getByRole("button", { name: "Cancel", exact: true }).click();
+			await flow("settings/ai-keys");
+			const jobs = page.locator(".who-row");
+			await expect(jobs).toHaveCount(4);
+			await jobs.first().click();
+			await expect(page.getByLabel("Provider", { exact: true })).toBeVisible();
+		},
+	},
+	{
 		name: "a tester is no admin",
 		async run({ page, beta, api }) {
 			assert.deepEqual(await api("access" as never, "me"), { status: 200, data: { state: "in", admin: false } });
@@ -196,7 +220,11 @@ export const steps: AreaStep[] = [
 				await expect(tab.getByLabel("Time zone")).toHaveValue("Asia/Tokyo");
 				for (const name of switches) await expect(setting(tab, name)).toBeChecked();
 				await expect(setting(tab, "Extra spacing")).not.toBeChecked();
-				await expect(tab.locator(".content [role=combobox]")).toHaveText(["Saturday", "2", "Warm", "1"]);
+				// Glass also shows the device appearance above the account fields.
+				await expect(tab.getByRole("combobox", { name: "Appearance", exact: true })).toHaveText("Follow my device");
+				await expect(tab.locator(".tf")).toHaveAttribute("data-zen-theme", "light");
+				await expect(tab.locator(".content > fieldset [role=combobox]")).toHaveText(["Saturday", "2", "Warm", "1"]);
+				await expect(tab.locator(".content [role=combobox]")).toHaveCount(5);
 				await tab.goto(beta + "/tasks");
 				await settled(tab);
 				const app = tab.locator(".tf");
@@ -1454,6 +1482,8 @@ async function main() {
 		});
 		await step("the agent account goes only by the admin", admin, async () => {
 			await agent.goto(beta + "/settings/privacy");
+			await button(agent, "Delete my account").waitFor();
+			await expect(button(agent, "Download my things")).toHaveCount(0);
 			await button(agent, "Delete my account").click();
 			await agent.getByRole("alertdialog").getByRole("button", { name: "Delete my account" }).click();
 			await expect(agent.getByRole("alertdialog")).toContainText("Only the admin can delete this account");

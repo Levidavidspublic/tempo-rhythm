@@ -1,21 +1,27 @@
+import { crisis } from "@/lib/ai/crisis";
 import { talkOf } from "@/lib/ai/dose";
+import { AtPicker, AtWords } from "@/components/parts/links/Door";
 import { useRangeEditor } from "@/lib/i18n/ranges";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
+import { MakeTask } from "@/components/parts/agent-give/Door";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
-import { ArrowUp, Plus, Square } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button, Select, To } from "@/components/flow/ui";
+import { ArrowUp, Plus, Square, Settings, History, MessagesSquare, SquarePen } from "lucide-react";
+import { lazy, Suspense, type ReactNode, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { StopLink } from "@/components/flow/StopLink";
+import { Button, Context, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
 import { answerWords } from "@/lib/sources/search";
 import { keepTaskLabel } from "@/lib/ai/keep-task";
-import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
+import { answerName } from "@/lib/ai/answers";
+import { type Intensity } from "@/lib/ai/models";
 import { ReviewChecklist } from "./checklist";
 import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
-import { CalendarNote, UploadChips, type UniversalChatViewProps } from "./UniversalChat";
+import { PartAnswer } from "../parts/answers/Door";
+import { AnswerTools, AnswerUsage, CalendarNote, UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
 // Reserve space for both phone targets independently of the scrollable controls.
 // A phone keyboard can pan and shrink only the visual viewport.
@@ -35,7 +41,11 @@ function Contacts({ children }: { children: ReactNode }) {
       const padding = pane ? parseFloat(getComputedStyle(pane).paddingBottom) : 0;
       space.style.height = Math.max(0, end - top - padding) + "px";
       const line = contacts.querySelector('a[href^="tel:"]')?.closest("p");
-      contacts.style.setProperty("--phone-height", Math.ceil(line?.getBoundingClientRect().height ?? 0) + "px");
+      const high = Math.ceil(line?.getBoundingClientRect().height ?? 0);
+      contacts.style.setProperty("--phone-height", high + "px");
+      // Where no button fits below the sentence, it scrolls with the card. The bar beside the field then has the numbers.
+      const button = Math.max(44, ...Array.from(contacts.querySelectorAll("button"), (el) => el.offsetHeight));
+      contacts.toggleAttribute("data-tight", contacts.clientHeight < high + button + 4);
     }
     if (pane) pane.scrollTop = 0;
     fit();
@@ -63,7 +73,7 @@ export function VoiceUnavailable() {
   return <output>Voice is unavailable. You can still type.</output>;
 }
 
-const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
+const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1" || process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1"
   ? lazy(() => import("../coach/voice/DeviceVoice").then(
       module => ({ default: module.DeviceVoice }),
       () => ({ default: VoiceUnavailable }),
@@ -117,7 +127,9 @@ export function CoachThread({
   stop: () => void;
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
+  const flow = useContext(Context);
   const { turns, input, busy, onSend, onInput, onUpload } = props;
+  const avatars = process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1";
   // The advice of an open step goes before numbers that were folded in the message.
   const contacts = !props.help && ((props.folded && coach.stepHelp) || inlineHelp || coach.stepHelp);
   const voice = !!DeviceVoice && !mock && (!busy || panel === "voice") && !props.uploading && !props.help && (!inlineHelp || props.folded);
@@ -146,7 +158,12 @@ export function CoachThread({
     const el = thread.current;
     if (el && getComputedStyle(el).overflowY === "visible")
       box.current?.form?.scrollIntoView({ block: "end" });
-    else if (el) el.scrollTop = el.scrollHeight;
+    else if (el) {
+      const newest = PartAnswer && Array.from(el.querySelectorAll<HTMLElement>(".tp-msg")).at(-1);
+      el.scrollTop = newest && newest.dataset.role === "assistant"
+        ? el.scrollTop + newest.getBoundingClientRect().top - el.getBoundingClientRect().top
+        : el.scrollHeight;
+    }
     following.current = true;
     mark(false);
   }, []);
@@ -208,6 +225,23 @@ export function CoachThread({
     const timer = setTimeout(() => setConflict(false), 4000);
     return () => clearTimeout(timer);
   }, [conflict]);
+  function answerDetails(turn: (typeof turns)[number]) {
+    return (
+      <>
+        <CalendarNote line={turn.calendarLine} />
+        {turn.artifact && (
+          <ReviewChecklist.Provider value={busy || props.uploading ? null : items => {
+            if (input) return setConflict(true);
+            setConflict(false);
+            coach.write(items.join("\n"), "checklist", items);
+            show("draft");
+          }}>
+            <LazyArtifact artifact={turn.artifact} />
+          </ReviewChecklist.Provider>
+        )}
+      </>
+    );
+  }
   function keepTask(text: string) {
     const label = keepTaskLabel(text);
     if (!label) return null;
@@ -248,14 +282,16 @@ export function CoachThread({
   }, []);
   const inThread = compact && failed && !panel;
   const retryable = !["setup", "budget", "bad_input", "bad_model", "first_words"].includes(failureCode);
+  const budgetText = failureCode === "budget" ? { fontSize: "max(18px, 1em)" } : undefined;
   const feedback = (
     <>
-      {phase && <output aria-live="polite">{phase}</output>}
+      {phase && <output style={budgetText} aria-live="polite">{phase}</output>}
       {props.error && (
-        <div className="line" role="alert">
+        <div className="line" role="alert" style={budgetText}>
           {props.error}
           {phase && failureCode === "first_words" && <a href="#first-words">Review how AI works</a>}
-          {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
+          {phase && failureCode === "budget" && (props.stopped ? <StopLink stop={props.stopped} /> : <To screen="aiKeys">Add your own key</To>)}
+          {!busy && phase && props.ownFailed && <Button onClick={() => onSend(true)}>Use Tempo this time</Button>}
           {!busy && phase && retryable && (
             <Button onClick={() => {
               box.current?.focus();
@@ -288,18 +324,23 @@ export function CoachThread({
       <div className="coach-head">
         {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
+        {flow ? <To className="text" screen="aiKeys" aria-label="Who answers?" title="Who answers?">
+          <MessagesSquare aria-hidden="true" /><span>Who answers?</span>
+        </To> : <a href="/settings/ai-keys" aria-label="Who answers?" title="Who answers?">
+          <MessagesSquare aria-hidden="true" /><span>Who answers?</span>
+        </a>}
         {!mock && (
           <>
             <Button
-              className="text"
+              className="text" aria-label="Your chats" title="Your chats"
               disabled={busy || props.uploading}
               aria-expanded={panel === "history"}
               onClick={() => toggle("history")}
             >
-              Your chats
+              <History aria-hidden="true" /><span>Your chats</span>
             </Button>
             <Button
-              className="text"
+              className="text" aria-label="New chat" title="New chat"
               disabled={busy || props.uploading}
               onClick={() => {
                 following.current = true;
@@ -307,16 +348,16 @@ export function CoachThread({
                 props.onNew();
               }}
             >
-              New chat
+              <SquarePen aria-hidden="true" /><span>New chat</span>
             </Button>
           </>
         )}
         <Button
-          className="text"
+          className="text" aria-label="Settings" title="Settings"
           aria-expanded={panel === "options"}
           onClick={() => toggle("options")}
         >
-          Settings
+          <Settings aria-hidden="true" /><span>Settings</span>
         </Button>
       </div>
       <div
@@ -338,6 +379,7 @@ export function CoachThread({
             {tools(unread, stopForHelp)}
             {panel === "voice" && voice && DeviceVoice && (
               <Suspense fallback={null}>
+                {avatars && !crisis(input, []) && <div><div data-voice-guides /></div>}
                 <DeviceVoice
                   key={coach.storageKey}
                   ask={askVoice}
@@ -345,21 +387,6 @@ export function CoachThread({
                   earlier={talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words}
                 />
               </Suspense>
-            )}
-            {panel === "options" && !mock && (
-              <Select
-                label="Model"
-                value={props.model}
-                disabled={busy}
-                items={Object.fromEntries(
-                  props.models.map((m) => [
-                    m.id,
-                    (m.id === DEFAULT_MODEL_ID ? "Tempo AI" : m.label) +
-                      (m.byok ? " · your key" : ""),
-                  ])
-                )}
-                onChange={(e) => props.onModel(e.target.value)}
-              />
             )}
             {panel === "add" && (
               <div className="stack">
@@ -385,7 +412,7 @@ export function CoachThread({
         <div hidden={!!panel}>
           {limited && <p>This chat opens with the latest 200 messages.</p>}
           {turns.length === 0 && starters(busy)}
-          {turns.map((turn) => (
+          {turns.map((turn, index) => (
             <Message
               key={turn.id}
               className="tp-msg"
@@ -393,30 +420,47 @@ export function CoachThread({
               align={turn.role === "user" ? "end" : "start"}
             >
               <MessageContent>
-                <p className="tp-msg__text" dir="auto">
-                  {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
+                {PartAnswer && turn.role === "assistant" ? (
+                <Suspense fallback={<><AnswerText text={turn.content} sources={turn.sources}/><ReplyHelp text={turn.content}/><span>
+                        {[
+                          turn.sources?.length ? "Used sources" : "",
+                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
+                            : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
+                              : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
+                          turn.meta?.byok && (turn.meta.key?.label || "your key"),
+                        ].filter(Boolean).join(" · ")}
+                      </span></>}>
+                  <AnswerTools turn={turn} blocked={!!props.help || !!inlineHelp} draft={input}
+                    question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
+                    retry={text => props.onInput(text, "message")}>
+                    {answerDetails(turn)}
+                    <span>
+                        {[
+                          turn.sources?.length ? "Used sources" : "",
+                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
+                            : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
+                              : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
+                          turn.meta?.byok && (turn.meta.key?.label || "your key"),
+                        ].filter(Boolean).join(" · ")}
+                      </span>
+                  </AnswerTools>
+                </Suspense>
+              ) : <><p className="tp-msg__text" dir="auto">
+                  {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : <AtWords text={turn.content} />}
                 </p>
                 {turn.role === "user" && keepTask(turn.content)}
                 {turn.role === "assistant" && (
                   <>
                     <ReplyHelp text={turn.content} />
-                    <CalendarNote line={turn.calendarLine} />
-                    {turn.artifact && (
-                      <ReviewChecklist.Provider value={busy || props.uploading ? null : items => {
-                        if (input) return setConflict(true);
-                        setConflict(false);
-                        coach.write(items.join("\n"), "checklist", items);
-                        show("draft");
-                      }}>
-                        <LazyArtifact artifact={turn.artifact} />
-                      </ReviewChecklist.Provider>
-                    )}
+                    {answerDetails(turn)}
                     <div className="coach-used">
                       <span>
                         {[
                           turn.sources?.length ? "Used sources" : "",
-                          turn.meta && effort[turn.meta.intensity],
-                          turn.meta?.byok && "your key",
+                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
+                            : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
+                              : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
+                          turn.meta?.byok && (turn.meta.key?.label || "your key"),
                         ].filter(Boolean).join(" · ")}
                       </span>
                       {turn.sources?.length ? <SourceChips sources={turn.sources} /> : null}
@@ -424,11 +468,16 @@ export function CoachThread({
                     </div>
                   </>
                 )}
+              </>}
+                {!props.help && !inlineHelp && <AnswerUsage turn={turn} />}
+                {!busy && turn.role === "assistant" && props.chatId && <MakeTask origin="coach" thread={props.chatId} id={turn.id} text={turn.content} folded={index < turns.length - 1} />}
               </MessageContent>
             </Message>
           ))}
+          {props.recovery}
           {props.cards}
         </div>
+        {props.review}
         {props.uploading && <output>Adding a file…</output>}
         {props.notice && <p>{props.notice}</p>}
         <UploadChips uploads={props.uploads ?? []} />
@@ -448,6 +497,7 @@ export function CoachThread({
           else if (!off) press((n) => n + 1);
         }}
       >
+        <AtPicker box={box} />
         <Textarea
           ref={box}
           aria-label="Message"

@@ -12,7 +12,7 @@ import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-cri
 import { emergencyAnswer } from "@/lib/ai/crisis";
 import { isPractice } from "@/lib/insforge/flow/practice";
 import dynamic from "next/dynamic";
-import { type ComponentType, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ComponentType, Suspense, createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Agents } from "./Agents";
 import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { shift, validDay } from "@/lib/insforge/flow/dates";
@@ -30,8 +30,10 @@ import { ProjectsArea } from "../projects/Projects";
 import { Capture, useCards } from "./Capture";
 import { RemovedDrafts, usePlannerText } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
+import type { useDomains } from "./Knowledge";
 import { Today } from "./Today";
 import {
+  To,
   Area,
   Button,
   Empty,
@@ -46,6 +48,9 @@ import {
   useFlow,
   value,
 } from "./ui";
+import { TaskOwner } from "../parts/agent-give/Door";
+import SendTask from "../parts/sendtask/Door";
+import { AtPicker, AtRow, Mentioned, on as linksOn } from "../parts/links/Door";
 
 type Task = Row<"tasks">;
 type Note = Row<"notes">;
@@ -67,11 +72,34 @@ export function registerTaskStyle(load: Loader<StyleProps>) {
 }
 export { open };
 export function Tasks() {
-  const { screen, rows, id } = useFlow();
+  const { screen, rows, id, remove } = useFlow();
+  const dropped = useRef("");
+  async function drop(id: string) {
+    await remove("tasks", id);
+    dropped.current = id;
+  }
+  useEffect(() => {
+    if (!dropped.current || rows.tasks.some(task => task._id === dropped.current)) return;
+    const undo = document.querySelector<HTMLButtonElement>(".tf .undo button");
+    if (undo?.disabled) return;
+    dropped.current = "";
+    undo?.focus({ preventScroll: true });
+  });
   const [selected, setSelected] = useState(screen === "tasks" ? id : "");
   useEffect(() => {
     if (screen === "tasks" && location.hash.startsWith("#task-")) setSelected(location.hash.slice(6));
   }, [screen]);
+  // A link to another task, pressed while one is open, turns the sheet to that task.
+  useEffect(() => {
+    if (screen === "tasks" && id) setSelected(id);
+  }, [screen, id]);
+  // A link to a task, tapped while this list is open already.
+  useEffect(() => {
+    if (!linksOn) return;
+    const show = (event: Event) => setSelected(String((event as CustomEvent).detail));
+    window.addEventListener("tempo:open-task", show);
+    return () => window.removeEventListener("tempo:open-task", show);
+  }, []);
   if (screen === "dump") return <Capture />;
   if (screen === "today") return <Today />;
   const tasks = rows.tasks.slice().sort(ordered);
@@ -109,12 +137,12 @@ export function Tasks() {
                 </h2>
                 {!list.length && <Empty />}
                 {list.map((task) => (
-                  <TaskRow key={task._id} task={task} select={setSelected} removable />
+                  <TaskRow key={task._id} task={task} select={setSelected} removable={drop} />
                 ))}
               </section>
             );
           })}
-          {task && <TaskSheet key={task._id} task={task} close={() => setSelected("")} />}
+          {task && <TaskSheet key={task._id} task={task} drop={drop} close={() => setSelected("")} />}
         </>
       ) : screen === "checklists" ? (
         active.length ? (
@@ -135,7 +163,7 @@ export function TaskRow({
   bring,
 }: {
   task: Task;
-  removable?: boolean;
+  removable?: boolean | ((id: string) => Promise<void>);
   select?: (id: string) => void;
   bring?: boolean;
 }) {
@@ -176,10 +204,12 @@ export function TaskRow({
           Bring to today
         </Button>
       )}
-      {removable && <Remove onClick={() => remove("tasks", task._id)} />}
+      {removable && <Remove onClick={() => typeof removable === "function" ? removable(task._id) : remove("tasks", task._id)} />}
     </div>
   );
 }
+export const TaskDomains = createContext<ReturnType<typeof useDomains> | undefined>(undefined);
+
 export function QuickAdd({ project, primary = !project, reload }: {
   project?: Note;
   primary?: boolean;
@@ -187,6 +217,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
 }) {
   const { create, day, cal, uid, mock: preview, client, screen, run, reload: refresh, taskSaved, refreshAccount } = useFlow();
   const mock = preview || isPractice(client);
+  const domains = useContext(TaskDomains);
   const projectId = project?._id ?? null;
   // The planner owns the entire send, including its tab lifetime and discard guard.
   const empty = { id: "", doOn: "", picked: "", projectName: "", waiting: "", next: "", plan: "" };
@@ -218,11 +249,21 @@ export function QuickAdd({ project, primary = !project, reload }: {
   }, [showHelp]);
   const rowHelp = useReviewHelp(reviewing ? plan : [], draft);
   const fresh = useRef("");
-  function start(raw: string, title: string, doOn: string, queue: string, days: string, retry = false) {
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 2600);
+    return () => clearTimeout(timer);
+  }, [saved]);
+
+  const currentDomain = screen === "today" ? domains?.current?.id ?? "" : "";
+  const queuedDomains = waiting ? waiting.split("\n").map((_, i) => text.fields.queuedDomains?.split("\n")[i] ?? "") : [];
+  function start(raw: string, title: string, doOn: string, queue: string, days: string, retry = false, domainId = currentDomain, queued = queuedDomains) {
     fresh.current = uuid();
     text.write(raw, "", {
       id: fresh.current, doOn, sentTitle: title, projectName: project?.title ?? "",
       next: nextLine, waiting: queue, waitingDays: days, expired: retry ? "yes" : "",
+      domainId, queuedDomains: queued.join("\n"),
     });
   }
 
@@ -243,10 +284,11 @@ export function QuickAdd({ project, primary = !project, reload }: {
     if (draft.length > 500 || title.includes("\0") || !validDay(doOn) || doOn.startsWith("0000-"))
       return setMessage("Check the task title and day.");
     setMessage("");
+    setSaved(false);
     gate.reset();
     const days = text.fields.waitingDays || "";
     if (id) text.change({
-      next: "", waiting: waiting ? waiting + "\n" + draft : draft,
+      next: "", queuedDomains: [...queuedDomains, currentDomain].join("\n"), waiting: waiting ? waiting + "\n" + draft : draft,
       waitingDays: waiting ? (days || waiting.split("\n").map(() => "").join("\n")) + "\n" + today : today,
     });
     else start(draft, title, doOn, waiting, days, expired);
@@ -259,7 +301,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
     if (head) {
       // Legacy queues already hold literal titles for today.
       const task = date && validDay(date) ? quickDay(head, date) : { title: head, doOn: day };
-      start(head, task.title, task.doOn, rest.join("\n"), days.join("\n"));
+      start(head, task.title, task.doOn, rest.join("\n"), days.join("\n"), false, queuedDomains[0], queuedDomains.slice(1));
     } else text.write(nextLine, "", empty);
     setMessage("");
   }
@@ -275,6 +317,8 @@ export function QuickAdd({ project, primary = !project, reload }: {
     const send = { id, title: text.fields.sentTitle ?? text.title.value.trim(), doOn: planned, projectId, projectName };
     const check = fresh.current !== id;
     fresh.current = "";
+    const domainId = text.fields.domainId;
+    let filing = "";
     try {
       const result = await settleQuickAdd({
         send,
@@ -285,6 +329,19 @@ export function QuickAdd({ project, primary = !project, reload }: {
       });
       if (!active.current) return;
       if (result.kind === "unknown") return setMessage(result.message);
+      if (process.env.NEXT_PUBLIC_DOMAINS === "on" && domainId) {
+        const domain = domains?.choices.domains.find((d) => d.id === domainId && !d.paused);
+        const filed = domain && domains && await domains.save({
+          ...domains.choices,
+          assigned: { ...domains.choices.assigned, ["task:" + send.id]: domainId },
+        });
+        if (!active.current) return;
+        if (filed) filing = "Filed in " + domain.name + ".";
+        else {
+          domains?.select("all");
+          filing = "Task saved. Filing unconfirmed. Look in All domains before adding it again.";
+        }
+      }
     } catch (error) {
       // Only a denial from the account check reaches the workspace discard guard.
       if (active.current) run(async () => { throw error; });
@@ -295,7 +352,11 @@ export function QuickAdd({ project, primary = !project, reload }: {
     }
     // Commit the new receipt before a higher-priority input event can
     // write the previous ID back into the planner draft.
-    flushSync(() => latest.current());
+    flushSync(() => {
+      latest.current();
+      if (filing) setMessage(filing);
+      setSaved(true);
+    });
     // A workspace write disables its entire fieldset, including the next draft.
     taskSaved?.();
     refresh?.();
@@ -332,6 +393,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
     listBox.current?.setSelectionRange(caret, caret);
   }, [multiline]);
   function updateText(value: string) {
+    setSaved(false);
     gate.reset();
     setHelp("typing");
     setMessage("");
@@ -403,7 +465,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
           }} />
       )}
       {id && <Field label={busy ? "Saving" : "Unconfirmed task"} name="task" disabled value={text.title.value} />}
-      {warning && showHelp && <Help typing={help === "typing"} hint={warning.hint} close={() => {
+      {warning && showHelp && <Help typing={help === "typing"} line={warning.line} hint={warning.hint} close={() => {
         gate.close(warning);
         setHelp("closed");
         (multiline ? listBox : input).current?.focus();
@@ -424,12 +486,13 @@ export function QuickAdd({ project, primary = !project, reload }: {
         </div>
       ) : !locked && (waiting || nextLine ? <Button onClick={advance}>Discard draft</Button> : text.notice)}
       {!id && nextLine && <output>Unfinished line: {nextLine}</output>}
-      {!busy && (id || message) && <output>{message || unconfirmedMessage}</output>}
+      {!busy && (id || message) && <output style={domains ? { flexBasis: "100%", order: 1, overflowWrap: "anywhere" } : undefined}>{message || unconfirmedMessage}</output>}
       {(!id || busy || draft) && (
         <Button className={primary ? "primary" : undefined} type="submit" disabled={busy && !draft || !!id && multiline}>
           {multiline ? "Review tasks" : id && draft ? "Queue task" : "Add task"}
         </Button>
       )}
+      {!taskSaved && saved && !id && !draft && <output>Task · <span>Saved</span></output>}
       {waiting && <output>Waiting to save: {waiting.split("\n").join(", ")}</output>}
       {id && !busy && (
         <div className="line">
@@ -452,9 +515,24 @@ export function QuickAdd({ project, primary = !project, reload }: {
     </>
   );
 }
-function TaskSheet({ task, close }: { task: Task; close: () => void }) {
-  const {mock}=useFlow();
-  const { rows, cal, update, run, remove } = useFlow();
+// Page bodies stay verbatim. A short task reference survives renames and separates identical titles.
+function workPageTitle(kind: "Call" | "Email", task: Task) {
+  return `${kind} · ${task.title.slice(0, 100)} · #${task._id.slice(-12)}`;
+}
+
+function WorkPage({kind, task}: {kind: "Call" | "Email"; task: Task}) {
+  const { rows } = useFlow();
+  const oldTitle = kind + " · " + task.title.slice(0, 100);
+  const unique = !rows.tasks.some(other => other._id !== task._id && other.title.slice(0, 100) === task.title.slice(0, 100));
+  const latest = rows.notes.filter(note =>
+    (note.title.startsWith(kind + " · ") && note.title.endsWith(" · #" + task._id.slice(-12))) ||
+    (unique && note.title === oldTitle)
+  ).sort((a,b) => b.createdAt - a.createdAt)[0];
+  return latest ? <To screen="page" id={latest._id}>Open {kind.toLowerCase()} in Pages</To> : null;
+}
+
+function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop: (id: string) => Promise<void> }) {
+  const { mock, rows, cal, update, run } = useFlow();
   const projects = rows.notes.filter((n) => n.pageType === "project");
   const current = projects.find((p) => matches(task, p));
   const text = usePlannerText("task:" + task._id, task.title, task.description ?? "", {
@@ -467,6 +545,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
     project: current?._id ?? task.projectId ?? "",
   });
   const titleField = useRef<HTMLInputElement>(null);
+  const words = useRef<HTMLTextAreaElement>(null);
   const gate = useHelpGate();
   const warning = gate.read(text.description.value, [], text.title.value);
   if (text.review) return <Sheet close={close} label="Task details">{text.review}</Sheet>;
@@ -474,10 +553,6 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
     <Sheet close={close} label="Task details">
       {Repeat && <Suspense fallback={null}><Repeat task={task} /></Suspense>}
       {!mock && open(task) && <TaskReminder taskId={task._id} draftGate={gate} showingHelp={!!warning} />}
-      <CallPage task={task} />
-      <MailDraft task={task} />
-      <Button className="link" onClick={() => run(() => remove("tasks", task._id), close)}>Drop task</Button>
-      {!mock && <Agents task={task._id} />}
       <Form
         after={() => { text.clear(); close(); }}
         submit={(d) => {
@@ -519,8 +594,10 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           }}
           {...text.field("project")}
         />
-        <Area name="description" label="Description" {...text.description} />
-        {warning && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
+        <Area ref={words} name="description" label="Description" {...text.description} />
+        <AtPicker box={words} />
+        <AtRow text={text.description.value} />
+        {warning && <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
         <div className="tiles">
           <Select
             name="priority"
@@ -561,6 +638,15 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           />
         </div>
       </Form>
+      <CallPage task={task} title={workPageTitle("Call", task)} />
+      <WorkPage task={task} kind="Call" />
+      <MailDraft task={task} title={workPageTitle("Email", task)} />
+      <WorkPage task={task} kind="Email" />
+      <Button className="link" onClick={() => run(() => drop(task._id), close)}>Drop task</Button>
+      {!mock && <Agents task={task._id} />}
+      <TaskOwner task={task} edited={text.title.value !== task.title || text.description.value !== (task.description ?? "")} />
+      <Mentioned kind="task" id={task._id} />
+      <SendTask kind="task" id={task._id} />
       {!mock && <BreakDown task={task} />}
     </Sheet>
   );
@@ -687,7 +773,7 @@ export function BreakDown({ task }: { task: Task }) {
   // A finished task needs no new steps, but its cards stay, so Undo does too.
   if (!open(task) && !cards.length && !failed) return null;
   return (
-    <section className="break-down">
+    <div className="break-down stack">
       <h3>Break it down</h3>
       {open(task) && (
         <div className="line">
@@ -720,7 +806,7 @@ export function BreakDown({ task }: { task: Task }) {
       {cards.map((card) => (
         <StepsCard key={card.id} proposal={card} onChange={change} />
       ))}
-    </section>
+    </div>
   );
 }
 function Calibration({ tasks, field }: { tasks: Task[]; field: "energy" | "priority" }) {

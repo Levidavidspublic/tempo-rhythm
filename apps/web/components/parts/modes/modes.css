@@ -1,0 +1,234 @@
+.tf:not(.auth) main:has(> .mode-bar) {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.tf .mode-bar {
+  padding: 6px clamp(12px, 3vw, 36px);
+  border-block-end: 1px solid var(--tp-line);
+  background: var(--tp-paper);
+  max-block-size: 45dvh;
+  overflow: auto;
+}
+.tf :is(.mode-bar, .mode-tools, .mode-usage),
+.tf :is(.mode-bar, .mode-tools) :is(button, summary, select, label, p, li) {
+  font-size: max(1.125rem, 18px);
+  line-height: 1.45;
+}
+.tf .mode-line, .tf .mode-bar nav, .tf .mode-line label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.tf .mode-bar nav { justify-content: center; }
+.tf :is(.mode-bar, .mode-tools) :is(button, select, summary, label) {
+  min-height: 44px;
+  cursor: pointer;
+}
+.tf .mode-bar :is(button, select):focus-visible,
+.tf .mode-tools :focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 2px; }
+.tf .mode-line > button { padding-inline: 4px; }
+.tf .mode-suggest, .tf .mode-empty, .tf .mode-usage { display: none; }
+.tf:has(.today-small):not(:has([role="alert"])) .mode-suggest,
+.tf:has([data-mode="advanced"]) .mode-usage { display: block; }
+.tf .mode-tools, .tf .mode-columns { display: grid; gap: 18px; }
+.tf .mode-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.tf .mode-tools :is(details, nav) { padding-block-start: 10px; border-block-start: 1px solid var(--tp-line); }
+.tf .mode-tools label { display: flex; align-items: center; gap: 8px; }
+.tf .mode-tools summary { font-weight: 600; }
+.tf .mode-tools ul { padding-inline-start: 22px; }
+.tf .mode-tools nav { gap: 6px; }
+.tf:has(.rail > .mode-tools) { grid-template-columns: 248px minmax(0, 1fr); }
+.tf .rail:has(> .mode-tools) > :not(.mode-tools) { display: none; }
+
+/* Keep the same mounted workspace and all text and help surfaces. */
+.tf:has(.mode-bar[data-mode="simple"]:not([data-focus="workspace"])) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tf:has(.mode-bar[data-mode="simple"]:not([data-focus="workspace"])) :is(.rail, .dock, .menu-count),
+.tf:has(.mode-bar[data-mode="simple"]:not([data-focus="workspace"])) .topbar :is(.phone-find, .status .mascot),
+.tf:has(.mode-bar[data-mode="simple"]:not([data-focus="workspace"])) :is(.tp-model-picker, [data-component="AnswerLabel"]) {
+  display: none;
+}
+.tf:has(.mode-bar[data-mode="simple"]:not([data-focus="workspace"])) .content :is(p, button, label, input, textarea, select, li) {
+  font-size: max(1.125rem, 18px);
+}
+.tf:has(.mode-bar[data-mode="simple"]:not([data-focus="workspace"])) .tp-composer textarea {
+  min-height: 48px;
+}
+.tf:has([data-focus="step"]):not(:has([role="alert"])) .content :is(
+  .page-head > :not(h1), .today-day, .today-rest, .today-folds, .today-fresh,
+  .today-task:not(:has(.day-start)), .today-when, .today-facts, .day-start small,
+  .coach-says, .today-waiting, .today-whole, .today-three > h2
+) { display: none; }
+.tf:has([data-focus="step"]) .day-start .primary { min-height: 56px; min-width: 150px; }
+.tf:has([data-focus="step"]) .content .today-main { grid-column: 1 / -1; }
+.tf:has(.today-main):not(:has(.day-start, .day-shape, [role="alert"])) .mode-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 12px;
+}
+.tf:has(.mode-bar:is([data-focus="list"], [data-focus="settings"], [data-focus="practice"])):not(:has([role="alert"]))
+.content :is(
+  :is(ul, ol, .collection, .tiles, .settings-list, .history-list) > :nth-child(n+4),
+  .row:nth-child(n+4 of .row), .stack > article:nth-child(n+4 of article)
+):not(:focus-within, [contenteditable], [role="alert"], :has(textarea, [contenteditable], [role="alert"]), [contenteditable] *) {
+  display: none;
+}
+@media (max-width: 920px) {
+  .tf .mode-line { gap: 2px 6px; }
+  .tf .mode-bar nav { gap: 4px; }
+  .tf .mode-bar nav button { flex: 1; padding-inline: 4px; }
+  .tf .mode-drawer { padding-block-start: 4px; }
+}
+.tf .projects-board > section[data-mode-hidden]:not(:has([role="alert"])) { display: none; }
+.tf:has([data-focus="list"]):not(:has([role="alert"])) .content :is(
+  .projects-card:nth-child(n+4 of .projects-card), .segmented, .stats, .count
+) { display: none; }
+.tf[data-screen="tasks"]:has([data-focus="list"]) .content section:has(> .row[data-task]) > h2,
+.tf[data-screen="tasks"]:has([data-focus="list"]) .content section:not(:has(> .row[data-task])):has(> h2),
+.tf:has([data-focus="conversation"]) .coach-space :is([data-component="ChatHistory"], .coach-used),
+.tf:has([data-focus="step"]) .today-main > form.quick-add { display: none; }
+.tf:has(.mode-bar) .content .coach-space { height: min(100%, calc(100dvh - 220px)); }
+@media (prefers-reduced-motion: reduce) {
+  .tf:has(.mode-bar) :is(.mode-bar, .mode-tools, .mode-usage) * {
+    animation: none;
+    transition: none;
+  }
+}
+.tf .mode-line { justify-content: center; }
+.tf .mode-switch, .tf .mode-bar nav, .tf .mode-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border-radius: 32px;
+  padding: 4px;
+  background: var(--tp-paper);
+}
+.tf .mode-switch, .tf .mode-bar nav { box-shadow: var(--tp-shadow-desk); }
+.tf .mode-bar .mode-switch button, .tf .mode-actions button, .tf .mode-bar nav button, .tf .mode-undo {
+  border-radius: 28px;
+  border: none;
+  background: transparent;
+  padding-inline: clamp(7px, 1.5vw, 22px);
+  min-height: 44px;
+  min-width: 44px;
+  color: var(--tp-ink);
+}
+.tf .mode-bar .mode-switch button[aria-pressed="true"], .tf .mode-actions button[aria-pressed="true"] {
+  color: var(--tp-on-accent);
+  background: var(--tp-accent);
+}
+.tf .mode-actions button { display: grid; place-items: center; }
+.tf .mode-actions output:empty { display: none; }
+.tf .mode-actions .mode-usage { flex-basis: 100%; }
+.tf:not(.auth) main:has(.mode-bar[data-focus="step"]) {
+  grid-template-rows: auto minmax(0, 1fr);
+  background: url("../../flow/art/mountains.svg") bottom center / 100% 44% no-repeat, var(--tp-sunken);
+}
+.tf:not(.auth) main:has([data-focus="step"])::before,
+.tf:has([data-focus="step"]) .topbar,
+.tf:has([data-focus="step"]) .content .page-head { display: none; }
+.tf .mode-bar[data-focus="step"] { background: transparent; border: 0; }
+.tf .mode-bar[data-focus="step"] nav {
+  position: absolute;
+  inset-block-end: 10px;
+  inset-inline: 0;
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+  z-index: 4;
+}
+.tf:has([data-focus="step"]) main .content {
+  margin-bottom: 84px;
+  height: auto;
+  background: transparent;
+  padding: clamp(10px, 4vw, 56px);
+  overflow: auto;
+}
+.tf:has([data-focus="step"]) .content fieldset > .today-main {
+  width: min(100%, 760px);
+  margin-inline: auto;
+  background: var(--tp-paper);
+  padding: clamp(16px,4vw,56px);
+  border-radius: 30px;
+  box-shadow: var(--tp-shadow-desk);
+}
+.tf:has([data-focus="step"]):not(:has([role="alert"])) .content .today-main:has(.day-start) > :not(:has(.day-start)),
+.tf:has([data-focus="step"]) .today-task .today-check { display: none; }
+.tf[data-tempo-flow]:has([data-focus="step"]) .today-task:has(.day-start) {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  align-items: center;
+}
+.tf[data-tempo-flow]:has([data-focus="step"]) .today-task:has(.day-start) .today-name {
+  font: 500 clamp(36px, 5vw, 76px)/1.1 var(--tp-font-serif);
+}
+.tf[data-tempo-flow]:has([data-focus="step"]) .day-start.day-start,
+.tf[data-tempo-flow]:has([data-focus="step"]) .day-start .line {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  gap: 14px;
+}
+.tf[data-tempo-flow]:has([data-focus="step"]) .day-start button.primary {
+  width: min(340px,100%);
+  border-radius: 40px;
+  font-size: 24px;
+}
+.tf[data-zen-theme="dark"]:has([data-mode="advanced"]) .focus-layout .feature {
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+}
+.tf:has(.mode-bar) .coach-scroll { scroll-padding-block: 16px; }
+.tf:has(.mode-bar) .coach-scroll .tp-msg { flex-shrink: 0; }
+.tf[data-tempo-flow][data-screen="today"]:has(.mode-bar[data-focus="step"]) main .content {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-inline: auto;
+  width: 100%;
+  padding: clamp(12px,4vw,48px);
+  margin-bottom: 88px;
+}
+.tf[data-tempo-flow][data-screen="today"]:has([data-focus="step"]) .content .today-main {
+  margin-inline: auto;
+  width: min(100%,760px);
+  max-width: 760px;
+}
+.tf[data-tempo-flow]:has(.mode-bar[data-focus="step"]) .today-task:has(.day-start) .today-name {
+  max-width: 100%;
+  pointer-events: none;
+}
+.tf:has(.mode-bar[data-focus="step"]) .content .saved {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  pointer-events: none;
+}
+.tf:has(.mode-bar[data-focus="step"]) .content .undo { bottom: 86px; }
+.tf .mode-help { display: flex; justify-content: center; }
+.tf .mode-help button { font-size: 18px !important; }
+.tf .mode-bar[data-focus="step"] nav button {
+  flex: 0 1 auto;
+  padding-inline: clamp(8px,2vw,24px);
+}
+.tf:has(.mode-bar[data-focus="step"]) .content .today-main { flex: none; }
+.tf:has(.mode-bar[data-focus="step"]) .content .today-main:not(:has(.day-start, .day-shape, [role="alert"])) {
+  display: none;
+}
+.tf:has(.mode-bar[data-focus="step"]) .mode-empty {
+  justify-content: center;
+  margin-inline: auto;
+  max-width: 760px;
+}
+.tf:has(.mode-bar) .mode-actions button:focus-visible { outline: 3px solid var(--tp-accent); }
+.tf .mode-line fieldset.mode-switch { flex-direction: row; gap: 0; min-inline-size: 0; }

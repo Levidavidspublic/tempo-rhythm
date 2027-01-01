@@ -1,3 +1,4 @@
+import { dashboardStyle, styles } from "../../lib/dashboards/styles";
 import { Dashboards } from "./Dashboards";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,6 +28,70 @@ import {
 
 const gamesOn = process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1";
 const Games = gamesOn ? lazy(() => import("../parts/games/StudyGames")) : null;
+const Lecture = process.env.NEXT_PUBLIC_TEMPO_PART_LECTURE === "1"
+  ? lazy(() => import("../parts/lecture/Lecture"))
+  : null;
+function DashboardGallery({ children }: { children: React.ReactNode }) {
+  const [style, choose] = useState("indigo");
+  const paint = dashboardStyle({ style });
+  return (
+    <div className="dash-gallery">
+      <label className="flex flex-wrap items-center gap-3 mb-4">
+        Dashboard style
+        <select value={style} onChange={(event) => choose(event.target.value)}>
+          {Object.entries(styles).map(([key, item]) => (
+            <option key={key} value={key}>{item.name}</option>
+          ))}
+        </select>
+      </label>
+      <style>{`
+        .tf .dash-gallery { min-width: 0; }
+        .tf .dash-gallery > label, .tf .dash-gallery > label select {
+          font-size: max(18px, 1rem); max-width: 100%; min-height: 44px;
+        }
+        .tf .dash-gallery :focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 3px; }
+        .tf .dash-gallery .dash-board {
+          --wash: ${paint.wash}; --paper: ${paint.paper}; --accent: ${paint.accent};
+          --tp-ink: ${paint.ink}; --tp-ink-muted: var(--tp-ink);
+          --tp-paper: var(--paper); --tp-sunken: var(--wash);
+          --tp-accent: var(--accent); --tp-hover: var(--wash); --tp-accent-wash: var(--wash);
+          color: var(--tp-ink); background: ${paint.texture}; background-color: var(--paper);
+          padding: clamp(14px, 2cqw, 28px); border-radius: ${paint.radius};
+          overflow-wrap: anywhere;
+        }
+        .tf .dash-gallery .dash-block:first-child {
+          background: var(--wash); box-shadow: ${paint.light}; border-radius: ${paint.radius};
+          padding: clamp(14px, 2.3cqw, 32px);
+        }
+        .tf .dash-gallery .dash-block h3 {
+          font-family: ${paint.letters}; color: var(--tp-accent);
+          border-bottom: ${paint.line} currentColor; padding-bottom: .35em;
+          font-size: max(18px, 1.15rem);
+        }
+        .tf .dash-gallery .dash-block:first-child h3 { font-size: max(22px, 1.5rem); }
+        .tf .dash-gallery .dash-block :is(label, p, li, small, summary, article) {
+          color: var(--tp-ink); font-size: max(18px, 1rem);
+        }
+        .tf .dash-gallery .dash-board [role="checkbox"] {
+          border: 2px solid var(--accent); background: var(--paper);
+        }
+        .tf .dash-gallery .dash-board [role="checkbox"][aria-checked="true"] {
+          color: var(--paper); background: var(--accent);
+        }
+        .tf .dash-gallery .dash-meter { background: var(--wash); outline: 1px solid var(--accent); }
+        @media (prefers-reduced-motion: no-preference) {
+          .tf .dash-gallery .dash-meter > div { transition: width ${paint.motion}; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .tf .dash-gallery *, .tf .dash-gallery *::before, .tf .dash-gallery *::after {
+            animation: none !important; transition: none !important;
+          }
+        }
+      `}</style>
+      <Dashboards>{children}</Dashboards>
+    </div>
+  );
+}
 
 export function Explore() {
   const { screen, id, account } = useFlow();
@@ -36,7 +101,10 @@ export function Explore() {
   const gate = useHelpGate();
   const [closed, dismiss] = useState(false);
   const [period, choose] = useState("week");
-  if (screen === "study") return <Study />;
+  if (screen === "study" && id === "lecture" && Lecture)
+    return <Suspense fallback={<p>Opening lesson…</p>}><Lecture key={account.user.id} owner={account.user.id} /></Suspense>;
+  if (screen === "study")
+    return process.env.NEXT_PUBLIC_TEMPO_PART_BOARD === "1" ? <StudyWithBoard /> : <Study />;
   if (screen === "modules" || screen === "preview") return <Modules />;
   if (screen === "empty")
     return (
@@ -59,7 +127,7 @@ export function Explore() {
         </div>
       </>
     );
-  if (screen === "insights") return <Dashboards><Stats period={period} choose={choose} /></Dashboards>;
+  if (screen === "insights") return <DashboardGallery><Stats period={period} choose={choose} /></DashboardGallery>;
   if (screen === "activity")
     return <Stats period={period} choose={choose} />;
   const match = (s: string) => s.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
@@ -78,13 +146,13 @@ export function Explore() {
         draft.title.onChange(e);
       }}
     />
-    {warning && closed && <Help folded />}
+    {warning && closed && <Help folded line={warning.line} />}
     </>
   );
   if (warning && !closed) return (
     <>
       {search}
-      <Help typing hint={warning.hint} close={() => {
+      <Help typing line={warning.line} hint={warning.hint} close={() => {
         gate.close(warning);
         dismiss(true);
         input.current?.focus();
@@ -294,6 +362,21 @@ function Modules() {
     </>
   );
 }
+function StudyWithBoard() {
+  const { account, mock } = useFlow();
+  const [drawing, showDrawing] = useState(false);
+  const [Board] = useState(() =>
+    process.env.NEXT_PUBLIC_TEMPO_PART_BOARD === "1" ? lazy(() => import("@/components/parts/board/Board").then(({ Board }) => ({ default: Board }))) : null
+  );
+  return <>
+    <Button onClick={() => showDrawing(!drawing)}>{drawing ? "Back to cards" : "Open board"}</Button>
+    {drawing && Board && <Suspense fallback={<p>Opening the board…</p>}>
+      <Board owner={account.user.id} practice={mock} />
+    </Suspense>}
+    <div hidden={drawing}><Study /></div>
+  </>;
+}
+
 function Study() {
   const { id, go, reload, rows, create, update, remove, run } = useFlow();
   const [reveal, set] = useState("");
@@ -323,6 +406,7 @@ function Study() {
         event.preventDefault();
         go("study", "games");
       }}>Small games</a>}
+      {Lecture && <a href="/study/lecture">Listen to a lesson</a>}
       {!rows.flow_items.length && <p>Write a question and answer for your first card.</p>}
       <div className={rows.flow_items.length ? "grid items-start gap-6 lg:grid-cols-2" : "stack"}>
         <Form

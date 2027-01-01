@@ -1,3 +1,6 @@
+import { CoachTools } from "./glass/CoachTools";
+import { Controls, PrintSettings, usePrintTheme } from "./glass/Controls";
+import { Drop } from "./glass/Dock";
 import { Sidebar, SidebarProvider } from "@/components/ui/sidebar";
 import {
   BookOpen,
@@ -23,12 +26,23 @@ import { GUIDE_FILE, isHelpScreen } from "@/components/help/text";
 import { routes, screenName, type Screen } from "./routes";
 import { Button } from "./ui";
 
+// Shared parts and paper pages mount without the glass layout or its providers.
+function observeLook(change: () => void) {
+  const watch = new MutationObserver(change);
+  watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-look"] });
+  return () => watch.disconnect();
+}
+const hasGlass = () => document.documentElement.dataset.look === "glass";
+function useGlass() {
+  return useSyncExternalStore(observeLook, hasGlass, () => false);
+}
+
 // The seal and metronome are static, hand-drawn SVGs in art.
 export function Brand() {
   return (
     <span className="brand" dir="ltr">
       <span className="seal" aria-hidden="true" />
-      Tempo Flow
+      <span className="print-wordmark">Tempo Flow</span>
     </span>
   );
 }
@@ -54,7 +68,7 @@ const groups = {
   ],
   calendar: ["plan", "calendar", "tracking", "movement", "breathwork"],
   notes: ["notes", "page", "newPage", "study"],
-  coach: ["coach", "chat", "jobs", "rooms", "room", "needsYou", "agentMap", "guide", "history"],
+  coach: ["coach", "chat", "jobs", "rooms", "lifeRooms", "room", "needsYou", "agentMap", "guide", "history"],
   templates: [
     "templates",
     "sketch",
@@ -91,6 +105,7 @@ export function parent(screen: Screen) {
 }
 
 export function PageTitle({ screen, day }: { screen: Screen; day: string }) {
+  const glass = useGlass();
   const area = parent(screen);
   const crumb = area && area !== screen ? screenName(area) : "Pages";
   if (screen === "today") {
@@ -117,6 +132,7 @@ export function PageTitle({ screen, day }: { screen: Screen; day: string }) {
     <div className="page-head">
       {screen !== "onboarding" && <p className="eyebrow">{crumb}</p>}
       <h1 className="display">{screenName(screen)}</h1>
+      {glass && screen === "settings" && <PrintSettings />}
       {isHelpScreen(screen) && <HelpLink name={GUIDE_FILE[screen]} />}
     </div>
   );
@@ -154,6 +170,7 @@ export function Rail({
   more,
   counts,
 }: NavProps & { counts?: Partial<Record<Screen, number>> }) {
+  const glass = useGlass();
   const [folded, fold] = useState(() => {
     try {
       return localStorage.getItem(foldKey) === "true";
@@ -232,11 +249,13 @@ export function Rail({
           <nav aria-label="Settings">{link("settings")}</nav>
         </Sidebar>
       </SidebarProvider>
+      {glass && <Drop place={screen + String(panel) + String(folded)} />}
     </aside>
   );
 }
 
 export function Dock({ screen, go, coach, panel, coachNotice }: NavProps) {
+  const glass = useGlass();
   return (
     <nav className="dock" aria-label="Main">
       {(["today", "tasks", "dump", "notes", "coach"] as const).map((key) => {
@@ -259,6 +278,7 @@ export function Dock({ screen, go, coach, panel, coachNotice }: NavProps) {
           </Button>
         );
       })}
+      {glass && <Drop place={screen + String(panel)} />}
     </nav>
   );
 }
@@ -289,9 +309,11 @@ export function TopBar({
     .map((s) => Array.from(s)[0])
     .join("")
     .toLocaleUpperCase();
+  const glass = useGlass();
   const leave = mock ? "Exit practice" : "Sign out";
   return (
     <header className="topbar">
+      {glass && <><Controls mock={mock} /><CoachTools /></>}
       <Brand />
       <div className="status">
         <Mascot />
@@ -334,7 +356,8 @@ function watchScheme(change: () => void) {
 const prefersDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
 const light = () => false;
 // A practice preference belongs only to this shell, not the legacy document.
-export function useZenTheme(theme?: string | null) {
+export function useZenTheme(preference?: string | null) {
+  const theme = usePrintTheme(preference);
   const { resolvedTheme } = useTheme();
   const dark = useSyncExternalStore(watchScheme, prefersDark, light);
   return theme === "system" ? (dark ? "dark" : "light") : (theme ?? resolvedTheme);

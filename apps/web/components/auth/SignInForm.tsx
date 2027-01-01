@@ -4,7 +4,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import Link from "next/link";
 import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
 import type React from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { requestInsforgeOtp, verifyInsforgeOtp } from "@/app/sign-in/insforge-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,9 +12,11 @@ import { Label } from "@/components/ui/label";
 import { TpIcon } from "@/components/tempo/TpIcon";
 import { AccessSheet, SignInCard } from "./AccessSheet";
 import { AgeStatement } from "./AgeStatement";
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useHelpFound } from "./HelpFound";
 import { HelpNow } from "./HelpNow";
 import { AgentSignIn } from "./AgentSignIn";
+import { forgetTick, rememberTick, tickedBefore } from "@/lib/access/age-tick";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { useBetaAccess, useSignUpOpen } from "@/lib/insforge/beta-entry";
 import { normalizeSignInEmail } from "@/lib/email-link-sign-in";
@@ -265,6 +267,9 @@ function EmailSignInForm({
   // The link of the older backend makes an account for an unknown address and cannot tell. So it asks everyone.
   // Where sign-up is closed, a new person has only this form, so it asks everyone too.
   const asksAge = isSignUp || !otp || !signUpOpen;
+  // Only where everybody is asked each time they sign in with a code. A new account is always asked anew.
+  const remembers = asksAge && otp && !isSignUp;
+  const typedAddress = useRef("");
   const { help, read } = useHelpFound();
   const submitLabel = otp ? "Request sign-in code" : "Send magic link";
   const pendingLabel = otp ? "Requesting code…" : "Sending link…";
@@ -284,6 +289,8 @@ function EmailSignInForm({
         setError(requestError);
         return;
       }
+      // For every address that got this far, so it does not tell which ones have an account.
+      if (remembers) void rememberTick(addressOf(email));
       if (!otp) setMagicLinkSent(true);
       onSuccess?.();
     } catch (err: unknown) {
@@ -334,8 +341,12 @@ function EmailSignInForm({
         variant="outline"
         size="touch"
         onClick={() => {
+          // The next address can be another person's, so the form starts as new.
           setMagicLinkSent(false);
           setError("");
+          setEmail("");
+          setStated(false);
+          setUnstated(false);
         }}
       >
         Use a different email
@@ -367,7 +378,17 @@ function EmailSignInForm({
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
       read(event.currentTarget.value);
       // The statement belongs to one address. For another one it is asked again.
-      if (addressOf(event.currentTarget.value) !== addressOf(email)) setStated(false);
+      const address = addressOf(event.currentTarget.value);
+      if (address !== addressOf(email)) {
+        setStated(false);
+        typedAddress.current = address;
+        if (remembers)
+          void tickedBefore(address).then((ticked) => {
+            if (!ticked || typedAddress.current !== address) return;
+            setStated(true);
+            setUnstated(false);
+          });
+      }
       setEmail(event.currentTarget.value);
       if (event.currentTarget.validity.valid) setInvalid(false);
     },
@@ -400,6 +421,7 @@ function EmailSignInForm({
       onChange={(next) => {
         setStated(next);
         setUnstated(false);
+        if (!next && remembers) forgetTick();
       }}
       onMissing={() => setUnstated(true)}
     />
@@ -424,7 +446,7 @@ function EmailSignInForm({
             <label className="tp-label" htmlFor={fieldId}>
               Email
             </label>
-            <input className="tp-input" {...emailField} />
+            <WritingInput className="tp-input" {...emailField} />
             {(invalid || error) && (
               <p className="tp-notice" data-tone="danger" id={`${fieldId}-error`} role="alert">
                 {problem}

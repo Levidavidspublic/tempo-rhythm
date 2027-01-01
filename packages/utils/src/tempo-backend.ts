@@ -219,6 +219,8 @@ export function parseAccountGate(
   return {
     status: row.approval_status,
     isAdmin: approved && row.role === "admin",
+    // The same immutable marker as the entry check. Only pass the flag to views.
+    ...(row.legacy_convex_id?.startsWith("agent:") ? { isAgent: true } : {}),
     email: row.email ?? session.email,
     paid: approved && row.user_type === "paid",
   };
@@ -240,6 +242,9 @@ async function pinnedRequest(
   try {
     const response = await fetch(url, {
       headers,
+      // A browser runs equal cacheable GETs one after the other, so each identity check would wait for all before it.
+      // React Native has no such queue, and there this setting would change the address.
+      ...("document" in globalThis ? { cache: "no-store" as const } : {}),
       credentials: "omit",
       redirect: "error",
       signal: controller.signal,

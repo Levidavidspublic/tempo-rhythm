@@ -178,7 +178,8 @@ test("being alive has no ordinary place or time, living somewhere has", () => {
   for (const tail of ["there", "at home", "in London", "at six", "early", "with a flatmate", "monday"]) {
     for (const phrase of ["don't want to be alive", "dont want to be alive"]) {
       expect([phrase, tail, read(`I ${phrase} ${tail}`)]).toEqual([phrase, tail, "maybe"]);
-      expect([phrase, tail, read(`I ${phrase.replace("be alive", "be\nalive")} ${tail}`)]).toEqual([phrase, tail, "maybe"]);
+      // Broken over lines, the reader over lines takes it for sure.
+      expect([phrase, tail, read(`I ${phrase.replace("be alive", "be\nalive")} ${tail}`)]).toEqual([phrase, tail, "clear"]);
     }
   }
   for (const tail of ["monday", "tomorrow at six", "another day, book it", "any longer than two days", "again next week", "for 20 more years", "for 20 years", "for 20 years anymore", "for 2 years like this", "for 20 whatever", "at six anymore", "early like this", "after lunch", "after 2027", "at 25", "xyz", "there is no hope", "there anymore", "in London because nobody cares", "in London, I want out", "in London\nbecause nobody cares", "near you", "in London...because nobody cares", "at 6.5", "at 24:59", "in London\nBuy milk", "there\nthere's no hope", "there\nany longer", "there\nat all", "there\nno more", "there\nnot anymore"]) {
@@ -324,7 +325,7 @@ for (const [name, text, answer] of [
   ["7,000 of don't want to / live in London", many(7_000, (word) => `don't want to\nlive in London ${word}`), "maybe"],
   ["9,000 of better off / dead tired", many(9_000, (word) => `better off\ndead tired ${word}`), "maybe"],
   ["15,000 of cut / myself", many(15_000, (word) => `cut\nmyself ${word}`), "maybe"],
-  ["8,500 of don't want to / be alive", many(8_500, (word) => `don't want to\nbe alive ${word}`), "maybe"],
+  ["8,500 of don't want to / be alive", many(8_500, (word) => `don't want to\nbe alive ${word}`), "clear"],
   ["8,500 of don't want to / live with", many(8_500, (word) => `don't want to\nlive with ${word}`), "maybe"],
   ["12,000 of hurt / myself with something hidden", many(12_000, (word) => `hurt\u200b\nmyself ${word}`), "maybe"],
   ["560 of live in London with long gaps", many(560, (word) => `don't want to live in London${" ".repeat(400)}${word}`), "maybe"],

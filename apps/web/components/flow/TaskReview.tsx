@@ -84,6 +84,7 @@ export function useReviewHelp(rows: ReviewRow[], checkedSource?: string) {
   return {
     blocked: !!warning,
     id: warning && warning.key !== closed ? current?.row.id : undefined,
+    line: warning?.line,
     hint: warning?.hint,
     close() {
       gate.close(warning ?? null);
@@ -102,13 +103,14 @@ function RowHelp({ help }: { help: ReturnType<typeof useReviewHelp> }) {
   useLayoutEffect(() => {
     panel.current?.querySelector("p")?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, []);
-  return <div ref={panel}><Help typing hint={help.hint} close={help.close} /></div>;
+  return <div ref={panel}><Help typing line={help.line} hint={help.hint} close={help.close} /></div>;
 }
 
-export function TaskReview({ rows, help, change, capture = false }: {
+export function TaskReview({ rows, help, change, schedule, capture = false }: {
   rows: ReviewRow[];
   help: ReturnType<typeof useReviewHelp>;
   change: (rows: ReviewRow[]) => void;
+  schedule?: (row: ReviewRow) => string;
   capture?: boolean;
 }) {
   const reader = useReader(rows);
@@ -172,7 +174,8 @@ export function TaskReview({ rows, help, change, capture = false }: {
             onChange={e => { help.typing(r.id); update({ title: e.target.value }); }} />}
           {help.id === r.id && <RowHelp help={help} />}
           <div className="line">
-            <Field label="Day" type="date" value={r.day} onChange={e => update({ day: e.target.value })} />
+            <Field label="Day" type="date" value={r.day} onChange={e => update({ day: e.target.value, ...(schedule && { dayChosen: true }) })} />
+            {schedule && <small>{schedule(r)}</small>}
             <Field label="Minutes" type="number" min={1} max={1440} value={r.minutes}
               onChange={e => update({ minutes: e.target.value })} />
           </div>

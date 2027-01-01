@@ -32,6 +32,7 @@ const states = {
   undone: "Undone. It is not saved.",
 } as const;
 const text = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+const REJECTED_ELSEWHERE = "This was rejected in another tab. Nothing was saved.";
 
 /** What Edit offers for each kind. Everything else in the payload stays as it was. */
 export function editFields({ kind, payload: p }: Proposal, cal: Cal): EditField[] {
@@ -241,6 +242,7 @@ export function ProposalCard({
   const [confirmed, confirm] = useState("");
   const guard = before && confirmed !== before;
   const [now, setNow] = useState(Date.now);
+  const [said, setSaid] = useState("");
   useEffect(() => setProposal(given), [given]);
   const { status, undoUntil, payload } = proposal;
   useEffect(() => {
@@ -251,16 +253,29 @@ export function ProposalCard({
   }, [status, undoUntil]);
 
   async function decide(op: "accept" | "reject" | "undo", input: Record<string, unknown> = {}) {
-    const out = await callFlow<{ proposal: Proposal; savedId?: string }>(area, `proposals.${op}`, {
-      ...input,
-      id: proposal.id,
-    });
-    setProposal(out.proposal);
-    edit(false);
-    write("");
-    if (op === "accept" && out.proposal.status === "rejected") onRefused?.(out.proposal);
-    else onChange?.(out.proposal, out.savedId);
-    return out;
+    try {
+      const out = await callFlow<{ proposal: Proposal; savedId?: string }>(area, `proposals.${op}`, {
+        ...input,
+        id: proposal.id,
+      });
+      setProposal(out.proposal);
+      edit(false);
+      write("");
+      if (op === "accept" && out.proposal.status === "rejected") onRefused?.(out.proposal);
+      else onChange?.(out.proposal, out.savedId);
+      return out;
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? error.code : "";
+      if (op !== "accept" || code !== "rejected") throw error;
+      // The other tab has decided. The card says so and offers no buttons, and edited words stay readable on it.
+      const refused = { ...proposal, ...input, status: "rejected" } as Proposal;
+      setProposal(refused);
+      edit(false);
+      write("");
+      setSaid(REJECTED_ELSEWHERE);
+      onRefused?.(refused);
+      return { proposal: refused };
+    }
   }
   const line = details(proposal, cal);
   const display = details(proposal, cal, inWords);
@@ -354,7 +369,7 @@ export function ProposalCard({
           )}
         </>
       )}
-      <output>{states[status]}</output>
+      <output>{said || states[status]}</output>
       {status === "pending" && !editing && (
         <div className="line">
           <Button data-proposal-accept onClick={() => guard && before ? confirm(before) : run(() => decide("accept"))}>

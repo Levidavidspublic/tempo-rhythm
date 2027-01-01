@@ -41,8 +41,9 @@ const surfaces = ["chat", "Stuck", "Plan my day", "Guide", "rooms"] as const;
 type Surface = (typeof surfaces)[number];
 
 function database(posts: unknown[]): Rpc {
-  return async (name, { op, a }) => {
+  return async (name, { op, a, target }) => {
     const args = (a ?? {}) as Record<string, unknown>;
+    if (name === "answer_settings" && (op === "list" || op === "claim_choice")) return { choices: {}, fresh: [] };
     if (name === "ai_budget") return { ok: true, hold: "h", usd: 0 };
     if (name === "flow_reach") return { saved: true, chosen: true, timeZone: "UTC" };
     if (name === "source_context") return { hits: [] };
@@ -57,7 +58,7 @@ function database(posts: unknown[]): Rpc {
     };
     if (name === "flow_self") return { words: [], proposals: args.items };
     if (name === "connect_library") return { items: [] };
-    if (name.includes("room")) {
+    if (name.includes("room") || (name === "answer_write" && target === "room" && op === "post")) {
       if (op === "get") return {
         room: { id: room, answer_rule: "all", max_hops: 3 }, rules: [], messages: [], brief: null,
         agents: [{ id: "g", room_id: room, handle: "helper", display_name: "Helper", kind: "builtin",

@@ -1,5 +1,6 @@
 "use client";
 
+import { askWords } from "@/components/coach-crisis/WritingField";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import type { AccountResult } from "../../lib/connected-services";
@@ -218,9 +219,9 @@ export function ConnectedAccounts() {
                           variant="outline"
                           type="button"
                           onClick={() => {
-                            const tool = window.prompt("Tool name");
+                            const tool = askWords("Tool name");
                             if (!tool) return;
-                            const raw = window.prompt(
+                            const raw = askWords(
                               "Tool arguments as JSON",
                               "{}",
                             );
@@ -264,7 +265,7 @@ export function ConnectedAccounts() {
                           variant="outline"
                           type="button"
                           onClick={() => {
-                            const text = window.prompt("Task title");
+                            const text = askWords("Task title");
                             if (text)
                               void run(
                                 { ...base, op: "call", tool: "addTask", text },
@@ -313,7 +314,7 @@ export function ConnectedAccounts() {
               variant="outline"
               type="button"
               onClick={() => {
-                const service = window.prompt(
+                const service = askWords(
                   "HTTPS server address ending in /mcp, /sse or /. Leave out keys and query parameters.",
                 );
                 if (service)

@@ -44,6 +44,30 @@ test("a later person's tab stays intact even if browser storage is unavailable",
   expect(tab["tempo:flow:tab:v1"]).toContain("Notes");
 });
 
+test("sign-out removes offline, appearance and account data only for the departing person", () => {
+  for (const active of ["fern", "fern2"]) {
+    const local = {
+      "tempo:offline:active": active,
+      "tempo:offline:v1:fern": "private",
+      "tempo:offline:v1:fern2": "other",
+      "tempo:looks:v1:fern": "private",
+      "tempo:looks:v1:fern2": "other",
+      "tempo:looks:opening": "dark",
+    };
+    const tab = {
+      "tempo:tasks:accounts:draft:fern": "private",
+      "tempo:flow:tab:v1": JSON.stringify({ owner: "fern2" }),
+    };
+    discardWork("fern", { localStorage: storage(local), sessionStorage: storage(tab) });
+    expect(local).toEqual({
+      ...(active === "fern2" ? { "tempo:offline:active": active } : {}),
+      "tempo:offline:v1:fern2": "other",
+      "tempo:looks:v1:fern2": "other",
+    });
+    expect(tab).toEqual({ "tempo:flow:tab:v1": JSON.stringify({ owner: "fern2" }) });
+  }
+});
+
 /** One draft of each kind that this browser keeps. */
 const draftsOf = (id: string) => ({
   [`tempo:page:${id}:page:1`]: "page",
@@ -1538,3 +1562,109 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
   const kinds = Object.entries(Object.groupBy(threw, (one) => one.fault)).map(([fault, all]) => `${fault} ${all?.length}`);
   console.log(`seed ${seed}: ${threw.length} failures in ${lanes * orders} orders: ${kinds.sort().join(", ")}`);
 }, 600000);
+
+const thoughts = "Pack 1\nPack 2\nPack 3";
+
+async function sortedDump(width: number) {
+  const { context, client, uid, id, open, title } = await person();
+  const dialogs: string[] = [];
+  const cards = [1, 2, 3].map(n => card(n));
+  let refuse = false;
+  await context.route("**/api/flow/capture", route => {
+    const body = route.request().postDataJSON();
+    if (body.op === "split") return route.fulfill({ json: { proposals: cards, later: [] } });
+    const found = cards.find(c => c.id === body.id);
+    if (!found) return route.fulfill({ json: { proposals: [] } });
+    if (refuse) return route.fulfill({ status: 503, json: { error: "unavailable" } });
+    found.status = body.op === "proposals.undo" ? "undone" : "accepted";
+    return route.fulfill({ json: { proposal: { ...found, undoUntil: Date.now() + 60000 } } });
+  });
+  await context.route("**/api/flow/pages", async route => {
+    const { title, body, op } = route.request().postDataJSON();
+    if (op !== "save_tasks") return route.fulfill({ json: { ordinary: true } });
+    await client.update(uid, "notes", id, { title, body });
+    await route.fulfill({ json: { saved: true, noteId: id } });
+  });
+  const page = await context.newPage();
+  await page.setViewportSize({ width, height: 844 });
+  page.on("dialog", dialog => {
+    dialogs.push(dialog.type());
+    return dialog.accept();
+  });
+  await open("/brain-dump", page);
+  const box = page.getByLabel("What’s on your mind?").first();
+  const button = (name: string) => page.getByRole("button", { name, exact: true }).first();
+  await box.fill(thoughts);
+  await button("Sort it for me").click();
+  await button("Accept 3").waitFor();
+  expect(await box.inputValue()).toBe(thoughts);
+  const reload = async () => {
+    await page.reload();
+    await fixtureScript(page, script);
+  };
+  return { page, context, dialogs, box, button, reload, title: title(page),
+    note: () => open("/notes/" + id, page),
+    refuse: () => { refuse = true; },
+    save: async () => {
+      await button("Accept 3").click();
+      await page.locator(".proposal-card[data-status=accepted]").nth(2).waitFor();
+    },
+  };
+}
+
+for (const width of [390, 1280]) {
+  test(`confirmed cards leave a fresh brain dump after reload at ${width}`, async () => {
+    const { context, save, box, reload, dialogs } = await sortedDump(width);
+    try {
+      await save();
+      expect(await box.inputValue()).toBe("");
+      await reload();
+      expect(dialogs).toEqual([]);
+      expect(await box.inputValue()).toBe("");
+      await box.pressSequentially("Walk");
+      expect(await box.inputValue()).toBe("Walk");
+    } finally { await context.close(); }
+  }, 30000);
+
+  test(`reload warns only for unsaved page words after accepting cards at ${width}`, async () => {
+    const { context, page, save, note, title, button, reload, dialogs } = await sortedDump(width);
+    try {
+      await save();
+      await note();
+      await title.fill("Finished page");
+      await button("Save page").click();
+      await page.locator("output.saved").waitFor();
+      await reload();
+      expect(await title.inputValue()).toBe("Finished page");
+      expect(dialogs).toEqual([]);
+      await title.fill("Still writing");
+      await reload();
+      expect(dialogs).toEqual(["beforeunload"]);
+      expect(await title.inputValue()).toBe("Still writing");
+    } finally { await context.close(); }
+  }, 30000);
+}
+
+test("a failed acceptance keeps the brain dump and reload warning", async () => {
+  const { context, page, refuse, box, button, reload, dialogs } = await sortedDump(390);
+  try {
+    refuse();
+    await button("Accept 3").click();
+    await page.locator("#flow-error").waitFor();
+    expect(await box.inputValue()).toBe(thoughts);
+    await reload();
+    expect(dialogs).toEqual(["beforeunload"]);
+    expect(await box.inputValue()).toBe(thoughts);
+  } finally { await context.close(); }
+}, 30000);
+
+test("undo right after saving brings the original dump back", async () => {
+  const { context, page, save, box, button } = await sortedDump(390);
+  try {
+    await save();
+    expect(await box.inputValue()).toBe("");
+    await button("Undo").click();
+    await page.locator("[data-status=undone]").first().waitFor();
+    expect(await box.inputValue()).toBe(thoughts);
+  } finally { await context.close(); }
+}, 30000);

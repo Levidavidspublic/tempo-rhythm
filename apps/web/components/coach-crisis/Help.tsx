@@ -4,17 +4,20 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { answerWords, type SourceChip } from "@/lib/sources/search";
 import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
-import { emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
+import { dismissWriting, judgeWriting } from "./WritingContacts";
+import { emergencyLine, phoneLine } from "@/lib/ai/crisis";
 import { findDanger } from "@/lib/ai/help-scan";
-import { Advice, HelpLines, PhoneSentence, phoneStyle, target } from "./HelpLines";
+import { Advice, HelpLines, LinkedLine, PhoneSentence, specificHelp, target } from "./HelpLines";
 
 export { HelpLines };
+
+judgeWriting(text => findDanger(text)?.risk);
 
 const suffix = "\n" + MEDICINE_LINES;
 const originalAnswer = (text: string) => text.endsWith(suffix) ? text.slice(0, -suffix.length) : text;
 
-function MedicineLines() {
-  return <span lang="en" dir="ltr" style={{ display: "block", whiteSpace: "pre-line" }}>{MEDICINE_LINES}</span>;
+function MedicineLines({ repeat = false }: { repeat?: boolean }) {
+  return <span lang="en" dir="ltr" style={{ display: "block", whiteSpace: "pre-line" }}><LinkedLine line={MEDICINE_LINES} repeat={repeat} /></span>;
 }
 
 /** A model reply can follow a fixed line. Only the fixed line gets links. */
@@ -22,27 +25,26 @@ export function AnswerText({ text, sources }: { text?: string | null; sources?: 
   if (text === MEDICINE_LINES) return <MedicineLines />;
   return text && originalAnswer(text).split(/(\n)/).map((line, row) => {
     if (!phoneLine(line)) return sources?.length ? answerWords(line, sources) : line;
-    return line.split(/\b(101|1201)\b/g).map((part, index) => index % 2
-      ? <a key={row + "-" + index} href={`tel:${part}`} style={phoneStyle}>{part}</a>
-      : part);
+    return <LinkedLine key={row} line={line} />;
   });
 }
 
-export type Warning = { key: string; hint?: string };
+export type Warning = { key: string; line?: string; hint?: string };
 
 /** A dismissal belongs to one draft. An emergency always blocks another send. */
-export function useHelpGate(also?: (text: string) => boolean) {
+export function useHelpGate(also?: (text: string) => boolean, coachReply = false) {
   const [allowed, allow] = useState<string>();
   // A screen draws more often than its words change, and a long text takes time to read.
-  const last = useRef<{ of: string; risks: (string | undefined)[] }>(undefined);
+  const last = useRef<{ of: string; risks: ReturnType<typeof findDanger>[] }>(undefined);
   function read(text: string, earlier: readonly string[] = [], other?: string): Warning | null {
     const key = JSON.stringify([text, other]);
     const of = key + JSON.stringify(earlier.slice(-3));
-    if (last.current?.of !== of) last.current = { of, risks: [findDanger(text, earlier),
-      ...(other ? [findDanger(other), findDanger(other + "\n" + text)] : [])].map((danger) => danger?.risk) };
+    if (last.current?.of !== of) last.current = { of, risks: [findDanger(text, earlier, !coachReply),
+      ...(other ? [findDanger(other, [], !coachReply), findDanger(other + "\n" + text, [], !coachReply)] : [])] };
     const parts = last.current.risks;
-    if (parts.includes("clear")) return { key };
-    if (!(parts.includes("maybe") || also?.(text)) || allowed === key) return null;
+    const clear = parts.find(part => part?.risk === "clear");
+    if (clear) return { key, line: clear.line };
+    if (!(parts.some(part => part?.risk === "maybe") || also?.(text)) || allowed === key) return null;
     const hint = /[א-ת]/.test(key)
       ? "אם מדובר במשהו אחר, אפשר לסגור וללחוץ שוב."
       : "If this is about something else, close this and press again.";
@@ -50,7 +52,10 @@ export function useHelpGate(also?: (text: string) => boolean) {
   }
   return {
     read,
-    close: (warning: Warning | null) => allow(warning?.hint ? warning.key : undefined),
+    close: (warning: Warning | null) => {
+      if (warning) dismissWriting(JSON.parse(warning.key));
+      allow(warning?.hint ? warning.key : undefined);
+    },
     reset: () => allow(undefined),
   };
 }
@@ -111,14 +116,16 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
         pane.scrollTop += Math.min(box.top - top - 2, Math.max(0, box.bottom - edge + 2));
       }
     };
-    // Moving the alert into the grid changes the available editor height. A page that was away and is attached again
-    // had no height meanwhile, so it is measured anew, also where there is no pane.
+    // Moving the alert into the grid changes the available editor height. So does the row that the numbers beside a
+    // field can take from the page. A page that was away and is attached again had no height meanwhile, so it is
+    // measured anew, also where there is no pane.
     const observer = new ResizeObserver(() => fit());
+    observer.observe(parent);
     pane?.addEventListener("touchstart", touch, { passive: true });
     pane?.addEventListener("touchend", touch);
     pane?.addEventListener("touchcancel", touch);
     quick?.addEventListener("focusin", fit);
-    observer.observe(pane ?? parent);
+    if (pane) observer.observe(pane);
     fit();
     view?.addEventListener("resize", fit);
     view?.addEventListener("scroll", fit);
@@ -135,13 +142,46 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
       setHost(null);
     };
   }, [typing, closable]);
+  // The card is never taller than what the keyboard leaves. Its numbers stand first and the rest scrolls below them, at
+  // least as high as its largest button. Where that does not fit, the card scrolls as a whole.
+  useLayoutEffect(() => {
+    if (!host) return;
+    const node = section.current!;
+    const details = node.lastElementChild as HTMLElement;
+    const view = window.visualViewport;
+    const cap = () => {
+      const start = view?.offsetTop ?? 0;
+      const frame = host.getBoundingClientRect();
+      const head = host.querySelector(":scope > .topbar")?.getBoundingClientRect().bottom ??
+        frame.top + parseFloat(getComputedStyle(host).paddingTop);
+      const room = Math.floor(Math.min(start + (view?.height ?? innerHeight), frame.bottom) - Math.max(start, head));
+      const button = Math.max(44, ...Array.from(details.querySelectorAll("button"), el => el.offsetHeight));
+      const { paddingTop, paddingBottom, rowGap } = getComputedStyle(node);
+      const around = [paddingTop, paddingBottom, rowGap].reduce((sum, size) => sum + (parseFloat(size) || 0), 0);
+      const whole = (node.firstElementChild as HTMLElement).offsetHeight + button + around > room;
+      node.style.maxHeight = Math.max(0, room) + "px";
+      node.style.overflowY = whole ? "auto" : "hidden";
+      Object.assign(details.style, whole ? { flexShrink: "0", minHeight: "", maxHeight: "none", overflowY: "visible" }
+        : { flexShrink: "1", minHeight: Math.min(button, details.scrollHeight) + "px", maxHeight: "", overflowY: "" });
+    };
+    cap();
+    const observer = new ResizeObserver(cap);
+    observer.observe(host);
+    view?.addEventListener("resize", cap);
+    view?.addEventListener("scroll", cap);
+    return () => {
+      observer.disconnect();
+      view?.removeEventListener("resize", cap);
+      view?.removeEventListener("scroll", cap);
+    };
+  });
   return { section, host };
 }
 
 /** `folded`: the person closed the advice. Both numbers keep their row while the words stand there. */
-type Actions = { folded?: boolean; hint?: string; close?: () => void; clear?: () => void; typing?: boolean; children?: ReactNode };
+type Actions = { line?: string | null; folded?: boolean; hint?: string; close?: () => void; clear?: () => void; typing?: boolean; children?: ReactNode };
 
-export function Help({ folded, hint, close, clear, typing: writing, children }: Actions) {
+export function Help({ line, folded, hint, close, clear, typing: writing, children }: Actions) {
   const typing = writing || folded;
   const phone = useRef<HTMLAnchorElement>(null);
   const focus = !!close && !typing;
@@ -155,7 +195,7 @@ export function Help({ folded, hint, close, clear, typing: writing, children }: 
   const details = (
     <>
       {host && title}
-      <Advice />
+      {!specificHelp(line) && <Advice />}
       {hint && <p dir="auto">{hint}</p>}
       {children}
       {close && (
@@ -167,14 +207,14 @@ export function Help({ folded, hint, close, clear, typing: writing, children }: 
     </>
   );
   const alert = (
-    <section ref={section} className={host ? "writing-phones" : undefined} role={folded ? "group" : "alert"} aria-label={folded ? "Help is available" : undefined} onKeyDown={(e) => {
+    <section ref={section} className={host ? "writing-phones" : undefined} role={folded ? "group" : "alert"} aria-label={folded ? "Help is available" : undefined} data-writing-help={typing || close ? "" : undefined} onKeyDown={(e) => {
       if (close && !folded && e.key === "Escape") {
         e.stopPropagation();
         close();
       }
     }}>
       {!host && !folded && title}
-      <PhoneSentence phone={phone} />
+      <PhoneSentence phone={phone} line={line} />
       {!folded && (host ? <div>{details}</div> : details)}
     </section>
   );
@@ -184,11 +224,11 @@ export function Help({ folded, hint, close, clear, typing: writing, children }: 
 export function ReplyHelp({ text, quoted }: { text?: string | null; quoted?: boolean }) {
   if (!text || text === MEDICINE_LINES) return null;
   const original = originalAnswer(text);
-  const urgent = emergencyAnswer(original, quoted);
+  const urgent = emergencyLine(original, quoted);
   const medicine = text !== original || medicineWords(original) !== original;
   if (!urgent && !medicine) return null;
   return <>
-    {urgent && <Help />}
-    {medicine && <MedicineLines />}
+    {urgent && <Help line={urgent} />}
+    {medicine && <MedicineLines repeat={original.split("\n").some(phoneLine)} />}
   </>;
 }

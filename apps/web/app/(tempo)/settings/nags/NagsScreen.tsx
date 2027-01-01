@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { type FormEvent, type RefObject, useRef, useState } from "react";
 import { canEnable } from "@/components/nags/nagRules";
@@ -412,7 +413,7 @@ function NagsContent({ onRetry }: { onRetry: () => void }) {
                 <label className="tp-label" htmlFor="nag-new-label">
                   {t("ng.new.label")}
                 </label>
-                <input
+                <WritingInput
                   ref={labelRef}
                   className="tp-input"
                   id="nag-new-label"
@@ -651,7 +652,7 @@ export function SelectedNagPhraseForm({
           <label className="tp-label" htmlFor="ng-add-text">
             {t("ng.add.label")}
           </label>
-          <textarea
+          <WritingArea
             ref={phraseRef}
             className="tp-textarea"
             id="ng-add-text"

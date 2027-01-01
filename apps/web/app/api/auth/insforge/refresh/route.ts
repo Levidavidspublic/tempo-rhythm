@@ -2,6 +2,7 @@ import { createServerClient, getRefreshTokenCookieName, refreshAuth } from "@ins
 import type { NextRequest } from "next/server";
 import { parseDataBackend } from "@/lib/backend-flag";
 import { readInsforgeConfig, SESSION_REQUEST_HEADER } from "@/lib/insforge/client";
+import { noWords } from "@/lib/server/help-door";
 
 const UPSTREAM_TIMEOUT_MS = 8_000;
 
@@ -16,7 +17,7 @@ function sessionResponse(
   return Response.json({ user: id ? { id, email: user?.email ?? "" } : null }, { status, headers });
 }
 
-export async function POST(request: NextRequest): Promise<Response> {
+async function answer(request: NextRequest): Promise<Response> {
   if (request.headers.get(SESSION_REQUEST_HEADER) !== "1") return sessionResponse(403);
 
   const config = readInsforgeConfig({
@@ -57,3 +58,4 @@ export async function POST(request: NextRequest): Promise<Response> {
     return sessionResponse(503);
   }
 }
+export const POST = noWords("No body is read.", answer);

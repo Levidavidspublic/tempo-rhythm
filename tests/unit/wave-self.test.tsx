@@ -487,6 +487,7 @@ function world(more: { retired?: Input | "down"; skills?: typeof skills; facts?:
   const db: Rpc = async (name, args) => {
     const a = (args.a ?? {}) as Input;
     calls.push({ name, op: args.op, u: args.u, a });
+    if (name === "answer_settings" && args.op === "list") return { choices: {}, fresh: [] };
     if (name === "flow_today") return { ...dayOf({ events: [], ...more.day }), plan: { date: now.date(), timezone: zone, mood: 3, mode: "normal" } } as unknown as Input;
     if (name === "flow_coach" && args.op === "retired") {
       if (more.retired === "down") throw new Error("down");
@@ -727,7 +728,9 @@ describe("imported text is advice, never permission", () => {
     );
     // No tool goes along, and the size of the answer is the server's.
     for (const body of sent) expect([body.tools, body.max_tokens]).toEqual([undefined, 5000]);
-    const wrote = w.calls.filter((c) => !["context", "retired", "words", "index", "load", "open_day", "resolve"].includes(String(c.op)) && c.name !== "ai_budget");
+    const settings = w.calls.filter(c => c.name === "answer_settings");
+    expect(settings).toEqual(sent.map(() => ({ name: "answer_settings", op: "list", u: A, a: {} })));
+    const wrote = w.calls.filter((c) => !settings.includes(c) && !["context", "retired", "words", "index", "load", "open_day", "resolve"].includes(String(c.op)) && c.name !== "ai_budget");
     expect(wrote.map((c) => `${c.name} ${c.op}`)).toEqual(["flow_self save_plan"]);
     const items = wrote[0].a.items as object[];
     expect(items.length).toBeLessThanOrEqual(3);
@@ -756,6 +759,17 @@ describe("imported text is advice, never permission", () => {
 });
 
 describe("without the model", () => {
+  test("a removed planning key asks before any Tempo call or save", async () => {
+    const w = world();
+    const read = w.db;
+    w.db = (name, args) => name === "answer_settings"
+      ? Promise.resolve({ choices: { plans: { provider: "missing", id: uid(4), version: 1, model: "example" } } })
+      : read(name, args);
+    const { sent, out } = await online(() => answer(), () => planned(w));
+    expect(out).toMatchObject({ error: { code: "own_key" } });
+    expect(sent).toEqual([]);
+    expect(w.calls.some(c => c.op === "save_plan")).toBe(false);
+  });
   test("a silent, failing or nonsense model makes no card, and the money limit counts", async () => {
     const refuse = async () => { throw new Error("no"); };
     for (const reply of [() => new Response("busy", { status: 500 }), refuse, () => "I can't do that", () => ""]) {

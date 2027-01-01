@@ -1,7 +1,10 @@
+import type { Looks } from "@/lib/parts/looks/model";
+import type { attributes } from "../parts/looks/Provider";
 import { ChooseTime } from "@/lib/calendar/overlap";
 import { displayChoices } from "./settingChoices";
 import { type Failure, reconciliationIds } from "@tempo/utils/src/tempo-backend";
 import { createPortal } from "react-dom";
+import { AnswerFeedback } from "./AnswerFeedback";
 import { CoachSession } from "../chat/UniversalChat";
 import { roomsApi } from "../rooms/api";
 import { useLayers } from "./shell/useLayers";
@@ -14,6 +17,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   type FailureCode,
@@ -30,8 +34,10 @@ import { watchTyped } from "@/lib/self/draft";
 import { holdDrafts, letGo } from "@/lib/self/morning";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
+import { clearPrivateDraft, hasPrivateDraft, restorePrivateDraft } from "./Life";
 import { Drafts, openDrafts } from "./Pages";
 import { WelcomeDoor } from "../parts/welcome/Door";
+import { WorkspaceSettings, hasSettingsParts } from "./Settings";
 import { Content } from "./registry";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
 import { type Answer, Button, Context, type Device, Missing, type View } from "./ui";
@@ -42,11 +48,32 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { Directory, entries, type Entry } from "./shell/Directory";
 
 // A pending receipt can add a task read even on screens that load tasks separately.
-const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily"]);
+const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily", "insights"]);
 
 const Find = lazy(() => import("./shell/Find"));
+const Feedback = process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1" ? lazy(() => import("../parts/feedback/Launcher")) : null;
+
+const Style = process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1" ? lazy(() => import("../parts/style/Style")) : null;
+const Modes = process.env.NEXT_PUBLIC_TEMPO_PART_MODES === "1" ? lazy(() => import("../parts/modes/Modes")) : null;
+const Appearance = process.env.NEXT_PUBLIC_TEMPO_PART_LOOKS === "1" ? lazy(() => import("../parts/looks/Provider")) : null;
+
+function useLocalTools() {
+  const [installed, setInstalled] = useState(false);
+  const enabled = process.env.NEXT_PUBLIC_TEMPO_PART_LOCAL === "1";
+  const selfHosted = process.env.NEXT_PUBLIC_TEMPO_SELF_HOST === "1";
+  useEffect(() => {
+    if (!enabled || selfHosted || !("tempoShell" in window)) return;
+    let current = true;
+    void import("@/lib/parts/local/device").then(({ desktop }) => {
+      if (current) setInstalled(desktop(window as import("@/lib/parts/local/device").Shell));
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [enabled, selfHosted]);
+  return enabled && (selfHosted || installed);
+}
 
 type Props = {
+  appearance?: { value: Looks; attrs: ReturnType<typeof attributes> };
   session: Extract<Session, { status: "approved" }>;
   mock: boolean;
   exit: () => void;
@@ -54,27 +81,100 @@ type Props = {
   path: string;
 };
 type Snapshot = Pick<View, "rows" | "queue" | "connection"> & { path: string };
+type GraphModule = typeof import("./Knowledge");
+
+// An unset public variable can survive compilation. Keep the whole graph
+// behind a dynamic import, including its store and related-search code.
+function GraphWorkspace(props: Props) {
+  const [graph, setGraph] = useState<GraphModule>();
+  useEffect(() => {
+    // Mount once when the module arrives, independent of Suspense's retry timer.
+    let active = true;
+    void import("./Knowledge").then(
+      (module) => { if (active) setGraph(module); },
+      (error) => { if (active) setGraph(() => { throw error; }); }
+    );
+    return () => { active = false; };
+  }, []);
+  return graph ? <WithDomains {...props} graph={graph} /> : null;
+}
+
+function WithDomains({ graph, ...props }: Props & { graph: GraphModule }) {
+  const store = graph.useDomains(props.session.account.user.id, props.mock);
+  const brief = store.current && graph.domainBrief(store.current, store.choices);
+  return <AccountWorkspace {...props} Knowledge={graph.Knowledge} domains={store} brief={brief} />;
+}
+
 function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
-  if (drafts.focus || drafts.capture) return true;
+  if (drafts.focus || drafts.capture || hasPrivateDraft(drafts)) return true;
   return [...drafts.pages.keys()].some((key) => !key.startsWith("tempo:coach:"));
 }
 
 export function Workspace(props: Props) {
+  const { account } = props.session;
+  if (!Appearance || account.access?.isAgent) return workspace(props);
+  // A new identity gets a fresh boundary, including while the account read is pending.
+  // Override the shared opening hint before the browser can paint it.
+  return (
+    <Suspense key={account.user.id} fallback={<output>Opening Tempo…</output>}>
+      <style>{`output[data-entry-frame] { color-scheme: light dark !important; }`}</style>
+      <Appearance uid={account.user.id} mock={props.mock}>
+        {(value, attrs) => workspace({ ...props, appearance: { value, attrs } })}
+      </Appearance>
+    </Suspense>
+  );
+}
+
+function workspace(props: Props) {
+  if (process.env.NEXT_PUBLIC_DOMAINS === "on") {
+    return <GraphWorkspace key={props.session.account.user.id} {...props} />;
+  }
   return <AccountWorkspace key={props.session.account.user.id} {...props} />;
 }
 
-function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
+const watchAddress = (changed: () => void) => {
+  window.addEventListener("popstate", changed);
+  return () => window.removeEventListener("popstate", changed);
+};
+
+function AccountWorkspace({ appearance, session, path: pathname, mock, exit, invalidate, Knowledge, domains, brief }: Props & {
+  Knowledge?: GraphModule["Knowledge"];
+  domains?: ReturnType<GraphModule["useDomains"]>;
+  brief?: string;
+}) {
   const { client } = session;
+  // The app router passes only the path. A place whose address has a query, such as Life rooms, is a place of its own.
+  const search = useSyncExternalStore(watchAddress, () => location.search, () => "");
+  const path = search && resolve(pathname + search)?.valid ? pathname + search : pathname;
   // This workspace is keyed by account. Drafts never leave the session.
-  const [drafts] = useState(() => holdDrafts(mock ? "practice" : session.account.user.id, () => openDrafts(mock ? null : session.account.user.id)));
+  const [drafts] = useState(() => {
+    const owner = session.account.user.id;
+    return holdDrafts(mock ? "practice" : owner, () => {
+      const current = openDrafts(mock ? null : owner);
+      if (!mock) restorePrivateDraft(current, owner);
+      return current;
+    });
+  });
   useEffect(watchTyped, []);
   const leave = () => {
-    if (hasUnsavedChanges(drafts) &&
+    let offline = false;
+    try {
+      offline = !mock && !!localStorage.getItem("tempo:offline:v1:" + session.account.user.id);
+    } catch {
+      // Unavailable storage must not block sign-out.
+    }
+    if (offline) {
+      if (!window.confirm(
+        "Signing out removes unsaved changes and this device’s offline copy, including unsynced words. Cancel to save them online first. Sign out?"
+      )) return;
+    } else if (hasUnsavedChanges(drafts) &&
       !window.confirm("Leave and discard your unsaved changes?")) return;
     stopRef.current?.();
     // Keep the first account’s theme for the next sign-in if this device had no choice.
-    if (!mock && !readDisplay().theme) saveDisplay({ theme: display.theme });
-    // The live shell clears them once the sign-out is confirmed, so a failed one keeps them.
+    if (!Appearance && !mock && !readDisplay().theme) saveDisplay({ theme: display.theme });
+    // Private words live in memory only and go at once.
+    clearPrivateDraft(drafts);
+    // The live shell clears the drafts once the sign-out is confirmed, so a failed one keeps them.
     if (mock) drafts.clear();
     letGo();
     exit();
@@ -109,7 +209,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   };
   const [memoryReview, setMemoryReview] = useState<View["memoryReview"]>([]);
   const [draft, setDraft] = useState("");
-  const [choices, setChoices] = useState(() => mock ? {} : readDisplay());
+  const [choices, setChoices] = useState(() => mock || Appearance ? {} : readDisplay());
   const [plainMode, setPlainMode] = useState(false);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [now, setNow] = useState(Date.now);
@@ -131,7 +231,9 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const [selection, select] = useState<{ screen: Screen; id: string }>();
   const id = route?.id || (selection?.screen === screen ? selection.id : "");
   const personal = screen === "settings" || screen === "preferences" || screen === "profile";
-  const denied = screen === "approvals" && !account.access?.isAdmin;
+  const local = useLocalTools();
+  const denied = (screen === "approvals" && !account.access?.isAdmin) ||
+    (String(screen) === "local" && !local);
   const valid = !!route?.valid && !denied;
   const { coach: visible, narrow, dialog, open, close, navigate } = useLayers();
   const full = (screen === "coach" || screen === "chat") && valid;
@@ -181,7 +283,14 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     },
     [mock, navigate]
   );
+  const [feedbackRequested, requestFeedback] = useState(false);
   const choose = (key: Entry) => {
+    if (key === "reminders") return go("notifications");
+    if (key === "feedback") {
+      if (dialog) close();
+      requestFeedback(true);
+      return;
+    }
     if (key === "mailbox") return open("mailbox");
     go(key === "updates" ? "agentMap" : key);
   };
@@ -236,6 +345,9 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     try {
       const reads = new Set(valid ? routes[screen].read : []);
       if (personal) reads.add("coach_settings");
+      // An open help pause must keep stamps and setup questions off Today.
+      if (screen === "today" && (process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1" ||
+          process.env.NEXT_PUBLIC_TEMPO_PART_START === "1")) reads.add("coach_settings");
       const check = pending.current;
       if (check) reads.add(check.resource);
       await Promise.all(
@@ -343,8 +455,9 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   }, [focusDraft, full, data, busy]);
   const pref = snapshot.rows.user_preferences?.[0];
   const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const display = displayChoices(pref ?? {}, displayPreferences(choices, pref));
+  const display = displayChoices(appearance?.value ?? pref ?? {}, displayPreferences(choices, pref));
   const theme = useZenTheme(display.theme);
+  const hebrew = (hasSettingsParts || Modes || Style) && pref?.locale === "he";
   const { largeText, readingMode, reducedMotion } = display;
   const device: Device = { largeText, readingMode, reducedMotion, plainMode };
   const ops = operations(client, uid, (item) => {
@@ -418,7 +531,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     void load();
   };
   function syncDisplay(change: ReturnType<typeof readDisplay>) {
-    if (mock) return;
+    if (mock || Appearance) return;
     saveDisplay(change);
     const root = document.documentElement;
     if (change.largeText != null) applyTextSize(root, change.largeText ? "l" : "m");
@@ -481,7 +594,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       }
       if (patch.theme) {
         setChoices((prev) => ({ ...prev, theme: patch.theme }));
-        if (!mock) saveDisplay({ theme: patch.theme });
+        if (!mock && !Appearance) saveDisplay({ theme: patch.theme });
       }
     },
     refreshAccount: async () => {
@@ -528,8 +641,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     <>
       {receipt && data && <output>{receipt}</output>}
       {data && last && (
-        <div className="undo">
-          <output>{last.message}</output>
+        <div className="undo sticky top-0 z-10 shrink-0">
+          <output aria-hidden="true"><span>{last.message}</span>. Undo available.</output>
           <Button
             ref={undoButton}
             aria-keyshortcuts="Control+z Meta+z"
@@ -569,6 +682,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
           event.stopPropagation();
         }
       }}
+      {...appearance?.attrs}
       data-tempo-flow=""
       data-screen={screen}
       data-panel={panel}
@@ -576,13 +690,25 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       style={display.style}
       data-zen-theme={theme}
       className={`tf${needsIntro ? " auth" : ""}`}
-      lang="en"
-      dir="ltr"
+      lang={hebrew ? "he" : "en"}
+      dir={hebrew ? "rtl" : "ltr"}
       data-large={device.largeText}
       data-reading={device.readingMode}
       data-plain={device.plainMode}
       data-still={device.reducedMotion}
     >
+      {hasSettingsParts && (personal || screen === "integrations" || screen === "aiKeys") && <style>{`
+        .tf[data-tempo-flow] [data-preferences] { display:grid; gap:1rem; min-inline-size:0; overflow-wrap:anywhere; }
+        .tf[data-tempo-flow] [data-preferences]:empty { display:none; }
+        .tf[data-tempo-flow] [data-preferences] main { display:block; height:auto; }
+        .tf[data-tempo-flow] :is([data-preferences],.who) :is(button,a,summary,select,label,input:not([type=checkbox])) {
+          min-block-size:44px; min-inline-size:44px; max-inline-size:100%; white-space:normal;
+        }
+        .tf[data-tempo-flow] [data-preferences] :is(a,label) { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
+        .tf[data-tempo-flow] :is([data-preferences],.who) :focus-visible { outline:3px solid var(--tp-accent, currentColor); outline-offset:2px; }
+      `}</style>}
+      <AnswerFeedback key={path} go={go} />
+      {Feedback && !mock && <Suspense fallback={null}><Feedback key={uid} uid={uid} page={screen} requested={feedbackRequested && !dialog} onOpen={() => requestFeedback(false)} /></Suspense>}
       <a className="skip" href="#flow-content">
         Skip to content
       </a>
@@ -601,6 +727,12 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
               go={go}
               exit={leave}
             />
+            {Modes && data && valid && !needsIntro && (
+              <Suspense fallback={null}>
+                <Modes view={view} coach={coach} more={more} find={() => open("find")}
+                  narrow={narrow} locked={busy || !!reloadNeeded} />
+              </Suspense>
+            )}
             <div
               key={path}
               className="content"
@@ -610,6 +742,9 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
             >
               {needsIntro && <Mascot />}
               <PageTitle screen={screen} day={cal.date(now)} />
+              <output className="sr-only" aria-live="polite" aria-atomic="true">
+                {last && !busy && !failure && <span key={last.expiresAt}>{last.message}. Undo available.</span>}
+              </output>
               {!covered && !hasUndo && feedback}
               {stopAnswer && !full && !visible && (
                 <div className="line">
@@ -620,9 +755,12 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
               {data || full ? (
                 <Context.Provider value={view}>
                   <Drafts.Provider value={drafts}>
-                    {process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && valid && !needsIntro && <WelcomeDoor busy={busy} today={screen === "today"} />}
+                    {process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && valid && !needsIntro &&
+                      (screen !== "today" || process.env.NEXT_PUBLIC_TEMPO_PART_START !== "1" ||
+                        new URLSearchParams(location.search).get("tour") === "1") && <WelcomeDoor busy={busy} today={screen === "today"} />}
                     {/* More and Find also portal here. A pending page read only locks Coach. */}
                     <fieldset key={path} disabled={(busy && !personal) || !!reloadNeeded} aria-busy={!data || busy}>
+                      {hasSettingsParts && valid && screen === "settings" && <WorkspaceSettings local={local} />}
                       {!valid ? (
                         <Missing />
                       ) : needsIntro ? (
@@ -631,8 +769,12 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                         <div ref={pageSlot} />
                       ) : screen === "command" ? (
                         <Directory choose={choose} />
+                      ) : Knowledge && domains ? (
+                        <Knowledge store={domains}>
+                          <Content screen={screen} {...(Style && { writingTools: <Style /> })} />
+                        </Knowledge>
                       ) : (
-                        <Content screen={screen} />
+                        <Content screen={screen} {...(Style && { writingTools: <Style /> })} />
                       )}
                     </fieldset>
                   </Drafts.Provider>
@@ -695,6 +837,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                           return host.isConnected;
                         },
                       }}>
+                        {brief && <p>{brief}</p>}
                         <CoachContent
                           view={{ ...view, run: (write, after) => run(write, after, true) }}
                           available={!!data}

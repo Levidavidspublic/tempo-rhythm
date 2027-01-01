@@ -15,12 +15,28 @@ import { chromium, expect, type Browser, type Page } from "@playwright/test";
 import { betaScreens, routes, screenName, type Screen } from "../apps/web/components/flow/routes";
 import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../apps/web/lib/insforge/flow/contract";
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
+import { VERSION } from "../apps/web/lib/first-words";
+import { parts } from "../apps/web/lib/parts/switchboard/catalog";
+import { firstWordsStore } from "../apps/web/lib/server/first-words";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, ...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["part-workshop" as FlowArea] : []), "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
 walkAreas.push("first-words" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1") walkAreas.push("part-feedback" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE === "1") walkAreas.push("part-agentgive" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_KNOWS === "1") walkAreas.push("part-agent-knows" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT === "1") walkAreas.push("part-agentnext" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1") walkAreas.push("part-reminders" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1") walkAreas.push("part-tutor" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1") walkAreas.push("part-games" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_HOBBY === "1") walkAreas.push("part-hobby" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1") walkAreas.push("part-calm" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1") walkAreas.push("part-medtimes" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM === "1") walkAreas.push("part-agents" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_LINKS === "1") walkAreas.push("part-links" as FlowArea);
+if (process.env.TEMPO_WALK_AREAS?.split(",").includes("all-parts")) walkAreas.push("all-parts" as FlowArea);
+/** TEMPO_WALK_ALL_PARTS=1 switches every part on, as on the test site. */
+const allParts = process.env.TEMPO_WALK_ALL_PARTS === "1";
 if (process.env.TEMPO_WALK_AREAS?.split(",").includes("screens")) walkAreas.push("screens" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
@@ -108,23 +124,50 @@ const pg = (tool: string) => (process.env.PG_BIN ? join(process.env.PG_BIN, tool
 const service = crypto.randomUUID();
 const cronSecret = crypto.randomUUID();
 const env = {
+	NEXT_PUBLIC_TEMPO_AVATARS: process.env.NEXT_PUBLIC_TEMPO_AVATARS ?? "0",
+	NEXT_PUBLIC_TEMPO_DEVICE_VOICE: process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_WELCOME: process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_EXPLAINERS: process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_GAMES: process.env.NEXT_PUBLIC_TEMPO_PART_GAMES ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_TUTOR: process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_BOARD: process.env.NEXT_PUBLIC_TEMPO_PART_BOARD ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_SCREEN: process.env.NEXT_PUBLIC_TEMPO_PART_SCREEN ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_LECTURE: process.env.NEXT_PUBLIC_TEMPO_PART_LECTURE ?? "0",
 	PATH: process.env.PATH,
+	NEXT_PUBLIC_TEMPO_PART_HOBBY: process.env.NEXT_PUBLIC_TEMPO_PART_HOBBY ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_CALM: process.env.NEXT_PUBLIC_TEMPO_PART_CALM,
 	NEXT_PUBLIC_TEMPO_PART_FOCUS: process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS,
+	NEXT_PUBLIC_TEMPO_PART_WORKSHOP: process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_WAYS: process.env.NEXT_PUBLIC_TEMPO_PART_WAYS ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_YES: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_YES ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_KNOWS: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_KNOWS ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_BOX: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_BOX ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_IF: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_IF ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_REMINDERS: process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENTROOM: process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENTTALK: process.env.NEXT_PUBLIC_TEMPO_PART_AGENTTALK ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_SENDTASK: process.env.NEXT_PUBLIC_TEMPO_PART_SENDTASK ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_LINKS: process.env.NEXT_PUBLIC_TEMPO_PART_LINKS ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_WORKFLOWS: process.env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS ?? "0",
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
 	TEMPO_SURFACE: "invite-beta",
 	TEMPO_BETA_OPEN_PAGES: "1",
 	BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 	NEXT_PUBLIC_DATA_BACKEND: "insforge",
+	...(process.env.NEXT_PUBLIC_DOMAINS ? { NEXT_PUBLIC_DOMAINS: process.env.NEXT_PUBLIC_DOMAINS } : {}),
+	NEXT_PUBLIC_TEMPO_PART_FEEDBACK: process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK,
 	NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,
 	NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
 	NEXT_PUBLIC_CONVEX_URL: `http://127.0.0.1:${ports.convex}`,
 	AI_PROVIDER: "fake",
+	...(process.env.NEXT_PUBLIC_TEMPO_CREW === "1" ? { NEXT_PUBLIC_TEMPO_CREW: "1" } : {}),
 	NODE_EXTRA_CA_CERTS: join(root, "local.crt"),
+	...(allParts ? Object.fromEntries(parts.map(({ flag }) => [flag, process.env[flag] ?? "1"])) : {}),
 };
 /** Which check failed, and where. Never the values: an assertion can hold saved text or a code. */
 function failure(error: unknown) {
@@ -197,6 +240,29 @@ async function database() {
 // tests/e2e/flow-insforge.ts, which keeps its fixed ports for flow-local.sh. Auth is simulated. Every
 // read, write, grant, function and row rule runs in the disposable Postgres.
 const serviceFunctions = new Set([
+	"agent_next",
+	"agent_knows",
+	"workflow_clock",
+	"workflow_when",
+	"agent_connect",
+	"part_agent_yes",
+	"ways_link",
+	"part_ways",
+	"crew",
+	"crew_tick",
+	"agent_link",
+	"part_agentroom",
+	"part_agenttalk_state",
+	"part_sendtask",
+	"part_links",
+	"part_workflows",
+	"executor_cleanup",
+	"crew_history",
+	"crew_limit",
+	"crew_search",
+	"crew_member",
+	"crew_journal",
+	...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["flow_workshop", "workshop_read"] : []),
 	"room",
 	"connect_job",
 	"executor_cleanup",
@@ -207,17 +273,30 @@ const serviceFunctions = new Set([
 	"first_words",
 	"ai_budget",
 	"ai_key",
+	"answer_settings",
+	"answer_write",
+	"flow_private",
+	"flow_quiet",
 	"chat_thread",
 	"chat_extras",
+	...(process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1" ? ["part_answers"] : []),
 	"source_store",
 	"source_context",
 	"source_vector_search",
 	"flow_proposal",
+	"part_feedback_op",
+	...(process.env.NEXT_PUBLIC_TEMPO_PART_HOBBY === "1" ? ["part_roadmap_op"] : []),
 	"flow_access",
+	"age_statement",
+	"dashboard_access",
+	"dashboard_message",
+	"flow_reminders",
 	...walkAreas.map((area) => "flow_" + area),
 ]);
-const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);
+const tables = new Set([...Object.keys(readable), "profiles", "account_gate", "life_domains"]);
 const functions = new Set([
+	"domain_labels",
+	"my_things",
 	"flow_ensure_profile",
 	"flow_add_plan",
 	"flow_save_linked",
@@ -246,6 +325,12 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 	});
 	const [config] = await db`show data_directory`;
 	assert.equal(config.data_directory, cluster + "/data");
+	// Direct chat steps run in this process, outside the local web server.
+	// Read the same notice receipt the browser created, including the account gate.
+	firstWordsStore.read = async (uid) => {
+		const [row] = await db`select public.first_words(${uid}::uuid, 'read', ${VERSION}) as receipt`;
+		return row.receipt;
+	};
 	const users = new Map<
 		string,
 		{ id: string; email: string; emailVerified: boolean }
@@ -293,15 +378,13 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 		}
 		let sql: string;
 		if (url.pathname.startsWith("/api/database/rpc/")) {
-			assert((admin ? serviceFunctions : functions).has(name));
+			// With every part on, the server may ask each function the database gives it.
+			assert((admin && allParts) || (admin ? serviceFunctions : functions).has(name));
 			const args = Object.entries(body).map(
 				([k, v]) =>
 					identifier(k) +
 					" => " +
-					// A handoff lookup has SQL NULL owner and seal, not a JSON payload.
-					(name === "session_retry" && v === null
-						? "NULL"
-						: bind(v) + (typeof v === "object" ? "::text::jsonb" : "")),
+					(v === null ? "NULL" : bind(v) + (typeof v === "object" ? "::text::jsonb" : "")),
 			);
 			sql =
 				"select to_json(public." +
@@ -762,6 +845,8 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	}
 	async function pauseGuide() {
 		const guide = page.locator("[data-welcome] dialog");
+		// With every part on, Getting started asks first and the guide waits for its button.
+		if (allParts && !await guide.isVisible()) return;
 		await guide.getByRole("button", { name: "Later", exact: true }).click();
 		await expect(guide).toBeHidden();
 	}
@@ -803,6 +888,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 			// A second person on this browser can have their own unpaused first visit.
 			if (env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && await page.locator(".tf[data-screen=today]").count()) {
 				const guide = page.locator("[data-welcome] dialog");
+				if (allParts && !await guide.count()) return;
 				await guide.waitFor({ state: "attached" });
 				if (await guide.locator("#welcome-title").count()) await pauseGuide();
 			}
@@ -1102,10 +1188,14 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		await expect(page.locator("[data-component=ApprovalCard]")).toHaveCount(0);
 	});
 	await step("beta settings/ai-keys", async () => {
-		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/ai-keys");
+		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/ai-keys" &&
+			r.request().postDataJSON()?.op === "list");
 		await flow("settings/ai-keys");
-		assert.equal((await answered).status(), 200);
-		await page.getByTestId("aik-empty").waitFor();
+		const response = await answered;
+		assert.equal(response.status(), 200);
+		assert.deepEqual((await response.json()).keys, []);
+		await expect(page.locator(".who-row")).toHaveCount(4);
+		await expect(page.getByText("Other saved keys", { exact: true })).toHaveCount(0);
 	});
 	await step("wave 3 unknown op", async () => {
 		await flow("today");
@@ -1185,13 +1275,14 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"chat",
 	);
+	const practiceReply = /Start with one small step\. Based on/;
 	await step(
 		"fake answer",
 		async () => {
 			await page.locator("[data-component=Composer] textarea").fill("Cobalt outline");
 			await button("Send").click();
 			await page
-				.getByText(/From your notes: start with one small step|This is a test answer from the fake provider/)
+				.getByText(practiceReply)
 				.waitFor();
 		},
 		"chat",
@@ -1212,7 +1303,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 			await page.reload();
 			await page.locator('button[title="Cobalt outline"]').click();
 			await page
-				.getByText(/From your notes: start with one small step|This is a test answer from the fake provider/)
+				.getByText(practiceReply)
 				.waitFor();
 		},
 		"fake answer",

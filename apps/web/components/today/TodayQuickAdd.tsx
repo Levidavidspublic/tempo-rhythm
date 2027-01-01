@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { Loader2, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -51,7 +52,7 @@ export function TodayQuickAdd({ dueAt }: TodayQuickAddProps) {
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row">
-        <input
+        <WritingInput
           id={inputId}
           type="text"
           value={title}

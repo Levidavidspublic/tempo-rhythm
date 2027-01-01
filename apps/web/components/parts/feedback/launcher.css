@@ -1,0 +1,28 @@
+[data-feedback] button.feedback-launch {
+  font: 400 max(18px, 1.125rem) / 1.5 var(--tp-font-sans, sans-serif);
+  min-height: 46px;
+  padding: 6px 12px;
+  color: var(--tp-accent);
+  background: var(--tp-paper);
+  border: 1px solid currentColor;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 46px;
+  border-color: var(--tp-accent);
+  border-radius: 24px;
+}
+@media (max-width: 640px) {
+  [data-feedback] button.feedback-launch {
+    padding: 6px;
+  }
+  [data-feedback] .feedback-launch bdi {
+    display: none;
+  }
+  .tf .topbar:has(.feedback-launch) .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}

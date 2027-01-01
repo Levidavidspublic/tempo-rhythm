@@ -4,6 +4,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { Annotation, Compartment, EditorSelection, EditorState, type Extension, Prec, Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder as placeholderExtension } from "@codemirror/view";
+import { useWriting } from "@/components/coach-crisis/WritingField";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { slashQuery, textChange, wikiQuery } from "@/lib/editor/markdown-model";
 import { type EditorLabels, labelsChanged, livePreview } from "./live-preview";
@@ -83,6 +84,7 @@ export const LivePreviewEditor = forwardRef<LivePreviewEditorHandle, Props>(func
   ref,
 ) {
   const host = useRef<HTMLDivElement | null>(null);
+  const writing = useWriting(host);
   const viewRef = useRef<EditorView | null>(null);
   // Labels and placeholder follow the UI language; swap them in place, never remount the editor.
   const localized = useRef(new Compartment());
@@ -192,5 +194,5 @@ export const LivePreviewEditor = forwardRef<LivePreviewEditorHandle, Props>(func
     viewRef.current?.dispatch({ effects: [localized.current.reconfigure(localizedExtensions()), labelsChanged.of(null)] });
   }, [localizedKey]);
 
-  return <div ref={host} className="tp-editor" data-component="PageEditorSurface" />;
+  return <div ref={writing} className="tp-editor" data-component="PageEditorSurface" />;
 });

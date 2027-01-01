@@ -1,3 +1,5 @@
+import { AgentControl } from "./AgentControl";
+import { AgentRequests } from "../parts/agent-yes/Door";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import type { AgentNow, Update, UpdateSettings, Who } from "@/lib/updates/types";
@@ -31,11 +33,18 @@ export function AgentMap() {
   return <Agents key={uid} />;
 }
 
+const UNSURE = "Not everything is confirmed as stopped. Something may still be running. Press the button again.";
+const collaboration = process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
+
 function Agents() {
   const { run, go } = useFlow();
   const [now, setNow] = useState<Now>();
   const [lost, setLost] = useState(false);
   const [resting, setResting] = useState(PAGE);
+  const [said, setSaid] = useState("");
+  const [stopping, setStopping] = useState(false);
+  // At once, not with the next drawing: two fast taps are one stop.
+  const stoppingUntil = useRef(0);
   const turn = useRef(0);
 
   const load = useCallback(async () => {
@@ -71,6 +80,26 @@ function Agents() {
     };
   }, [load]);
 
+  // Not through `run`: that drops a tap while another save is on its way, or when the page could not load.
+  async function stopAll(refresh?: (confirmed: boolean) => Promise<void>) {
+    // The second tap of a double tap can also land after the answer. It must not replace the count.
+    if (performance.now() < stoppingUntil.current) return;
+    stoppingUntil.current = Infinity;
+    turn.current++;
+    setStopping(true);
+    setSaid("Stopping…");
+    try {
+      const { message } = await callFlow<{ message?: string }>("jobs", "stopAll");
+      stoppingUntil.current = performance.now() + 400;
+      setSaid(message ?? "Stopped.");
+    } catch {
+      stoppingUntil.current = 0;
+      setSaid(UNSURE);
+    } finally {
+      setStopping(false);
+      await Promise.all([load(), refresh?.(stoppingUntil.current !== 0)]);
+    }
+  }
   async function choose(everyMinutes: number) {
     turn.current++;
     try {
@@ -97,9 +126,20 @@ function Agents() {
     );
   }
 
+  // The one Stop all of this page. It does not wait for a list, because a list may not load.
+  const stop = (refresh?: (confirmed: boolean) => Promise<void>) => (
+    <div className="stack agents-stop">
+      <Button className="self-start" aria-disabled={stopping} onClick={() => void stopAll(refresh)}>
+        {collaboration ? "Stop all jobs and repeats" : "Stop all"}
+      </Button>
+      <output>{said}</output>
+      {process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM !== "1" && <AgentRequests stopping={stopping} />}
+    </div>
+  );
   const rows = listed(now?.agents ?? [], resting);
   return (
     <>
+      {collaboration ? <AgentControl stop={stop} /> : stop()}
       {lost && (
         <Problem action={{ label: "Try again", onClick: load }}>I couldn’t refresh this page.</Problem>
       )}
@@ -111,7 +151,7 @@ function Agents() {
             <Empty>No agents are working, and you can start a job here.</Empty>
           </div>
           {now?.agents.length === 0 && (
-            <Button className="primary" onClick={() => go("jobs")}>
+            <Button className={collaboration ? "" : "primary"} onClick={() => go("jobs")}>
               Open jobs
             </Button>
           )}

@@ -3,9 +3,12 @@
 // Every other name is refused here, also the ones our own server code uses in SQL (words, memories, save_plan).
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { dialMessage, readDial } from "../../../ai/coach-dial";
+import { findDanger } from "../../../ai/help-scan";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
 import { conversationDose, conversationRoute } from "../../../ai/crisis";
 import { markedAnswer, medicineFree } from "../../../ai/dose";
+import { KeyFailure } from "../../../ai/job-provider";
+import { stopOf } from "../../../ai/stops";
 import { MarkError } from "../../../ai/dose-lines";
 import { withFakePlan, withFakeStep } from "../../../ai/fakes/self";
 import { type ChatMessage, isFakeMode, ProviderError } from "../../../ai/provider";
@@ -105,7 +108,7 @@ async function askPlan(db: Rpc, userId: string, messages: ChatMessage[], brief: 
   try {
     const call = chatWithBudget(
       { userId, intensity: brief ? "fast" : "think", json: true, maxTokens: PLAN_TOKENS, messages, signal },
-      { ledger: rpcLedger(db), deps: liveProvider(db, process.env), marked }
+      { feature: "self", ledger: rpcLedger(db), deps: liveProvider(db, process.env, "plans"), marked }
     );
     return (await Promise.race([stop, call])).text;
   } catch (error) {
@@ -119,6 +122,10 @@ async function planDay(all: Rpc, u: string, input: Input) {
   const db: Rpc = (name, args) => within(start + REQUEST_MS - Date.now(), () => all(name, args));
   const { date, browserZone } = input;
   const written = input.text ?? "";
+  if (typeof written === "string") {
+    const danger = findDanger(written);
+    if (danger?.line) return { own: danger.line };
+  }
   if (typeof date !== "string" || !validDay(date) || typeof written !== "string" || written.length > MAX_MORNING) return fail("validation");
   // The same front door as the chat: what Tempo answers itself reads nothing and asks no model.
   const { own: answer } = conversationRoute(written, []);
@@ -199,6 +206,7 @@ export const self: AreaHandler = async ({ u, op, input, db }) => {
         return await planDay(db, u, input);
       } catch (error) {
         if (error instanceof MarkError) return { own: markedAnswer(error.code, String(input.text ?? "")) };
+        if (error instanceof KeyFailure || stopOf(error)) throw error;
         const code = reason(error);
         return fail(code === "validation" ? code : "unavailable");
       }

@@ -1,3 +1,4 @@
+import { domainSteps } from "./domains";
 import assert from "node:assert/strict";
 import { expect, type CDPSession, type Page, type Response } from "@playwright/test";
 import { calendar, clock, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
@@ -512,7 +513,7 @@ export const steps: AreaStep[] = [
   {
     name: "fresh and undo",
     needs: ["rest and Later"],
-    async run({ button, page, width, rows, user }) {
+    async run({ button, page, width, rows, user, flow }) {
       const due = async () =>
         (
           await rows`select due_at from tasks where user_id=${user.id} and title=${"Earlier" + width}`
@@ -523,6 +524,10 @@ export const steps: AreaStep[] = [
       assert(original);
       const [changed] = await rows`insert into tasks(user_id,title,status,priority,due_at,do_on,created_at,updated_at)
         values(${user.id},'Changed','todo','high',${before},${original},1,1) returning id`;
+      // Both tasks must be visible before testing an edit between clearing and undo.
+      await flow("today");
+      await button("Left over from before").click();
+      await expect(page.locator('[data-task="' + changed.id + '"]')).toBeVisible();
       await button("Start fresh").click();
       await button("Undo start fresh").waitFor();
       assert.equal(await planned(), null);
@@ -1025,22 +1030,22 @@ export const steps: AreaStep[] = [
     name: "keyboard move across zones",
     needs: ["edit title on Plan"],
     async run({ page, width, user, rows, flow, button }) {
-      const { plan, preference, date } = suggestionClocks.get(page)!;
+      const { plan, preference, date, start } = suggestionClocks.get(page)!;
       assert.notEqual(plan, preference);
       await rows`update day_plans set timezone=${plan} where user_id=${user.id} and local_date=${date}`;
       await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
-      const start = "14:15";
-      const at = calendar(plan).at(date, start);
+      const cal = calendar(plan);
+      const at = cal.at(date, start);
       const title = "Two clocks" + width;
       const [made] = await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
         values(${await fixtureBlock(rows, user.id, at, at + 1500000)},${user.id},${title},${date},${minutes(start)},25,${at},${at + 1500000},'focus','planned','user',1,1) returning id`;
-      // Moving to 14:00 always overlaps the last five minutes of this appointment.
+      // Keep the last five minutes of the appointment inside the moved block.
       const target = at - 15 * 60000;
       const from = target - 5 * 60000;
       const until = target + 5 * 60000;
       const appointment = await fixtureBlock(rows, user.id, from, until);
       await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
-        values(${appointment},${user.id},'Appointment',${date},${minutes("13:55")},10,${from},${until},'focus','planned','user',1,1)`;
+        values(${appointment},${user.id},'Appointment',${date},${minutes(cal.time(from))},10,${from},${until},'focus','planned','user',1,1)`;
       await flow("today");
       const person = calendar(preference);
       await button("Move " + title).press("Enter");
@@ -1071,8 +1076,12 @@ export const steps: AreaStep[] = [
       await page.getByText("Time moved.", { exact: true }).waitFor();
       for (const reload of [false, true]) {
         if (reload) await page.reload();
+        const row = page.locator("[data-move-id='" + made.id + "']"), folded = page.locator("[data-more~='" + made.id + "']");
+        await expect(row.or(folded).first()).toBeVisible();
+        if (!await row.isVisible() && await folded.isVisible()) await folded.click();
         await expect(page.locator("[data-move-id='" + made.id + "']")).toContainText("today " + await displayedTime(page, target, preference));
       }
+      await page.keyboard.press("Escape");
       const [saved] = await rows`select starts_at_ms,ends_at_ms,start_minute,local_date::text as day from time_blocks where id=${made.id}`;
       assert.equal(Number(saved.starts_at_ms), target);
       assert.equal(Number(saved.ends_at_ms), target + 1500000);
@@ -1147,6 +1156,10 @@ export const steps: AreaStep[] = [
       await rows`update time_blocks set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
       await rows`update calendar_events set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
       const at = calendar(plan).at(date, start) - 15 * 60000;
+      // Their quiet hours lie on the other side of the clock, so that the hour of this walk changes nothing.
+      const [quiet] = await rows`select quiet_from::text as "from",quiet_to::text as "to" from outreach_settings where user_id=${user.id}`;
+      const hours = (from: string, to: string) => rows`update outreach_settings set quiet_from=${from}::time,quiet_to=${to}::time where user_id=${user.id}`;
+      if (quiet) await hours(clock((minutes(calendar(plan).time(at)) + 720) % 1440), clock((minutes(calendar(plan).time(at)) + 780) % 1440));
       const add = async (title: string, from: number, long: number) => {
         const [made] = await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
           values(${await fixtureBlock(rows, user.id, from, from + long * 60000)},${user.id},${title},${date},${minutes(calendar(zone).time(from))},${long},${from},${from + long * 60000},'focus','planned','user',1,1) returning id`;
@@ -1252,6 +1265,7 @@ export const steps: AreaStep[] = [
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       for (const id of [lunch, ...trio]) await rows`update time_blocks set deleted_at=1 where id=${id}`;
       await restoreDay(rows, user.id);
+      if (quiet) await hours(quiet.from, quiet.to);
       console.log(width, "rule and row agree", zone, lunch);
     },
   },
@@ -1618,7 +1632,10 @@ export const steps: AreaStep[] = [
       assert.equal(saved.due_at, null);
       await flow("plan");
       await expect(page.locator("#plan-pick-" + accepted.data.savedId)).toHaveCount(1);
-      await expect(page.locator("#plan-pick-" + task.id)).toHaveCount(0);
+      // Every open task can be picked. What is planned for later comes last.
+      await expect(page.locator("#plan-pick-" + task.id)).toHaveCount(1);
+      const picks = await page.locator("[id^=plan-pick-]").evaluateAll((all) => all.map((one) => one.id));
+      assert(picks.indexOf("plan-pick-" + accepted.data.savedId) < picks.indexOf("plan-pick-" + task.id));
       await flow("today");
       const line = page.locator('[data-task="' + task.id + '"]');
       await expect(page.locator('[data-task="' + accepted.data.savedId + '"]')).toBeVisible();
@@ -1753,4 +1770,5 @@ export const steps: AreaStep[] = [
       }
     },
   },
+  ...domainSteps,
 ];

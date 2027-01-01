@@ -146,7 +146,12 @@ test("current words determine the local answer before the history fallback", asy
   const model = spyOn(fake, "fakeChat");
   try {
     // Urgent help and the fallback can read alike. Check who answered.
-    for (const [text, reply] of [[urgent, LINES.emergency[0]], [question, medicine]]) {
+    // Clear danger is answered at once by the shared reader, before any other way is asked.
+    expect(await send(urgent)).toMatchObject({ text: LINES.emergency[0], saved: true });
+    expect(route).not.toHaveBeenCalled();
+    expect(fallback.mock.calls).toEqual([["help", urgent]]);
+    fallback.mockClear();
+    for (const [text, reply] of [[question, medicine]]) {
       route.mockClear();
       expect(await send(text)).toMatchObject({ text: reply, saved: true });
       expect(route.mock.calls).toEqual([[text, []]]);

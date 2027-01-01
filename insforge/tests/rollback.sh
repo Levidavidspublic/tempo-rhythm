@@ -43,6 +43,9 @@ undo() {
   local name=${1##*/} slug
   slug=${name:15}
   case $slug in
+    calendars.sql|search.sql|modes.sql|medtimes.sql|accounts.sql) slug=$name ;;
+    crew-history.sql|crew-recipients.sql|crew-allowlist.sql|dashboard-requests.sql|part-rooms.sql|part-looks.sql) ;;
+    transfer.sql|private-pages.sql|quiet.sql|who-answers.sql|site-budget.sql|own-keys.sql|domains.sql|domain-owner.sql|visible-fresh.sql) slug=$name ;;
     tempo-*) slug=${slug//-/_} ;;
     self-import.sql) slug=self_1-import.sql ;;
     self-chain.sql) slug=self_2-chain.sql ;;
@@ -79,6 +82,15 @@ fixtures
 sql -f insforge/tests/rollback/seed.sql
 sql -f insforge/tests/rollback/plan.sql
 # Both compatibility rehearsals undo tasks_due-day, which needs the pre-review validator.
+# Stop all stands around the same function, so it goes first and comes back last.
+# Workflows stand around crew, and a sent task is in the same validator.
+apply insforge/undo/workflow_events.sql
+apply insforge/undo/workflow_schedules.sql
+apply insforge/undo/workflows.sql
+apply insforge/undo/sendtask.sql
+apply insforge/undo/room_handover.sql
+apply insforge/undo/stop_all-agents.sql
+apply insforge/undo/stop_all.sql
 apply insforge/undo/task_review.sql
 sql -f insforge/tests/rollback/compat.sql
 # Roll back this partial rehearsal so the full cycle still has a pending approval.
@@ -87,6 +99,13 @@ sql -c 'begin; set local role project_admin' -f insforge/undo/tasks_due-day.sql 
   -f insforge/migrations/*_restore-days.sql \
   -c "do \$\$ begin assert exists(select from public.tasks where title='Return' and due_on='2027-01-04'); end \$\$;" -c rollback
 apply insforge/migrations/*_task-review.sql
+apply insforge/migrations/*_stop-all.sql
+apply insforge/migrations/*_stop-all-agents.sql
+apply insforge/migrations/*_room-handover.sql
+apply insforge/migrations/*_sendtask.sql
+apply insforge/migrations/*_workflows.sql
+apply insforge/migrations/*_workflow-schedules.sql
+apply insforge/migrations/*_workflow-events.sql
 for ((i=${#part[@]}-1;i>=0;i--)); do undo "${part[i]}"; done
 echo "Undid ${#part[@]} migrations newest first"
 for f in "${part[@]}"; do apply "$f"; done

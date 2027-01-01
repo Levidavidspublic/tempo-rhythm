@@ -103,7 +103,7 @@ export function useBriefHelp(typed: string) {
     panel: only && (
       <Help
         typing
-        hint={warning?.hint}
+        line={warning?.line} hint={warning?.hint}
         close={() => {
           if (warning) gate.close(warning);
           setClosed(typed);

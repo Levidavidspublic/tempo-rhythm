@@ -105,6 +105,12 @@ export function PersonalSettings() {
   }, [mock, shownZone]);
   const name = nameDraft.text;
   const zone = zoneDraft.text;
+  let offlineCopy = false;
+  try {
+    offlineCopy = !mock && !!localStorage.getItem("tempo:offline:v1:" + uid);
+  } catch {
+    // Unavailable storage must not block sign-out.
+  }
   const [invalid, setInvalid] = useState(false);
   const coach = rows.coach_settings?.[0];
   const dial = coach?.dial ?? 5;
@@ -345,7 +351,7 @@ export function PersonalSettings() {
           ),
         ],
       ])}
-      {group("What it looks like", [
+      {(process.env.NEXT_PUBLIC_TEMPO_PART_LOOKS !== "1" || account.access?.isAgent) && group("What it looks like", [
         [
           "Theme colour color light dark warm system",
           "Follow your device or choose a background.",
@@ -435,7 +441,7 @@ export function PersonalSettings() {
         [
           "Integrations Executor skills tokens",
           "Connect an assistant, manage tokens or import skills.",
-          !mock && <To screen="integrations" />,
+          !mock && <To screen="integrations">{process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1" ? "Connected tools and agents" : "Integrations"}</To>,
         ],
         [
           "AI providers keys models",
@@ -474,6 +480,9 @@ export function PersonalSettings() {
         (asking ? (
           <section>
             <h2>Sign out on this device?</h2>
+            {offlineCopy && (
+              <p>Signing out removes unsaved changes and this device’s offline copy, including unsynced words. Cancel to save them online first. Sign out?</p>
+            )}
             <Button ref={stay} onClick={() => ask(false)}>Stay signed in</Button>
             <Button onClick={exit}>Yes, sign out</Button>
           </section>

@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { isLinkableTitle, parseTempoBlocks, sameTitle, titleKey } from "@tempo/utils";
 import { useConvex, useConvexAuth, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
@@ -303,7 +304,7 @@ export function PageEditorView(props: Props) {
         <div className="tp-page-head" data-component="PageHead" data-variant="note">
           <div className="tp-page-head__row">
             <h1 className="tp-page-title" id="page-title">
-              <textarea
+              <WritingArea
                 ref={titleField}
                 aria-label={t("page.titleLabel")}
                 className="block w-full min-w-0 resize-none overflow-hidden border-0 bg-transparent p-0 field-sizing-content wrap-anywhere placeholder:text-ink-subtle"

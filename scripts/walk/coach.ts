@@ -9,6 +9,7 @@ import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lin
 import { fold } from "../../apps/web/lib/ai/retired-guard";
 import { VERSION } from "../../apps/web/lib/first-words";
 import { allowed } from "../../apps/web/lib/server/first-words";
+import { shift } from "../../apps/web/lib/insforge/flow/dates";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
@@ -514,9 +515,44 @@ async function composerAccess(w: AreaWalk) {
 	}
 }
 
+async function answerAccess(w: AreaWalk, fallback: boolean) {
+	if (w.width !== 390) return;
+	const { page } = w;
+	const original = page.viewportSize()!;
+	const box = page.locator("[data-component=Composer] textarea");
+	const text = fallback ? "Put the page on the table." : "Read the outline and mark the next page. ".repeat(60);
+	const reply = (route: import("@playwright/test").Route) => route.request().postDataJSON()?.op !== "ask"
+		? route.fallback()
+		: route.fulfill({ json: { text, saved: true, modelFailed: fallback, meta: { model: "local", modelId: "local", intensity: "fast", byok: false } } });
+	try {
+		await page.setViewportSize({ width: 390, height: 740 });
+		await w.flow("coach");
+		await w.button("New chat").click();
+		await page.route("**/api/chat", reply);
+		await box.fill("Read the outline");
+		await w.button("Send").click();
+		await expect(answers(w).last()).toContainText(text.trim());
+		await expect(page.locator('.coach-space .line[role="alert"]')).toHaveCount(0);
+		if (!fallback) await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+		for (const height of [740, 601, 667, 844]) {
+			await page.setViewportSize({ width: 390, height });
+			await box.click({ timeout: 3000 });
+			await box.press("x");
+			for (const name of ["Send", "Add"]) await w.button(name).click({ trial: true, timeout: 3000 });
+		}
+		await box.fill("");
+	} finally {
+		await page.unroute("**/api/chat", reply);
+		await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+		await page.setViewportSize(original);
+	}
+}
+
 export const steps: AreaStep[] = [
 	{ name: "Tasks Quick add with keyboard", run: w => quickPhones(w, "tasks", true) },
 	{ name: "Project Quick add with keyboard", run: w => quickPhones(w, "projects", true) },
+	{ name: "Coach controls after a fallback", run: w => answerAccess(w, true) },
+	{ name: "Coach controls after a long answer at double text size", run: w => answerAccess(w, false) },
 	{ name: "Tasks Quick add switches editors", run: w => quickSwitch(w, "tasks") },
 	{ name: "Project Quick add switches editors", run: w => quickSwitch(w, "projects") },
 	{ name: "Quick add switches editors with help open", run: quickSwitch },
@@ -1295,6 +1331,8 @@ export const steps: AreaStep[] = [
 			await part(() => w.rows`update tasks set deleted_at = 1 where user_id = ${w.other.id} and title = ${own}`);
 			await part(() => w.rows`update tasks set deleted_at = 1 where user_id = ${w.user.id} and title in (${first}, ${later})`);
 			await part(() => w.rows`delete from messages where user_id = ${w.other.id} and created_at >= ${since}`);
+			// Every question leaves a turn that holds on to its conversation.
+			await part(() => w.rows`delete from chat_requests where user_id = ${w.other.id} and created_at >= ${since}`);
 			await part(() => w.rows`delete from conversations where user_id = ${w.other.id} and created_at >= ${since}`);
 			await part(async () => {
 				if (!w.page.url().includes("/sign-in")) await leave();
@@ -1350,6 +1388,66 @@ export const steps: AreaStep[] = [
 	},
 ];
 
+// Run with the matching avatar-enabled production build (TEMPO_WALK_BUILT=1).
+if (process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1") steps.push({
+	name: "printed characters follow workspace motion and theme",
+	async run(w) {
+		const { page } = w;
+		const shell = page.locator(".tf[data-tempo-flow]");
+		const print = shell.locator("[data-voice-guides] .voice-print:not(.voice-print-thumb)");
+		async function choose() {
+			await w.button("Add").click();
+			await w.button("Voice preview").click();
+			await w.button("Enable preview").click();
+			await page.getByRole("radio", { name: /^Dalia/ }).check();
+			await page.getByText("Dalia · Ready", { exact: true }).waitFor();
+			await w.button("Done").click();
+			await print.locator("canvas").waitFor();
+			await page.waitForTimeout(300); // Let the selected print decode before sampling motion.
+		}
+		async function moves() {
+			const before = await print.screenshot();
+			await page.waitForTimeout(900);
+			return !before.equals(await print.screenshot());
+		}
+		async function preferences(theme: "Dark" | "Light", still: boolean) {
+			await w.navigate("settings");
+			const settled = page.locator(".tf .content > fieldset[aria-busy=false]");
+			const motion = page.getByRole("checkbox", { name: "Reduce motion", exact: true });
+			if ((await motion.isChecked()) !== still) await motion.click();
+			await expect(motion).toBeChecked({ checked: still });
+			await settled.waitFor();
+			const field = page.getByRole("combobox", { name: "Theme" });
+			await field.click();
+			await page.getByRole("option", { name: theme, exact: true }).click();
+			await settled.waitFor();
+			await expect(shell).toHaveAttribute("data-zen-theme", theme.toLowerCase());
+			await w.navigate("coach");
+			await choose();
+		}
+		const tinted = () => print.evaluate(el => getComputedStyle(el).filter !== "none");
+		await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+		await preferences("Dark", true);
+		await expect(shell).toHaveAttribute("data-still", "true");
+		const dark = await tinted();
+		const moving = await moves();
+		// A browser without a local theme should pick up the saved account choice.
+		await page.evaluate(() => localStorage.removeItem("tempo-theme"));
+		await w.flow("coach");
+		await expect(shell).toHaveAttribute("data-zen-theme", "dark");
+		await choose();
+		const accountDark = await tinted();
+		await page.evaluate(() => localStorage.setItem("tempo-theme", "dark"));
+		await w.flow("coach");
+		await choose();
+		const afterReload = await moves();
+		await preferences("Light", false);
+		const light = await tinted();
+		const resumed = await moves();
+		assert.deepEqual({ dark, accountDark, moving, afterReload, light, resumed },
+			{ dark: true, accountDark: true, moving: false, afterReload: false, light: false, resumed: true });
+	},
+});
 steps.push(
 	{
 		name: "draft preserves line boundaries and reads one row at a time",
@@ -1719,7 +1817,14 @@ for (const editOne of [false, true]) {
 				name: one ? "One task" : "One task per line (2)", exact: true,
 			});
 			const earlier = "buy tape from the corner shop";
-			const latest = "Buy the tapes " + (editOne ? "today" : "tomorrow");
+			// The day word leaves the title and becomes the date in Day.
+			const task = "Buy the tapes";
+			const latest = task + (editOne ? " today" : " tomorrow");
+			const [zone] = await w.rows`select time_zone from user_preferences where user_id = ${w.user.id} and deleted_at is null and zone_chosen`;
+			const now = await w.page.evaluate((timeZone) => new Intl.DateTimeFormat("sv-SE", timeZone ? { timeZone } : {}).format(), (zone?.time_zone as string | null) ?? null);
+			const day = shift(now, editOne ? 0 : 1);
+			const kept = () => w.rows`select id, title, due_on::text as day from tasks where user_id=${w.user.id} and title in (${earlier}, ${task}, ${latest})`;
+			const before = new Set([...await kept()].map(row => row.id));
 			await field.fill("buy tape\nglue");
 			await w.button("Plan tasks").click();
 			await mode(editOne).check();
@@ -1732,7 +1837,8 @@ for (const editOne of [false, true]) {
 			await field.fill(latest);
 			await w.button("Plan tasks").click();
 			await expect(rows).toHaveCount(2);
-			await expect(rows.first()).toContainText(latest);
+			await expect(rows.first().locator(".coach-review-text")).toHaveText(task);
+			await expect(rows.first().getByLabel("Day")).toHaveValue(day);
 			await expect(w.page.getByText("Earlier edits are below the current tasks.")).toBeVisible();
 			await expect(rows.last()).toContainText("Earlier version");
 			await expect(rows.last()).toContainText(earlier);
@@ -1741,8 +1847,8 @@ for (const editOne of [false, true]) {
 			await expect(rows.last().getByRole("checkbox")).not.toBeChecked();
 			await w.button("Accept and save").click();
 			await expect(rows).toHaveCount(0);
-			const saved = await w.rows`select title from tasks where user_id=${w.user.id} and title in (${earlier}, ${latest})`;
-			assert.deepEqual([...saved].map(row => row.title), [latest]);
+			const saved = [...await kept()].filter(row => !before.has(row.id));
+			assert.deepEqual(saved.map(row => [row.title, row.day]), [[task, day]]);
 		},
 	});
 }

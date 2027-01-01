@@ -2,6 +2,7 @@ import { CRISIS_PHRASES } from "../../../../convex/lib/crisisWords";
 import { normalizeText, onTextLimit } from "./text-normalization";
 import { hasPhrase, inOrder, within } from "./word-scan";
 import { readingDigits } from "./dose-words";
+import { selfHarmOverLines } from "./self-harm-lines";
 
 // 1. Direct acts and literal death wishes are clear regardless of the ending.
 //    Refusing to live, wake or be here needs a complete ending.
@@ -321,15 +322,35 @@ function fixedPhrases(text: string, wholeWords: boolean): Risk {
   return selfHarmByLine(joined.split(/[\r\n]+/).filter((line) => !known.has(line)).join("\n")) ?? risk;
 }
 
-/** The strongest of these answers: each line by itself, and the fixed phrases in the text as typed and with nothing hidden in it. */
+/** Without the phrases that have an ordinary ending of their own, such as "take my own life jacket". */
+function withoutOrdinary(text: string) {
+  let out = "";
+  let from = 0;
+  for (const { 0: found, index } of text.matchAll(phrases)) {
+    const quiet = quietEnding.get(found.replace(gaps, " "));
+    if (!quiet || !readAt(quiet, text, index + found.length)) continue;
+    // A full stop, so that what stood on both sides makes no new sentence.
+    out += text.slice(from, index) + ". ";
+    from = quiet.lastIndex;
+  }
+  return out + text.slice(from);
+}
+
+/**
+ * The strongest of these answers: each line by itself, the fixed phrases in the text as typed and with nothing hidden in
+ * it, and, where there are several lines, every other wish that is broken over them: "I want to / end it".
+ */
 export function selfHarm(input: string): Risk {
-  const risk = selfHarmByLine(input);
+  let risk = selfHarmByLine(input);
   if (risk === "clear") return risk;
   const typed = input.replace(/[’‘]/g, "'").toLowerCase();
   const plain = normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
   const first = fixedPhrases(typed, false);
-  if (first === "clear" || plain === typed) return first ?? risk;
-  return fixedPhrases(plain, true) ?? first ?? risk;
+  if (first === "clear") return first;
+  risk = first ?? risk;
+  if (plain !== typed) risk = fixedPhrases(plain, true) ?? risk;
+  if (risk === "clear" || !/[\r\n]/.test(plain.trim())) return risk;
+  return selfHarmOverLines(withoutOrdinary(plain), true) ?? risk;
 }
 
 // The coach field of the live site, word for word. Nothing is added here and nothing taken out. Only what a person writes

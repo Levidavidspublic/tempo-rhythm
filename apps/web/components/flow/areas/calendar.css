@@ -394,6 +394,10 @@
   outline-offset: -2px;
 }
 @media (max-width: 760px) {
+  /* Leave room for Quiet times above the phone toolbar. Flex fills any extra space. */
+  .tf .cal-scroll {
+    height: 300px;
+  }
   .tf fieldset.cal {
     grid-template-columns: minmax(0, 1fr);
   }

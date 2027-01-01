@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CrewJournal } from "./CrewJournal";
 import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import { callFlow, openPerson } from "@/lib/insforge/flow/operations";
+import { Mentioned } from "../parts/links/Door";
 import { HelpFirst } from "./HelpFirst";
-import { JobTeam, TeamForm, type TeamJob } from "./JobTeam";
+import { JobSources, JobTeam, TeamForm, type TeamJob } from "./JobTeam";
 import { usePlannerText } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Empty, Field, Form, Loading, Problem, useFlow } from "./ui";
@@ -103,8 +105,14 @@ export async function withChosen<T extends { id: string }>(
 }
 
 export function Jobs() {
-  const { uid } = useFlow();
-  return <JobList key={uid} />;
+  const { uid, mock } = useFlow();
+  const crew = process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
+  return (
+    <>
+      {!mock && crew && <CrewJournal key={"history-" + uid} />}
+      <JobList key={uid} />
+    </>
+  );
 }
 
 function JobList() {
@@ -277,6 +285,9 @@ function JobList() {
                     </div>
                   )}
                   {status === "running" && <Button onClick={() => act("stop")}>Stop</Button>}
+                  {status === "paused" && job.pauseReason?.startsWith("Your key: ") && (
+                    <Button onClick={() => act("resume_tempo")}>Use Tempo this time</Button>
+                  )}
                   {(status === "stopped" || status === "paused") && (
                     <Button onClick={() => act("resume")}>
                       {job.deferred ? "Review plan" : "Resume"}
@@ -291,6 +302,8 @@ function JobList() {
                       </div>
                     ))}
                   {status === "done" && <JobSteps plan={plan} completed={completed} status={status} />}
+                  <Mentioned kind="run" id={id} />
+                  <JobSources answers={job.answers} />
                 </section>
               );
             })}

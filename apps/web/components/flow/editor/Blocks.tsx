@@ -1,8 +1,10 @@
+import { useWriting } from "@/components/coach-crisis/WritingField";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseTempoBlocks } from "@tempo/utils";
 import { GripVertical } from "lucide-react";
 import { pageLink } from "@/lib/insforge/flow/markdown";
 import { Area, Button, Select, To, useFlow } from "../ui";
+import { AtPicker, Mentioned } from "../../parts/links/Door";
 import type { mountPage } from "./page-editor";
 
 type PageEditor = Awaited<ReturnType<typeof mountPage>>;
@@ -19,6 +21,7 @@ export function Blocks({ body, change, tick, noteId }: {
   const toggle = useRef(tick);
   useLayoutEffect(() => { toggle.current = tick; }, [tick]);
   const root = useRef<HTMLDivElement>(null);
+  const writing = useWriting(root);
   const editor = useRef<PageEditor | null>(null);
   const source = useRef(body);
   const editingSource = useRef(false);
@@ -89,7 +92,8 @@ export function Blocks({ body, change, tick, noteId }: {
       <output>{announcement}</output>
       {failed && <p role="alert">The editor could not open. Reload to try again.</p>}
       <div className="page-paper">
-        <div ref={root} />
+        <div ref={writing} />
+        <AtPicker box={root} />
         {notice && <output className="page-drop-notice" style={notice}>Use cut and paste to move a task.</output>}
         {offsets.map((top, index) => top !== null && (
           <Button
@@ -185,7 +189,7 @@ export function PageLinks({
           ))}
         </div>
       )}
-      {back.length > 0 && (
+      <Mentioned kind="page" id={id} instead={back.length > 0 && (
         <div className="line">
           <h3>Backlinks</h3>
           {back.map((n) => (
@@ -194,7 +198,7 @@ export function PageLinks({
             </To>
           ))}
         </div>
-      )}
+      )} />
     </>
   );
 }

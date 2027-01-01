@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useEffect, useRef, useState } from "react";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
 import { usePlannerText } from "../../flow/Pages";
@@ -44,8 +45,8 @@ function PendingFields({ draft }: { draft: ReturnType<typeof usePlannerText> }) 
   // Keep the input mounted even when someone clears it to type a replacement.
   const [initial] = useState(draft.fields);
   return <>
-    {initial.smaller && <><label>My next step<input autoComplete="off" dir="auto" {...draft.field("smaller")} /></label><TooLong text={draft.fields.smaller} limit={240} /></>}
-    {initial.note && <><label>Remember this<input autoComplete="off" dir="auto" {...draft.field("note")} /></label><TooLong text={draft.fields.note} limit={240} /></>}
+    {initial.smaller && <><label>My next step<WritingInput autoComplete="off" dir="auto" {...draft.field("smaller")} /></label><TooLong text={draft.fields.smaller} limit={240} /></>}
+    {initial.note && <><label>Remember this<WritingInput autoComplete="off" dir="auto" {...draft.field("note")} /></label><TooLong text={draft.fields.note} limit={240} /></>}
   </>;
 }
 
@@ -173,15 +174,15 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
       <Face still looking={false} />
       {setup.notice}
       <label dir="auto">What will you work on?
-        <input autoComplete="off" dir="auto" required {...setup.title} />
+        <WritingInput autoComplete="off" dir="auto" required {...setup.title} />
       </label>
       <TooLong text={goal} limit={120} />
       <label>One tiny first step
-        <input autoComplete="off" dir="auto" required placeholder="Open the book" {...setup.field("step")} />
+        <WritingInput autoComplete="off" dir="auto" required placeholder="Open the book" {...setup.field("step")} />
       </label>
       <TooLong text={step} limit={240} />
       <div className="beside-row">
-        <label>Minutes<input autoComplete="off" type="number" min="1" max="480" required value={minutes} onChange={e => duration(e.target.value)} /></label>
+        <label>Minutes<WritingInput autoComplete="off" type="number" min="1" max="480" required value={minutes} onChange={e => duration(e.target.value)} /></label>
         {!quiet && <label>Check in<select value={every} onChange={e => pace(Number(e.target.value))}>
           {[1, 5, 10, 15, 30].map(n => <option key={n} value={n}>Every {n} min</option>)}
         </select></label>}
@@ -208,7 +209,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
       {!warning && lastNote && (mode === "return" || ending) && <p dir="auto">{lastNote}</p>}
       {ending ? <form onSubmit={e => { e.preventDefault(); if (result.trim() && result.length <= 500 && smaller.length <= 240 && memo.length <= 240) write(live, "done"); }}>
         <PendingFields draft={draft} />
-        <label>What I did<input autoComplete="off" required dir="auto" {...draft.field("result")} /></label><TooLong text={result} limit={500} />
+        <label>What I did<WritingInput autoComplete="off" required dir="auto" {...draft.field("result")} /></label><TooLong text={result} limit={500} />
         <Button type="submit" className="primary">Save to my day</Button>
         {timing.state !== "end" && <Button onClick={() => show("normal")}>Go back</Button>}
       </form> : editing ? <form onSubmit={e => {
@@ -217,7 +218,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
         if (mode === "note" && memo.trim()) write({ ...live, notes: [...live.notes, memo] });
         else if (mode === "smaller" && smaller.trim()) write({ ...resume(live, Date.now(), timing.slot), steps: [...live.steps, smaller] });
       }}>
-        <label>{mode === "note" ? "Remember this" : "My next step"}<input autoComplete="off" required dir="auto" {...draft.field(mode)} /></label><TooLong text={text} limit={240} />
+        <label>{mode === "note" ? "Remember this" : "My next step"}<WritingInput autoComplete="off" required dir="auto" {...draft.field(mode)} /></label><TooLong text={text} limit={240} />
         <Button className="primary" type="submit">{mode === "note" ? "Save note" : "Use this step"}</Button>
         <Button onClick={() => show("normal")}>Go back</Button>
       </form> : <>
@@ -241,7 +242,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
   }
 
   return <section className="beside" onInput={gate.reset}>
-    {warning && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
+    {warning && <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
     <div className="beside-body" data-help={!!warning}>
       {content()}
       {undo && !conflict && (!undo.editor || finished || !draft.fields[undo.editor]) && <Button className="link" onClick={() => write(undo.session, "undo")}>Undo</Button>}

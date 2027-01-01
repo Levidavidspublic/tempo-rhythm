@@ -259,6 +259,9 @@ class FakeNode {
     child.parentNode = null;
     return child;
   }
+  contains(other: unknown) {
+    return other === this;
+  }
   setAttribute(name: string, value: unknown) {
     this.attributes[name] = String(value);
   }

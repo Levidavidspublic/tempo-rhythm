@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useConvex, useConvexAuth, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -446,7 +447,7 @@ function MemoryContent({ onRetry }: { onRetry: () => void }) {
                 <label className="tp-label" htmlFor="memory-new">
                   {t("mm.add.label")}
                 </label>
-                <input
+                <WritingInput
                   className="tp-input"
                   id="memory-new"
                   dir="auto"

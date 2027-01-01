@@ -13,8 +13,9 @@ import { discardAll, discardTab, dropOld, enter, enteredUnder, IN_DOUBT, leftSin
 import { look, opens, put, UNREADABLE } from "@/lib/self/look";
 import { adoptTab } from "@/lib/tab-state";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
-import { HelpLines, phoneStyle } from "@/components/coach-crisis/HelpLines";
+import { HelpLines, LinkedLine } from "@/components/coach-crisis/HelpLines";
 import { Button } from "@/components/ui/button";
+import { SoundOwner } from "./glass/SoundOwner";
 import { FirstWords } from "./FirstWords";
 import { AgeQuestion } from "./AgeQuestion";
 import { EntryFrame } from "@/components/auth/EntryFrame";
@@ -62,7 +63,7 @@ function RefusedHelp() {
   }, []);
   return line && (
     <div role="alert" className="pointer-events-auto sticky top-0 z-[100] border-b bg-background p-4 text-base text-foreground" data-component="RefusedHelp">
-      <p dir="auto">{line.split(/\b(101|1201)\b/).map((part, i) => i % 2 ? <a key={i} href={`tel:${part}`} style={phoneStyle}>{part}</a> : part)}</p>
+      <p dir="auto"><LinkedLine line={line} /></p>
       <Button size="touch" variant="outline" onClick={() => show("")}>Close</Button>
     </div>
   );
@@ -535,11 +536,11 @@ function CheckedFlow({ path }: { path: string }) {
   }, [live, leaving, gone, cover, end]);
 
   function leave() {
+    const id = owner.current;
     stop.current();
     setLeaving(true);
     setSession(undefined);
     setFailed(false);
-    const id = owner.current;
     const leaving = id && (signOutNote(id) ?? enteredUnder(id));
     void live.signOut().then(
       async () => {
@@ -607,7 +608,9 @@ function CheckedFlow({ path }: { path: string }) {
         <PrivatePage key={session.account.user.id + round.current} locked={ended || shielded} place={place}>
           <FirstWords owner={session.account.user.id}>
             <AgeQuestion owner={session.account.user.id} path={path}>
-              <Workspace session={session} path={path} mock={false} exit={leave} invalidate={retry} />
+              <SoundOwner.Provider value={`tempo.print:${session.account.user.id}:`}>
+                <Workspace session={session} path={path} mock={false} exit={leave} invalidate={retry} />
+              </SoundOwner.Provider>
             </AgeQuestion>
           </FirstWords>
         </PrivatePage>

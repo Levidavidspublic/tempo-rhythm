@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -108,7 +109,7 @@ export function McpTokensCard() {
             </label>
           </div>
           <div className="tp-setting-row__control">
-            <input
+            <WritingInput
               className="tp-input ig-grow"
               id="mcp-token-name"
               value={name}
@@ -132,7 +133,7 @@ export function McpTokensCard() {
             <output className="tp-setting-row__label">{t("set.mcp.once")}</output>
           </div>
           <div className="tp-setting-row__control">
-            <input
+            <WritingInput
               readOnly
               className="tp-input tp-mono ig-grow"
               dir="ltr"

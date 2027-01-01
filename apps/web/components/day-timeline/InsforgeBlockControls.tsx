@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { BLOCK_KINDS, type BlockKind, minuteToTimeString, parseBlockForm } from "@/components/time-block-dialog/blockForm";
@@ -99,7 +100,7 @@ export function InsforgeBlockControls({ localDate, block }: { localDate: string;
         <form onSubmit={(event) => { event.preventDefault(); save(); }}>
           <fieldset disabled={pending} className="grid gap-2">
             <legend>{t(block ? "timeBlock.editTitle" : "timeBlock.newTitle")}</legend>
-            <label>{t("timeBlock.field.title")} <input required value={draft.title}
+            <label>{t("timeBlock.field.title")} <WritingInput required value={draft.title}
               onChange={(event) => {
                 setDraft({ ...draft, title: event.target.value });
                 clearFieldError("title");
@@ -109,7 +110,7 @@ export function InsforgeBlockControls({ localDate, block }: { localDate: string;
                 setDraft({ ...draft, start: event.target.value });
                 clearFieldError("start");
               }} /></label>
-            <label>{t("timeBlock.field.length")} <input required type="number" min={5} max={720} step={1}
+            <label>{t("timeBlock.field.length")} <WritingInput required type="number" min={5} max={720} step={1}
               value={Number.isNaN(draft.duration) ? "" : draft.duration}
               onChange={(event) => {
                 setDraft({ ...draft, duration: event.target.valueAsNumber });

@@ -40,7 +40,7 @@ const deleting: readonly string[] =
 
 /** components/flow/Capture.tsx keeps the draft, lib/server/ops/flow/capture.ts makes the cards. */
 const BRAIN_DUMP =
-  "What you write in a brain dump is kept as a draft in this browser tab by itself. “Review tasks” makes tasks without AI. “Sort it for me” sends the whole text to be sorted by the AI model. The cards that come back are kept on Tempo's server with the words they come from, also when you turn them down. One card can hold the whole text. If you tick “Also keep the original as a note” and save your tasks, Tempo keeps an extra note with the whole original. A task, an event or a page is made only when you save it or accept its card.";
+  "What you write in a brain dump is kept as a draft in this browser tab by itself. “Review tasks” makes tasks without AI. “Sort it for me” sends your text to Tempo's server. Tempo sets aside the sentences about medicine that it recognizes and makes cards from them without AI. What is left goes to the AI model to be sorted. That can be all of your text. The cards that come back are kept on Tempo's server with the words they come from, also when you turn them down. One card can hold the whole text. If you tick “Also keep the original as a note” and save your tasks, Tempo keeps an extra note with the whole original. A task, an event or a page is made only when you save it or accept its card.";
 
 /** The new backend signs people in with a code, the old one with a link that Resend sends (convex/auth.ts). */
 const byCode = DATA_BACKEND === "insforge";
@@ -109,7 +109,7 @@ const en: LegalDoc = {
           "Hostinger hosts the website and runs Tempo's server code. Like any web host, it receives your requests, including your IP address.",
           "DeepInfra runs the AI model, unless you use your own key. For a coach reply it receives your message, the recent messages in that chat, your open tasks, your calendar (today, and other days when the coach looks them up), the feeling you chose for the day, what Tempo remembers about you, your own words and rules, the titles of pages that match, and matching passages from your files, links and past chats.",
           "When you plan your day with the coach, DeepInfra receives what you write that morning, your open tasks, the calendar of that day, what Tempo remembers about you, your own words and rules, and the skills that fit. When you ask Tempo to suggest your day, it receives your open tasks.",
-          "DeepInfra also receives a brain dump's text and the titles of your projects when you sort one, a task when you ask for small steps, and a page when you ask for a draft of it.",
+          "When you sort a brain dump, DeepInfra receives what is left of it after the sentences about medicine are set aside, possibly all of it, and the titles of your projects. It also receives a task when you ask for small steps, and a page when you ask for a draft of it.",
           "For a job, it receives the goal, when it counts as done, the plan, the results so far, and matching passages from your files, links and past chats. For a room, it receives the new message, messages from before, the room's summary, the role and instructions of the agent, and the names of the tools it may ask for. For the Guide, it receives your question, the steps you have done, the step you are at, and the picture.",
           TERMS,
           "Together is a second company for the AI model. It is used only when it is set up, and when DeepInfra is not set up, is busy or does not answer. Then it receives the same text instead. It never receives a picture this way.",
@@ -150,6 +150,11 @@ const en: LegalDoc = {
           "Tempo sets sign-in cookies to keep you signed in. The form for the waiting list sets one for a day, to limit repeats. Tempo uses no advertising or tracking cookies.",
           "Your browser keeps a few settings for this device in its local storage, such as theme, text size, the reading font and names you give to chats. When you are signed in, display choices from Settings are saved with your account too.",
           "Your browser also keeps some words you have not saved yet, for example on a page, so that a reload doesn't lose them. If your browser allows it, it also keeps your answer to the age question until that is saved.",
+          ...(byCode
+            ? [
+                "If you tick the box about your age on the sign-in page, your browser can remember that for up to 90 days, so that you need not tick it each time. It keeps a fingerprint of your email address for that, not the address. It goes when you sign out, take the tick away or choose “Use a different email”.",
+              ]
+            : []),
           "The fonts come with the website itself, so loading a page doesn't contact a font service.",
         ],
       ],

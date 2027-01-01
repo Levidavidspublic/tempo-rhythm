@@ -1,10 +1,14 @@
+import { findDanger } from "@/lib/ai/help-scan";
+import { immediateHelp } from "@/lib/ai/immediate-help";
 import { doseReply, doseTalk } from "@/lib/ai/dose";
+import { selfHarmOverLines } from "@/lib/ai/self-harm-lines";
 import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
 import { dayBoundsMs, isValidTimeZone, localDateOf } from "@/convex/lib/mcp/dates";
 import { handleRpc, SUPPORTED_PROTOCOL_VERSIONS } from "@/convex/lib/mcp/dispatch";
 import { isRecord, parseRequest, rpcError, rpcResult } from "@/convex/lib/mcp/jsonrpc";
 import { isTokenShaped, hashToken, parseBearer } from "@/convex/lib/mcp/token";
-import { readBodyLimited } from "../read-body";
+import { LINES } from "@/lib/ai/dose-lines";
+import { holdWords, readWords } from "../help-door";
 import { type Input, reply, rpc } from "./connect";
 
 const DUMP_HELP = {
@@ -15,19 +19,26 @@ const DUMP_HELP = {
   resources: crisisCardText(CRISIS_CARD),
 };
 
-// Words that were not read may hold danger, so the refusal carries the fixed help.
-function tooLarge() {
-  const message = `The request is too large and was not read.\n\n${DUMP_HELP.resources}`;
-  return reply(rpcError(null, -32600, message, DUMP_HELP), 413);
+/**
+ * A refusal without a look at the words: nobody is known, the minute is used up, or the request is broken. So the fixed
+ * help always stands in it, in both languages. The door is told that there is nothing to read.
+ */
+function refuse(request: Request, status: number, message: string, code = -32600, headers: Record<string, string> = {}) {
+  holdWords(request, null);
+  return reply(rpcError(null, code, message, { ...DUMP_HELP, help: LINES.emergency.join("\n") }), status, headers);
 }
 
 function calendarWrite(name: unknown) {
   return name === "calendar_create" || name === "calendar_update";
 }
 
-// The agent address stops what the live site stops there, and nothing else. What people write is read more widely elsewhere.
+/**
+ * The agent address stops all that the live site stops there, and every wish or overdose the reader over lines finds.
+ * It does not ask the wider reader of the writing fields: that one takes "send it" for a doubt, and an agent's plan
+ * would be refused.
+ */
 function dumpNeedsHelp(text: string) {
-  return isCrisisText(text);
+  return isCrisisText(text) || doseTalk(text) === "emergency" || selfHarmOverLines(text) !== null;
 }
 
 function dumpHelp(text: string) {
@@ -41,10 +52,10 @@ function dumpTextOf(value: unknown) {
   return typeof value.params.arguments.text === "string" ? value.params.arguments.text : null;
 }
 
-function helpReply(value: Record<string, unknown>, text: string) {
+function helpReply(value: Record<string, unknown>, text: string, line?: string) {
   if (value.id === undefined) return new Response(null, { status: 202 });
   const id = value.id === null || typeof value.id === "string" || typeof value.id === "number" ? value.id : null;
-  const help = dumpHelp(text);
+  const help = line ? { ...DUMP_HELP, resources: line } : dumpHelp(text);
   return reply(
     rpcResult(id, {
       content: [{ type: "text", text: JSON.stringify(help) }],
@@ -85,7 +96,7 @@ function prepare(name: string, a: Input): Input | null {
 
 export async function mcp(request: Request, db = rpc) {
   const unauthorized = () =>
-    reply(rpcError(null, -32600, "Missing or invalid token"), 401, {
+    refuse(request, 401, "Missing or invalid token", -32600, {
       "WWW-Authenticate": 'Bearer realm="tempo-mcp"',
     });
   const origin = request.headers.get("origin");
@@ -96,41 +107,50 @@ export async function mcp(request: Request, db = rpc) {
       .map((s) => s.trim())
       .includes(origin)
   )
-    return reply({}, 403);
+    return refuse(request, 403, "Origin not allowed");
   const token = parseBearer(request.headers.get("authorization"));
   if (!token || !isTokenShaped(token)) return unauthorized();
   const h = await hashToken(token);
-  const raw = await readBodyLimited(request, 262144);
-  if (raw === null) return tooLarge();
+  let failure: Response | undefined;
+  async function run(op = "auth", a: Input = {}) {
+    try {
+      const result = await db("connect_mcp", { h, op, a });
+      if (result.status === 401) failure = unauthorized();
+      if (result.status === 403) failure = refuse(request, 403, "ACCOUNT_PENDING_APPROVAL");
+      if (result.status === 429) failure = refuse(request, 429, "Rate limit", -32600, { "retry-after": "60" });
+      return result;
+    } catch {
+      failure = refuse(request, 503, "Unavailable", -32603);
+      return null;
+    }
+  }
+  // Who asks comes before what they send. Until the database knows the token, nothing of the body is read.
+  await run();
+  if (failure) return failure;
+  const raw = await readWords(request, 262144, false);
+  if (raw === null) {
+    const numbers = LINES.emergency.join("\n");
+    return refuse(request, 413, `The request is too large and was not read.\n\n${numbers}\n\n${DUMP_HELP.resources}`);
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return reply(rpcError(null, -32700, "Parse error"), 400);
+    return refuse(request, 400, "Parse error", -32700);
   }
   const dumpText = dumpTextOf(parsed);
-  if (dumpText && dumpNeedsHelp(dumpText) && isRecord(parsed)) return helpReply(parsed, dumpText);
-  const version = request.headers.get("mcp-protocol-version");
-  if (version && !SUPPORTED_PROTOCOL_VERSIONS.some((v) => v === version)) return reply({}, 400);
-  const message = parseRequest(parsed);
-  if (!message) return reply(rpcError(null, -32600, "Invalid request"), 400);
-  let checked = false;
-  let failure: Response | undefined;
-  async function run(op = "auth", a: Input = {}) {
-    checked = true;
-    try {
-      const result = await db("connect_mcp", { h, op, a });
-      if (result.status === 401) failure = unauthorized();
-      if (result.status === 403)
-        failure = reply(rpcError(null, -32600, "ACCOUNT_PENDING_APPROVAL"), 403);
-      if (result.status === 429)
-        failure = reply(rpcError(null, -32600, "Rate limit"), 429, { "retry-after": "60" });
-      return result;
-    } catch {
-      failure = reply({}, 503);
-      return null;
+  if (dumpText && isRecord(parsed)) {
+    if (dumpNeedsHelp(dumpText)) return helpReply(parsed, dumpText);
+    if (immediateHelp(dumpText)) {
+      const danger = findDanger(dumpText);
+      if (danger) return helpReply(parsed, dumpText, danger.line);
     }
   }
+  const version = request.headers.get("mcp-protocol-version");
+  if (version && !SUPPORTED_PROTOCOL_VERSIONS.some((v) => v === version))
+    return refuse(request, 400, "Unsupported protocol version");
+  const message = parseRequest(parsed);
+  if (!message) return refuse(request, 400, "Invalid request");
   // The shared dispatcher validates the original tool schema. Extract only
   // this InsForge extension, leaving every other argument for validation.
   let keepBoth: Input[] | undefined;
@@ -153,7 +173,6 @@ export async function mcp(request: Request, db = rpc) {
     }
     return { ok: true, data };
   });
-  if (!checked) await run();
   if (failure) return failure;
   if (message.method === "tools/list" && response && "result" in response) {
     const { tools } = response.result as { tools: { name: string; description: string; inputSchema: { properties: Input } }[] };

@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AGE_STATEMENT } from "@/components/auth/AgeStatement";
 import { callAccess } from "@/lib/access/client";
+import { until } from "@/lib/self/client";
 import { Button } from "./ui";
 import "./age-question.css";
 
@@ -11,27 +12,65 @@ type Answer = "age_confirm" | "age_close";
 
 /** An answer that is not saved yet, kept on this device for its own person only, if the browser lets us. */
 const place = (owner: string) => "tempo:age-answer:" + owner;
+/** Only what the browser did not keep. This page alone knows it. */
 const held = new Map<string, Answer>();
 function keptAnswer(owner: string): Answer | null {
+  const own = held.get(owner);
+  if (own) return own;
   try {
     const kept = localStorage.getItem(place(owner));
     if (kept === "age_confirm" || kept === "age_close") return kept;
   } catch {
-    // Without storage this page remembers it.
+    // Then only this page can know of one.
   }
-  return held.get(owner) ?? null;
+  return null;
 }
-/** True when it really stands in the browser's storage, so that it outlives this page. */
-function keep(owner: string, answer: Answer | null): boolean {
-  if (answer) held.set(owner, answer);
-  else held.delete(owner);
+function keep(owner: string, answer: Answer) {
+  held.set(owner, answer);
   try {
-    if (answer) localStorage.setItem(place(owner), answer);
-    else localStorage.removeItem(place(owner));
-    return localStorage.getItem(place(owner)) === answer;
+    localStorage.setItem(place(owner), answer);
+    if (localStorage.getItem(place(owner)) === answer) held.delete(owner);
   } catch {
-    return false;
+    // It stays in this page.
   }
+}
+function forget(owner: string) {
+  held.delete(owner);
+  try {
+    localStorage.removeItem(place(owner));
+  } catch {
+    // It is sent once more on the next visit, which changes nothing.
+  }
+}
+
+/** After this long without a reply the answer counts as not saved, so that nobody waits for ever. */
+const PATIENCE = 20_000;
+/** The one answer of each person that is on its way from this page. It goes on while the page is covered. */
+const sending = new Map<string, Promise<boolean>>();
+/**
+ * Brings the kept answer to the server, one tab after the other. True when nothing is left to save. Another tab may
+ * have saved it by the time it is our turn, or kept a yes. So what is kept then is sent, not what was pressed here.
+ */
+function deliver(owner: string): Promise<boolean> {
+  const now = sending.get(owner);
+  if (now) return now;
+  const signal = AbortSignal.timeout(PATIENCE);
+  const work = async () => {
+    for (let answer = keptAnswer(owner); answer; ) {
+      await callAccess(answer, { id: owner }, until(signal));
+      // A yes that came after a no is sent as well.
+      const now = keptAnswer(owner);
+      if (now === answer) forget(owner);
+      answer = now === answer ? null : now;
+    }
+    return true;
+  };
+  const inTurn = async () => (navigator.locks ? await navigator.locks.request(place(owner), { signal }, work) : await work());
+  const turn = inTurn()
+    .catch(() => false)
+    .finally(() => sending.delete(owner));
+  sending.set(owner, turn);
+  return turn;
 }
 
 /**
@@ -45,34 +84,31 @@ export function AgeQuestion({ owner, path, children }: { owner: string; path: st
   const [unsaved, note] = useState(false);
   // The answer is neither saved nor kept in this browser. Only this page knows it.
   const [loose, setLoose] = useState(false);
-  const strip = useRef<HTMLElement>(null);
-  // Each request has a number. Only the reply to the newest one, on this screen, may change anything.
-  const turn = useRef(0);
+  const strip = useRef<HTMLElement & HTMLDivElement>(null);
   // Answered, closed or written past: in this visit it does not come back, whatever arrives later.
   const over = useRef(false);
+  // An answer was sent from this screen. What comes of it belongs to that one tap, also when the page was covered meanwhile.
+  const answered = useRef(false);
+  const shownOn = useRef(path);
+  const [retrying, retry] = useState(false);
 
-  function send(answer: Answer) {
-    const mine = ++turn.current;
-    setLoose(!keep(owner, answer));
-    note(false);
-    return callAccess(answer, { id: owner }).then(
-      () => {
-        // A newer answer of this person stays until it has its own reply.
-        if (keptAnswer(owner) === answer) keep(owner, null);
-        if (mine === turn.current) setLoose(false);
-        return mine === turn.current ? "saved" : "late";
-      },
-      () => (mine === turn.current ? "failed" : "late")
-    );
+  async function send(answer?: Answer) {
+    answered.current = true;
+    // A yes that is still to be saved is never turned into a no.
+    if (answer && !(answer === "age_close" && keptAnswer(owner) === "age_confirm")) keep(owner, answer);
+    setLoose(held.has(owner));
+    const saved = await deliver(owner);
+    setLoose(held.has(owner));
+    return saved;
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: one look for each person, not one for each drawing
   useEffect(() => {
+    if (answered.current) return;
     let active = true;
-    const kept = keptAnswer(owner);
-    if (kept) {
+    if (keptAnswer(owner)) {
       over.current = true;
       set("quiet");
-      void send(kept).then((reply) => { if (reply === "failed") note(true); });
+      void send().then((saved) => note(!saved));
     } else if (!over.current)
       void callAccess<{ ask?: boolean }>("age", { id: owner }).then(
         ({ ask }) => {
@@ -82,41 +118,55 @@ export function AgeQuestion({ owner, path, children }: { owner: string; path: st
       );
     return () => {
       active = false;
-      turn.current++;
     };
   }, [owner]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new screen is the moment
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new screen is the moment, and a page that comes back is none
   useEffect(() => {
+    if (shownOn.current === path) return;
+    shownOn.current = path;
     set((now) => (now === "wait" ? "ask" : now));
     if (!loose) note(false);
   }, [path]);
-
   /** The pressed button goes away. Only then the keyboard moves on to the page, never from a field or another button. */
   function leave() {
     const inside = strip.current?.contains(document.activeElement);
     over.current = true;
     set("quiet");
+    note(false);
     if (inside) document.getElementById("flow-content")?.focus({ preventScroll: true });
   }
+  // Another tab saved the answer that failed here. Then nothing is left to say or to try, also after a pause.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `leave` only reads what never changes
+  useEffect(() => {
+    if (state !== "error" && !unsaved) return;
+    const settled = () => {
+      if (!keptAnswer(owner) && !sending.has(owner)) leave();
+    };
+    settled();
+    window.addEventListener("storage", settled);
+    return () => window.removeEventListener("storage", settled);
+  }, [owner, state, unsaved]);
+
   async function confirm() {
     if (state === "saving") return;
     set("saving");
-    const reply = await send("age_confirm");
-    if (reply === "saved" && !over.current) leave();
-    else if (reply === "failed") {
-      if (over.current) note(true);
-      else set("error");
-    }
+    const saved = await send("age_confirm");
+    if (over.current) note(!saved);
+    else if (saved) leave();
+    else set("error");
   }
   async function close() {
     leave();
     // A yes that is on its way, or was not saved, stays that yes. Closing sends nothing a second time.
     if (state === "error") note(true);
-    else if (state === "ask" && (await send("age_close")) === "failed") note(true);
+    else if (state === "ask") note(!(await send("age_close")));
   }
   async function again() {
-    const kept = keptAnswer(owner);
-    if (kept && (await send(kept)) === "failed") note(true);
+    if (retrying) return;
+    retry(true);
+    const saved = await send();
+    retry(false);
+    if (saved) leave();
   }
   useEffect(() => {
     if (!loose) return;
@@ -133,6 +183,8 @@ export function AgeQuestion({ owner, path, children }: { owner: string; path: st
       if (!(target instanceof Element && target.matches(typing))) return;
       over.current = true;
       set("quiet");
+      // What could not be saved is still said, with its button.
+      if (state === "error") note(true);
     };
     document.addEventListener("focusin", writes);
     return () => document.removeEventListener("focusin", writes);
@@ -165,14 +217,14 @@ export function AgeQuestion({ owner, path, children }: { owner: string; path: st
         </section>
       ) : (
         unsaved && (
-          <div className="age-ask" lang="en" dir="ltr">
+          <div ref={strip} className="age-ask" lang="en" dir="ltr">
             <output>
               We couldn’t save your answer about your age.{" "}
               {loose
                 ? "It is not kept on this device either. Try again before you leave this page."
                 : "It is kept on this device, and Tempo tries again next time."}
             </output>
-            {loose && <Button onClick={again}>Try again</Button>}
+            <Button aria-disabled={retrying} onClick={again}>{retrying ? "Saving…" : "Try again"}</Button>
           </div>
         )
       )}

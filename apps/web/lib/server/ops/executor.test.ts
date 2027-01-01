@@ -273,8 +273,13 @@ test("only Executor reads a request body before identifying the owner", async ()
       method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
       body: JSON.stringify({ op: "disconnect" }),
     }) as Parameters<typeof connect>[0];
-    const response = await connect(request, action, async () => { throw Error("unexpected call"); }, async () => null);
+    // Looked at while the owner is asked. The help door reads a refused body afterwards, up to its own small limit.
+    let read: boolean | undefined;
+    const response = await connect(request, action, async () => { throw Error("unexpected call"); }, async () => {
+      read = request.bodyUsed;
+      return null;
+    });
     expect(response.status).toBe(403);
-    expect(request.bodyUsed).toBe(action === "executor");
+    expect(read).toBe(action === "executor");
   }
 });

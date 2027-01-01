@@ -36,6 +36,8 @@ const NOT_RUN_BROWSER_FILES: Record<string, string> = {
   "apps/web/components/flow/phone.browser.ts": "to be repaired: cannot load the css imports",
   "apps/web/components/flow/practice.browser.ts": "a script for a running dev server, no test file",
   "apps/web/components/flow/review.browser.ts": "run by apps/web/components/flow/Flow.test.tsx",
+  "apps/web/components/parts/agent-box/box.browser.ts": "a script without tests, run by hand with bun",
+  "apps/web/components/parts/agent-give/give.browser.ts": "a script without tests, run by hand with bun",
   "apps/web/english.browser.ts": "a script for a running dev server, no test file",
 };
 // The old bare "convex" argument also selected tools/convex-import/stage.test.ts.
@@ -45,14 +47,25 @@ const UNIT_TARGETS = ["convex", "apps/web/lib", "apps/web/components", "packages
 // Flow runs review.browser.ts, InkStudy uses InkStudyServer and four suites use word-timing.
 const BUNDLE_SUITES = [
   "apps/web/components/flow/Flow.test.tsx",
+  "apps/web/components/flow/glass/print.test.tsx",
   "apps/web/components/flow/world/world-motion.test.ts",
   "apps/web/components/motion/InkStudy-browser.test.ts",
   "apps/web/lib/insforge/e2e-row-store.test.ts",
   "apps/web/lib/sources/fetch-link.test.ts",
   "apps/web/lib/start-page-header.test.ts",
   "packages/utils/src/blocks.test.ts",
+  "tests/unit/artifact-access.test.tsx",
+  "tests/unit/artifacts.test.tsx",
+  "tests/unit/crew-control.test.tsx",
+  "tests/unit/dashboards-layout.test.ts",
   "tests/unit/entry-view.test.ts",
+  "tests/unit/goalboard-screens.test.tsx",
+  "tests/unit/help-first.test.tsx",
+  "tests/unit/help-once-screen.test.tsx",
+  "tests/unit/help-once-server.test.ts",
+  "tests/unit/remind-zone.test.tsx",
   "tests/unit/tempo-link.test.ts",
+  "tests/unit/tempo-needs-you.test.tsx",
   "tests/unit/tempo-pages-checkbox.test.tsx",
   "tests/unit/wave-answer-text.test.ts",
   "tests/unit/wave-capture.test.tsx",
@@ -74,6 +87,11 @@ const BUNDLE_SUITES = [
   "tests/unit/wave-self.test.tsx",
   "tests/unit/wave-today-look.test.tsx",
   "tests/unit/wave-word-timing.test.ts",
+  "tests/unit/jan-destinations.test.tsx",
+  "tests/unit/jan-capture-tools.test.tsx",
+  "tests/unit/jan-feeds-planner.test.ts",
+  "tests/unit/jan-start-join.test.ts",
+  "tests/unit/part-tutor.test.ts",
 ];
 
 const mode = process.argv[2] ?? "all";

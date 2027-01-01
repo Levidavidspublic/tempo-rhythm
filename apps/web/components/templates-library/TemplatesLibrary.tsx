@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { type KeyboardEvent, useState } from "react";
@@ -118,7 +119,7 @@ export function TemplatesLibrary() {
             <span className="tp-search__icon">
               <TpIcon name="search" size="sm" />
             </span>
-            <input
+            <WritingInput
               className="tp-input"
               id="tpl-q"
               type="search"

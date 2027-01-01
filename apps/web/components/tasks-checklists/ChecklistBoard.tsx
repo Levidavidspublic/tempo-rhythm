@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -251,7 +252,7 @@ function TaskChecklistCard({
                   className="flex min-w-0 flex-1 gap-2"
                   onSubmit={(event) => submitRename(event, step.id)}
                 >
-                  <input
+                  <WritingInput
                     aria-label={`Rename ${step.text}`}
                     value={editingText}
                     onChange={(event) => setEditingText(event.target.value)}
@@ -298,7 +299,7 @@ function TaskChecklistCard({
         <label className="sr-only" htmlFor={`new-step-${task._id}`}>
           Add a step to {task.title}
         </label>
-        <input
+        <WritingInput
           id={`new-step-${task._id}`}
           value={newStep}
           disabled={disabled}

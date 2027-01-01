@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuiet } from "@/lib/quiet-store";
+import { bands } from "@/lib/quiet";
+import { QuietTimes } from "./Quiet";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { deviceZone, presentZone } from "@/lib/ai/now";
 import { fail, ulid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
@@ -14,6 +17,7 @@ import {
   subscribePush,
 } from "@/lib/reach/browser";
 import type { ReachItem, ReachKind, ReachSettings } from "@/lib/reach/types";
+import { saidByCard } from "../parts/agent-next/Door";
 import type { Screen } from "./routes";
 import { Button, Empty, Field, Form, Select, useFlow, value } from "./ui";
 
@@ -27,10 +31,14 @@ const said: Record<ReachKind, { from: string; open: string; screen: Screen; late
   job: { from: "From a job", open: "Open jobs", screen: "jobs", later: 60 },
 };
 
+const about = (item: ReachItem): (typeof said)[ReachKind] => saidByCard(item)
+  ? { from: "From your agents", open: "Open agents", screen: "agentMap", later: 60 } : said[item.kind];
 const dropPush = (push: PushSubscriptionJSON) => callFlow("reach", "unsubscribe", { ...push });
 
 /** The coach's messages. Looks again every minute, on return to the page, and when a browser message comes in. */
-function useReach() {
+// Reminder batches use the shared daily ledger with their own id as the target.
+const reminderBatch = (item: ReachItem) => item.kind === "job" && item.id === item.targetId;
+function useReach(today = false) {
   const { mock, cal } = useFlow();
   const [reach, setReach] = useState<Reach>();
   const [lost, setLost] = useState(false);
@@ -53,7 +61,13 @@ function useReach() {
           change: { timezone: zone },
         }, undefined, undefined, person));
       if (mine !== turn.current) return;
-      setReach({ items, settings });
+      if (ScheduledReminders && (!Array.isArray(items) || items.some(item => !item || !Object.hasOwn(said, item.kind))))
+        return fail("unavailable");
+      // Keep the original error boundary for malformed inboxes when the part is off.
+      const visible = Array.isArray(items) && !(today && ScheduledReminders)
+        ? items.filter(item => !item || !reminderBatch(item))
+        : items;
+      setReach({ items: today && Array.isArray(visible) ? visible.filter((item) => !item || !saidByCard(item)) : visible, settings });
       setLost(false);
     } catch {
       if (mine === turn.current) setLost(true);
@@ -65,7 +79,7 @@ function useReach() {
       dropPush
     ).catch(() => null);
     if (ours !== null && mine === turn.current) setHere(ours);
-  }, [zone]);
+  }, [zone, today]);
   useEffect(() => {
     if (mock) return;
     void load();
@@ -118,7 +132,7 @@ export function CoachMessage({
   answer: (action: "open" | "snooze" | "skip") => void;
 }) {
   const { cal } = useFlow();
-  const { from, open, later } = said[item.kind];
+  const { from, open, later } = about(item);
   const clock = item.kind === "morning" || item.kind === "start" ? "" : words(cal.timeZone).time(item.sentAt);
   return (
     <>
@@ -208,13 +222,18 @@ function Newest({
     const timer = setTimeout(() => setTick((n) => n + 1), wait + 20);
     return () => clearTimeout(timer);
   }, [ends]);
+  const quiet = useQuiet(useFlow());
+  if (item && ((!quiet.ready && !quiet.error) || bands(quiet.settings.rules, now, now+1, item.kind === "morning" ? "Morning message" : "Reminders").length)) return null;
   const paused = (reach?.settings.pausedUntil ?? 0) > now;
   return (
     // The box is always there, so a screen reader hears a message that arrives later.
     <div className="reach" aria-live="polite" data-loaded={reach ? "" : undefined}>
       {reach && (item || paused) && (
         <section className="reach-card">
-          {item && (
+          {item && reminderBatch(item) ? <>
+            <CoachBody item={item} />
+            <Button onClick={() => go("notifications")}>My reminders</Button>
+          </> : item && (
             <CoachMessage
               item={item}
               answer={(action) =>
@@ -223,11 +242,11 @@ function Newest({
                     callFlow("reach", "answer", {
                       id: item.id,
                       action,
-                      ...(action === "snooze" && { minutes: said[item.kind].later }),
+                      ...(action === "snooze" && { minutes: about(item).later }),
                     }),
                   () => {
                     if (action === "open")
-                      go(said[item.kind].screen, (["start", "job", "task"].includes(item.kind) && item.targetId) || undefined);
+                      go(about(item).screen, (!saidByCard(item) && ["start", "job", "task"].includes(item.kind) && item.targetId) || undefined);
                     else load();
                   }
                 )
@@ -242,14 +261,27 @@ function Newest({
 }
 
 export function Reminders() {
-  const { rows, answers, answer, cal, day, go } = useFlow();
-  const { reach, load } = useReach();
+  const flow = useFlow();
+  const { rows, answers, answer, cal, day, go } = flow;
+  const quiet = useQuiet(flow);
+  const now = Date.now();
+  const pauses = bands(quiet.settings.rules, now - 86400000, now + 1, "Reminders");
+  const muted = (!quiet.ready && !quiet.error) || pauses.some(span => span.end > now) ||
+    (flow.screen === "today" && pauses.length > 0);
+  const { reach, lost, load } = useReach(true);
   // The coach says a reminder's words when the time comes. Do not say them twice on one screen.
   const shown = reachFocus(reach?.items ?? [], Date.now(), cal, reach?.settings.eveningAt).waiting?.body;
   return (
     <>
+      {flow.screen === "today" && <QuietTimes />}
+      {ScheduledReminders && lost && (
+        <div role="alert" className="line">
+          <span className="grow">Could not show the messages. The rest is here.</span>
+          <Button onClick={() => void load()}>Try again</Button>
+        </div>
+      )}
       <Newest reach={reach} load={load} />
-      {rows.nags.map((n) => {
+      {!muted && rows.nags.map((n) => {
         const phrase = n.phrases?.find((p) => p.status === "accepted");
         if (!n.enabled || !phrase || (answers[n._id]?.until ?? 0) > Date.now()) return null;
         if (shown?.startsWith(phrase.text)) return null;
@@ -307,6 +339,7 @@ export function Nags() {
         />
       </Form>
       <Reminders />
+      {Medicine && <MedicineSection />}
       {!rows.nags.length && <Empty />}
       {rows.nags.map((n) => (
         <section key={n._id}>
@@ -463,6 +496,25 @@ function CoachSettings({ settings, load }: { settings: ReachSettings; load: () =
   );
 }
 
+const ScheduledReminders = process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1"
+  ? lazy(() => import("../parts/reminders/Reminders"))
+  : null;
+const Medicine = process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1"
+  ? lazy(() => import("../parts/medtimes/Medicine"))
+  : null;
+
+function MedicineSection() {
+  const { uid, mock, account, prefs } = useFlow();
+  if (!Medicine || mock || !uid || account?.access?.isAgent) return null;
+  return (
+    <Suspense key={uid} fallback={<output>Loading medicine reminders…</output>}>
+      <div dir={prefs.locale === "he" ? "rtl" : "ltr"} className="[&_input[data-slot=input]]:mx-0!">
+        <Medicine />
+      </div>
+    </Suspense>
+  );
+}
+
 export function Notifications() {
   const { rows, run, uid, client, mock, cal, day } = useFlow();
   const { reach, lost, load, here } = useReach();
@@ -480,6 +532,11 @@ export function Notifications() {
   const when = (ms: number) => (cal.date(ms) === day ? "" : `${cal.date(ms)} `) + words(cal.timeZone).time(ms);
   return (
     <>
+      <QuietTimes />
+      {ScheduledReminders && reach && <Suspense fallback={<output>Loading reminders…</output>}>
+        <ScheduledReminders key={uid} settings={reach.settings} />
+      </Suspense>}
+      {Medicine && <MedicineSection />}
       <Newest reach={reach} load={load} now={now} />
       {mock && <p className="quiet">The coach does not write first in practice.</p>}
       {!mock && !lost && !reach && <output>Loading the coach’s messages…</output>}
@@ -500,7 +557,7 @@ export function Notifications() {
               {earlier.map((item) => (
                 <li key={item.id}>
                   <small>
-                    {said[item.kind].from} · {when(item.sentAt)} · {states[item.state]}
+                    {about(item).from} · {when(item.sentAt)} · {states[item.state]}
                     {item.state === "snoozed" && ` at ${when(item.dueAt)}`}
                   </small>
                   <CoachBody item={item} />

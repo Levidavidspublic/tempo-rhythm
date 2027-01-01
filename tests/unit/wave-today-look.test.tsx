@@ -1358,10 +1358,39 @@ test("Commit plan shows and preserves picks outside today in their saved order",
   const before = await readPlan();
   expect(before.topTaskIds).toHaveLength(2);
   for (const name of ["Past", "Later"]) await seen(page.getByRole("checkbox", { name, exact: true })).toBeChecked();
-  await seen(page.getByRole("checkbox", { name: "Other" })).toHaveCount(0);
+  await seen(page.getByRole("checkbox", { name: "Other", exact: true })).not.toBeChecked();
   await button("Commit plan").click();
   await seen.poll(readPlan).toMatchObject({ status: "committed", topTaskIds: before.topTaskIds });
   await close();
+}, 60000);
+
+test("Plan offers every open task: today, no date, left over, later", async () => {
+  for (const width of [390, 1280]) {
+    const { page, button, close } = await show({ empty: true, path: "/plan", matrix: [
+      { title: "Far", doOn: shift(day, 4), dueAt: null },
+      { title: "Later", doOn: shift(day, 1), dueAt: null },
+      { title: "Past", doOn: shift(day, -1), dueAt: null },
+      { title: "Older", doOn: shift(day, -4), dueAt: null },
+      { title: "Loose", dueAt: null },
+      { title: "Now", doOn: day, dueAt: null, status: "in_progress" },
+      { title: "Cancelled", status: "cancelled" },
+      { title: "Done", status: "done", completedAt: at("08:00") },
+    ] }, width);
+    const boxes = page.locator(".plan-choice");
+    const order = ["Now", "Loose", "Older", "Past", "Later", "Far"];
+    await seen(boxes).toHaveCount(order.length);
+    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(order);
+    for (const name of ["Now", "Older", "Later"]) await page.getByRole("checkbox", { name, exact: true }).check();
+    // A tick does not move a row under the hand.
+    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(order);
+    await button("Commit plan").click();
+    await seen(page.locator(".saved")).toContainText("Saved");
+    await page.evaluate(() => (window as Win).go("/tasks"));
+    await page.locator("[data-screen=tasks]").waitFor();
+    await page.evaluate(() => (window as Win).go("/plan"));
+    for (const name of ["Now", "Older", "Later"]) await seen(page.getByRole("checkbox", { name, exact: true })).toBeChecked();
+    await close();
+  }
 }, 60000);
 
 test("A finished pick frees a slot and is omitted when committing the open picks", async () => {

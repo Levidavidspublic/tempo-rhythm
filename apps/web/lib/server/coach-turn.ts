@@ -1,13 +1,14 @@
 import type { NextRequest } from "next/server";
 import { wholeSentences } from "../ai/cut";
 import { talkOf, withoutMedicine } from "../ai/dose";
-import { conversationRoute, emergencyAnswer } from "../ai/crisis";
+import { emergencyAnswer } from "../ai/crisis";
 import { LINES } from "../ai/dose-lines";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
-import { chatOp, chatRoute, helpFirst, helpReply, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
+import { chatOp, chatRoute, chatHelp, fixedAnswer, helpFirst, helpReply, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
+import { holdWords, takesWords } from "./help-door";
 import { readTurn } from "./help-scan";
 
 const MAX_BODY = 256 * 1024;
@@ -15,12 +16,14 @@ const MAX_BODY = 256 * 1024;
 const MAX_KEEP = 2 * 1024 * 1024;
 /** ...and piece by piece, without keeping it, up to here. Beyond that nobody reads it, and the refusal always carries the help line. */
 const MAX_READ = { person: 8 * 1024 * 1024, nobody: 1024 * 1024 };
+/** A request that dies keeps its turn this much longer than an answer may take. */
+const LEASE_MORE_MS = 30_000;
 
 const reasons = ["timeout", "rate_limited", "auth", "bad_request", "bad_response", "no_provider", "unavailable"] as const;
 
 // Adapt OpenAI-compatible SSE to the existing completion parser so usage, cutoffs,
 // final safety checks and storage still run through the same provider pipeline.
-async function completion(response: Response, asked: string, preview: (text: string) => void) {
+async function completion(response: Response, asked: string, preview?: (text: string) => void) {
   if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("text/event-stream"))
     return response;
   const reader = response.body.getReader();
@@ -68,7 +71,7 @@ async function completion(response: Response, asked: string, preview: (text: str
         content += delta;
         // Only plain, complete sentences. Hold markup, citations, markers,
         // structured output and long answers for the full parser.
-        if (content.length > 2000 || /[\[\]{}<>`~]/.test(content) || !/[.!?…\n]/.test(delta)) continue;
+        if (!preview || content.length > 2000 || /[\[\]{}<>`~]/.test(content) || !/[.!?…\n]/.test(delta)) continue;
         const words = wholeSentences(content);
         if (words && words !== shown && withoutMedicine(content, { asked }) && withoutMedicine(words, { asked })) {
           shown = words;
@@ -96,7 +99,7 @@ function interruptible(provider: ProviderDeps, stop: AbortSignal, asked: string,
       const response = await send(url, { ...init, signal,
         body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } }),
       });
-      return completion(response, asked, preview);
+      return completion(response, asked, process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" ? undefined : preview);
     };
   }
   return {
@@ -121,7 +124,7 @@ function readOnce(db: Rpc): Rpc {
   };
 }
 
-export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadlineMs?: number } = { db: rpc, env: process.env }, identity = owner) {
+async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?: number } = { db: rpc, env: process.env }, identity = owner) {
   if (new URL(request.url).searchParams.get("area") === "self") return chatRoute(request, deps.db, identity, deps);
   const started = Date.now();
   let model = "unselected";
@@ -137,9 +140,13 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
     return fail(403, "access", "request", "Reload this page before sending.");
   const u = await identity(request).catch(() => null);
   // Without a session the body is read only for words of danger.
-  const { raw, danger, unread } = await readTurn(request, u ? MAX_KEEP : MAX_BODY, u ? MAX_READ.person : MAX_READ.nobody);
+  const { raw, danger, unread } = u
+    ? await readTurn(request, MAX_KEEP, MAX_READ.person)
+    : await readTurn(request, MAX_READ.nobody, MAX_READ.nobody, MAX_BODY);
   // A refusal and no answer: the line stands in its own field, so a screen does not take it for an alarm.
   if (unread) beside = { help: LINES.emergency[/^he\b/i.test(request.headers.get("accept-language") ?? "") ? 1 : 0] };
+  // The door behind this function puts help before the refusals further down.
+  holdWords(request, raw);
   let a: Input = {};
   let readable = false;
   try {
@@ -151,17 +158,28 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   } catch {
     // Refused below.
   }
+  const answersOn = process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1";
   // Help comes before every refusal, and then nothing is saved.
   const found = a.op === "ask" ? helpFirst(a) : null;
-  const help = found?.reply ?? (danger && helpReply(a, danger.words));
-  const refuse = (status: number, place: string, code: string, error: string) =>
-    help ? reply(help) : fail(status, place, code, error);
+  const help = found?.reply ?? (!unread && danger && helpReply(a, danger.words, danger.line));
+  const refuse = (status: number, place: string, code: string, error: string) => {
+    if (!help) return fail(status, place, code, error);
+    if (!found?.beside) return reply(help);
+    // The full request has already supplied the line. Do not read it again at the door.
+    holdWords(request, null);
+    return reply({ code, error, help: help.text }, status);
+  };
+  if (found?.line) return reply(found.reply);
   if (!u) return refuse(403, "access", "session", "Sign in again to send your message.");
   if (!raw || Buffer.byteLength(raw) > MAX_BODY || Number(request.headers.get("content-length")) > MAX_BODY)
     return refuse(413, "input", "bad_input", "Send a shorter message.");
   if (!readable) return fail(400, "input", "bad_input", "Reload this page and send again.");
   if (a.op !== "ask") {
     try {
+      if (answersOn && (a.op === "answerVote" || a.op === "answerSources")) {
+        const result = await (await import("./ops/parts/answers")).answers(u, a, deps.db);
+        return reply(result);
+      }
       const result = await chatOp(u, a, deps);
       return reply(result, "code" in result ? result.code === "unavailable" ? 503 : 400 : 200);
     } catch {
@@ -175,19 +193,55 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
     deps = { ...deps, db: readOnce(deps.db) };
     if (await refusesChoice(u, a, deps)) return reply(help);
   }
+  const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
+  const own = fixedAnswer(text, talk.words, found);
+  if (own !== undefined) {
+    const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
+    try {
+      const out = await chatOp(u, a, deps);
+      if (!("code" in out)) return reply(out);
+    } catch {
+      // Fixed help still answers when storage is down.
+    }
+    return reply({
+      text: own, chatId: null, saved: false, sources: [], artifact: null, ...emptyCards,
+      meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
+    });
+  }
   // Never log a model string supplied in the body, even for an invalid selection.
   model = a.model && a.model !== DEFAULT_MODEL_ID && a.model !== deps.env.TEMPO_DEFAULT_MODEL
     ? "personal" : deps.env.TEMPO_DEFAULT_MODEL || "unset";
   const turn = isChatId(a.turn) ? a.turn : crypto.randomUUID();
-  const saved = await deps.db("chat_thread", { u, op: "begin", a: {
-    id: a.chatId, user: text, title: chatTitleFrom(text), turn,
-  } }).catch(() => null);
+  const accounts = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+  const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
+  const limitMs = deps.deadlineMs ?? INTENSITY_SETTINGS[intensity].timeoutMs;
+  // One number for this request. It holds the turn, and gives it back when nothing was saved.
+  const claim = crypto.randomUUID();
+  const beginArgs = {
+    id: a.chatId, user: text, title: chatTitleFrom(text), turn, claim, lease: limitMs + LEASE_MORE_MS,
+    ...(accounts && { receipts: true }), ...(answersOn && { answers: true }),
+  };
+  /** Every way out that saved nothing opens the turn again, before the person hears of it. */
+  async function giveBack() {
+    for (let tries = 0; tries < 2; tries++) {
+      try {
+        await deps.db("chat_thread", { u, op: "release", a: { turn, claim } });
+        return;
+      } catch {
+        // Once more. After that the turn opens by itself when its time is over.
+      }
+    }
+    log("question", "release");
+  }
+  const begun = await deps.db("chat_thread", { u, op: "begin", a: beginArgs }).catch(() => null);
   const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
-  if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
+  if (!begun || !isChatId(begun.id) || !isChatId(begun.question)) {
+    // The question may be stored although its reply was lost.
+    if (!begun) await giveBack();
     if (help) return reply(help);
     // Use browser context only for fixed help when storage is unavailable.
     const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
-    const fixed = conversationRoute(text, talk.words).own;
+    const fixed = fixedAnswer(text, talk.words, found);
     if (fixed !== undefined) {
       log("question", "save");
       return reply({
@@ -196,28 +250,74 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
       });
     }
   }
-  if (!saved) return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
-  if (!isChatId(saved.id) || !isChatId(saved.question))
+  if (!begun) return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
+  if (!isChatId(begun.id) || !isChatId(begun.question))
     return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
+  let saved: Input = begun;
+  // Another request answers this same turn. Wait for it, but not longer than an answer may take or the browser stays.
+  if (typeof saved.answer !== "string" && saved.claimed === false) {
+    const over = AbortSignal.any([request.signal, AbortSignal.timeout(limitMs)]);
+    const place = { turn, claim };
+    for (let pause = 250; typeof saved.answer !== "string" && saved.claimed === false; pause = Math.min(pause * 2, 1000)) {
+      await new Promise<void>((resolve) => {
+        const done = () => { clearTimeout(timer); over.removeEventListener("abort", done); resolve(); };
+        const timer = setTimeout(done, pause);
+        over.addEventListener("abort", done);
+        if (over.aborted) done();
+      });
+      if (over.aborted) {
+        // It holds nothing, unless the reply to its last try was lost.
+        await giveBack();
+        return request.signal.aborted
+          ? fail(503, "question", "stopped", "Answer stopped. Try again when ready.")
+          : fail(504, "question", "timeout", "This question is still being answered. Try again in a moment.");
+      }
+      // Asking writes nothing. Only a turn that is free or answered is begun again.
+      const still = await deps.db("chat_thread", { u, op: "waiting", a: place }).catch(() => null);
+      if (!still || still.waiting === true) continue;
+      const next: Input | null = await deps.db("chat_thread", { u, op: "begin", a: { ...beginArgs, id: saved.id } }).catch(() => null);
+      if (!next) continue;
+      if (!isChatId(next.id) || !isChatId(next.question))
+        return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
+      saved = next;
+    }
+  }
   if (typeof saved.answer === "string") return reply({
-    text: saved.answer, chatId: saved.id, saved: true, sources: [], artifact: null, ...emptyCards,
+    text: saved.answer, chatId: saved.id, saved: true,
+    sources: answersOn && Array.isArray(saved.sources) ? saved.sources : [],
+    artifact: answersOn ? saved.artifact ?? null : null, ...emptyCards,
+    ...(answersOn && typeof saved.answerId === "string" && { answerId: saved.answerId }),
+    ...(answersOn && (saved.vote === 1 || saved.vote === -1) && { vote: saved.vote }),
     meta: saved.meta,
   });
 
-  const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
-  const deadline = AbortSignal.timeout(deps.deadlineMs ?? INTENSITY_SETTINGS[intensity].timeoutMs);
+  const deadline = AbortSignal.timeout(limitMs);
   const stop = AbortSignal.any([request.signal, deadline]);
   const user = u;
   const chatId = saved.id;
   const questionId = saved.question;
   async function answer(progress?: (text: string) => void) {
+    let kept = false;
+    try {
+      const out = await attempt(progress);
+      kept = "saved" in out.body && out.body.saved === true;
+      return out;
+    } finally {
+      if (!kept) await giveBack();
+    }
+  }
+  async function attempt(progress?: (text: string) => void) {
     // Reuse chatOp's context, safety and proposal pipeline. Only the storage boundary changes.
     const db: Rpc = async (name, args) => {
-      if (name === "chat_thread" && args.op === "save") {
+      const extras = answersOn && name === "part_answers";
+      if ((name === "chat_thread" || extras) && args.op === "save") {
         const data = args.a as Input;
         stop.throwIfAborted();
-        progress?.(String(data.assistant));
-        return deps.db("chat_thread", { u, op: "finish", a: { ...data, id: chatId, turn } });
+        if (!accounts) progress?.(String(data.assistant));
+        return deps.db("chat_thread", { u, op: "finish", a: {
+          ...data, id: chatId, turn, ...(accounts && { receipts: true }),
+          ...(answersOn && { answers: true }), ...(extras && { extras: true }),
+        } });
       }
       // New chats have no prior history to open, but already have a searchable question.
       if (name === "source_context")
@@ -280,3 +380,4 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   }), { headers: { "content-type": "application/x-ndjson", "cache-control": "private, no-store, no-transform",
     "x-accel-buffering": "no" } });
 }
+export const coachRoute = takesWords(answerCoach, chatHelp);

@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -180,7 +181,7 @@ export function WaitlistView({
         {/* Left empty by people; filled by form-filling scripts. Hidden from sight and from assistive tech. */}
         <div className="tf-trap" aria-hidden="true">
           <label htmlFor="tf-company-hero">{text.company}</label>
-          <input id="tf-company-hero" name="company" type="text" tabIndex={-1} autoComplete="off" />
+          <WritingInput id="tf-company-hero" name="company" type="text" tabIndex={-1} autoComplete="off" />
         </div>
         <Button
           type="submit"

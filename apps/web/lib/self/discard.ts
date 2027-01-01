@@ -3,6 +3,9 @@ import { IN_DOUBT, lookIn, opens, signOutKey, signOutNote, UNREADABLE } from "./
 
 export { IN_DOUBT, signOutKey, signOutNote };
 
+// A blocked session store must not let drafts outlive a chosen sign-out.
+export const roadmapFallback = new Map<string, string>();
+
 type Store = TabStateStore & Pick<Storage, "getItem">;
 type Stores = { localStorage: Store; sessionStorage: Store };
 
@@ -47,6 +50,35 @@ export function enteredUnder(id: string) {
   return note;
 }
 
+/** The same for a page outside the workspace. The note lies in the tab, beside the words it is about. */
+const metKey = (id: string) => "tempo:flow:met:" + id;
+const met = new Map<string, string>();
+export function leftHere(id: string) {
+  let note = met.get(id);
+  try {
+    note = sessionStorage.getItem(metKey(id)) ?? note;
+  } catch {
+    // This page still knows it.
+  }
+  return leftSince(id, note);
+}
+/** The server named this person. `notes` were read before it was asked. */
+export function meet(id: string, notes: ReturnType<typeof signOutNotes>) {
+  const note = notes ? (notes.get(id) ?? "") : IN_DOUBT;
+  met.set(id, note);
+  try {
+    sessionStorage.setItem(metKey(id), note);
+  } catch {
+    // As above.
+  }
+}
+/** Who left, from a message of another tab. Nobody when this page let that person in again after it. */
+export function whoLeft(data: unknown) {
+  const { id, mark } = (data && typeof data === "object" ? data : { id: data }) as { id?: unknown; mark?: unknown };
+  if (typeof id !== "string" || !id) return;
+  return mark && signOutNote(id) && !leftHere(id) ? undefined : id;
+}
+
 /** One key that will not go does not keep the others. */
 function removeAll(store: Store, prefixes: string[], stale: (raw: string | null) => boolean = () => true) {
   const keys = Array.from({ length: store.length }, (_, i) => store.key(i));
@@ -80,8 +112,12 @@ export function dropOld(id: string) {
 
 /** What this tab alone keeps. Work of somebody else stays. */
 export function discardTab(id: string, browser: Pick<Stores, "sessionStorage"> = window) {
+  roadmapFallback.clear();
   try {
     const tab = browser.sessionStorage;
+    // These pages also run outside the workspace, so their work can exist without its tab copy.
+    removeAll(tab, ["tempo:roadmap:"]);
+    tab.removeItem("tempo:tasks:accounts:draft:" + id);
     const saved = lookIn(tab, TAB);
     if (saved === UNREADABLE || (saved && JSON.parse(saved).owner !== id)) return;
     tab.removeItem(TAB);
@@ -91,10 +127,14 @@ export function discardTab(id: string, browser: Pick<Stores, "sessionStorage"> =
   }
 }
 
-/** The names of chats and what this tab keeps. Drafts on the device stay: whether the sign-out is confirmed is not known here. */
+/** The names of chats, the looks and the locked offline copy on this device, and what this tab keeps. Drafts have their own rule. */
 export function discardWork(id: string, browser: Stores = window) {
   try {
-    removeAll(browser.localStorage, [`tempo:coach:live:${id}:name:`]);
+    const store = browser.localStorage;
+    // Clear the active pointer first so in-flight saves cannot recreate the vault.
+    if (store.getItem("tempo:offline:active") === id) store.removeItem("tempo:offline:active");
+    for (const key of ["tempo:offline:v1:" + id, "tempo:looks:v1:" + id, "tempo:looks:opening"]) store.removeItem(key);
+    removeAll(store, [`tempo:coach:live:${id}:name:`]);
   } catch {
     // Tab storage can still be available.
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -339,7 +340,7 @@ function MemoryImportContent() {
                     <label className="tp-label" htmlFor="mi-paste">
                       {t("mi.s1.pasteLabel")}
                     </label>
-                    <textarea
+                    <WritingArea
                       ref={pasteRef}
                       className="tp-textarea"
                       id="mi-paste"
@@ -423,7 +424,7 @@ function MemoryImportContent() {
                   return (
                     <li className="tp-import-row" key={item.id} data-choice={item.choice}>
                       {item.choice === "edit" ? (
-                        <textarea
+                        <WritingArea
                           className="tp-textarea tp-import-row__text"
                           id={textId}
                           rows={2}

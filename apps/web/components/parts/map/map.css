@@ -1,0 +1,109 @@
+.tf .mm-kit {
+  color: var(--tp-ink);
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+  width: 100%;
+  max-width: 62rem;
+  margin-inline: auto;
+}
+.tf[data-tempo-flow] .mm-kit :is(input,textarea,button,label,select,summary,small,p,output,span) {
+  font-size: max(18px, 1.125rem);
+  line-height: 1.45;
+  min-width: 0;
+  white-space: normal;
+}
+.tf .mm-kit textarea { white-space: pre-wrap; min-height: 5rem; }
+.tf .mm-stack {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: var(--tp-space-4);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.tf .mm-row {
+  display: flex;
+  align-items: center;
+  gap: var(--tp-space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.tf .mm-kit button { min-height: 46px; height: auto; max-width: 100%; }
+.tf .mm-kit button[aria-pressed=true] {
+  border-color: var(--tp-accent);
+  background: var(--tp-accent-wash);
+  color: var(--tp-accent);
+  box-shadow: inset 0 -3px var(--tp-accent);
+}
+.tf .mm-kit label { display: grid; gap: var(--tp-space-2); }
+.tf .mm-kit select {
+  max-width: 100%;
+  color: inherit;
+  background: var(--tp-paper);
+  padding: var(--tp-space-2);
+  min-height: 46px;
+  border: 1px solid var(--tp-line-control);
+}
+.tf .mm-kit summary {
+  cursor: pointer;
+  min-height: 46px;
+  padding-block: var(--tp-space-2);
+  color: var(--tp-accent);
+}
+.tf .mm-kit article, .tf .mm-kit details {
+  border-block-start: 1px solid var(--tp-line);
+  padding-block: var(--tp-space-2);
+}
+.tf .mm-list { display: grid; gap: var(--tp-space-2); padding: 0; list-style: none; }
+.tf .mm-canvas {
+  position: relative;
+  color: var(--tp-accent);
+  background: radial-gradient(var(--tp-line) 1px, transparent 1px) 0 0 / 24px 24px, var(--tp-paper);
+  max-height: min(52vh, 34rem);
+  overflow: auto;
+  touch-action: none;
+  user-select: none;
+}
+.tf .mm-canvas .mm-bubble {
+  --mark: var(--tp-accent);
+  display: grid;
+  align-content: center;
+  position: absolute;
+  width: 208px;
+  height: 98px;
+  cursor: grab;
+  border: 3px solid var(--mark);
+  border-radius: 45px;
+  padding: 4px 16px;
+  background: var(--tp-paper);
+  color: var(--tp-ink);
+}
+.tf .mm-bubble[data-colour=Moss] { --mark: var(--tp-done); }
+.tf .mm-bubble[data-colour=Clay] { --mark: var(--tp-seal); }
+.tf .mm-bubble[data-colour=Plum] { --mark: color-mix(in srgb,var(--tp-accent),var(--tp-seal)); }
+.tf .mm-kit .mm-bubble[aria-pressed=true] { border-color: var(--mark); }
+.tf .mm-bubble bdi {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-weight: 600;
+}
+.tf .mm-kit :focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .tf .mm-kit * { transition: none; animation: none; }
+}
+/* Leave navigation available for saved drafts, but keep help first. */
+.tf .mm-kit .mm-tabs[hidden],
+.tf .mm-kit:has([data-changing] [role=alert]) .mm-tabs,
+.tf .mm-kit:has([data-changing]) :is(.mm-top,.mm-add,.mm-canvas,.mm-list),
+.tf .mm-kit:has([data-changing]) fieldset > :is(.mm-row:not(.mm-tabs),details,article:not([data-changing])),
+.tf .mm-kit:has([data-changing]) section:has(> details[data-changing]) > button {
+  display: none;
+}
+.tf fieldset.mm-canvas { min-width: 0; margin: 0; padding: 0; border: 0; }
+.tf .mm-canvas { container-type: inline-size; }
+@container (max-width: 430px) {
+  .tf .mm-canvas .mm-bubble { padding-inline: 8px; border-radius: 30px; }
+  .tf .mm-bubble span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}

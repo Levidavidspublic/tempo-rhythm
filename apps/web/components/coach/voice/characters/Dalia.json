@@ -1,0 +1,46 @@
+{
+  "name": "Dalia",
+  "age": 45,
+  "character": "A sign painter who gets straight to the point.",
+  "sample": "Start with a rough outline. Details can wait.",
+  "tone": "Warm and direct.",
+  "rate": 1.02,
+  "voice": "fantine",
+  "license": "CC BY 4.0 • https://creativecommons.org/licenses/by/4.0/ • J. Yamagishi, C. Veaux & K. MacDonald, CSTR VCTK 0.92 (2019), University of Edinburgh • https://doi.org/10.7488/ds/2645 • p244_023, enhanced by ai-coustics for Kyutai • https://huggingface.co/kyutai/tts-voices#vctk",
+  "palette": [
+    "#19294d",
+    "#c67751",
+    "#442e48",
+    "#426687",
+    "#e86144"
+  ],
+  "pose": [
+    -6,
+    1.08,
+    0.99,
+    1.11
+  ],
+  "idle": {
+    "breath": 1.4,
+    "tilt": 2,
+    "sway": 1.1
+  },
+  "art": {
+    "eyes": [
+      273,
+      238,
+      225,
+      94
+    ],
+    "lips": [
+      303,
+      343,
+      168,
+      96
+    ],
+    "target": [
+      566,
+      643
+    ]
+  }
+}

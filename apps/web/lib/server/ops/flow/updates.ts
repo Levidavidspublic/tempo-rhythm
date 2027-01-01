@@ -5,7 +5,12 @@ import { fail } from "../../../insforge/flow/contract";
 import { type Rpc, rpc } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
 
-export const updates: AreaHandler = async ({ u, op, input, db }) => {
+export const updates: AreaHandler = async ({ u, op, input, db, request }) => {
+  if (op === "agent_yes") {
+    if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_YES !== "1") return fail("missing");
+    const { agentYes } = await import("../parts/agent-yes");
+    return agentYes({ u, op, input, db, request });
+  }
   // Underscore operations are private to the scheduler.
   if (op.startsWith("_")) return fail("validation");
   return flowSql(db, "flow_updates", u, op, input);

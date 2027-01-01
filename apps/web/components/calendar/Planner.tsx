@@ -1,3 +1,6 @@
+import { bands } from "@/lib/quiet";
+import { useQuiet } from "@/lib/quiet-store";
+import { QuietTimes } from "../flow/Quiet";
 import {
   lazy,
   Suspense,
@@ -38,6 +41,7 @@ import {
 import { overlapHint } from "@/lib/calendar/overlap";
 import { Timeline } from "./Timeline";
 import { useDrag } from "./useDrag";
+import type { CalendarPort } from "@/lib/parts/calendars/model";
 import {
   verifyDraft,
   invalidTime,
@@ -51,6 +55,46 @@ import {
 } from "./useSchedule";
 
 const Month = lazy(() => import("./Month").then((m) => ({ default: m.Month })));
+const OtherCalendars =
+  process.env.NEXT_PUBLIC_TEMPO_PART_CALENDARS === "1"
+    ? lazy(() => import("../parts/calendars"))
+    : null;
+
+type OutsideFeed = {
+  id: string;
+  entries: { title: string; start: number; end: number; allDay: boolean }[];
+};
+function outsideItems(feeds: OutsideFeed[], cal: ReturnType<typeof calendar>): Item[] {
+  const items: Item[] = [];
+  for (const feed of feeds) {
+    feed.entries.forEach((entry, index) => {
+      const id = "feed:" + feed.id + ":" + index + ":" + entry.start;
+      if (entry.allDay) {
+        const startDate = cal.date(entry.start);
+        let endDate = cal.date(entry.end);
+        if (endDate <= startDate) endDate = shift(startDate, 1);
+        items.push({
+          id,
+          version: 0,
+          title: entry.title,
+          startDate,
+          endDate,
+          startsAtMs: null,
+          endsAtMs: null,
+        });
+        return;
+      }
+      items.push({
+        id,
+        version: 0,
+        title: entry.title,
+        startsAtMs: entry.start,
+        endsAtMs: entry.end,
+      });
+    });
+  }
+  return items;
+}
 
 type Task = Row<"tasks">;
 type EventRow = Omit<Row<"calendar_events">, "createdAt">;
@@ -231,6 +275,25 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     return () => clearTimeout(timer);
   }, [undo]);
   const [sheet, open] = useState(false);
+  const [openedCalendars, openCalendars] = useState(false);
+  const [feeds, setFeeds] = useState<OutsideFeed[]>([]);
+  const outside = outsideItems(feeds, cal);
+  const calendarPort: CalendarPort = async (change, revision, zone) => {
+    const response = await fetch("/api/parts/calendars", {
+      method: "POST",
+      redirect: "error",
+      cache: "no-store",
+      headers: { "content-type": "application/json", "x-tempo-session": "1" },
+      body: JSON.stringify({ owner: uid, revision, zone, change }),
+    });
+    if (!response.ok) {
+      if (response.status === 403) setFeeds([]);
+      throw Error(String(response.status));
+    }
+    const next = await response.json();
+    setFeeds(Array.isArray(next.feeds) ? next.feeds : []);
+    return next;
+  };
   const [now, tick] = useState(Date.now);
   useEffect(() => {
     const media = window.matchMedia?.(phoneQuery);
@@ -259,7 +322,14 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     afterMove,
     changeEditor,
   } = useSchedule(dates[0], dates[dates.length - 1]);
-  const entries = new Map(dates.map((date) => [date, itemsOn(cal, date, data?.items ?? [])]));
+  const quiet = useQuiet(useFlow());
+  const quietItems = (planning: boolean) => bands(quiet.settings.rules, cal.startOfDay(dates[0]),
+    cal.startOfDay(shift(dates[dates.length - 1], 1)), undefined, planning).map((span): Item => ({
+      id: "quiet:" + span.start, version: 0, title: span.names.join(" · "),
+      startsAtMs: span.start, endsAtMs: span.end,
+    }));
+  const shown = [...(data?.items ?? []), ...outside, ...quietItems(false)];
+  const entries = new Map(dates.map((date) => [date, itemsOn(cal, date, shown)]));
   const clock = words(cal.timeZone);
   const zone = (date: string) =>
     data?.plans.find((p) => p.localDate === date)?.timezone ?? cal.timeZone;
@@ -407,6 +477,11 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   // A second drag can begin before the first acknowledgement has painted.
   // Rebase only gestures on our own acknowledged version, never a sheet edit.
   const previous = useRef<{ before: Item; after: Item } | undefined>(undefined);
+  function checkQuiet(at: number, length: number) {
+    if (bands(quiet.settings.rules, at, at + length * minute).length &&
+      !window.confirm("This overlaps a quiet time. Save anyway?"))
+      throw new ScheduleNotice("The time is unchanged.");
+  }
   function move(
     item: Item,
     at: number,
@@ -424,7 +499,10 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           length += duration(last.after) - duration(item);
           item = last.after;
         }
+        if (item.id.startsWith("feed:") || item.id.startsWith("quiet:"))
+          throw new ScheduleNotice("This time stays as it is.");
         const input = moveInput(item, at, length);
+        if (!restoring) checkQuiet(at, length);
         if (!mock) {
           if (item.localDate) {
             const sourceZone = zone(item.localDate);
@@ -440,6 +518,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               );
           }
           const { item: after } = await callToday<{ item: Item }>("move", input, chosen => {
+            if (!restoring && at !== chosen) checkQuiet(chosen, length);
             at = chosen;
           }).catch(
             async (error) => {
@@ -500,7 +579,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     const at = placement(
       cal,
       date,
-      gaps(cal, date, data?.items ?? []),
+      gaps(cal, date, [...(data?.items ?? []), ...outside, ...quietItems(true)]),
       length,
       Math.ceil(after / (15 * minute)) * 15 * minute
     );
@@ -555,6 +634,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               ". That time falls on a different day there. Choose another time."
           );
         const { startMinute } = local;
+        checkQuiet(at, length);
         if (d.task && !mock) {
           const blocks = await client.list(uid, "time_blocks");
           if (
@@ -577,6 +657,9 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             taskId: d.task._id,
             startMinute,
             durationMinutes: length,
+          }, chosen => {
+            if (at !== chosen) checkQuiet(chosen, length);
+            at = chosen;
           });
           if (block.startsAtMs !== at) {
             throw new ScheduleNotice("Saved at a different time: " + clock.when(block.startsAtMs!));
@@ -660,6 +743,19 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   }
   function render(item: Item, compact = false) {
     const at = item.startsAtMs;
+    if (item.id.startsWith("quiet:"))
+      return <div className="h-full overflow-hidden rounded-lg bg-muted p-2 text-[17px]">
+        Quiet · <bdi>{item.title}</bdi> · {clock.range(item.startsAtMs!, item.endsAtMs!)}
+      </div>;
+    if (item.id.startsWith("feed:"))
+      return (
+        <div className="h-full overflow-hidden rounded-lg bg-muted p-2 text-[17px]">
+          Fixed · <bdi>{item.title}</bdi>
+          {item.startsAtMs == null
+            ? " · All day"
+            : " · " + clock.range(item.startsAtMs, item.endsAtMs!)}
+        </div>
+      );
     const eventRow = asEvent(item);
     const label =
       at == null ? "All day" : clock.time(at) + " to " + clock.time(at + duration(item) * minute);
@@ -752,7 +848,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   }).format(new Date(day));
   const editingEvent = asEvent(draft?.item);
   const proposed = timing ?? (draft && !draft.restored ? draft : undefined);
-  const overlap = proposed && draft && overlapHint(cal, data?.items ?? [], draft.item?.id ?? draft.id,
+  const overlap = proposed && draft && overlapHint(cal, [...(data?.items ?? []), ...outside], draft.item?.id ?? draft.id,
     proposed.at, proposed.at + proposed.length * minute);
   const emptyList = mode === "List" && !dates.some((date) => entries.get(date)?.length);
   function changeView(next: Mode) {
@@ -772,6 +868,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   return (
     <fieldset className="cal" data-view={mode} aria-busy={busy || refreshing}>
       <div className="cal-main">
+        <QuietTimes dates={dates} />
         <div className="cal-tools">
           <h2>
             <Popover open={picker} onOpenChange={pick}>
@@ -856,6 +953,23 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             </Button>
           )}
         </div>
+        {OtherCalendars && !mock && !openedCalendars && (
+          <Button aria-expanded={false} onClick={() => openCalendars(true)}>
+            My other calendars
+          </Button>
+        )}
+        {OtherCalendars && !mock && openedCalendars && (
+          <Suspense fallback={<output>Opening calendars…</output>}>
+            <OtherCalendars
+              key={uid}
+              uid={uid}
+              cal={cal}
+              day={day}
+              items={[...(data?.items ?? []), ...outside]}
+              port={calendarPort}
+            />
+          </Suspense>
+        )}
         {!draft && retryLoad}
         {earlierError && !draft && event === undefined && (
           <div role="alert">

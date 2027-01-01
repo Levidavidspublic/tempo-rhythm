@@ -1,3 +1,4 @@
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Help, useHelpGate, type Warning } from "@/components/coach-crisis/Help";
 import { usePlannerText } from "@/components/flow/Pages";
@@ -17,6 +18,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
   const lineGate = useHelpGate();
   const [warning, alert] = useState<{
     hint?: string;
+    line?: string;
     separate: Warning | null;
     joined: Warning | null;
   } | null>(null);
@@ -37,7 +39,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
     // A phrase can continue across a line break or into the second field.
     const joined = lineGate.read([next.yes, next.no].join(" ").replace(/\s+/g, " ").trim());
     const risk = separate && !separate.hint ? separate : joined ?? separate;
-    alert(risk && { hint: risk.hint, separate, joined });
+    alert(risk && { hint: risk.hint, line: risk.line, separate, joined });
     onHelp(!!risk);
     return risk;
   }
@@ -76,7 +78,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
 
   function field(key: keyof Words, label: string) {
     return <label>{label}
-      <textarea autoComplete="off" name={key === "yes" ? "goal" : "doneWhen"} dir="auto" rows={3}
+      <WritingArea autoComplete="off" name={key === "yes" ? "goal" : "doneWhen"} dir="auto" rows={3}
         ref={key === "yes" ? first : undefined}
         value={words[key]} onChange={event => {
           gate.reset();
@@ -110,7 +112,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
 
   return <>
     {failed && <p role="alert">Your earlier plan could not open. Check Notes. Saving here makes a new copy.</p>}
-    {warning && <div ref={help}><Help typing hint={warning.hint} close={warning.hint ? () => {
+    {warning && <div ref={help}><Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => {
       gate.close(warning.separate);
       lineGate.close(warning.joined);
       draft.change(words);

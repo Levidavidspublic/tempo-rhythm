@@ -22,6 +22,7 @@ function Finished({ steps }: { steps: PlanStep[] }) {
 
 /** What a team adds to a job. The team's own job has `team`, an agent's job has the rest. */
 export type TeamJob = {
+  answers?: Record<string, { label: string }>;
   team?: boolean;
   parent?: string;
   agent?: { n: number; handle: string; name: string; role: string };
@@ -29,6 +30,16 @@ export type TeamJob = {
   asks?: number | null;
   asking?: boolean;
 };
+export function JobSources({ answers }: Pick<TeamJob, "answers">) {
+  if (!answers) return null;
+  const stages = ["plan", ...Object.keys(answers).filter(key => /^\d+$/.test(key)), "draft"];
+  return <>{stages.map(stage => answers[stage] && (
+    <div key={stage} className="answer-label">
+      {stage === "plan" ? "Plan" : stage === "draft" ? "Draft" : "Step " + stage} · <bdi>{answers[stage].label}</bdi>
+    </div>
+  ))}</>;
+}
+
 type Job = TeamJob & {
   id: string;
   goal: string;
@@ -152,6 +163,8 @@ export function JobTeam({
     status === "running"
       ? parts.some((part) => !["done", "stopped"].includes(part.status))
       : status === "stopped" && !job.deferred;
+  // Stopped while it put both parts together: no agent has anything left to resume, so the team itself goes on.
+  const halted = status === "stopped" && !job.deferred && parts.length > 0 && parts.every((part) => part.status === "done");
   const title = useRef<HTMLHeadingElement>(null);
   const pressed = useRef<Element>(null);
   const press = (event: MouseEvent, ...what: Parameters<typeof act>) => {
@@ -191,7 +204,7 @@ export function JobTeam({
           </p>
         )}
         {status === "stopped" && !job.deferred && (
-          <p>{job.pauseReason || "Both agents are stopped, so there is no draft."} Resume one to go on.</p>
+          <p>{job.pauseReason || "Both agents are stopped, so there is no draft."} {halted ? "Try again to put them together." : "Resume one to go on."}</p>
         )}
       </div>
       {status === "waiting" && <p>{capabilities}</p>}
@@ -237,6 +250,9 @@ export function JobTeam({
                   Yes, do this step
                 </Button>
               )}
+              {open && !asking && part.status === "paused" && part.pauseReason?.startsWith("Your key: ") && (
+                <Button onClick={(e) => press(e, "resume_tempo", part)}>Use Tempo this time</Button>
+              )}
               {open && !asking && ["stopped", "paused"].includes(part.status) && (
                 <Button onClick={(e) => press(e, "resume", part)}>{`Resume ${name}`}</Button>
               )}
@@ -249,6 +265,7 @@ export function JobTeam({
                 </ol>
               )}
               {completed > 0 && <Finished steps={plan.slice(0, completed)} />}
+              <JobSources answers={part.answers} />
             </li>
           );
         })}
@@ -261,7 +278,10 @@ export function JobTeam({
           <Button onClick={(e) => press(e, "stop", job)}>Not now</Button>
         </div>
       )}
-      {(status === "paused" || (status === "stopped" && job.deferred)) && (
+      {status === "paused" && job.pauseReason?.startsWith("Your key: ") && (
+        <Button onClick={(e) => press(e, "resume_tempo", job)}>Use Tempo this time</Button>
+      )}
+      {(status === "paused" || halted || (status === "stopped" && job.deferred)) && (
         <Button onClick={(e) => press(e, "resume", job)}>{job.deferred ? "Review plan" : "Try again"}</Button>
       )}
       {cards
@@ -272,6 +292,7 @@ export function JobTeam({
             <ReplyHelp text={String(card.payload.body ?? "")} />
           </div>
         ))}
+      <JobSources answers={job.answers} />
     </section>
   );
 }

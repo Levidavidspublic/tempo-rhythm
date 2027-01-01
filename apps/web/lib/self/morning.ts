@@ -2,13 +2,14 @@
 // One holder above the Workspace, in memory only. It outlives every screen, a failed read and an access check that comes
 // back for the same person. It is empty after a reload, at sign-out and for anyone else.
 import { useCallback, useSyncExternalStore } from "react";
+import { personChanged } from "../access/person-changed";
 import type { SessionDrafts } from "@/components/flow/Pages";
 
 export type Morning = {
   text: string;
   opened: boolean;
   /** What the last answer was. The page works out from this, and from the cards it shows, what it says. */
-  answer?: { day: string; question: string; is: "plan" | "waiting" | "full" | "empty" | "lost" | "own"; own?: string; ids?: string[]; cut?: boolean };
+  answer?: { answeredBy?: string; day: string; question: string; is: "plan" | "waiting" | "full" | "empty" | "lost" | "own"; own?: string; ids?: string[]; cut?: boolean };
   /** The words went out, and the answer is not here yet. */
   asking: boolean;
 };
@@ -26,6 +27,7 @@ const STORED_ONCE = "tempo:coach:self-morning";
 export function holdDrafts(person: string, open: () => SessionDrafts): SessionDrafts {
   if (typeof window === "undefined") return open();
   if (held?.person !== person) {
+    personChanged();
     held = { person, drafts: open(), morning: START };
     if (held.drafts.pages.delete(STORED_ONCE)) held.drafts.flush();
   }
@@ -35,6 +37,7 @@ export const heldDrafts = () => held?.drafts ?? null;
 /** At sign-out. */
 export function letGo() {
   held = undefined;
+  personChanged();
   for (const tell of heard) tell();
 }
 

@@ -767,7 +767,8 @@ for (const [label, shut] of closings) {
   test(`an older screen that closes into ${label} keeps help in reach`, async () => {
     const { context, pages, say } = await tabs(1, older);
     const page = pages[0]!;
-    expect(await page.locator('a[href^="tel:"]').count()).toBe(0);
+    // The numbers beside the field do not count: they go with it.
+    expect(await page.locator('a[href^="tel:"]:not([data-writing-contacts] *)').count()).toBe(0);
     await shut(page, say);
     await away(page, words);
     await context.close();

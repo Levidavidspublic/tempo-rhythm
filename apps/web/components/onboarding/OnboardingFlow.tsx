@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -323,7 +324,7 @@ export function OnboardingFlow() {
               <label className="tp-label" htmlFor="ob-dump">
                 <span>{t("set.onb.dumpLabel")}</span> <span className="tp-label__opt">{t("set.onb.optional")}</span>
               </label>
-              <textarea
+              <WritingArea
                 className="tp-textarea"
                 id="ob-dump"
                 name="dump"

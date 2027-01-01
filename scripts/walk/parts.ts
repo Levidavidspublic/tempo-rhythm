@@ -12,6 +12,35 @@ const alsoPictured = ["coach", "calendar", "habits"];
 
 export const steps: AreaStep[] = [
 	{
+		name: "provider retry uses the shared dialog and only explicit consent retries",
+		async run({ page, flow }) {
+			await flow("settings");
+			for (const action of ["Escape", "Go back", "Use Tempo this time"]) {
+				const fieldset = page.locator(".tf .content > fieldset");
+				await fieldset.evaluate((el: HTMLFieldSetElement) => { el.disabled = true; });
+				await page.evaluate(() => {
+					const replies: boolean[] = [];
+					Object.assign(window, { retryReplies: replies });
+					const done = (yes: boolean) => replies.push(yes);
+					window.dispatchEvent(new CustomEvent("tempo-key-failure", {
+						cancelable: true, detail: { message: "Walk provider unavailable", done },
+					}));
+				});
+				const dialog = page.getByRole("dialog", { name: "Your provider couldn’t answer" });
+				await expect(dialog).toContainText("Walk provider unavailable");
+				const shared = await dialog.locator('[data-slot="dialog-title"]').count();
+				await expect(dialog.getByRole("button", { name: "Go back" })).toBeEnabled();
+				if (action === "Escape") await page.keyboard.press("Escape");
+				else await dialog.getByRole("button", { name: action }).click();
+				await expect(dialog).toHaveCount(0);
+				const replies = await page.evaluate(() => Reflect.get(window, "retryReplies"));
+				expect(replies).toEqual([action === "Use Tempo this time"]);
+				await fieldset.evaluate((el: HTMLFieldSetElement) => { el.disabled = false; });
+				expect(shared).toBe(1);
+			}
+		},
+	},
+	{
 		name: "a small day",
 		async run({ rows, user, width, flow, page }) {
 			const now = Date.now();

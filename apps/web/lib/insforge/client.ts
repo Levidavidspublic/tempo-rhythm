@@ -85,7 +85,8 @@ export function makeInsforgeDataFetch(
 
       const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}));
       headers.set("Authorization", `Bearer ${token}`);
-      return fetchData(input, { ...init, headers });
+      // Equal cacheable GETs wait for each other in the browser, and every read asks who is signed in.
+      return fetchData(input, { ...init, headers, cache: "no-store" });
     },
     { preconnect: fetchData.preconnect }
   );

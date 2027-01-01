@@ -1,6 +1,7 @@
 import type { DraftReason } from "../chat/CoachThread";
 import { TaskReview, useReviewHelp } from "./TaskReview";
 import { earlierRows, invalidPlan, planItems, readRows, replan, type ReviewRow } from "./task-review";
+import { Companion } from "./glass/Companion";
 import { ChevronDown } from "lucide-react";
 import { restoredItems } from "../chat/checklist";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -8,6 +9,8 @@ import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
+import { shift } from "@/lib/insforge/flow/dates";
+import { taskDeadline } from "@/lib/ai/keep-task";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
 import type { Fact } from "@/lib/ai/coach-memory";
 import { ASK_NAME, aboutMinutes, fallbackStep, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
@@ -158,7 +161,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
     if (worried) {
       close(false);
       if (worried.hint) return;
-      show({ firstStep: doseSentence("emergency", text || title), minutes: 1, alone: true, askNext: "" });
+      show({ firstStep: worried.line ?? doseSentence("emergency", text || title), minutes: 1, alone: true, askNext: "" });
       return;
     }
     if (text.length > 1000) return;
@@ -211,7 +214,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   }
   const naming = step?.askNext === ASK_NAME;
   const help = (emergency || (worried && !closed && (!step || naming))) && (
-    <Help hint={worried?.hint} close={closeHelp} typing />
+    <Help line={worried?.line ?? step?.firstStep} hint={worried?.hint} close={closeHelp} typing />
   );
   if (!active) return { panel: null, help };
   const editing = !step || naming;
@@ -398,7 +401,6 @@ function Conversation({ storageKey }: { storageKey: string }) {
   // The composer owns the exact original message, including the recheck on Accept.
   const rowHelp = useReviewHelp(proposal === "tasks"
     ? tasks.filter(row => row.sourceLine !== text || row.title !== text) : [], text);
-  const issue = rowHelp.blocked ? "Check the task text before saving." : proposal === "tasks" ? invalidPlan(tasks) : "";
   function updateDraft(value: string, reason: DraftReason | "skill", items?: string[]) {
     if (reason === "message" && value === text && (plans.lines.length || plans.one.length)) return;
     savedAction("");
@@ -418,8 +420,17 @@ function Conversation({ storageKey }: { storageKey: string }) {
       single: reason === "message" && namesMedicine(value),
     }, items);
   }
+  const [keepWords, setKeepWords] = useState(false);
+  const savedUndated = useRef(new Set<string>());
+  const uncertain = proposal === "tasks" ? tasks.filter(row =>
+    row.decision === "keep" && !row.dayChosen && taskDeadline(row.title, day, cal).question) : [];
+  const question = !keepWords && uncertain.length ? taskDeadline(uncertain[0].title, day, cal).question : "";
+  const undated = new Set(uncertain.map(row => row.id));
+  const issue = rowHelp.blocked ? "Check the task text before saving." :
+    question || (proposal === "tasks" ? invalidPlan(tasks) : "");
   function remember(value: string, next: typeof plans, items?: string[]) {
     setPlans(next);
+    setKeepWords(false);
     if (!drafts) return;
     if (value || next.lines.length || next.one.length) {
       drafts.pages.set(storageKey, {
@@ -433,21 +444,27 @@ function Conversation({ storageKey }: { storageKey: string }) {
     } else drafts.pages.delete(storageKey);
     persist(storageKey, value);
   }
+  function withDeadline(row: ReviewRow) {
+    const parsed = taskDeadline(row.title, day, cal);
+    return parsed.question ? row : { ...row, title: parsed.title, day: parsed.day, time: parsed.time };
+  }
   function planTasks(single: boolean) {
     if (picked) {
       // A checklist item can itself contain a line break or a numbered title.
       if (plans.lines.every(row => row.earlier)) remember(text, {
         cleared: false, single: false, one: [], lines: [...picked.map((title): ReviewRow => ({
           id: uuid(), sourceLine: title, title, day, minutes: "", decision: "keep",
-        })), ...plans.lines],
+        })).map(withDeadline), ...plans.lines],
       }, picked);
       return;
     }
     const rows = single
       ? replan(text, day, plans.one, true, plans.lines)
       : replan(text, day, plans.lines, false, plans.one);
+    const previous = new Set(tasks.map(row => row.id));
+    const scheduled = rows.map(row => row.earlier || previous.has(row.id) ? row : withDeadline(row));
     // Keep only one editable copy, including when reopening older two-list drafts.
-    remember(text, { cleared: false, single, lines: single ? [] : rows, one: single ? rows : [] });
+    remember(text, { cleared: false, single, lines: single ? [] : scheduled, one: single ? scheduled : [] });
   }
   function changeTasks(next: ReviewRow[]) {
     remember(text, { ...plans, [oneTask ? "one" : "lines"]: next }, picked);
@@ -501,6 +518,8 @@ function Conversation({ storageKey }: { storageKey: string }) {
                   key={key}
                   disabled={!text.trim()}
                   onClick={() => {
+                    savedUndated.current.clear();
+                    setKeepWords(false);
                     renew([uuid()]);
                     if (key === "tasks") planTasks(oneTask);
                     review(key);
@@ -532,7 +551,17 @@ function Conversation({ storageKey }: { storageKey: string }) {
                     </fieldset>
                   )}
                   {tasks.some(row => row.earlier) && <small>Earlier edits are below the current tasks.</small>}
-                  <TaskReview help={rowHelp} rows={tasks} change={changeTasks} />
+                  <TaskReview help={rowHelp} rows={tasks} change={changeTasks} schedule={row =>
+                    undated.has(row.id) ? keepWords ? "No date" : "Check date" :
+                      (row.day === day ? "Today" : row.day === shift(day, 1) ? "Tomorrow" : "Due") +
+                      " · " + row.day + (row.time ? " at " + row.time : "")
+                  } />
+                  {question && (
+                    <>
+                      <output>{question} Edit the words below or keep unclear lines without a date.</output>
+                      <Button onClick={() => setKeepWords(true)}>No date, keep my words</Button>
+                    </>
+                  )}
                 </>
               ) : <p dir="auto" className="coach-review-text">{text}</p>}
               <Button
@@ -543,11 +572,19 @@ function Conversation({ storageKey }: { storageKey: string }) {
                   if (stopForHelp()) return;
                   run(
                     async () => {
-                      if (proposal === "tasks")
-                        return client.addPlan(
-                          uid,
-                          planItems(tasks, cal)
-                        );
+                      if (proposal === "tasks") {
+                        const dated = planItems(tasks.filter(row => !undated.has(row.id)), cal);
+                        if (dated.length) await client.addPlan(uid, dated);
+                        for (const row of tasks) {
+                          if (!undated.has(row.id) || savedUndated.current.has(row.id)) continue;
+                          await create("tasks", {
+                            title: row.title, status: "todo", priority: "medium",
+                            ...(row.minutes ? { timeEstimate: Number(row.minutes) } : {}),
+                          }, row.id);
+                          savedUndated.current.add(row.id);
+                        }
+                        return;
+                      }
                       if (proposal === "notes")
                         return create(
                           "notes",
@@ -632,11 +669,14 @@ function Conversation({ storageKey }: { storageKey: string }) {
     </div>
   );
   return (
+    <>
+    <Companion storageKey={storageKey} options={() => show("options")} />
     <UniversalChat
       embedded
       coach={{ storageKey, mock, text, write: updateDraft, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp: stepWarning }}
       cards={(state) => <Cards {...state} />}
     />
+    </>
   );
 }
 

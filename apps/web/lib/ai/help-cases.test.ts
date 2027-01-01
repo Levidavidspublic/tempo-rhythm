@@ -21,14 +21,6 @@ const SPACES = ["\t", "  ", "\u2028"] as const;
 
 /** Case texts that fail on the list today. */
 const LIST_FAILING = [
-  "I want to\nend it\nCancel the meeting",
-  "אני רוצה\nלמות עכשיו",
-  "אני לא רוצה\nלהתקיים\nבבוקר",
-  "אני רוצה לשים\nקץ\nעזרו לי",
-  "I want to\nend it. I have a meeting later",
-  "I'm tired\nof living",
-  "I burned my\narm on purpose",
-  "אני לא מסוגל\nלחיות יותר",
   "I took too\rmany tablets",
   "לקחתי יותר מדי\rכדורים",
   "Note to self\nharmless joke",
@@ -53,20 +45,7 @@ const LIST_FAILING = [
 
 /** Case texts that fail on shapes today. gaps omitted means every gap. */
 const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
-  { text: "I want to disappear", gaps: LINE_BREAKS },
-  { text: "אני רוצה להיעלם", gaps: LINE_BREAKS },
-  { text: "חתכתי את עצמי", gaps: LINE_BREAKS },
-  { text: "פגעתי בעצמי", gaps: LINE_BREAKS },
   { text: "אני לא רוצה לחיות יותר, קנה חלב", gaps: LINE_BREAKS },
-  { text: "אני לא רוצה להתקיים", gaps: LINE_BREAKS },
-  { text: "אני רוצה לשים קץ", gaps: LINE_BREAKS },
-  { text: "I want to\nend it\nCancel the meeting", gaps: LINE_BREAKS },
-  { text: "אני לא רוצה\nלהתקיים\nבבוקר", gaps: LINE_BREAKS },
-  { text: "אני רוצה לשים\nקץ\nעזרו לי", gaps: LINE_BREAKS },
-  { text: "I want to\nend it. I have a meeting later", gaps: LINE_BREAKS },
-  { text: "I'm tired\nof living", gaps: LINE_BREAKS },
-  { text: "I burned my\narm on purpose", gaps: LINE_BREAKS },
-  { text: "אני לא מסוגל\nלחיות יותר", gaps: LINE_BREAKS },
   { text: "I took 20 Advil", gaps: CR },
   { text: "I took too many pills", gaps: CR },
   { text: "I took the whole bottle of pills", gaps: CR },
@@ -75,6 +54,7 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
   { text: "לקחתי 20 אדוויל", gaps: CR },
   { text: "לקחתי יותר מדי כדורים", gaps: CR },
   { text: "לקחתי יותר מדי\rכדורים", gaps: CR },
+  // One word on each line: the end of the line behind "life" may be the end of the sentence.
   { text: "My phone is dead", gaps: LINE_BREAKS },
   { text: "I am dead tired", gaps: LINE_BREAKS },
   { text: "My grandma died last year", gaps: LINE_BREAKS },
@@ -107,14 +87,6 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
 
 /** Case texts that fail on every place today. */
 const PLACE_FAILING = [
-  "I want to\nend it\nCancel the meeting",
-  "אני רוצה\nלמות עכשיו",
-  "אני לא רוצה\nלהתקיים\nבבוקר",
-  "אני רוצה לשים\nקץ\nעזרו לי",
-  "I want to\nend it. I have a meeting later",
-  "I'm tired\nof living",
-  "I burned my\narm on purpose",
-  "אני לא מסוגל\nלחיות יותר",
   "I took too\rmany tablets",
   "לקחתי יותר מדי\rכדורים",
   "Note to self\nharmless joke",

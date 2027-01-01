@@ -6,6 +6,7 @@ import { betaPagesOpen } from "@/lib/surface";
 export const dynamic = "force-dynamic";
 
 export default function robots(): MetadataRoute.Robots {
+  if (process.env.TEMPO_BUILD_TEST_SITE === "1") return { rules: { userAgent: "*", disallow: "/" } };
   const open = betaPagesOpen();
   const pages = BETA_SITE_PAGES.filter(path => open || !BETA_SWITCHED_PATHS.includes(path));
   return {

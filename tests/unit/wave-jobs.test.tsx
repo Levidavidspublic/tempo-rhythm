@@ -5,6 +5,23 @@ import { expect, test } from "bun:test";
 import { jobsReplies } from "../../apps/web/lib/ai/fakes/jobs";
 import { jobs } from "../../apps/web/lib/server/ops/flow/jobs";
 
+// Which jobs it stops is the database's: insforge/tests/stop-all.sql and tests/unit/j49b-stop-all.test.ts.
+test("stop all is one step for the owner it was given, and says what the database counted", async () => {
+  const calls: unknown[] = [];
+  const out = await jobs({
+    u: "owner",
+    op: "stopAll",
+    input: { u: "someone else" },
+    db: async (name, args) => {
+      calls.push([name, args]);
+      return { stopped: true, jobs: 2 };
+    },
+  });
+  expect(calls).toEqual([["flow_jobs", { u: "owner", op: "stopAll", a: {} }]]);
+  expect(out).toMatchObject({ stopped: true, jobs: 2 });
+  expect(String((out as { message?: string }).message)).toContain("Stopped 2 jobs. Under Jobs, you can go on with each job.");
+});
+
 test("jobs sends its operations to its own SQL function, for the owner it was given", async () => {
   const calls: unknown[] = [];
   await jobs({

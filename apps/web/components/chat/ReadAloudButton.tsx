@@ -3,10 +3,13 @@
 // The voice follows the app language (en, he); an answer written mostly in Hebrew is read in Hebrew.
 // "Read answers aloud" (Settings) reads each new chat answer by itself. The setting is kept on
 // this device only. Check consent before any reading that could leave the device.
+import { type Place, StopLink } from "@/components/flow/StopLink";
+import { readStop } from "@/lib/ai/stops";
+import { callKeys, why } from "../flow/AiKeys";
 import { needsDeviceVoice } from "../../lib/ai/crisis";
-import { useVoiceCheck } from "../../lib/first-words-client";
+import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { Button } from "@/components/ui/button";
-import { useCallback, useEffect, useId, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useId, useSyncExternalStore } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { Switch } from "@/components/you/Controls";
 import { en as enCopy, he as heCopy } from "@/lib/i18n-groups/universal-chat";
@@ -81,11 +84,15 @@ export function spokenText(text: string): string {
 // utterance's late end event from clearing a newer one.
 let playingId: string | null = null;
 let token = 0;
-let failedId: string | null = null;
+let audio: HTMLAudioElement | undefined;
+let voiceStatus: { id: string; label?: string; failure?: string; stop?: Place; unavailable?: boolean } | undefined;
+function reportVoice(status: typeof voiceStatus) {
+  voiceStatus = status;
+  for (const listen of playListeners) listen();
+}
 const playListeners = new Set<() => void>();
 
-function setPlaying(id: string | null, failed: string | null = null) {
-  failedId = failed;
+function setPlaying(id: string | null) {
   playingId = id;
   for (const listen of playListeners) listen();
 }
@@ -108,6 +115,8 @@ export function speak(
   text: string,
   appLang: SpeechLang,
   api: SpeechApi | null = speechApi(),
+  deep = false,
+  localOnly = false,
   selected?: SpeechSynthesisVoice | null
 ): boolean {
   if (!api) return false;
@@ -119,8 +128,12 @@ export function speak(
   }
   const lang = selected ? appLang : speechLang(clean, appLang);
   const utterance = new api.Utterance(clean);
+  if (deep) utterance.rate = 0.85;
   utterance.lang = BCP47[lang];
-  const voice = selected ?? pickVoice(api.synth.getVoices?.() ?? [], lang);
+  const voices = api.synth.getVoices?.() ?? [];
+  const candidates = localOnly ? voices.filter(v => v.localService) : voices;
+  const voice = selected ?? pickVoice(candidates, lang) ?? (localOnly ? candidates[0] : null);
+  if (localOnly && voices.length && !voice) return false;
   if (voice) utterance.voice = voice;
   const mine = ++token;
   const done = () => {
@@ -136,6 +149,9 @@ export function speak(
 /** Stop reading. Safe to call when nothing plays or the browser has no speech. */
 export function stopSpeaking(api: SpeechApi | null = speechApi()): void {
   token++;
+  audio?.pause();
+  audio = undefined;
+  reportVoice(undefined);
   api?.synth.cancel();
   setPlaying(null);
 }
@@ -181,19 +197,56 @@ async function readFixed(id: string, text: string, check: VoiceCheck) {
   if (!voice) {
     const allowed = await check();
     if (!current()) return;
-    if (!allowed || !api) {
-      setPlaying(null, id);
+    if (!allowed || !api || !voice) {
+      setPlaying(null);
+      reportVoice({ id, unavailable: true });
       return;
     }
   }
-  speak(id, text, lang, api, voice);
+  speak(id, text, lang, api, false, true, voice);
 }
 
-export async function playAnswer(id: string, text: string, lang: SpeechLang, check: VoiceCheck) {
-  const enabled = process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE === "1";
-  if (enabled && needsDeviceVoice(text)) return readFixed(id, text, check);
+/** Manual and automatic playback share one request. A stopped answer cannot play later. */
+export async function playAnswer(id: string, text: string, lang: SpeechLang, check?: VoiceCheck, once = false) {
+  if (check) {
+    const enabled = process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE === "1";
+    if (enabled && needsDeviceVoice(text))
+      return readFixed(id, text, check);
+    const before = token;
+    if (!await check() || (enabled && before !== token)) return;
+  }
+  stopSpeaking();
   const mine = token;
-  if (await check() && (!enabled || mine === token)) speak(id, text, lang);
+  setPlaying(id);
+  try {
+    const localOnly = needsDeviceVoice(text);
+    const out = once || localOnly ? { tempo: "quick" } : await callKeys("voice", { text });
+    if (mine !== token) return;
+    if (out.tempo) {
+      const deep = out.tempo === "deep";
+      if (!speak(id, text, lang, speechApi(), deep, localOnly)) throw new Error();
+      reportVoice({ id, label: deep ? "Tempo · Deep" : "Tempo · Quick" });
+    } else if (typeof out.audio === "string") {
+      const clip = new Audio("data:audio/wav;base64," + out.audio);
+      audio = clip;
+      clip.onended = () => { if (mine === token) setPlaying(null); };
+      clip.onerror = () => {
+        if (mine !== token) return;
+        setPlaying(null);
+        reportVoice({ id, failure: "This audio couldn’t play." });
+      };
+      await clip.play();
+      if (mine === token) reportVoice({ id, label: "Google · " + out.model });
+    } else {
+      setPlaying(null);
+      reportVoice({ id, stop: readStop(out.stop),
+        failure: typeof out.message === "string" ? out.message : why(out.reason ?? out.code, String(out.model ?? "")) });
+    }
+  } catch {
+    if (mine !== token) return;
+    setPlaying(null);
+    reportVoice({ id, failure: "The voice couldn’t play." });
+  }
 }
 
 /** Auto-read: speak a new answer only when "Read answers aloud" is on. */
@@ -202,10 +255,9 @@ export function maybeAutoRead(
   id: string,
   text: string,
   appLang: SpeechLang,
-  api: SpeechApi | null | VoiceCheck = speechApi()
-) {
+  api: SpeechApi | null = speechApi()
+): boolean {
   if (!on) return false;
-  if (typeof api === "function") return playAnswer(id, text, appLang, api);
   return speak(id, text, appLang, api);
 }
 
@@ -323,22 +375,29 @@ export function ReadAloudButtonView({ playing, lang, onPlay, onStop }: ReadAloud
 /** Play / stop for one answer. Hidden when the browser has no speech support. */
 export function ReadAloudButton({ id, text }: { id: string; text: string }) {
   const check = useVoiceCheck();
-  const supported = useSpeechSupported();
+  const status = useSyncExternalStore(subscribePlaying, () => voiceStatus?.id === id ? voiceStatus : undefined, () => undefined);
   const lang = useSpeechLang();
-  const state = useSyncExternalStore(
+  const playing = useSyncExternalStore(
     subscribePlaying,
-    () => playingId === id ? "playing" : failedId === id ? "failed" : "idle",
-    () => "idle"
+    () => playingId === id,
+    () => false
   );
-  if (!supported || !spokenText(text)) return null;
+  const owner = useContext(NoticeOwner);
+  const supported = useSpeechSupported();
+  const client = useSyncExternalStore(noSubscribe, () => true, () => false);
+  if ((!supported && !(client && owner)) || !spokenText(text)) return null;
   return (<>
     <ReadAloudButtonView
-      playing={state === "playing"}
+      playing={playing}
       lang={lang}
       onPlay={() => void playAnswer(id, text, lang, check)}
       onStop={() => stopSpeaking()}
     />
-    {state === "failed" && <span role="alert">{readAloudWord("uc.readAloudNone", lang)}</span>}
+    {status?.label && <output>{status.label}</output>}
+    {status?.unavailable && <span role="alert">{readAloudWord("uc.readAloudNone", lang)}</span>}
+    {status?.failure && <span role="alert">{status.failure} <StopLink stop={status.stop} /> <Button type="button" onClick={async () => {
+      await playAnswer(id, text, lang, check, true);
+    }}>Use Tempo this time</Button></span>}
   </>);
 }
 

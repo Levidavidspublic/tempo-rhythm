@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useEffect, useRef, useState } from "react";
 import { TooLong } from "../../flow/TooLong";
 import type { SharedFlow } from "./Door";
@@ -42,7 +43,7 @@ export function Helpers({ standalone = false }: { standalone?: boolean }) {
   const Heading = standalone ? "h2" : "h3";
   const headingStyle = standalone ? { fontSize: "1.5em" } : undefined;
   return <>
-    {standalone ? <h1 style={{ fontSize: "clamp(42px, 4vw, 58px)" }}>For helpers and researchers</h1> :
+    {standalone ? <h1 style={{ fontSize: "42px" }}>For helpers and researchers</h1> :
       <h2 id="welcome-title">For helpers and researchers</h2>}
     <Heading style={headingStyle}>What Tempo does</Heading>
     <p>Tempo helps you plan a day. Write down a task, pick a first step and tick it off. You choose what to do. You can use Tempo without AI.</p>
@@ -266,9 +267,9 @@ export default function Welcome({ requested, busy, flow }: {
           {stage === "step" && <><p dir="auto">{task?.title}</p><p>{exampleHint.prompt(!!direct)}</p></>}
           <form key={stage} onInput={gate.reset} onSubmit={e => { e.preventDefault(); submit(); }}>
             <label>{stage === "task" ? "One task for today" : "First step"}
-              <input ref={field} autoComplete="off" dir="auto" name="goal" required pattern=".*\S.*" readOnly={busy || (stage === "task" && !!title.fields.id)} {...draft.title} />
+              <WritingInput ref={field} autoComplete="off" dir="auto" name="goal" required pattern=".*\S.*" readOnly={busy || (stage === "task" && !!title.fields.id)} {...draft.title} />
             </label>
-            {warning && <Help typing hint={warning.hint} close={warning.hint ? () => { gate.close(warning); field.current?.focus(); } : undefined} />}
+            {warning && <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => { gate.close(warning); field.current?.focus(); } : undefined} />}
             <TooLong text={draft.title.value} limit={500} />
             {draft.notice}
             {!urgent && <Button type="submit" className="primary">{stage === "task" ? title.fields.id ? "Check again" : "Save task" : "Save step"}</Button>}

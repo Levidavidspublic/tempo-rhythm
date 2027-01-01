@@ -14,8 +14,11 @@ import {
   uuid,
   type Writable,
 } from "./contract";
+import { readStop } from "../../ai/stops";
 import { undoWindow } from "./practice";
 
+// Callers without a persistent draft ID can retry with the same definition object.
+const dashboardCreates = new WeakMap<object, string>();
 /** The person whose workspace this page shows. It stays after a sign-out, until the next person is let in. */
 let shown: string | undefined;
 export function showPerson(id: string) {
@@ -52,15 +55,28 @@ export async function callFlow<T = Record<string, unknown>>(
   input: Record<string, unknown> = {},
   send: typeof fetch = fetch,
   onTimeChoice?: (at: number) => void,
-  person = openPerson()
+  person = openPerson(),
+  tempoOnce = false
 ): Promise<T> {
   stillOpen(person);
+  const draft = input.definition;
+  if (area === "dashboards" && op === "save" && !input.id && draft && typeof draft === "object") {
+    const requestId = typeof input.requestId === "string" ? input.requestId : dashboardCreates.get(draft) ?? uuid();
+    dashboardCreates.set(draft, requestId);
+    input = { ...input, requestId };
+  }
   const response = await send(`/api/flow/${area}`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-tempo-session": "1", ...personHeader(person) },
+    headers: {
+      "content-type": "application/json", "x-tempo-session": "1", ...personHeader(person),
+      ...(tempoOnce && { "x-tempo-once": "1" }),
+    },
     body: JSON.stringify({ ...input, op }),
   }).catch(() => fail("unavailable"));
   const data: unknown = await response.json().catch(() => null);
+  const label = response.headers?.get("x-tempo-answer");
+  if (response.ok && label && typeof window !== "undefined")
+    window.dispatchEvent(new CustomEvent("tempo-answer", { detail: decodeURIComponent(label) }));
   if (response.ok && data && typeof data === "object") {
     // Only the scheduling transactions can ask for a decision. Their SQL
     // exception handler rolls back the entire attempt before this response.
@@ -71,11 +87,25 @@ export async function callFlow<T = Record<string, unknown>>(
       const next = await resolveTime(result, reviewTime(person));
       if (next !== null) onTimeChoice?.(next);
       const action = next !== null && op === "accept_repaired_block" ? "proposals.accept" : op;
-      return callFlow<T>(area, action, retryTime(op, input, result, next), send, onTimeChoice, person);
+      return callFlow<T>(area, action, retryTime(op, input, result, next), send, onTimeChoice, person, tempoOnce);
     }
     return data as T;
   }
+  // The server found words of danger in what it refused (lib/server/help-door.ts). WritingContacts shows the numbers.
+  if (data && typeof data === "object" && "help" in data && typeof document !== "undefined")
+    document.dispatchEvent(new Event("tempo:help-asked"));
   const code = data && typeof data === "object" && "error" in data ? data.error : null;
+  if (!tempoOnce && code === "own_key" && typeof window !== "undefined") {
+    const { message, stop } = data as { message: string; stop?: unknown };
+    const retry = await new Promise<boolean>(done => {
+      const event = new CustomEvent("tempo-key-failure", { cancelable: true, detail: { message, stop: readStop(stop), done } });
+      if (window.dispatchEvent(event)) done(false);
+    });
+    if (retry) return callFlow<T>(area, op, input, send, onTimeChoice, person, true);
+  }
+  const stop = data && typeof data === "object" && "stop" in data ? readStop(data.stop) : undefined;
+  if (stop && code !== "own_key" && typeof window !== "undefined")
+    window.dispatchEvent(new CustomEvent("tempo-stopped", { detail: { message: String((data as { message?: unknown }).message ?? ""), stop } }));
   if (code === "session") checkRefusal(response.status, person, (data as { help?: unknown }).help);
   return fail(failureCodes.find((known) => known === (code as FailureCode)) ?? "unavailable");
 }

@@ -1,5 +1,5 @@
 // Universal chat (contract P05, P06; TRD §2 "chat.ts"): the model menu, one answer, and saved chats.
-// Built-in calls go through the budget guard (P03). The user's own key answers when it lists the model (P04).
+// The saved job chooses the exact key. Built-in calls go through the budget guard.
 // P06: every answer is saved with `chat_thread` (insforge/migrations/20261221035000_tempo-chat-history.sql).
 // A saved chat's history comes from the database, not the browser. Chats are archived, never deleted.
 // P09: each question searches the user's files, links and past chats (top 8). The hits go in as data,
@@ -14,9 +14,12 @@
 // page that holds it, and every fact that quotes it, except its own replacement: lib/ai/retired-guard.ts, right before the messages are built.
 // When the retired wordings cannot be read, nothing saved goes to the AI and a search shows no chats.
 import type { NextRequest } from "next/server";
+import type { Receipt, chatAccount } from "../../parts/accounts/chat";
+import { placeOf, type Stop, stopOf } from "../../ai/stops";
 import { NoticeRequired } from "../first-words";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
-import { userEndpointResolver } from "../../ai/byok";
+import { ByokError, userEndpointResolver } from "../../ai/byok";
+import { type AnswerContext, jobProvider, KeyFailure, sourceOf, withSource } from "../../ai/job-provider";
 import { validDay } from "../../insforge/flow/dates";
 import { type CalendarLine, calendarTool, factsOn } from "../../ai/day-facts";
 import { daySnapshot, stepFacts } from "../../ai/coach-day";
@@ -36,7 +39,7 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, fallbackStep, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { concern, conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
+import { conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
 import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
@@ -77,8 +80,8 @@ import {
   type SourceChip,
   searchContext,
 } from "../../sources/search";
+import { readWords, takesWords } from "../help-door";
 import { findDanger } from "../../ai/help-scan";
-import { readBodyLimited } from "../read-body";
 import { owner, type Rpc, reply, rpc } from "./connect";
 import { flowRoute, flowSql, propose } from "./flow/proposals";
 import { askWithWords, ownWords, self } from "./flow/self";
@@ -97,7 +100,7 @@ export type ChatDeps = {
 };
 
 /** A saved turn, with its OpenUI card and source chips when the answer has them (P11). */
-export type SavedChatTurn = SavedTurn & { artifact?: ChatArtifact; sources?: SourceChip[] };
+export type SavedChatTurn = SavedTurn & { receipt?: Receipt; vote?: -1 | 1; key?: AnswerMeta["key"]; provider?: string; artifact?: ChatArtifact; sources?: SourceChip[] };
 
 export type SavedChat = {
   private?: true;
@@ -116,10 +119,12 @@ export type ChatReply =
   | { ok: boolean }
   | ({ intensityApplied: boolean } | { replayed: true }) & {
       text: string;
-      meta: AnswerMeta;
+      meta: AnswerMeta & { receipt?: Receipt };
       calendarLine?: CalendarLine;
       modelFailed?: true;
       chatId: string | null;
+      answerId?: string;
+      vote?: -1 | 1;
       saved: boolean;
       sources: SourceChip[];
       artifact: ChatArtifact | null;
@@ -127,7 +132,10 @@ export type ChatReply =
       proposals?: Proposal[] | null;
       forget?: Fact[];
     }
-  | { error: string; code: "bad_input" | "bad_model" | "first_words" | "budget" | "provider" | "unavailable" };
+  | { error: string; code: "own_key" | "bad_input" | "bad_model" | "first_words" | "budget" | "provider" | "unavailable"; stop?: Omit<Stop, "text"> };
+
+const accountsOn = () => process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+const builtInOptions = (deps: ChatDeps) => modelOptions([deps.env.TEMPO_DEFAULT_MODEL?.trim() || DEFAULT_MODEL_ID], []);
 
 /** Built-in model first, then the models on the user's own keys. A failed key lookup keeps the built-in. */
 export async function listModels(u: string, deps: ChatDeps): Promise<ModelOption[]> {
@@ -187,10 +195,16 @@ function checkedHistory(input: unknown, current: string): ChatMessage[] | null {
   }, null);
 }
 
+/** Chat and Coach use the same reading for both a refusal and a fixed answer. */
+export function fixedAnswer(text: string, earlier: readonly string[], danger: { risk: string; line?: string } | null) {
+  if (danger?.risk === "clear") return danger.line ?? markedAnswer("help", text);
+  return conversationRoute(text, earlier).own;
+}
+
 /** The fixed help answer beside a request that is refused. Nothing is saved and no model is asked. */
-export function helpReply(a: Record<string, unknown>, words: string) {
+export function helpReply(a: Record<string, unknown>, words: string, line?: string) {
   return {
-    text: markedAnswer("help", words), chatId: null, saved: false, sources: [], artifact: null,
+    text: line ?? markedAnswer("help", words), chatId: null, saved: false, sources: [], artifact: null,
     ...(a.cards === true ? { proposals: [], forget: [] } : {}),
     meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast" as const, byok: false },
     intensityApplied: true,
@@ -204,9 +218,36 @@ export function helpReply(a: Record<string, unknown>, words: string) {
 export function helpFirst(a: Record<string, unknown>) {
   if (typeof a.text !== "string") return null;
   const { words } = talkOf(chosenTurns(a.history), (turn) => turn.content, (turn) => turn.role === "user");
-  const danger = findDanger(a.text.trim(), words);
-  return danger && { risk: danger.risk, reply: helpReply(a, danger.words) };
+  const text = a.text.trim();
+  const danger = findDanger(text, words);
+  if (!danger) return null;
+  // A follow-up that depends on a long history used to get the line beside the refusal.
+  // Keep that status without cutting the history used to decide whether help is needed.
+  const recent = words.slice(-3);
+  const beside = recent.some(turn => turn.length > 65_536) && !findDanger(text) &&
+    !recent.some(turn => emergencyAnswer(turn) || findDanger(turn)?.risk === "clear");
+  // A normal turn may still answer on its own. Build the refusal only when used.
+  return {
+    risk: danger.risk,
+    line: danger.line,
+    beside,
+    get reply() { return helpReply(a, danger.words, danger.line); },
+  };
 }
+
+/**
+ * For the help door: the chat shows a refused message as a turn, with help as its answer. A failure is no refusal: then
+ * only words that are sure bring help, and the screen shows the way to help beside the others.
+ */
+export const chatHelp = (raw: string, status: number) => {
+  try {
+    const a = JSON.parse(raw);
+    const help = a?.op === "ask" ? helpFirst(a) : null;
+    return help && !help.beside && (help.risk === "clear" || status < 500) ? reply(help.reply) : null;
+  } catch {
+    return null;
+  }
+};
 
 /** True when the chosen model or the old chat would be refused. It only reads, so a refused question is never stored. */
 export async function refusesChoice(u: string, a: Record<string, unknown>, deps: ChatDeps): Promise<boolean> {
@@ -217,13 +258,8 @@ export async function refusesChoice(u: string, a: Record<string, unknown>, deps:
   return chat === null || (!!models && !models.some((m) => m.id === a.model));
 }
 
-export function liveProvider(db: Rpc, env: ChatDeps["env"]): ProviderDeps {
-  return {
-    env,
-    fetch: (url, init) => fetch(url, init),
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    resolveUserEndpoint: userEndpointResolver(db, env),
-  };
+export function liveProvider(db: Rpc, env: ChatDeps["env"], job: "chat" | "plans" = "chat", once = false): ProviderDeps {
+  return jobProvider(db, env, job, once);
 }
 
 const UNAVAILABLE = {
@@ -241,6 +277,7 @@ const GONE = {
 } as const;
 
 /** P11: puts each answer's saved card and chips back on its turn. No extras: the text still opens. */
+const answersOn = () => process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1";
 async function addExtras(
   u: string,
   id: string,
@@ -250,7 +287,7 @@ async function addExtras(
   if (!turns.some((turn) => turn.role === "assistant")) return;
   let rows: unknown[] = [];
   try {
-    const out = await deps.db("chat_extras", { u, op: "list", a: { id } });
+    const out = await deps.db(answersOn() ? "part_answers" : "chat_extras", { u, op: "list", a: { id } });
     rows = Array.isArray(out.extras) ? out.extras : [];
   } catch {
     return;
@@ -264,6 +301,7 @@ async function addExtras(
   for (const turn of turns) {
     const extra = turn.role === "assistant" ? byId.get(turn.id) : undefined;
     if (!extra) continue;
+    if (answersOn() && (extra.vote === 1 || extra.vote === -1)) turn.vote = extra.vote;
     const artifact = parseArtifact(extra.artifact);
     if (artifact) turn.artifact = artifact;
     const sources = parseChips(extra.sources);
@@ -283,7 +321,25 @@ async function openChat(
   if (!chat || typeof chat !== "object") return null;
   const archived = chat.archived_at;
   const turns: SavedChatTurn[] = parseSavedTurns(chat.messages);
-  if (withExtras) await addExtras(u, id, turns, deps);
+  if (withExtras) {
+    await addExtras(u, id, turns, deps);
+    if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" || turns.some(turn => turn.byok)) {
+      const history = await deps.db("answer_settings", { u, op: "history", a: { id } })
+        .catch(() => undefined);
+      const providers = history?.providers as Record<string, string> | undefined;
+      const sources = history?.sources as Record<string, AnswerContext["source"]> | undefined;
+      for (const turn of turns) {
+        const name = providers?.[turn.id];
+        if (turn.byok && typeof name === "string") turn.provider = name;
+        const key = sources?.[turn.id]?.key;
+        if (turn.byok && key) turn.key = key;
+        if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1") {
+          const source = sources?.[turn.id] as { receipt?: Receipt } | undefined;
+          if (source?.receipt) turn.receipt = source.receipt;
+        }
+      }
+    }
+  }
   return {
     id,
     ...(isPrivate(chat) && { private: true as const }),
@@ -373,16 +429,16 @@ export async function chatOp(
   deps: ChatDeps
 ): Promise<ChatReply> {
   if (a.op !== "ask") return answerOp(u, a, deps);
+  const help = helpFirst(a);
+  if (help?.line) return help.reply;
   // Help comes before every refusal: length, id, model, an old chat that is gone, a budget or a failure.
   // An answer has read the message itself, so only what would be refused is read here.
   try {
     const out = await answerOp(u, a, deps);
     if (!("code" in out)) return out;
-    const help = helpFirst(a);
     // A provider that fails is no refusal: the screen shows the way to help beside that message.
     return help && (help.risk === "clear" || out.code !== "provider") ? help.reply : out;
   } catch (e) {
-    const help = helpFirst(a);
     if (help?.risk === "clear") return help.reply;
     throw e;
   }
@@ -393,7 +449,12 @@ async function answerOp(
   a: Record<string, unknown>,
   deps: ChatDeps
 ): Promise<ChatReply> {
-  if (a.op === "models") return { models: await listModels(u, deps) };
+  if (a.op === "models") {
+    if (!accountsOn()) return { models: await listModels(u, deps) };
+    // Who answers is chosen in Settings. The menu names that one, so nobody pays without having saved it.
+    const own = await (await import("../../parts/accounts/chat")).chatChoice(deps.db, u).catch(() => undefined);
+    return { models: own ? [own] : builtInOptions(deps) };
+  }
   if (a.op === "threads" || a.op === "open" || a.op === "archive" || a.op === "unarchive")
     return historyOp(u, a, deps);
   if (a.op !== "ask") return { error: "Unknown request.", code: "bad_input" };
@@ -402,18 +463,9 @@ async function answerOp(
   if (!text) return { error: "Write a message first.", code: "bad_input" };
   if (text.length > MAX_CHARS)
     return { error: "That message is too long. Try a shorter one.", code: "bad_input" };
-  const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
+  let intensity = isIntensity(a.intensity) ? a.intensity : "fast";
   const clockNow = personClock(deps.db, u, a.timeZone);
-  // Without a browser zone this is a read only. Start it beside model selection so
-  // the calendar can use the saved zone immediately. Every send still refreshes it.
   const savedZone = presentZone(a.timeZone) ? null : clockNow.zone();
-  const models = await listModels(u, deps);
-  // The browser sends DEFAULT_MODEL_ID until its list of models has come: no choice was made.
-  const chosen = typeof a.model === "string" && a.model !== DEFAULT_MODEL_ID ? a.model : "";
-  const pick = chosen ? models.find((m) => m.id === chosen) : models[0];
-  if (!pick)
-    return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
-
   // A saved chat continues from what is stored, so the browser cannot rewrite its past.
   let privateTalk = isPrivate(a);
   let chatId: string | null = null;
@@ -445,24 +497,87 @@ async function answerOp(
   const talk = talkOf(checked ?? [], (turn) => turn.content, isPerson);
   const about = new Set([...talk.byTempo].map((turn) => shortened(turn).content));
   history = mixed ? [] : (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => isPerson(turn) ? !about.has(turn.content) : !emergencyAnswer(turn.content));
-  const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
+  // Local help precedes model validation, including a stale choice in an older tab.
+  const danger = findDanger(text, talk.words);
+  const own = fixedAnswer(text, talk.words, danger) ?? (checked === null ? markedAnswer("help", text) : undefined);
+  const builtIn = builtInOptions(deps);
+  const models = own !== undefined || a.tempoOnce === true || !a.model || a.model === DEFAULT_MODEL_ID || accountsOn()
+    ? builtIn : await listModels(u, deps);
+  // The browser sends DEFAULT_MODEL_ID until its list of models has come: no choice was made.
+  const chosen = own === undefined && a.tempoOnce !== true && typeof a.model === "string" && a.model !== DEFAULT_MODEL_ID ? a.model : "";
+  // With accounts, any other model is one of a key. The saved choice below decides whether that key pays.
+  const pick = !chosen ? models[0] : models.find((m) => m.id === chosen) ??
+    (accountsOn() ? { id: chosen.slice(0, 200), byok: true } : undefined);
+  if (!pick)
+    return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
 
-  const cards = a.cards === true && !privateTalk;
-  const call = (input: Omit<ChatInput, "userId" | "model" | "intensity">) =>
-    chatWithBudget(
-      {
-        userId: u,
-        model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id,
-        intensity,
-        ...input,
-        messages: withSaveRule(input.messages, cards ? keepTaskLabel(text) : null),
-      },
-      {
-        ledger: deps.ledger ?? rpcLedger(deps.db),
-        deps: provider,
-      }
+  const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env, "chat", a.tempoOnce === true), clockNow);
+
+  let account: ReturnType<typeof chatAccount> | undefined;
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" && own === undefined) {
+    account = (await import("../../parts/accounts/chat")).chatAccount(
+      deps.db, u, provider, a.tempoOnce === true, pick.byok ? pick.id : undefined
     );
-  let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied">;
+  }
+  if (provider.select) {
+    const select = provider.select;
+    let pending: ReturnType<typeof select> | undefined;
+    provider.select = async id => {
+      pending ??= select(id);
+      const route = await pending;
+      if (route.intensity) intensity = route.intensity;
+      if (!account && pick.byok && !route.endpoint && !route.intensity) {
+        // An older shell can still name a key model. Never send that choice to a built-in endpoint.
+        const endpoint = await userEndpointResolver(deps.db, deps.env)(id, pick.id).catch(() => null);
+        if (!endpoint) throw new KeyFailure(new ByokError("missing"));
+        return { endpoint, model: pick.id };
+      }
+      return route;
+    };
+  }
+  const cards = a.cards === true && !privateTalk;
+  const call = async (input: Omit<ChatInput, "userId" | "model" | "intensity">) => {
+    const question: ChatInput = {
+      userId: u,
+      model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id,
+      intensity,
+      ...input,
+      messages: withSaveRule(input.messages, cards ? keepTaskLabel(text) : null),
+    };
+    const controls = process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS === "1"
+      ? await (await import("./parts/controls")).prepareCoach(question, deps.db)
+        .catch((e) => { throw new BudgetError(true, false, stopOf(e)); })
+      : undefined;
+    const base = deps.ledger ?? rpcLedger(deps.db);
+    async function before(maximum?: number) {
+      await account?.check(maximum);
+      await controls?.reserve(maximum).catch((e) => { throw new BudgetError(true, false, stopOf(e)); });
+    }
+    const ledger: Ledger = !account && !controls ? base : {
+      ...base,
+      async reserve(id, usd, site) {
+        await before(site.maximum ?? usd);
+        if (!base.reserve) throw new BudgetError(true);
+        return base.reserve(id, usd, site);
+      },
+      async reserveOwn(id, app, company, model, maximum, key) {
+        await before(maximum);
+        if (!base.reserveOwn) throw new BudgetError(false, true);
+        return base.reserveOwn(id, app, company, model, maximum, key);
+      },
+      async record(row, extra) {
+        if (extra?.estimate !== undefined) await before(0.01);
+        const result = await base.record(row, extra);
+        account?.record(row);
+        return result;
+      },
+    };
+    const result = await chatWithBudget(controls?.input ?? question, {
+      ownOnly: pick.byok || a.ownOnly === true, ledger, deps: provider,
+    });
+    return account ? account.verify(result) : result;
+  };
+  let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "key" | "byok" | "intensityApplied">;
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
   let modelFailed = false;
@@ -470,9 +585,6 @@ async function answerOp(
   /** What an answer without any words says instead. */
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
-  // Always read the current message. If its context could not be checked,
-  // keep the answer local even when the message alone would go to a model.
-  const own = conversationRoute(text, talk.words).own ?? (checked === null ? markedAnswer("help", text) : undefined);
   /** The model says that this is about a medicine. Then it is as if no model had been asked. */
   let fallback = leaveMedicine(text);
   const ofMark = (e: unknown): "" => {
@@ -594,10 +706,13 @@ async function answerOp(
     try {
       got = await send().catch(ofMark);
     } catch (e) {
-      const refused = e instanceof NoticeRequired ? "first_words" as const : e instanceof BudgetError ? "budget" as const : null;
-      if (!refused) return { error: plainError(e), code: "provider" };
+      const refusal: ChatReply | null = e instanceof KeyFailure
+        ? { error: account ? e.message + " Check your key or choose Tempo for this answer." : e.message, code: "own_key" }
+        : e instanceof NoticeRequired ? { error: e.message, code: "first_words" }
+        : e instanceof BudgetError ? { error: e.message, code: "budget", ...(e.stop && { stop: placeOf(e.stop) }) } : null;
+      if (!refusal) return { error: plainError(e), code: "provider" };
       // Help instead of the refusal. It is kept like every answer, so the question does not stay alone.
-      if (!concern(text, talk.words)) return { error: (e as Error).message, code: refused };
+      if (!danger) return refusal;
       fallback = markedAnswer("help", text);
       got = "";
     }
@@ -618,17 +733,22 @@ async function answerOp(
       if (got && got.safe) calendarLine = got.line;
     }
   }
-  const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
+  const model = !out.byok && pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
   // P11: the OpenUI block leaves the text; an answer that was only a block keeps its title as text.
   const split = splitArtifact(memory.text);
   const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
   const answer = finishAnswer(spoken, found, factsOn(deps.env));
   const answerText = answer.text || nothing;
+  const receipt = account?.receipt();
+  const source = receipt ? { ...sourceOf(out, intensity), receipt } : out.key ? sourceOf(out) : undefined;
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
+  let answerId: string | undefined;
   let saved = false;
   if (!privateTalk) try {
-    const row = await deps.db("chat_thread", {
+    // The coach adapter finishes a previously saved question. Preserve that boundary.
+    const inline = receipt && (answersOn() || deps.provider?.resolveUserEndpoint);
+    const row = await withSource(deps.db, inline ? undefined : source)(answersOn() ? "part_answers" : "chat_thread", {
       u,
       op: "save",
       a: {
@@ -636,6 +756,9 @@ async function answerOp(
         title: chatTitleFrom(text),
         user: text,
         assistant: answerText,
+        ...(inline && { answer_source: source }),
+        ...(answersOn() && { artifact: split.artifact ?? undefined,
+          sources: await (await import("./parts/answers")).snapshots(answer.sources, found) }),
         model,
         intensity,
         provider: out.provider,
@@ -647,18 +770,24 @@ async function answerOp(
     if (row.replayed === true && isChatId(row.id) && typeof row.answer === "string") {
       return {
         text: row.answer, meta: row.meta as AnswerMeta, chatId: row.id, saved: true,
-        replayed: true, sources: [], artifact: null, ...(cards ? { proposals: [], forget: [] } : {}),
+        replayed: true,
+        sources: answersOn() && Array.isArray(row.sources) ? row.sources as SourceChip[] : [],
+        artifact: answersOn() ? (row.artifact as ChatArtifact | null) ?? null : null,
+        ...(answersOn() && isChatId(row.answerId) && { answerId: row.answerId }),
+        ...(answersOn() && (row.vote === 1 || row.vote === -1) && { vote: row.vote as -1 | 1 }),
+        ...(cards ? { proposals: [], forget: [] } : {}),
       };
     }
     if (isChatId(row.id)) {
       chatId = row.id;
+      if (answersOn() && isChatId(row.answerId)) answerId = row.answerId;
       saved = true;
     }
   } catch {
     saved = false;
   }
   // P11: the card and chips go on the saved answer. If that fails, they still show now.
-  if (saved && chatId && (split.artifact || answer.sources.length > 0)) {
+  if (!answersOn() && saved && chatId && (split.artifact || answer.sources.length > 0)) {
     try {
       await deps.db("chat_extras", {
         u,
@@ -697,11 +826,12 @@ async function answerOp(
           || /חירום|חדר מיון|למיון|בית חולים|אמבולנס|מד["״]?א|ער["״]?ן|התאבד/.test(words);
       }, true)
       && { calendarLine }),
-    meta: { model, intensity, byok: out.byok },
+    meta: { model, intensity, byok: out.byok, ...(receipt && { receipt }), ...(out.byok && { provider: out.provider }), ...(out.key && { key: out.key }) },
     ...(modelFailed && { modelFailed: true as const }),
     intensityApplied: out.intensityApplied,
     chatId,
     saved,
+    ...(answerId && {answerId}),
     sources: answer.sources,
     artifact: split.artifact,
     ...(cards ? { proposals, forget: memory.forget } : {}),
@@ -710,6 +840,7 @@ async function answerOp(
 
 const STATUS: Record<string, number> = {
   bad_input: 400,
+  own_key: 502,
   bad_model: 400,
   first_words: 409,
   budget: 429,
@@ -718,7 +849,7 @@ const STATUS: Record<string, number> = {
 };
 
 /** POST /api/chat. Same guards as /api/ai-keys: Tempo session header, same site, JSON, signed in. */
-export async function chatRoute(
+async function answerChat(
   request: NextRequest,
   db: Rpc = rpc,
   identity = owner,
@@ -735,13 +866,17 @@ export async function chatRoute(
   try {
     const u = await identity(request);
     if (!u) return reply({}, 403);
-    const raw = await readBodyLimited(request, 256 * 1024);
+    const raw = await readWords(request, 256 * 1024);
     if (!raw) return reply({}, 413);
     const a = JSON.parse(raw);
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
+    if (answersOn() && (a.op === "answerVote" || a.op === "answerSources"))
+      return reply(await (await import("./parts/answers")).answers(u, a, db));
     const out = await chatOp(u, a, { db, env: process.env, ...deps });
     return reply(out, "code" in out ? (STATUS[out.code] ?? 400) : 200);
-  } catch {
+  } catch (error) {
+    if (error instanceof KeyFailure) return reply({ code: "own_key", error: error.message }, 502);
     return reply({}, 503);
   }
 }
+export const chatRoute = takesWords(answerChat, chatHelp);

@@ -1,5 +1,6 @@
 import { createServerClient } from "@insforge/sdk/ssr";
 import { createHash } from "node:crypto";
+import { findDanger } from "../../../ai/help-scan";
 import { selfHarmByLine } from "../../../ai/self-harm";
 import { doseTalk, isMedicineTask } from "../../../ai/dose";
 import { fail, validId } from "../../../insforge/flow/contract";
@@ -119,8 +120,15 @@ export const week: AreaHandler = call => saveWeek(call, signedInPlanner);
 export async function saveWeek(call: AreaCall, connect: (call: AreaCall) => Promise<Planner>) {
   const { u, op, input } = call;
   if (op !== "apply" && op !== "undo") fail("validation");
-  if (input.approved !== true) fail("approval");
   const preview = input.preview as WeekPreview;
+  if (Array.isArray(preview?.allocations)) {
+    for (const item of preview.allocations) {
+      if (typeof item?.title !== "string") continue;
+      const danger = findDanger(item.title);
+      if (danger?.line) return { help: danger.line };
+    }
+  }
+  if (input.approved !== true) fail("approval");
   if (!preview || typeof preview !== "object") fail("validation");
   let plan: Slot[];
   try {

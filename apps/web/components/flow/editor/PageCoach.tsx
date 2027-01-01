@@ -107,7 +107,7 @@ export function PageCoach({
       {worried && (
         <Help
           folded={closed}
-          hint={worried.hint}
+          line={worried.line} hint={worried.hint}
           typing={!pressed}
           close={() => {
             gate.close(worried);
@@ -116,7 +116,7 @@ export function PageCoach({
           }}
         />
       )}
-      {!worried && urgent && <Help close={() => { markRead(urgent.id); field.current?.focus(); }} />}
+      {!worried && urgent && <Help line={urgent.why} close={() => { markRead(urgent.id); field.current?.focus(); }} />}
       <TooLong text={ask} limit={MAX_ASK} id="page-ask-long" />
       {draft.notice}
       {modelFailed && <HelpDoor failure />}

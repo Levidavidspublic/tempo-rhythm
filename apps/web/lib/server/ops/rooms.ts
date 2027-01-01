@@ -7,10 +7,11 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
-import { concern, conversationDose, conversationRoute } from "../../ai/crisis";
+import { findDanger } from "../../ai/help-scan";
+import { conversationDose, conversationRoute } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
-import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
-import { userEndpointResolver } from "../../ai/byok";
+import { emergencyLines, markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
+import { type AnswerContext, answerRequest, jobProvider, KeyFailure, withSource } from "../../ai/job-provider";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { type BriefEdit, editFromInput } from "../../rooms/brief";
@@ -22,6 +23,7 @@ import {
 } from "../../rooms/needs-you";
 import { refusedHelp } from "../help-scan";
 import { readBodyLimited } from "../read-body";
+import { heard, readWords, takesWords } from "../help-door";
 import { agents as agentsOp } from "./agents";
 import { type Input, reply as json, owner, type Rpc, rpc } from "./connect";
 import { appCall, type AppRequest, type Reviewed, reviewedTools } from "./room-apps";
@@ -238,9 +240,9 @@ export type PostInput = {
 };
 
 export type TargetOutcome =
-  | { handle: string; outcome: "reply"; message: RoomMessage | null; reply: Reply }
+  | { handle: string; outcome: "reply"; message: RoomMessage | null; reply: Reply; label?: string }
   | { handle: string; outcome: "approval"; reason: ApprovalReason; approvalId: string | null }
-  | { handle: string; outcome: "offline" | "failed" | "stopped"; text: string };
+  | { handle: string; outcome: "offline" | "failed" | "stopped"; text: string; keyFailed?: boolean };
 
 export type PostResult =
   | { ok: false; error: string }
@@ -270,7 +272,7 @@ async function snapshot(u: string, room: string, db: Rpc): Promise<RoomSnapshot 
 
 const historyOf = (messages: readonly RoomMessage[]) => {
   const { byTempo } = talkOf(messages, m => m.body, m => m.sender_kind === "human");
-  return messages.filter(m => !byTempo.has(m) && ![...LINES.any, ...LINES.emergency].some(line => m.body.startsWith(line))).slice(-HISTORY_SIZE).map((m) => ({
+  return messages.filter(m => !byTempo.has(m) && ![...LINES.any, ...emergencyLines].some(line => m.body.startsWith(line))).slice(-HISTORY_SIZE).map((m) => ({
     from: m.sender_kind === "human" ? HUMAN : (m.sender_handle ?? m.sender_kind),
     text: m.body,
   }));
@@ -366,16 +368,24 @@ function roomTools(ctx: RunCtx) {
 
 type Turn = { handle: string; turn_id: string };
 
+/** A turn that another agent started: how often this one was stopped when that answer was saved. */
+type Handed = { stops: number; refused?: boolean };
+/** The counts of every agent in the room, as they were saved with an answer. */
+const stopsAt = new WeakMap<RoomMessage, Record<string, number>>();
+
 // The local controller only saves work. Postgres owns the turn, including
 // when Stop or a new question reached another server.
-async function beginTurn(ctx: RunCtx, agent: RoomAgent, reserved?: string) {
+async function beginTurn(ctx: RunCtx, agent: RoomAgent, reserved?: string, handed?: Handed) {
   const { u, deps, snap } = ctx;
   const room = snap.room.id;
   const turn = { handle: agent.handle, turn_id: reserved ?? newTurn(ctx.message.request_id ?? ctx.message.id) };
   const renew = () => deps.db("room", { u, op: "heartbeat", a: { room, ...turn } });
-  const initial = { room, ...turn, agent_id: agent.id, status: "working" };
+  const initial = { room, ...turn, agent_id: agent.id, status: "working", ...(handed && { stops: handed.stops }) };
   const start = reserved ? await renew() : await roomCall(u, "set_status", initial, deps.db);
-  if (start.ok === false) return null;
+  if (start.ok === false) {
+    if (handed && start.error === "stopped") handed.refused = true;
+    return null;
+  }
   const control = new AbortController();
   const untrack = track(room, { u, control, handle: agent.handle, turnId: turn.turn_id });
   const beat = setInterval(() => {
@@ -414,7 +424,7 @@ function safeReply(reply: Reply, talks: string[][]): Reply {
   const talk = talks.at(-1) ?? [];
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
-  if (LINES.emergency.some(line => line === reply.text)) return { kind: "final", text: reply.text };
+  if (emergencyLines.some(line => line === reply.text)) return { kind: "final", text: reply.text };
   const safe = (text: string) => (text.trim() ? withoutMedicine(text, { asked: last }) || leaveMedicine(last) : "");
   return {
     ...reply,
@@ -487,7 +497,9 @@ async function runAgent(
   ctx: RunCtx,
   agent: RoomAgent,
   skip: Skip = {},
-  reserved?: string
+  reserved?: string,
+  tempo = false,
+  handed?: Handed
 ): Promise<TargetOutcome> {
   const { u, snap, message, sender, hop, deps } = ctx;
   const { db } = deps;
@@ -527,8 +539,8 @@ async function runAgent(
   const adapter = deps.adapterFor ? deps.adapterFor(agent) : deps.adapters[agent.kind];
   // 6. Working; call with the brief and the last 20 messages.
   const stopped: TargetOutcome = { handle, outcome: "stopped", text: "Stopped." };
-  const active = await beginTurn(ctx, agent, reserved);
-  if (!active) return reserved ? stopped : removed();
+  const active = await beginTurn(ctx, agent, reserved, handed);
+  if (!active) return reserved || handed?.refused ? stopped : removed();
   const { control, turn, close, report } = active;
   const fail = async (
     text: string,
@@ -568,10 +580,11 @@ async function runAgent(
     // Outside agents have their own progress and callback contract for direct requests.
     // Never forward danger or a follow-up to a question already answered locally.
     const fixed = words.own !== undefined && (agent.kind === "builtin" ||
-      LINES.emergency.some(line => line === words.own) || talk.slice(0, -1).some(t => t.endsWith("\n\n(medicine)")));
+      emergencyLines.some(line => line === words.own) || talk.slice(0, -1).some(t => t.endsWith("\n\n(medicine)")));
+    const receipt: AnswerContext = { tempo };
     const answer: Reply = fixed
       ? { kind: "final", text: "" }
-      : await Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]);
+      : await answerRequest.run(receipt, () => Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]));
     const reply = safeReply(answer, [talk]);
     if (!reply.call) clearTimeout(timer);
     // 7. Save the reply.
@@ -635,15 +648,21 @@ async function runAgent(
         hop: Math.min(hop + 1, 100),
         task_id: message.task_id,
       },
-      db
+      withSource(db, receipt.source)
     );
     if (posted.error === "unknown_sender") return removed();
     if (posted.error === "stopped") return stopped;
-    return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply };
-  } catch {
+    if (posted.message && posted.stops) stopsAt.set(posted.message as RoomMessage, posted.stops as Record<string, number>);
+    return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply,
+      ...(receipt.source && { label: receipt.source.label }) };
+  } catch (error) {
     clearTimeout(timer);
     if (timedOut) return await fail(noReplyText(handle, agent.timeout_s), "offline");
     if (control.signal.aborted) return stopped;
+    if (error instanceof KeyFailure) {
+      const result = await fail(`@${handle} · ${error.message}`);
+      return result.outcome === "failed" ? { ...result, keyFailed: true } : result;
+    }
     return await fail(`@${handle} hit a problem and stopped. Try again.`);
   } finally {
     clearTimeout(timer);
@@ -668,7 +687,11 @@ async function dispatch(
   const targets = pickTargets(snap, known, sender);
   if (sender.kind === "human" && !targets.length && !known.length)
     await roomTools(ctx).system("Nobody was asked. Use @ to choose.");
-  const results = await Promise.all(targets.map((a) => runAgent(ctx, a, {}, turns?.[a.id])));
+  const results = await Promise.all(targets.map((a) => {
+    // Only an answer has counts. Stop since then, for this agent, wins.
+    const stops = stopsAt.get(message)?.[a.id];
+    return runAgent(ctx, a, {}, turns?.[a.id], false, stops === undefined ? undefined : { stops });
+  }));
   const followUps = await passOn(u, snap, results, deps);
   const talk = talkUpTo(snap.messages, message);
   const own = conversationRoute(talk.at(-1) ?? "", talk.slice(0, -1)).own !== undefined;
@@ -724,7 +747,8 @@ export async function stopRoom(
   handle?: string
 ): Promise<{ stopped: number }> {
   if (!isUuid(room) || !isUuid(u)) throw new RoomInputError("bad_room");
-  const out = await deps.db("room", { u, op: "stop", a: { room, handle } });
+  const operation = process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_YES === "1" ? "part_agent_yes" : "room";
+  const out = await deps.db(operation, { u, op: "stop", a: { room, handle } });
   const turns = out.turns as string[];
   for (const r of inFlight.get(room.toLowerCase()) ?? [])
     if (r.u === u && turns.includes(r.turnId))
@@ -1038,8 +1062,8 @@ const BRIEF_WORDS = new Set<unknown>(["brief_save", "decide", "decide_job"]);
 
 /** The fixed help line when words speak of danger, or may do so, as the message boxes read them. */
 function helpFor(words: string) {
-  const read = concern(words);
-  return read && { sure: read === "clear", line: LINES.emergency[/\p{Script=Hebrew}/u.test(words) ? 1 : 0] };
+  const read = findDanger(words);
+  return read && { sure: read.risk === "clear", line: read.line ?? LINES.emergency[/\p{Script=Hebrew}/u.test(words) ? 1 : 0] };
 }
 
 /** The same for everything a person sends in one request. */
@@ -1053,22 +1077,6 @@ function inputHelp(a: Input) {
   const { op: _op, decision: _decision, ...rest } = a;
   read(rest);
   return helpFor(words.join("\n"));
-}
-
-/** The whole body, up to `max`. When it cannot be read to its end, `over` says whether it was too large. */
-async function readWhole(request: NextRequest, max: number) {
-  let size = Number(request.headers.get("content-length")) || 0;
-  let read = 0;
-  const count = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, to) {
-      read += chunk.byteLength;
-      size = Math.max(size, read);
-      to.enqueue(chunk);
-    },
-  });
-  const body = request.body?.pipeThrough(count) ?? null;
-  const raw = await readBodyLimited({ headers: request.headers, body } as Request, max);
-  return { raw, over: raw === null && size > max };
 }
 
 const PASS_THROUGH = new Set([
@@ -1092,13 +1100,8 @@ export function liveChat(
 ): BriefChat {
   return (input: ChatInput) =>
     chatWithBudget(input, {
-      ledger: rpcLedger(db),
-      deps: {
-        env,
-        fetch: (url, init) => fetch(url, init),
-        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-        resolveUserEndpoint: userEndpointResolver(db, env),
-      },
+      feature: "rooms", ledger: rpcLedger(db),
+      deps: jobProvider(db, env, "agents"),
     });
 }
 
@@ -1139,12 +1142,26 @@ export function liveDeps(
   };
 }
 
+function receipts(results: TargetOutcome[]) {
+  const labels: Record<string, string> = {};
+  const retry: string[] = [];
+  for (const result of results) {
+    if (result.outcome === "reply" && result.message && result.label) labels[result.message.id] = result.label;
+    if (result.outcome === "failed" && result.keyFailed) retry.push(result.handle);
+  }
+  return { ...(Object.keys(labels).length && { labels }), ...(retry.length && { retry }) };
+}
+
 /** One op for the signed-in person. `post` runs the engine; `stop` aborts running agents;
  *  `needs_you`, `decide` and `decide_job` are the Needs-you cards (P15). */
 export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<Input> {
   const op = a.op;
   // Words for a brief are read whole before anything is refused or saved. The screens show the numbers as well.
   // Words that may speak of danger go on once the person has closed the help sentence for them.
+  if (op === "post" && typeof a.body === "string") {
+    const danger = findDanger(a.body);
+    if (danger?.line) return { ok: false, error: "help", help: danger.line };
+  }
   const help = BRIEF_WORDS.has(op) ? inputHelp(a) : null;
   const closed = a.acknowledged === true || (a.edit as Input | undefined)?.acknowledged === true;
   if (help && (help.sure || !closed)) return { ok: false, error: "help", help: help.line };
@@ -1153,6 +1170,19 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
     throw new RoomInputError("owner_in_input");
   const { op: _op, ...rest } = a;
   if (PASS_THROUGH.has(op)) return roomCall(u, op as Parameters<typeof roomCall>[1], rest, deps.db);
+  if (op === "retry_tempo") {
+    if (!isUuid(a.room) || !isUuid(a.messageId) || !isRoomHandle(a.handle)) throw new RoomInputError("bad_input");
+    const snap = await snapshot(u, a.room, deps.db);
+    const message = snap?.messages.findLast(m => m.sender_kind === "human");
+    if (!snap || snap.room.archived_at || !message || message.id !== a.messageId) return { error: "changed" };
+    const sender = { kind: "human", handle: HUMAN } as const;
+    const agent = pickTargets(snap, message.mentions, sender)
+      .find(g => g.kind === "builtin" && g.status === "failed" && g.handle === a.handle);
+    if (!agent) return { error: "changed" };
+    // Reuse the saved words. Keep the normal approval checks and do not replay the round.
+    const result = await runAgent({ u, snap, message, sender, hop: 0, deps }, agent, {}, undefined, true);
+    return { ok: true, ...receipts([result]) };
+  }
   if (op === "post") {
     // Too long is refused before anything is saved or sent, so nobody loses the end of it.
     if (typeof a.room !== "string" || typeof a.body !== "string" || !a.body.trim() || a.body.length > 20000)
@@ -1181,7 +1211,7 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
       });
       if (!a.requestId) return { ...out, brief: patched.brief } as unknown as Input;
     }
-    if (out.ok && a.requestId) return { ok: true, message: out.message };
+    if (out.ok && a.requestId) return { ok: true, message: out.message, ...receipts(out.results) };
     return out as unknown as Input;
   }
   if (op === "brief_save") {
@@ -1225,7 +1255,7 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   throw new RoomInputError("bad_op");
 }
 
-export async function roomsRoute(
+async function answerRooms(
   request: NextRequest,
   db: Rpc = rpc,
   identity = owner,
@@ -1246,10 +1276,12 @@ export async function roomsRoute(
   try {
     const u = await identity(request);
     if (!u) return json(await refusedHelp(request), 403);
-    // Far more than is taken, so that a long paste is read for danger before it is refused.
-    const { raw, over } = await readWhole(request, 2 * 1024 * 1024);
+    // Far more than is taken is read, so that a long paste is read for danger before it is refused. The door keeps it.
+    let over = false;
+    const kept = await readWords(request, 64 * 1024, true, (broke) => { over = !broke; });
+    const raw = kept ?? heard(request);
     if (over) return json({}, 413);
-    const long = Buffer.byteLength(raw ?? "") > 64 * 1024;
+    const long = kept === null;
     let a: Input;
     try {
       a = JSON.parse(raw ?? "");
@@ -1269,6 +1301,7 @@ export async function roomsRoute(
     return refuse({}, 503);
   }
 }
+export const roomsRoute = takesWords(answerRooms);
 
 /** Who owns a webhook agent and its secret. No store yet: the default finds nobody. */
 export type WebhookLookup = (

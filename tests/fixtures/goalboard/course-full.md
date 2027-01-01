@@ -1,0 +1,2862 @@
+# AI Engineering from Scratch
+
+## Search and full index
+
+- Search
+- Full index
+
+## API and MCP
+
+- AI Engineering from Scratch API docs
+- OpenAPI 3.1
+- MCP manifest
+- Agent skill
+
+## Developer resources
+
+- Developer documentation
+- OpenAPI description
+- Sitemap
+- Contact
+- Privacy
+
+## Manuals
+
+### A2A 101
+
+- How to read this manual
+- 1.1 What A2A standardizes
+- 1.2 One task, request by request
+- 2.1 AgentCard fields
+- 2.2 Discovery and supportedInterfaces
+- 2.3 Extended cards and signatures
+- 3.1 Message
+- 3.2 Part
+- 3.3 Artifact and chunks
+- 3.4 Task, TaskStatus, and TaskState
+- 3.5 contextId
+- 4.1 SendMessage
+- 4.2 Interrupted states: INPUT_REQUIRED and AUTH_REQUIRED
+- 4.3 GetTask and ListTasks
+- 4.4 CancelTask and terminal states
+- 4.5 SendStreamingMessage and SubscribeToTask
+- 4.6 Push notification configs
+- 5.1 JSON-RPC
+- 5.2 HTTP+JSON
+- 5.3 gRPC
+- 5.4 A2A-Version and A2A-Extensions
+- 5.5 Errors
+- 6.1 Security schemes and in-task authorization
+- 6.2 Extensions
+- 6.3 Security requirements
+- 7.1 A client
+- 7.2 A server
+- 7.3 Conformance testing
+- 7.4 From 0.3 to 1.0
+- R.1 Operations by binding
+- R.2 Objects and fields
+- R.3 Task states
+- R.4 Errors
+- R.5 Glossary
+- R.6 Sources
+- R.7 Index of figures
+
+### Agent Substrate 101
+
+- How to read this manual
+- 1.1 What Substrate does, and what it leaves to you
+- 1.2 One request, from the client to the actor and back
+- 2.1 Install with ate-setup
+- 2.2 kubectl ate
+- 2.3 Your first actor and kubectl ate proxy
+- 2.4 What the install created
+- 3.1 ActorTemplate and the golden snapshot
+- 3.2 Actor and its seven states
+- 3.3 SuspendActor and ResumeActor
+- 3.4 Snapshot fidelity, and where a snapshot lives
+- 3.5 CRASHED and RevertActor
+- 3.6 Atespaces and names
+- 4.1 WorkerPool
+- 4.2 Sandbox classes: gVisor and microVM
+- 4.3 Placement: which worker gets the actor
+- 4.4 Request parking
+- 4.5 Sizing a pool
+- 5.1 Client authentication
+- 5.2 Access policies per atespace
+- 5.3 Actor JWTs
+- 6.1 The router and ingress
+- 6.2 EgressPolicy and default deny
+- 6.3 The DNS relay
+- 6.4 TLS interception and the trust bundle
+- 6.5 Credential injection
+- 6.6 The dataplane choice: Envoy or agentgateway
+- 7.1 kagent 1.0 on Substrate
+- 7.2 agentgateway with Substrate
+- 7.3 Substrate on GKE
+- 7.4 When to choose Substrate
+- 7.5 Agent Executor on Substrate
+- 8.1 Postgres and the object store
+- 8.2 When a dependency is down
+- 8.3 Symptom, cause, fix
+- 8.4 Upgrade, and advice that no longer works
+- 8.5 Limits at v1.0.0
+- 8.6 WorkerPool metrics
+- 8.7 Actor logs and traces
+- 9.1 An idle suspender
+- 9.2 A stateful agent actor
+- 9.3 A tool sandbox
+- 9.4 A failure drill
+- 9.5 A chat gateway
+- R.1 API methods
+- R.2 Objects and fields
+- R.3 States
+- R.4 kubectl ate commands
+- R.5 Flags and preview features
+- R.6 Errors
+- R.7 Glossary
+- R.8 Sources
+- R.9 Index of figures
+- R.10 How this manual was made
+
+### Docker Sandboxes and Docker Agent 101
+
+- How to read this manual
+- 1.1 sbx and docker-agent
+- 1.2 docker-agent run --sandbox, one run end to end
+- 2.1 sbx run, sbx create, sbx stop, and sbx rm
+- 2.2 sbx exec, sbx cp, and sbx ports
+- 2.3 sbx template save and sbx template load
+- 2.4 sandboxd, sbx diagnose, and sbx reset
+- 2.5 sbx settings list
+- 3.1 sbx diagnose and the microVM boundary
+- 3.2 --clone and /run/sandbox/source
+- 3.3 sbx policy init, allow network, deny network, and check network
+- 3.4 sbx policy log and the proxy
+- 3.5 sbx secret set, sbx secret import, and sbx secret set-custom
+- 3.6 sbx mcp add, sbx mcp load, and --static-mcp
+- 4.1 `# syntax=docker/sandbox-kit:3` and kit.yaml
+- 4.2 `com.docker.sandbox/*` capabilities
+- 4.3 `sbx kit pack`, `sbx kit push --sign`, and `sbx kit verify`
+- 4.4 sbxenv.yaml and `sbx env plan`
+- 4.5 `sbx skills add` and `skills: true`
+- 5.1 docker-agent run, new, and doctor
+- 5.2 agents, models, and providers
+- 5.3 toolsets and mcps
+- 5.4 sub_agents, transfer_task, and background_agents
+- 5.5 permissions, --safety, and hooks
+- 5.6 session.db, sessions diff, and eval
+- 6.1 serve api and serve chat
+- 6.2 serve mcp and serve acp
+- 6.3 serve a2a
+- 6.4 share push and share pull
+- 6.5 DMR, Compose models, and the docker/mcp-gateway service
+- 7.1 sbx --cloud run, sbx move, and sbx ttl
+- 7.2 sbx policy ls --source org, --profile, and the audit JSONL
+- 7.3 From docker sandbox and cagent to sbx and docker-agent
+- 7.4 kit-tck, sbx diagnose, and the claims this manual checked
+- R.1 sbx commands
+- R.2 docker-agent commands
+- R.3 Settings keys, environment variables, and paths
+- R.4 Agent file keys
+- R.5 Toolsets
+- R.6 Providers and models
+- R.7 Sources and the conflicts register
+- R.8 Glossary and index of figures
+
+### LangChain 101
+
+- How to read this manual
+- 1.1 LangChain, LangGraph, LangSmith, and Deep Agents
+- 1.2 Do you need LangChain? Four harnesses on one task suite
+- 1.3 One create_agent run, from invoke to the last checkpoint
+- 2.1 The superstep loop: plan, execute, update
+- 2.2 Channels and colliding writes
+- 2.3 The checkpoint write path: put, put_writes, and durability
+- 2.4 interrupt() and Command(resume): the resume index and interrupt ids
+- 2.5 Stream modes at their source, and the v3 projection buffer
+- 2.6 Checkpoint size, DeltaChannel, and the cost of a superstep
+- 3.1 Install and the package map
+- 3.2 init_chat_model and model profiles
+- 3.3 Messages and content blocks
+- 3.4 Tools, ToolRuntime, and tool errors
+- 3.5 The system prompt
+- 4.1 create_agent and the graph it builds
+- 4.2 Structured output: AutoStrategy, ProviderStrategy, ToolStrategy
+- 4.3 Structured output: which strategy, on which provider
+- 4.4 Many tools and the tool selector
+- 4.5 Middleware: hooks and their order
+- 4.6 The built-in middleware
+- 4.7 Retries, backup models, rate limits, and caching
+- 4.8 Guardrails, PII, and the decision middleware (beta)
+- 4.9 A SQL agent over a local SQLite database
+- 5.1 Streaming: v1, v2, stream_events v3, and the tools mode
+- 5.2 Checkpointers and threads: short-term memory
+- 5.3 Durability modes, and a crash between two steps
+- 5.4 Stores and long-term memory, and namespace isolation
+- 5.5 Context engineering and summarization
+- 5.6 Serialization of state, and what does not round-trip
+- 5.7 An assistant with memory and approvals that survives a restart
+- 6.1 StateGraph, state, and reducers
+- 6.2 Edges, Send, and Command
+- 6.3 The functional API: @entrypoint and @task
+- 6.4 interrupt and resume
+- 6.5 Human in the loop: HumanInTheLoopMiddleware, batched and per call
+- 6.6 Time travel: replay, update_state, and forks
+- 6.7 Subgraphs and multi-agent patterns
+- 6.8 Error handlers, node timeouts, and the recursion limit
+- 7.1 Embeddings, splitters, vector stores, and retrievers
+- 7.2 A retrieval agent over a local corpus
+- 7.3 MCP with langchain.mcp
+- 7.4 Deep Agents: when the harness helps
+- 7.5 A deep agent with a subagent and files
+- 7.6 LangSmith tracing
+- 7.7 Evaluation with LangSmith
+- 8.1 Agent Server: langgraph dev, up, and deploy
+- 8.2 Agent Chat UI in front of langgraph dev
+- 8.3 Cost: the framework against a plain SDK loop
+- 8.4 Security: deserialization, store isolation, approvals, and MCP subprocesses
+- 8.5 Migration from 0.x, and stale advice
+- 8.6 Symptom, cause, fix
+- 8.7 A failure drill
+- 8.8 Limits at the pin, and what comes in the next edition
+- 9.1 The run endpoint: StreamingResponse and one task per run
+- 9.2 AsyncPostgresSaver, AsyncPostgresStore, and the owner check
+- 9.3 HumanInTheLoopMiddleware and the idempotency key
+- 9.4 OpenTelemetry spans, with LangSmith off
+- 9.5 ToolRetryMiddleware, ModelFallbackMiddleware, and shutdown
+- 9.6 Evals in CI: tool calls, rows, and state
+- 9.7 Workers, the advisory lock, and the cost of a conversation
+- R.1 create_agent parameters
+- R.2 Middleware hooks and classes
+- R.3 Stream modes and event types
+- R.4 Checkpointer and store API
+- R.5 Environment variables
+- R.6 Errors
+- R.7 Glossary
+- R.8 Sources and conflicts
+- R.9 Index of figures
+- R.10 How this manual was made
+- R.11 The bench method
+
+### Miles 101
+
+- How to read this manual
+- 1.1 Run GRPO on one GPU with the radixark/miles image
+- 1.2 Add a watchdog before you leave a run alone
+- 1.3 Read your first ten steps
+- 2.1 Pick a model size for one GPU
+- 2.2 Choose what to offload between phases
+- 2.3 Stop Ray from killing the job on unified memory
+- 2.4 Size the weight update
+- 3.1 Train math reasoning on GSM8K
+- 3.2 Train with the DAPO filter
+- 3.3 Train an agent with tool calls and many turns
+- 3.4 Train a mixture-of-experts model with routing replay
+- 3.5 Write a custom reward function
+- 4.1 Run rollout and training at the same time
+- 4.2 Handle long responses with partial rollout
+- 4.3 Roll out in FP8 and train in BF16
+- 4.4 Lower the log probability gap with top-p and top-k
+- 4.5 Know what deterministic inference fixes
+- 4.6 Check if your GPU can run true on-policy mode
+- 5.1 Read the run from its signals
+- 5.2 Check the first step before you trust the run
+- 5.3 Repeat a run and compare
+- 6.1 Split rollout and training across GPUs
+- 6.2 Run evaluation without stopping training
+- 6.3 Keep a long run going after a failure
+- 6.4 Pick an image for your GPU
+- 7.1 Troubleshoot by symptom
+- 7.2 Keep runs comparable
+- 8.1 Why an RL framework owns an inference engine
+- 8.2 The correction methods for the gap
+- 8.3 Why true on-policy mode is a contract
+- 8.4 Memory and weight updates on unified memory
+- 8.5 How rollout functions plug in
+- 8.6 Which router to use
+- 8.7 Where Miles came from
+- R.1 Flags by job
+- R.2 Metrics
+- R.3 Lab notes
+- R.4 Sources
+- R.5 Index of figures
+
+### Reverse Engineering 101
+
+- How to read this manual
+- 1.1 rea, providers, and Evidence
+- 1.2 rea function, end to end
+- 2.1 The README use rule and the law
+- 2.2 rea doctor and the Ghidra provider
+- 2.3 rea capabilities
+- 3.1 inspect-artifact
+- 3.2 inspect-binary-layout and the load image
+- 3.3 address-to-file-offset
+- 3.4 analyze and the binary_overview record
+- 4.1 open_binary and the headless bridge
+- 4.2 list_procedures and function bodies
+- 4.3 procedure_assembly
+- 4.4 xrefs and the jump table
+- 4.5 list_strings
+- 4.6 analyze_function and pseudocode
+- 5.1 The Evidence record
+- 5.2 ResidualUnknown, record_unknown, and coverage
+- 5.3 AnalysisSnapshot and the exact-match answer cache
+- 5.4 export_evidence_bundle, evidence-export, and evidence-import
+- 5.5 compare_functions and rea compare
+- 6.1 analyze-javascript-application and the application graph
+- 6.2 inspect-wasm-artifact and the WABT provider
+- 7.1 verify_reconstruction
+- 7.2 A proof harness beyond compare_functions
+- 8.1 rea mcp: initialize, tools/list, and the startup deadline
+- 8.2 One agent investigation over list_procedures, analyze_function, and list_strings
+- R.1 Commands and tools used in this manual
+- R.2 Evidence fields
+- R.3 Errors seen in the captures
+- R.4 Glossary
+- R.5 Sources
+- R.6 Index of figures
+
+### SGLang 101
+
+- How to read this manual
+- 1.1 Install SGLang and serve your first model
+- 1.2 Check that the server is healthy
+- 1.3 What the server does with your request
+- 2.1 sglang serve and the three processes
+- 2.2 The scheduler loop and --schedule-policy
+- 2.3 Admission and retraction
+- 2.4 The overlap scheduler
+- 2.5 Streaming, stop strings, and the OpenAI API
+- 3.1 The KV pool and bytes per token
+- 3.2 --mem-fraction-static and startup sizing
+- 3.3 RadixCache
+- 3.4 Prefix-friendly prompts
+- 3.5 Eviction policies and HiCache
+- 3.6 Hybrid models and the cache
+- 4.1 ForwardMode and CUDA graphs
+- 4.2 --attention-backend
+- 4.3 --quantization and --kv-cache-dtype
+- 4.4 --speculative-algorithm
+- 4.5 --grammar-backend and structured outputs
+- 4.6 --enable-deterministic-inference and logprobs
+- 5.1 sglang.benchmark.serving
+- 5.2 The /metrics endpoint
+- 5.3 Reading other people's SGLang benchmarks
+- 6.1 --tp-size, --dp-size, and --attn-dp-size
+- 6.2 MoE serving: --moe-a2a-backend, DeepEP, and EPLB
+- 6.3 Prefill-decode disaggregation: --disaggregation-mode
+- 6.4 sgl-router and cache-aware routing
+- 7.1 Operating SGLang
+- 7.2 SGLang as an RL rollout engine
+- R.1 Flags and defaults
+- R.2 Metrics
+- R.3 Incident index
+- R.4 Glossary
+- R.5 Sources
+- R.6 Index of figures
+- R.7 How this manual was made
+
+### vLLM 101
+
+- How to read this manual
+- 1.1 Install vLLM and serve your first model
+- 1.2 Check that the server is healthy
+- 1.3 Understand what happens to your request
+- 1.4 Set the server options every deployment needs
+- 2.1 Count the memory before you pick a GPU
+- 2.2 Fix out of memory at startup
+- 2.3 Size memory on a DGX Spark
+- 2.4 Fit more users with an FP8 KV cache
+- 2.5 Fit a bigger model with FP8 weights
+- 2.6 Serve long contexts and hybrid models
+- 3.1 Tune chat for many users
+- 3.2 Make repeated prompts hit the prefix cache
+- 3.3 Keep long prompts from stalling short ones
+- 3.4 Keep long sessions cheap
+- 3.5 Return valid JSON and tool calls
+- 3.6 Run batch and offline jobs
+- 3.7 Serve many fine-tunes with multi-LoRA
+- 3.8 Get reproducible outputs
+- 3.9 Use vLLM as an RL rollout engine
+- 3.10 Serve reasoning models
+- 4.1 Speed up decode with EAGLE3
+- 4.2 Use n-gram speculation for copy-heavy work
+- 4.3 Keep CUDA graphs and compile on
+- 4.4 Leave async scheduling on
+- 4.5 Change the attention backend only for a reason
+- 5.1 Benchmark your server in 15 minutes
+- 5.2 Watch vLLM in production
+- 5.3 Decide between vLLM and SGLang
+- 6.1 Choose tensor, pipeline, or data parallelism
+- 6.2 Serve MoE models with expert parallelism
+- 6.3 Split prefill and decode
+- 6.4 Run vLLM on Kubernetes
+- 6.5 Run vLLM on other accelerators
+- 7.1 Troubleshoot by symptom
+- 7.2 Run vLLM in production
+- 8.1 Why vLLM runs three kinds of process
+- 8.2 Why one token budget replaces a prefill phase
+- 8.3 How the block pool manages KV memory
+- 8.4 How vLLM picks an attention backend
+- 8.5 What Model Runner V2 changed
+- 8.6 How compile and CUDA graphs are captured
+- 8.7 How speculative decoding checks drafts
+- 8.8 How KV connectors move the cache
+- 8.9 Where vLLM came from
+- R.1 Flags and defaults
+- R.2 Metrics
+- R.3 Incident index
+- R.4 Version pins
+- R.5 Glossary
+- R.6 Sources
+- R.7 Lab notes
+- R.8 Index of figures
+
+## Phase 0: Setup & Tooling
+
+- [Dev Environment](https://aiengineeringfromscratch.com/learn/setup-and-tooling/dev-environment)
+- [Git & Collaboration](https://aiengineeringfromscratch.com/learn/setup-and-tooling/git-and-collaboration)
+- [GPU Setup & Cloud](https://aiengineeringfromscratch.com/learn/setup-and-tooling/gpu-setup-and-cloud)
+- [APIs & Keys](https://aiengineeringfromscratch.com/learn/setup-and-tooling/apis-and-keys)
+- [Jupyter Notebooks](https://aiengineeringfromscratch.com/learn/setup-and-tooling/jupyter-notebooks)
+- [Python Environments](https://aiengineeringfromscratch.com/learn/setup-and-tooling/python-environments)
+- [Docker for AI](https://aiengineeringfromscratch.com/learn/setup-and-tooling/docker-for-ai)
+- [Editor Setup](https://aiengineeringfromscratch.com/learn/setup-and-tooling/editor-setup)
+- [Data Management](https://aiengineeringfromscratch.com/learn/setup-and-tooling/data-management)
+- [Terminal & Shell](https://aiengineeringfromscratch.com/learn/setup-and-tooling/terminal-and-shell)
+- [Linux for AI](https://aiengineeringfromscratch.com/learn/setup-and-tooling/linux-for-ai)
+- [Debugging & Profiling](https://aiengineeringfromscratch.com/learn/setup-and-tooling/debugging-and-profiling)
+- [Python for AI Engineering](https://aiengineeringfromscratch.com/learn/setup-and-tooling/python-for-ai-engineering)
+
+## Phase 1: Math Foundations
+
+- [Linear Algebra Intuition](https://aiengineeringfromscratch.com/learn/math-foundations/linear-algebra-intuition)
+- [Vectors, Matrices & Operations](https://aiengineeringfromscratch.com/learn/math-foundations/vectors-matrices-operations)
+- [Matrix Transformations & Eigenvalues](https://aiengineeringfromscratch.com/learn/math-foundations/matrix-transformations)
+- [Calculus for ML: Derivatives & Gradients](https://aiengineeringfromscratch.com/learn/math-foundations/calculus-for-ml)
+- [Chain Rule & Automatic Differentiation](https://aiengineeringfromscratch.com/learn/math-foundations/chain-rule-and-autodiff)
+- [Probability & Distributions](https://aiengineeringfromscratch.com/learn/math-foundations/probability-and-distributions)
+- [Bayes' Theorem & Statistical Thinking](https://aiengineeringfromscratch.com/learn/math-foundations/bayes-theorem)
+- [Optimization: Gradient Descent Family](https://aiengineeringfromscratch.com/learn/math-foundations/optimization)
+- [Information Theory: Entropy, KL Divergence](https://aiengineeringfromscratch.com/learn/math-foundations/information-theory)
+- [Dimensionality Reduction: PCA, t-SNE, UMAP](https://aiengineeringfromscratch.com/learn/math-foundations/dimensionality-reduction)
+- [Singular Value Decomposition](https://aiengineeringfromscratch.com/learn/math-foundations/singular-value-decomposition)
+- [Tensor Operations](https://aiengineeringfromscratch.com/learn/math-foundations/tensor-operations)
+- [Numerical Stability](https://aiengineeringfromscratch.com/learn/math-foundations/numerical-stability)
+- [Norms & Distances](https://aiengineeringfromscratch.com/learn/math-foundations/norms-and-distances)
+- [Statistics for ML](https://aiengineeringfromscratch.com/learn/math-foundations/statistics-for-ml)
+- [Sampling Methods](https://aiengineeringfromscratch.com/learn/math-foundations/sampling-methods)
+- [Linear Systems](https://aiengineeringfromscratch.com/learn/math-foundations/linear-systems)
+- [Convex Optimization](https://aiengineeringfromscratch.com/learn/math-foundations/convex-optimization)
+- [Complex Numbers for AI](https://aiengineeringfromscratch.com/learn/math-foundations/complex-numbers)
+- [The Fourier Transform](https://aiengineeringfromscratch.com/learn/math-foundations/fourier-transform)
+- [Graph Theory for ML](https://aiengineeringfromscratch.com/learn/math-foundations/graph-theory)
+- [Stochastic Processes](https://aiengineeringfromscratch.com/learn/math-foundations/stochastic-processes)
+
+## Phase 2: ML Fundamentals
+
+- [What Is Machine Learning](https://aiengineeringfromscratch.com/learn/ml-fundamentals/what-is-machine-learning)
+- [Linear Regression from Scratch](https://aiengineeringfromscratch.com/learn/ml-fundamentals/linear-regression)
+- [Logistic Regression & Classification](https://aiengineeringfromscratch.com/learn/ml-fundamentals/logistic-regression)
+- [Decision Trees & Random Forests](https://aiengineeringfromscratch.com/learn/ml-fundamentals/decision-trees)
+- [Support Vector Machines](https://aiengineeringfromscratch.com/learn/ml-fundamentals/support-vector-machines)
+- [KNN & Distance Metrics](https://aiengineeringfromscratch.com/learn/ml-fundamentals/knn-and-distances)
+- [Unsupervised Learning: K-Means, DBSCAN](https://aiengineeringfromscratch.com/learn/ml-fundamentals/unsupervised-learning)
+- [Feature Engineering & Selection](https://aiengineeringfromscratch.com/learn/ml-fundamentals/feature-engineering)
+- [Model Evaluation: Metrics, Cross-Validation](https://aiengineeringfromscratch.com/learn/ml-fundamentals/model-evaluation)
+- [Bias, Variance & the Learning Curve](https://aiengineeringfromscratch.com/learn/ml-fundamentals/bias-variance)
+- [Ensemble Methods: Boosting, Bagging, Stacking](https://aiengineeringfromscratch.com/learn/ml-fundamentals/ensemble-methods)
+- [Hyperparameter Tuning](https://aiengineeringfromscratch.com/learn/ml-fundamentals/hyperparameter-tuning)
+- [ML Pipelines & Experiment Tracking](https://aiengineeringfromscratch.com/learn/ml-fundamentals/ml-pipelines)
+- [Naive Bayes](https://aiengineeringfromscratch.com/learn/ml-fundamentals/naive-bayes)
+- [Time Series Fundamentals](https://aiengineeringfromscratch.com/learn/ml-fundamentals/time-series)
+- [Anomaly Detection](https://aiengineeringfromscratch.com/learn/ml-fundamentals/anomaly-detection)
+- [Handling Imbalanced Data](https://aiengineeringfromscratch.com/learn/ml-fundamentals/imbalanced-data)
+- [Feature Selection](https://aiengineeringfromscratch.com/learn/ml-fundamentals/feature-selection)
+- [ML System Design — From Problem to Deployed Model](https://aiengineeringfromscratch.com/learn/ml-fundamentals/ml-system-design)
+- [Monitoring Models in Production — Data Drift and Concept Drift](https://aiengineeringfromscratch.com/learn/ml-fundamentals/model-monitoring-and-drift)
+- [Feature Stores and Training-Serving Skew](https://aiengineeringfromscratch.com/learn/ml-fundamentals/feature-stores-and-training-serving-skew)
+
+## Phase 3: Deep Learning Core
+
+- [The Perceptron: Where It All Started](https://aiengineeringfromscratch.com/learn/deep-learning-core/the-perceptron)
+- [Multi-Layer Networks & Forward Pass](https://aiengineeringfromscratch.com/learn/deep-learning-core/multi-layer-networks)
+- [Backpropagation from Scratch](https://aiengineeringfromscratch.com/learn/deep-learning-core/backpropagation)
+- [Activation Functions: ReLU, Sigmoid, GELU & Why](https://aiengineeringfromscratch.com/learn/deep-learning-core/activation-functions)
+- [Loss Functions: MSE, Cross-Entropy, Contrastive](https://aiengineeringfromscratch.com/learn/deep-learning-core/loss-functions)
+- [Optimizers: SGD, Momentum, Adam, AdamW](https://aiengineeringfromscratch.com/learn/deep-learning-core/optimizers)
+- [Regularization: Dropout, Weight Decay, BatchNorm](https://aiengineeringfromscratch.com/learn/deep-learning-core/regularization)
+- [Weight Initialization & Training Stability](https://aiengineeringfromscratch.com/learn/deep-learning-core/weight-initialization)
+- [Learning Rate Schedules & Warmup](https://aiengineeringfromscratch.com/learn/deep-learning-core/learning-rate-schedules)
+- [Build Your Own Mini Framework](https://aiengineeringfromscratch.com/learn/deep-learning-core/mini-framework)
+- [Introduction to PyTorch](https://aiengineeringfromscratch.com/learn/deep-learning-core/intro-to-pytorch)
+- [Introduction to JAX](https://aiengineeringfromscratch.com/learn/deep-learning-core/intro-to-jax)
+- [Debugging Neural Networks](https://aiengineeringfromscratch.com/learn/deep-learning-core/debugging-neural-networks)
+
+## Phase 4: Computer Vision
+
+- [Image Fundamentals: Pixels, Channels, Color Spaces](https://aiengineeringfromscratch.com/learn/computer-vision/image-fundamentals)
+- [Convolutions from Scratch](https://aiengineeringfromscratch.com/learn/computer-vision/convolutions-from-scratch)
+- [CNNs: LeNet to ResNet](https://aiengineeringfromscratch.com/learn/computer-vision/cnns-lenet-to-resnet)
+- [Image Classification](https://aiengineeringfromscratch.com/learn/computer-vision/image-classification)
+- [Transfer Learning & Fine-Tuning](https://aiengineeringfromscratch.com/learn/computer-vision/transfer-learning)
+- [Object Detection — YOLO from Scratch](https://aiengineeringfromscratch.com/learn/computer-vision/object-detection-yolo)
+- [Semantic Segmentation — U-Net](https://aiengineeringfromscratch.com/learn/computer-vision/semantic-segmentation-unet)
+- [Instance Segmentation — Mask R-CNN](https://aiengineeringfromscratch.com/learn/computer-vision/instance-segmentation-mask-rcnn)
+- [Image Generation — GANs](https://aiengineeringfromscratch.com/learn/computer-vision/image-generation-gans)
+- [Image Generation — Diffusion Models](https://aiengineeringfromscratch.com/learn/computer-vision/image-generation-diffusion)
+- [Stable Diffusion — Architecture & Fine-Tuning](https://aiengineeringfromscratch.com/learn/computer-vision/stable-diffusion)
+- [Video Understanding — Temporal Modeling](https://aiengineeringfromscratch.com/learn/computer-vision/video-understanding)
+- [3D Vision: Point Clouds, NeRFs](https://aiengineeringfromscratch.com/learn/computer-vision/3d-vision-nerf)
+- [Vision Transformers (ViT)](https://aiengineeringfromscratch.com/learn/computer-vision/vision-transformers)
+- [Real-Time Vision: Edge Deployment](https://aiengineeringfromscratch.com/learn/computer-vision/real-time-edge)
+- [Build a Complete Vision Pipeline](https://aiengineeringfromscratch.com/learn/computer-vision/vision-pipeline-capstone)
+- [Self-Supervised Vision — SimCLR, DINO, MAE](https://aiengineeringfromscratch.com/learn/computer-vision/self-supervised-vision)
+- [Open-Vocabulary Vision — CLIP](https://aiengineeringfromscratch.com/learn/computer-vision/open-vocab-clip)
+- [OCR & Document Understanding](https://aiengineeringfromscratch.com/learn/computer-vision/ocr-document-understanding)
+- [Image Retrieval & Metric Learning](https://aiengineeringfromscratch.com/learn/computer-vision/image-retrieval-metric)
+- [Keypoint Detection & Pose Estimation](https://aiengineeringfromscratch.com/learn/computer-vision/keypoint-pose)
+- [3D Gaussian Splatting from Scratch](https://aiengineeringfromscratch.com/learn/computer-vision/3d-gaussian-splatting)
+- [Diffusion Transformers & Rectified Flow](https://aiengineeringfromscratch.com/learn/computer-vision/diffusion-transformers-rectified-flow)
+- [SAM 3 & Open-Vocabulary Segmentation](https://aiengineeringfromscratch.com/learn/computer-vision/sam3-open-vocab-segmentation)
+- [Vision-Language Models (ViT-MLP-LLM)](https://aiengineeringfromscratch.com/learn/computer-vision/vision-language-models)
+- [Monocular Depth & Geometry Estimation](https://aiengineeringfromscratch.com/learn/computer-vision/monocular-depth)
+- [Multi-Object Tracking & Video Memory](https://aiengineeringfromscratch.com/learn/computer-vision/multi-object-tracking)
+- [World Models & Video Diffusion](https://aiengineeringfromscratch.com/learn/computer-vision/world-models-video-diffusion)
+
+## Phase 5: NLP: Foundations to Advanced
+
+- [Text Processing: Tokenization, Stemming, Lemmatization](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/text-processing)
+- [Bag of Words, TF-IDF & Text Representation](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/bag-of-words-tfidf)
+- [Word Embeddings: Word2Vec from Scratch](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/word-embeddings-word2vec)
+- [GloVe, FastText & Subword Embeddings](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/glove-fasttext-subword)
+- [Sentiment Analysis](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/sentiment-analysis)
+- [Named Entity Recognition (NER)](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/named-entity-recognition)
+- [POS Tagging & Syntactic Parsing](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/pos-tagging-parsing)
+- [Text Classification — CNNs & RNNs for Text](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/cnns-rnns-for-text)
+- [Sequence-to-Sequence Models](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/sequence-to-sequence)
+- [Attention Mechanism — The Breakthrough](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/attention-mechanism)
+- [Machine Translation](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/machine-translation)
+- [Text Summarization](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/text-summarization)
+- [Question Answering Systems](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/question-answering)
+- [Information Retrieval & Search](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/information-retrieval-search)
+- [Topic Modeling: LDA, BERTopic](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/topic-modeling)
+- [Text Generation](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/text-generation-pre-transformer)
+- [Chatbots: Rule-Based to Neural](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/chatbots-rule-to-neural)
+- [Multilingual NLP](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/multilingual-nlp)
+- [Subword Tokenization: BPE, WordPiece, Unigram, SentencePiece](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/subword-tokenization)
+- [Structured Outputs & Constrained Decoding](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/structured-outputs-constrained-decoding)
+- [NLI & Textual Entailment](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/nli-textual-entailment)
+- [Embedding Models Deep Dive](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/embedding-models-deep-dive)
+- [Chunking Strategies for RAG](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/chunking-strategies-rag)
+- [Coreference Resolution](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/coreference-resolution)
+- [Entity Linking & Disambiguation](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/entity-linking)
+- [Relation Extraction & Knowledge Graph Construction](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/relation-extraction-kg)
+- [LLM Evaluation: RAGAS, DeepEval, G-Eval](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/llm-evaluation-frameworks)
+- [Long-Context Evaluation: NIAH, RULER, LongBench, MRCR](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/long-context-evaluation)
+- [Dialogue State Tracking](https://aiengineeringfromscratch.com/learn/nlp-foundations-to-advanced/dialogue-state-tracking)
+
+## Phase 6: Speech & Audio
+
+- [Audio Fundamentals: Waveforms, Sampling, FFT](https://aiengineeringfromscratch.com/learn/speech-and-audio/audio-fundamentals)
+- [Spectrograms, Mel Scale & Audio Features](https://aiengineeringfromscratch.com/learn/speech-and-audio/spectrograms-mel-features)
+- [Audio Classification](https://aiengineeringfromscratch.com/learn/speech-and-audio/audio-classification)
+- [Speech Recognition (ASR)](https://aiengineeringfromscratch.com/learn/speech-and-audio/speech-recognition-asr)
+- [Whisper: Architecture & Fine-Tuning](https://aiengineeringfromscratch.com/learn/speech-and-audio/whisper-architecture-finetuning)
+- [Speaker Recognition & Verification](https://aiengineeringfromscratch.com/learn/speech-and-audio/speaker-recognition-verification)
+- [Text-to-Speech (TTS)](https://aiengineeringfromscratch.com/learn/speech-and-audio/text-to-speech)
+- [Voice Cloning & Voice Conversion](https://aiengineeringfromscratch.com/learn/speech-and-audio/voice-cloning-conversion)
+- [Music Generation](https://aiengineeringfromscratch.com/learn/speech-and-audio/music-generation)
+- [Audio-Language Models](https://aiengineeringfromscratch.com/learn/speech-and-audio/audio-language-models)
+- [Real-Time Audio Processing](https://aiengineeringfromscratch.com/learn/speech-and-audio/real-time-audio-processing)
+- [Build a Voice Assistant Pipeline](https://aiengineeringfromscratch.com/learn/speech-and-audio/voice-assistant-pipeline)
+- [Neural Audio Codecs — EnCodec, SNAC, Mimi, DAC](https://aiengineeringfromscratch.com/learn/speech-and-audio/neural-audio-codecs)
+- [Voice Activity Detection & Turn-Taking](https://aiengineeringfromscratch.com/learn/speech-and-audio/voice-activity-detection-turn-taking)
+- [Streaming Speech-to-Speech — Moshi, Hibiki](https://aiengineeringfromscratch.com/learn/speech-and-audio/streaming-speech-to-speech-moshi-hibiki)
+- [Voice Anti-Spoofing & Audio Watermarking](https://aiengineeringfromscratch.com/learn/speech-and-audio/anti-spoofing-audio-watermarking)
+- [Audio Evaluation — WER, MOS, MMAU, Leaderboards](https://aiengineeringfromscratch.com/learn/speech-and-audio/audio-evaluation-metrics)
+
+## Phase 7: Transformers Deep Dive
+
+- [Why Transformers: The Problems with RNNs](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/why-transformers)
+- [Self-Attention from Scratch](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/self-attention-from-scratch)
+- [Multi-Head Attention](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/multi-head-attention)
+- [Positional Encoding: Sinusoidal, RoPE, ALiBi](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/positional-encoding)
+- [The Full Transformer: Encoder + Decoder](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/full-transformer)
+- [BERT — Masked Language Modeling](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/bert-masked-language-modeling)
+- [GPT — Causal Language Modeling](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/gpt-causal-language-modeling)
+- [T5, BART — Encoder-Decoder Models](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/t5-bart-encoder-decoder)
+- [Vision Transformers (ViT)](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/vision-transformers)
+- [Audio Transformers — Whisper Architecture](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/audio-transformers-whisper)
+- [Mixture of Experts (MoE)](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/mixture-of-experts)
+- [KV Cache, Flash Attention & Inference Optimization](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/kv-cache-flash-attention)
+- [Scaling Laws](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/scaling-laws)
+- [Build a Transformer from Scratch](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/build-a-transformer-capstone)
+- [Attention Variants — Sliding Window, Sparse, Differential](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/attention-variants)
+- [Speculative Decoding — Draft, Verify, Repeat](https://aiengineeringfromscratch.com/learn/transformers-deep-dive/speculative-decoding)
+
+## Phase 8: Generative AI
+
+- [Generative Models: Taxonomy & History](https://aiengineeringfromscratch.com/learn/generative-ai/generative-models-taxonomy-history)
+- [Autoencoders & VAE](https://aiengineeringfromscratch.com/learn/generative-ai/autoencoders-vae)
+- [GANs: Generator vs Discriminator](https://aiengineeringfromscratch.com/learn/generative-ai/gans-generator-discriminator)
+- [Conditional GANs & Pix2Pix](https://aiengineeringfromscratch.com/learn/generative-ai/conditional-gans-pix2pix)
+- [StyleGAN](https://aiengineeringfromscratch.com/learn/generative-ai/stylegan)
+- [Diffusion Models — DDPM from Scratch](https://aiengineeringfromscratch.com/learn/generative-ai/diffusion-ddpm-from-scratch)
+- [Latent Diffusion & Stable Diffusion](https://aiengineeringfromscratch.com/learn/generative-ai/latent-diffusion-stable-diffusion)
+- [ControlNet, LoRA & Conditioning](https://aiengineeringfromscratch.com/learn/generative-ai/controlnet-lora-conditioning)
+- [Inpainting, Outpainting & Editing](https://aiengineeringfromscratch.com/learn/generative-ai/inpainting-outpainting-editing)
+- [Video Generation](https://aiengineeringfromscratch.com/learn/generative-ai/video-generation)
+- [Audio Generation](https://aiengineeringfromscratch.com/learn/generative-ai/audio-generation)
+- [3D Generation](https://aiengineeringfromscratch.com/learn/generative-ai/3d-generation)
+- [Flow Matching & Rectified Flows](https://aiengineeringfromscratch.com/learn/generative-ai/flow-matching-rectified-flows)
+- [Evaluation: FID, CLIP Score](https://aiengineeringfromscratch.com/learn/generative-ai/evaluation-fid-clip-score)
+- [Visual Autoregressive Modeling (VAR): Next-Scale Prediction](https://aiengineeringfromscratch.com/learn/generative-ai/visual-autoregressive-var)
+
+## Phase 9: Reinforcement Learning
+
+- [MDPs, States, Actions & Rewards](https://aiengineeringfromscratch.com/learn/reinforcement-learning/mdps-states-actions-rewards)
+- [Dynamic Programming](https://aiengineeringfromscratch.com/learn/reinforcement-learning/dynamic-programming)
+- [Monte Carlo Methods](https://aiengineeringfromscratch.com/learn/reinforcement-learning/monte-carlo-methods)
+- [Q-Learning, SARSA](https://aiengineeringfromscratch.com/learn/reinforcement-learning/q-learning-sarsa)
+- [Deep Q-Networks (DQN)](https://aiengineeringfromscratch.com/learn/reinforcement-learning/dqn)
+- [Policy Gradients — REINFORCE](https://aiengineeringfromscratch.com/learn/reinforcement-learning/policy-gradients-reinforce)
+- [Actor-Critic — A2C, A3C](https://aiengineeringfromscratch.com/learn/reinforcement-learning/actor-critic-a2c-a3c)
+- [PPO](https://aiengineeringfromscratch.com/learn/reinforcement-learning/ppo)
+- [Reward Modeling & RLHF](https://aiengineeringfromscratch.com/learn/reinforcement-learning/reward-modeling-rlhf)
+- [Multi-Agent RL](https://aiengineeringfromscratch.com/learn/reinforcement-learning/multi-agent-rl)
+- [Sim-to-Real Transfer](https://aiengineeringfromscratch.com/learn/reinforcement-learning/sim-to-real-transfer)
+- [RL for Games](https://aiengineeringfromscratch.com/learn/reinforcement-learning/rl-for-games)
+
+## Phase 10: LLMs from Scratch
+
+- [Tokenizers: BPE, WordPiece, SentencePiece](https://aiengineeringfromscratch.com/learn/llms-from-scratch/tokenizers)
+- [Building a Tokenizer from Scratch](https://aiengineeringfromscratch.com/learn/llms-from-scratch/building-a-tokenizer)
+- [Data Pipelines for Pre-Training](https://aiengineeringfromscratch.com/learn/llms-from-scratch/data-pipelines)
+- [Pre-Training a Mini GPT (124M)](https://aiengineeringfromscratch.com/learn/llms-from-scratch/pre-training-mini-gpt)
+- [Distributed Training, FSDP, DeepSpeed](https://aiengineeringfromscratch.com/learn/llms-from-scratch/scaling-distributed)
+- [Instruction Tuning — SFT](https://aiengineeringfromscratch.com/learn/llms-from-scratch/instruction-tuning-sft)
+- [RLHF — Reward Model + PPO](https://aiengineeringfromscratch.com/learn/llms-from-scratch/rlhf)
+- [DPO — Direct Preference Optimization](https://aiengineeringfromscratch.com/learn/llms-from-scratch/dpo)
+- [Constitutional AI & Self-Improvement](https://aiengineeringfromscratch.com/learn/llms-from-scratch/constitutional-ai-self-improvement)
+- [Evaluation — Benchmarks, Evals](https://aiengineeringfromscratch.com/learn/llms-from-scratch/evaluation)
+- [Quantization: INT8, GPTQ, AWQ, GGUF](https://aiengineeringfromscratch.com/learn/llms-from-scratch/quantization)
+- [Inference Optimization](https://aiengineeringfromscratch.com/learn/llms-from-scratch/inference-optimization)
+- [Building a Complete LLM Pipeline](https://aiengineeringfromscratch.com/learn/llms-from-scratch/building-complete-llm-pipeline)
+- [Open Models: Architecture Walkthroughs](https://aiengineeringfromscratch.com/learn/llms-from-scratch/open-models-architecture-walkthroughs)
+- [Speculative Decoding and EAGLE-3](https://aiengineeringfromscratch.com/learn/llms-from-scratch/speculative-decoding-eagle3)
+- [Differential Attention (V2)](https://aiengineeringfromscratch.com/learn/llms-from-scratch/differential-attention-v2)
+- [Native Sparse Attention (DeepSeek NSA)](https://aiengineeringfromscratch.com/learn/llms-from-scratch/native-sparse-attention)
+- [Multi-Token Prediction (MTP)](https://aiengineeringfromscratch.com/learn/llms-from-scratch/multi-token-prediction)
+- [DualPipe Parallelism](https://aiengineeringfromscratch.com/learn/llms-from-scratch/dualpipe-parallelism)
+- [DeepSeek-V3 Architecture Walkthrough](https://aiengineeringfromscratch.com/learn/llms-from-scratch/deepseek-v3-walkthrough)
+- [Jamba — Hybrid SSM-Transformer](https://aiengineeringfromscratch.com/learn/llms-from-scratch/jamba-hybrid-ssm-transformer)
+- [Async and Hogwild! Inference](https://aiengineeringfromscratch.com/learn/llms-from-scratch/async-hogwild-inference)
+- [Speculative Decoding and EAGLE](https://aiengineeringfromscratch.com/learn/llms-from-scratch/speculative-decoding)
+- [Gradient Checkpointing and Activation Recomputation](https://aiengineeringfromscratch.com/learn/llms-from-scratch/gradient-checkpointing)
+
+## Phase 11: LLM Engineering
+
+- [Prompt Engineering: Techniques & Patterns](https://aiengineeringfromscratch.com/learn/llm-engineering/prompt-engineering)
+- [Few-Shot, CoT, Tree-of-Thought](https://aiengineeringfromscratch.com/learn/llm-engineering/few-shot-cot)
+- [Structured Outputs](https://aiengineeringfromscratch.com/learn/llm-engineering/structured-outputs)
+- [Embeddings & Vector Representations](https://aiengineeringfromscratch.com/learn/llm-engineering/embeddings)
+- [Context Engineering](https://aiengineeringfromscratch.com/learn/llm-engineering/context-engineering)
+- [RAG: Retrieval-Augmented Generation](https://aiengineeringfromscratch.com/learn/llm-engineering/rag)
+- [Advanced RAG: Chunking, Reranking](https://aiengineeringfromscratch.com/learn/llm-engineering/advanced-rag)
+- [Fine-Tuning with LoRA & QLoRA](https://aiengineeringfromscratch.com/learn/llm-engineering/fine-tuning-lora)
+- [Function Calling & Tool Use](https://aiengineeringfromscratch.com/learn/llm-engineering/function-calling)
+- [Evaluation & Testing](https://aiengineeringfromscratch.com/learn/llm-engineering/evaluation)
+- [Caching, Rate Limiting & Cost](https://aiengineeringfromscratch.com/learn/llm-engineering/caching-cost)
+- [Guardrails & Safety](https://aiengineeringfromscratch.com/learn/llm-engineering/guardrails)
+- [Building a Production LLM App](https://aiengineeringfromscratch.com/learn/llm-engineering/production-app)
+- [Model Context Protocol (MCP)](https://aiengineeringfromscratch.com/learn/llm-engineering/model-context-protocol)
+- [Prompt Caching & Context Caching](https://aiengineeringfromscratch.com/learn/llm-engineering/prompt-caching)
+- [Agent State Machines — Graphs, Nodes, Checkpoints](https://aiengineeringfromscratch.com/learn/llm-engineering/langgraph-state-machines)
+- [Agent Framework Tradeoffs](https://aiengineeringfromscratch.com/learn/llm-engineering/agent-framework-tradeoffs)
+
+## Phase 12: Multimodal AI
+
+- [Vision Transformers and the Patch-Token Primitive](https://aiengineeringfromscratch.com/learn/multimodal-ai/vision-transformer-patch-tokens)
+- [CLIP and Contrastive Vision-Language Pretraining](https://aiengineeringfromscratch.com/learn/multimodal-ai/clip-contrastive-pretraining)
+- [BLIP-2 Q-Former as Modality Bridge](https://aiengineeringfromscratch.com/learn/multimodal-ai/blip2-qformer-bridge)
+- [Flamingo and Gated Cross-Attention](https://aiengineeringfromscratch.com/learn/multimodal-ai/flamingo-gated-cross-attention)
+- [LLaVA and Visual Instruction Tuning](https://aiengineeringfromscratch.com/learn/multimodal-ai/llava-visual-instruction-tuning)
+- [Any-Resolution Vision — Patch-n'-Pack and NaFlex](https://aiengineeringfromscratch.com/learn/multimodal-ai/any-resolution-patch-n-pack)
+- [Open-Weight VLM Recipes: What Actually Matters](https://aiengineeringfromscratch.com/learn/multimodal-ai/open-weight-vlm-recipes)
+- [LLaVA-OneVision: Single, Multi, Video](https://aiengineeringfromscratch.com/learn/multimodal-ai/llava-onevision-single-multi-video)
+- [Qwen-VL Family and Dynamic-FPS Video](https://aiengineeringfromscratch.com/learn/multimodal-ai/qwen-vl-family-dynamic-fps)
+- [InternVL3 Native Multimodal Pretraining](https://aiengineeringfromscratch.com/learn/multimodal-ai/internvl3-native-multimodal)
+- [Chameleon Early-Fusion Token-Only](https://aiengineeringfromscratch.com/learn/multimodal-ai/chameleon-early-fusion-tokens)
+- [Emu3 Next-Token Prediction for Generation](https://aiengineeringfromscratch.com/learn/multimodal-ai/emu3-next-token-for-generation)
+- [Transfusion Autoregressive + Diffusion](https://aiengineeringfromscratch.com/learn/multimodal-ai/transfusion-autoregressive-diffusion)
+- [Show-o Discrete-Diffusion Unified](https://aiengineeringfromscratch.com/learn/multimodal-ai/show-o-discrete-diffusion-unified)
+- [Janus-Pro Decoupled Encoders](https://aiengineeringfromscratch.com/learn/multimodal-ai/janus-pro-decoupled-encoders)
+- [MIO Any-to-Any Streaming](https://aiengineeringfromscratch.com/learn/multimodal-ai/mio-any-to-any-streaming)
+- [Video-Language Temporal Grounding](https://aiengineeringfromscratch.com/learn/multimodal-ai/video-language-temporal-grounding)
+- [Long-Video at Million-Token Context](https://aiengineeringfromscratch.com/learn/multimodal-ai/long-video-million-token)
+- [Audio-Language Models: Whisper to AF3](https://aiengineeringfromscratch.com/learn/multimodal-ai/audio-language-whisper-to-af3)
+- [Omni Models: Thinker-Talker Streaming](https://aiengineeringfromscratch.com/learn/multimodal-ai/omni-models-thinker-talker)
+- [Embodied VLAs: RT-2, OpenVLA, π0, GR00T](https://aiengineeringfromscratch.com/learn/multimodal-ai/embodied-vlas-openvla-pi0-groot)
+- [Document and Diagram Understanding](https://aiengineeringfromscratch.com/learn/multimodal-ai/document-diagram-understanding)
+- [ColPali Vision-Native Document RAG](https://aiengineeringfromscratch.com/learn/multimodal-ai/colpali-vision-native-rag)
+- [Multimodal RAG and Cross-Modal Retrieval](https://aiengineeringfromscratch.com/learn/multimodal-ai/multimodal-rag-cross-modal)
+- [Multimodal Agents and Computer-Use (Capstone)](https://aiengineeringfromscratch.com/learn/multimodal-ai/multimodal-agents-computer-use)
+
+## Phase 13: Tools & Protocols
+
+- [The Tool Interface](https://aiengineeringfromscratch.com/learn/tools-and-protocols/the-tool-interface)
+- [Function Calling Deep Dive](https://aiengineeringfromscratch.com/learn/tools-and-protocols/function-calling-deep-dive)
+- [Parallel and Streaming Tool Calls](https://aiengineeringfromscratch.com/learn/tools-and-protocols/parallel-and-streaming-tool-calls)
+- [Structured Output](https://aiengineeringfromscratch.com/learn/tools-and-protocols/structured-output)
+- [Tool Schema Design](https://aiengineeringfromscratch.com/learn/tools-and-protocols/tool-schema-design)
+- [MCP Fundamentals: Stateless Requests and JSON-RPC](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-fundamentals)
+- [Building an MCP Server: Stateless Python and TypeScript](https://aiengineeringfromscratch.com/learn/tools-and-protocols/building-an-mcp-server)
+- [Building an MCP Client: Discovery, Routing, and Dual-Era Fallback](https://aiengineeringfromscratch.com/learn/tools-and-protocols/building-an-mcp-client)
+- [MCP Transports: stdio and Stateless Streamable HTTP](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-transports)
+- [MCP Resources and Prompts: Addressable Context for Stateless Servers](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-resources-and-prompts)
+- [MCP Model Input: Sampling Migration and Stateless MRTR](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-sampling)
+- [Explicit Scope and Stateless Elicitation](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-roots-and-elicitation)
+- [MCP Tasks Extension: Durable Work on a Stateless Core](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-async-tasks)
+- [MCP Apps on the Stateless Protocol](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-apps)
+- [MCP Security: Poisoned Metadata, Routing, and MRTR State](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-security-tool-poisoning)
+- [MCP Authorization: CIMD, Issuer Binding, PKCE, and Step-Up](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-security-oauth-2-1)
+- [Stateless MCP Gateways and Registry Admission](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-gateways-and-registries)
+- [MCP Auth in Production: Issuer-Bound Enrollment and Tokens](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-auth-production)
+- [A2A Protocol](https://aiengineeringfromscratch.com/learn/tools-and-protocols/a2a-protocol)
+- [OpenTelemetry GenAI](https://aiengineeringfromscratch.com/learn/tools-and-protocols/opentelemetry-genai)
+- [LLM Routing Layer](https://aiengineeringfromscratch.com/learn/tools-and-protocols/llm-routing-layer)
+- [Agent Skills: Portable Contract and Runtime Boundary](https://aiengineeringfromscratch.com/learn/tools-and-protocols/skills-and-agent-sdks)
+- [Capstone: Stateless Tool Ecosystem](https://aiengineeringfromscratch.com/learn/tools-and-protocols/capstone-tool-ecosystem)
+- [Skill Discovery and Progressive Disclosure](https://aiengineeringfromscratch.com/learn/tools-and-protocols/skill-discovery-and-progressive-disclosure)
+- [Skill Invocation and Routing](https://aiengineeringfromscratch.com/learn/tools-and-protocols/skill-invocation-and-routing)
+- [Skill Permissions, Sandboxes, and Trust](https://aiengineeringfromscratch.com/learn/tools-and-protocols/skill-permissions-sandboxes-and-trust)
+- [Skill Evals, Packaging, and Portability](https://aiengineeringfromscratch.com/learn/tools-and-protocols/skill-evals-packaging-and-portability)
+- [MCP Tool Contracts and Content](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-tool-contracts-and-content)
+- [MCP Reliability, Cancellation, and Flow Control](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-reliability-cancellation-and-flow-control)
+- [MCP Registry Supply Chain: Admission, Drift, and Rollback](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-registry-supply-chain-and-drift)
+- [MCP Conformance Engineering: Versioning, Evidence, and Operations](https://aiengineeringfromscratch.com/learn/tools-and-protocols/mcp-conformance-versioning-and-operations)
+- [Program Anatomy: An ELF Reader From Scratch](https://aiengineeringfromscratch.com/learn/tools-and-protocols/program-anatomy-elf-from-scratch)
+- [Disassembly and Control Flow: From Bytes to a Graph You Can Check](https://aiengineeringfromscratch.com/learn/tools-and-protocols/disassembly-and-control-flow)
+- [Lifting to Pseudocode: IR, SSA, and Structuring From Scratch](https://aiengineeringfromscratch.com/learn/tools-and-protocols/lifting-to-pseudocode)
+- [Evidence, Confidence, and Unknowns in Binary Analysis](https://aiengineeringfromscratch.com/learn/tools-and-protocols/evidence-confidence-and-unknowns)
+- [Rebuild and Prove Equal: Differential Tests, Byte Comparison, and the Evidence Loop](https://aiengineeringfromscratch.com/learn/tools-and-protocols/rebuild-and-prove-equal)
+- [The Reverse Engineering Landscape: History, Tool Families, and How a Decompiler Is Built](https://aiengineeringfromscratch.com/learn/tools-and-protocols/the-reverse-engineering-landscape)
+- [Calling Conventions and Stack Frames: System V, Windows x64, and AArch64](https://aiengineeringfromscratch.com/learn/tools-and-protocols/calling-conventions-and-stack-frames)
+- [Compiler Idioms: What Optimization Does to Your Code and How to Read It Back](https://aiengineeringfromscratch.com/learn/tools-and-protocols/compiler-idioms-and-optimization)
+- [Linking, Loading, and Stripped Binaries: PLT, GOT, Imports, Fixups, and Function Identification](https://aiengineeringfromscratch.com/learn/tools-and-protocols/linking-loading-and-stripped-binaries)
+- [Recovering Data and Types: Structs, Arrays, C++ Objects, and DWARF](https://aiengineeringfromscratch.com/learn/tools-and-protocols/recovering-data-and-types)
+- [Dynamic Analysis of Your Own Program: Debuggers, Traces, and Confirming Static Claims](https://aiengineeringfromscratch.com/learn/tools-and-protocols/dynamic-analysis-of-your-own-program)
+- [Beyond Native Code: Python, JVM, .NET, and WebAssembly Bytecode](https://aiengineeringfromscratch.com/learn/tools-and-protocols/bytecode-and-managed-formats)
+- [Binary Diffing and Symbolic Execution: Matching Functions and Solving for Inputs](https://aiengineeringfromscratch.com/learn/tools-and-protocols/binary-diffing-and-symbolic-execution)
+- [AI-Assisted Reverse Engineering: LLM Decompilers, Analysis Agents, and Ground Truth](https://aiengineeringfromscratch.com/learn/tools-and-protocols/ai-assisted-reverse-engineering)
+
+## Phase 14: Agent Engineering
+
+- [The Agent Loop](https://aiengineeringfromscratch.com/learn/agent-engineering/the-agent-loop)
+- [ReWOO and Plan-and-Execute](https://aiengineeringfromscratch.com/learn/agent-engineering/rewoo-plan-and-execute)
+- [Reflexion and Verbal Reinforcement Learning](https://aiengineeringfromscratch.com/learn/agent-engineering/reflexion-verbal-rl)
+- [Tree of Thoughts and LATS](https://aiengineeringfromscratch.com/learn/agent-engineering/tree-of-thoughts-lats)
+- [Self-Refine and CRITIC](https://aiengineeringfromscratch.com/learn/agent-engineering/self-refine-and-critic)
+- [Tool Use and Function Calling](https://aiengineeringfromscratch.com/learn/agent-engineering/tool-use-and-function-calling)
+- [Agent Memory — Virtual Context and Memory Paging](https://aiengineeringfromscratch.com/learn/agent-engineering/memory-virtual-context-memgpt)
+- [Memory Blocks and Sleep-Time Compute](https://aiengineeringfromscratch.com/learn/agent-engineering/memory-blocks-sleep-time-compute)
+- [Hybrid Memory — Vector + Graph + KV](https://aiengineeringfromscratch.com/learn/agent-engineering/hybrid-memory-mem0)
+- [Skill Libraries and Lifelong Learning (Voyager)](https://aiengineeringfromscratch.com/learn/agent-engineering/skill-libraries-voyager)
+- [Planning with HTN and Evolutionary Search](https://aiengineeringfromscratch.com/learn/agent-engineering/planning-htn-and-evolutionary)
+- [Anthropic's Workflow Patterns](https://aiengineeringfromscratch.com/learn/agent-engineering/anthropic-workflow-patterns)
+- [Stateful Graph Orchestration — Durable Execution and Checkpoints](https://aiengineeringfromscratch.com/learn/agent-engineering/langgraph-stateful-graphs)
+- [The Actor Model for Agents](https://aiengineeringfromscratch.com/learn/agent-engineering/autogen-actor-model)
+- [Role-Based Agent Teams — Roles, Tasks, Processes](https://aiengineeringfromscratch.com/learn/agent-engineering/crewai-role-based-crews)
+- [OpenAI Agents SDK — Handoffs, Guardrails, Tracing](https://aiengineeringfromscratch.com/learn/agent-engineering/openai-agents-sdk)
+- [The Harness as a Library — Subagents and Session Store](https://aiengineeringfromscratch.com/learn/agent-engineering/claude-agent-sdk)
+- [Production Agent Runtimes](https://aiengineeringfromscratch.com/learn/agent-engineering/agno-and-mastra-runtimes)
+- [Benchmarks — SWE-bench, GAIA, AgentBench](https://aiengineeringfromscratch.com/learn/agent-engineering/benchmarks-swebench-gaia)
+- [Benchmarks — WebArena and OSWorld](https://aiengineeringfromscratch.com/learn/agent-engineering/benchmarks-webarena-osworld)
+- [Computer Use — Claude, OpenAI CUA, Gemini](https://aiengineeringfromscratch.com/learn/agent-engineering/computer-use-agents)
+- [Voice Agents — Pipecat and LiveKit](https://aiengineeringfromscratch.com/learn/agent-engineering/voice-agents-pipecat-livekit)
+- [OpenTelemetry GenAI Semantic Conventions](https://aiengineeringfromscratch.com/learn/agent-engineering/otel-genai-conventions)
+- [Agent Observability — Langfuse, Phoenix, Opik](https://aiengineeringfromscratch.com/learn/agent-engineering/agent-observability-platforms)
+- [Multi-Agent Debate and Collaboration](https://aiengineeringfromscratch.com/learn/agent-engineering/multi-agent-debate)
+- [Failure Modes — Why Agents Break](https://aiengineeringfromscratch.com/learn/agent-engineering/failure-modes-agentic)
+- [Prompt Injection and the PVE Defense](https://aiengineeringfromscratch.com/learn/agent-engineering/prompt-injection-defense)
+- [Orchestration Patterns — Supervisor, Swarm, Hierarchical](https://aiengineeringfromscratch.com/learn/agent-engineering/orchestration-patterns)
+- [Production Runtimes — Queue, Event, Cron](https://aiengineeringfromscratch.com/learn/agent-engineering/production-runtimes)
+- [Eval-Driven Agent Development](https://aiengineeringfromscratch.com/learn/agent-engineering/eval-driven-agent-development)
+- [Agent Workbench: Why Capable Models Still Fail](https://aiengineeringfromscratch.com/learn/agent-engineering/agent-workbench-why-models-fail)
+- [The Minimal Agent Workbench](https://aiengineeringfromscratch.com/learn/agent-engineering/minimal-agent-workbench)
+- [Agent Instructions as Executable Constraints](https://aiengineeringfromscratch.com/learn/agent-engineering/instructions-as-executable-constraints)
+- [Repo Memory and Durable State](https://aiengineeringfromscratch.com/learn/agent-engineering/repo-memory-and-state)
+- [Initialization Scripts for Agents](https://aiengineeringfromscratch.com/learn/agent-engineering/initialization-scripts)
+- [Scope Contracts and Task Boundaries](https://aiengineeringfromscratch.com/learn/agent-engineering/scope-contracts)
+- [Runtime Feedback Loops](https://aiengineeringfromscratch.com/learn/agent-engineering/runtime-feedback-loops)
+- [Verification Gates](https://aiengineeringfromscratch.com/learn/agent-engineering/verification-gates)
+- [Reviewer Agent: Separate Builder from Marker](https://aiengineeringfromscratch.com/learn/agent-engineering/reviewer-agent)
+- [Multi-Session Handoff](https://aiengineeringfromscratch.com/learn/agent-engineering/multi-session-handoff)
+- [The Workbench on a Real Repo](https://aiengineeringfromscratch.com/learn/agent-engineering/workbench-for-real-repos)
+- [Capstone: Ship a Reusable Agent Workbench Pack](https://aiengineeringfromscratch.com/learn/agent-engineering/agent-workbench-capstone)
+- [Frame the Task Before the Agent Writes Code](https://aiengineeringfromscratch.com/learn/agent-engineering/frame-the-task-before-code)
+- [Build an Evidence-Backed Execution Plan](https://aiengineeringfromscratch.com/learn/agent-engineering/plan-from-evidence)
+- [Delegate Agent Work with Isolation and Merge Contracts](https://aiengineeringfromscratch.com/learn/agent-engineering/delegate-with-isolation)
+- [Turn Every Agent Correction into a System Improvement](https://aiengineeringfromscratch.com/learn/agent-engineering/turn-feedback-into-system)
+- [Define the Outcome Before You Choose the Output](https://aiengineeringfromscratch.com/learn/agent-engineering/outcomes-before-output)
+- [Discover the Workflow People Actually Perform](https://aiengineeringfromscratch.com/learn/agent-engineering/discover-the-real-workflow)
+- [Map Assumptions and Resolve the Riskiest One First](https://aiengineeringfromscratch.com/learn/agent-engineering/map-assumptions-and-risk)
+- [Choose the Smallest Slice That Can Change the Decision](https://aiengineeringfromscratch.com/learn/agent-engineering/choose-the-smallest-testable-slice)
+- [Write Specifications That Preserve Judgment](https://aiengineeringfromscratch.com/learn/agent-engineering/write-specifications-that-preserve-judgment)
+- [Design Success Metrics Before the Result Exists](https://aiengineeringfromscratch.com/learn/agent-engineering/design-success-metrics)
+- [Choose Prototype, Pilot, or Production Deliberately](https://aiengineeringfromscratch.com/learn/agent-engineering/prototype-pilot-or-production)
+- [Build a Feedback Ratchet with Ownership and Retirement](https://aiengineeringfromscratch.com/learn/agent-engineering/build-the-feedback-ratchet)
+
+## Phase 15: Autonomous Systems
+
+- [From Chatbots to Long-Horizon Agents (METR)](https://aiengineeringfromscratch.com/learn/autonomous-systems/long-horizon-agents)
+- [STaR, V-STaR, Quiet-STaR: Self-Taught Reasoning](https://aiengineeringfromscratch.com/learn/autonomous-systems/star-family-reasoning)
+- [AlphaEvolve: Evolutionary Coding Agents](https://aiengineeringfromscratch.com/learn/autonomous-systems/alphaevolve-evolutionary-coding)
+- [Darwin Gödel Machine: Self-Modifying Agents](https://aiengineeringfromscratch.com/learn/autonomous-systems/darwin-godel-machine)
+- [AI Scientist v2: Workshop-Level Research](https://aiengineeringfromscratch.com/learn/autonomous-systems/ai-scientist-v2)
+- [Automated Alignment Research (Anthropic AAR)](https://aiengineeringfromscratch.com/learn/autonomous-systems/automated-alignment-research)
+- [Recursive Self-Improvement: Capability vs Alignment](https://aiengineeringfromscratch.com/learn/autonomous-systems/recursive-self-improvement)
+- [Bounded Self-Improvement Designs](https://aiengineeringfromscratch.com/learn/autonomous-systems/bounded-self-improvement)
+- [Autonomous Coding Agent Landscape (SWE-bench, CodeAct)](https://aiengineeringfromscratch.com/learn/autonomous-systems/coding-agent-landscape)
+- [Permission Modes for Autonomous Agents](https://aiengineeringfromscratch.com/learn/autonomous-systems/claude-code-permission-modes)
+- [Browser Agents and Indirect Prompt Injection](https://aiengineeringfromscratch.com/learn/autonomous-systems/browser-agents)
+- [Durable Execution for Long-Running Agents](https://aiengineeringfromscratch.com/learn/autonomous-systems/durable-execution)
+- [Action Budgets, Iteration Caps, Cost Governors](https://aiengineeringfromscratch.com/learn/autonomous-systems/cost-governors)
+- [Kill Switches, Circuit Breakers, Canary Tokens](https://aiengineeringfromscratch.com/learn/autonomous-systems/kill-switches-canaries)
+- [HITL: Propose-Then-Commit](https://aiengineeringfromscratch.com/learn/autonomous-systems/propose-then-commit)
+- [Checkpoints and Rollback](https://aiengineeringfromscratch.com/learn/autonomous-systems/checkpoints-rollback)
+- [Constitutional AI and Rule Overrides](https://aiengineeringfromscratch.com/learn/autonomous-systems/constitutional-ai)
+- [Llama Guard and Input/Output Classification](https://aiengineeringfromscratch.com/learn/autonomous-systems/llama-guard)
+- [Anthropic Responsible Scaling Policy v3.0](https://aiengineeringfromscratch.com/learn/autonomous-systems/anthropic-rsp)
+- [OpenAI Preparedness Framework and DeepMind FSF](https://aiengineeringfromscratch.com/learn/autonomous-systems/openai-preparedness-deepmind-fsf)
+- [METR Time Horizons and External Evaluation](https://aiengineeringfromscratch.com/learn/autonomous-systems/metr-external-evaluation)
+- [CAIS, CAISSI (formerly CAISI), and Societal-Scale Risk](https://aiengineeringfromscratch.com/learn/autonomous-systems/cais-caisi-societal-risk)
+
+## Phase 16: Multi-Agent & Swarms
+
+- [Why Multi-Agent](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/why-multi-agent)
+- [FIPA-ACL Heritage and Speech Acts](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/fipa-acl-heritage)
+- [Communication Protocols](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/communication-protocols)
+- [The Multi-Agent Primitive Model](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/primitive-model)
+- [Supervisor / Orchestrator-Worker Pattern](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/supervisor-orchestrator-pattern)
+- [Hierarchical Architecture and Decomposition Drift](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/hierarchical-architecture)
+- [Society of Mind and Multi-Agent Debate](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/society-of-mind-debate)
+- [Role Specialization — Planner / Critic / Executor / Verifier](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/role-specialization)
+- [Parallel Swarm and Networked Architectures](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/parallel-swarm-networks)
+- [Group Chat and Speaker Selection](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/group-chat-speaker-selection)
+- [Handoffs and Routines (Stateless Orchestration)](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/handoffs-and-routines)
+- [A2A — The Agent-to-Agent Protocol](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/a2a-protocol)
+- [Shared Memory and Blackboard Patterns](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/shared-memory-blackboard)
+- [Consensus and Byzantine Fault Tolerance](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/consensus-and-bft)
+- [Voting, Self-Consistency, and Debate Topology](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/voting-debate-topology)
+- [Negotiation and Bargaining](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/negotiation-bargaining)
+- [Generative Agents and Emergent Simulation](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/generative-agents-simulation)
+- [Theory of Mind and Emergent Coordination](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/theory-of-mind-coordination)
+- [Swarm Optimization (PSO, ACO)](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/swarm-optimization-pso-aco)
+- [MARL — MADDPG, QMIX, MAPPO](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/marl-maddpg-qmix-mappo)
+- [Agent Economies, Token Incentives, Reputation](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/agent-economies)
+- [Production Scaling — Queues, Checkpoints, Durability](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/production-scaling-queues-checkpoints)
+- [Failure Modes — MAST, Groupthink, Monoculture](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/failure-modes-mast-groupthink)
+- [Evaluation and Coordination Benchmarks](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/evaluation-coordination-benchmarks)
+- [Case Studies and 2026 State of the Art](https://aiengineeringfromscratch.com/learn/multi-agent-and-swarms/case-studies-2026-sota)
+
+## Phase 17: Infrastructure & Production
+
+- [Managed LLM Platforms — Bedrock, Azure OpenAI, Vertex AI](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/managed-llm-platforms)
+- [Inference Platform Economics — Fireworks, Together, Baseten, Modal](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/inference-platform-economics)
+- [GPU Autoscaling on Kubernetes — Karpenter, KAI Scheduler](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/gpu-autoscaling-kubernetes)
+- [Serving Engine Internals — PagedAttention, Continuous Batching, Chunked Prefill](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/vllm-serving-internals)
+- [EAGLE-3 Speculative Decoding in Production](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/eagle3-speculative-decoding)
+- [Prefix-Cache Serving — RadixAttention and KV Reuse](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/sglang-radixattention)
+- [Hardware-Specialized Inference Compilation — FP8 and NVFP4 on Blackwell](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/tensorrt-llm-blackwell)
+- [Inference Metrics — TTFT, TPOT, ITL, Goodput, P99](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/inference-metrics-goodput)
+- [Production Quantization — AWQ, GPTQ, GGUF, FP8, NVFP4](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/production-quantization)
+- [Cold Start Mitigation for Serverless LLMs](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/cold-start-mitigation)
+- [Multi-Region LLM Serving and KV Cache Locality](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/multi-region-kv-locality)
+- [Edge Inference — ANE, Hexagon, WebGPU, Jetson](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/edge-inference)
+- [LLM Observability Stack Selection](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/llm-observability)
+- [Prompt Caching and Semantic Caching Economics](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/prompt-semantic-caching)
+- [Batch APIs — the 50% Discount as Industry Standard](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/batch-apis)
+- [Model Routing as a Cost-Reduction Primitive](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/model-routing)
+- [Disaggregated Prefill/Decode — NVIDIA Dynamo and llm-d](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/disaggregated-prefill-decode)
+- [Production Serving Stack — KV Offloading and Cache-Aware Routing](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/vllm-production-stack-lmcache)
+- [AI Gateways — LiteLLM, Portkey, Kong, Bifrost](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/ai-gateways)
+- [Shadow, Canary, and Progressive Deployment](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/shadow-canary-progressive)
+- [A/B Testing LLM Features — GrowthBook and Statsig](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/ab-testing-llm-features)
+- [Load Testing LLM APIs — k6, LLMPerf, GenAI-Perf](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/load-testing-llm-apis)
+- [SRE for AI — Multi-Agent Incident Response](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/sre-for-ai)
+- [Chaos Engineering for LLM Production](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/chaos-engineering-llm)
+- [Security — Secrets, PII Scrubbing, Audit Logs](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/security-secrets-audit)
+- [Compliance — SOC 2, HIPAA, GDPR, EU AI Act, ISO 42001](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/compliance-frameworks)
+- [FinOps for LLMs — Unit Economics and Multi-Tenant Attribution](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/finops-llms)
+- [Self-Hosted Serving Selection — Matching Engine to Hardware and Scale](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/self-hosted-serving-selection)
+- [Model Demo Interfaces — From a Function to a Shareable App](https://aiengineeringfromscratch.com/learn/infrastructure-and-production/model-demo-interfaces)
+
+## Phase 18: Ethics, Safety & Alignment
+
+- [Instruction-Following as Alignment Signal](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/instruction-following-alignment-signal)
+- [Reward Hacking & Goodhart's Law](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/reward-hacking-goodhart)
+- [Direct Preference Optimization Family](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/direct-preference-optimization-family)
+- [Sycophancy as RLHF Amplification](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/sycophancy-rlhf-amplification)
+- [Constitutional AI & RLAIF](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/constitutional-ai-rlaif)
+- [Mesa-Optimization & Deceptive Alignment](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/mesa-optimization-deceptive-alignment)
+- [Sleeper Agents — Persistent Deception](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/sleeper-agents-persistent-deception)
+- [In-Context Scheming in Frontier Models](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/in-context-scheming-frontier-models)
+- [Alignment Faking](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/alignment-faking)
+- [AI Control — Safety Despite Subversion](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/ai-control-subversion)
+- [Scalable Oversight & Weak-to-Strong](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/scalable-oversight-weak-to-strong)
+- [Red-Teaming: PAIR & Automated Attacks](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/red-teaming-pair-automated-attacks)
+- [Many-Shot Jailbreaking](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/many-shot-jailbreaking)
+- [ASCII Art & Visual Jailbreaks](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/ascii-art-visual-jailbreaks)
+- [Indirect Prompt Injection](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/indirect-prompt-injection)
+- [Red-Team Tooling: Garak, Llama Guard, PyRIT](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/red-team-tooling-garak-llamaguard-pyrit)
+- [WMDP & Dual-Use Capability Evaluation](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/wmdp-dual-use-evaluation)
+- [Frontier Safety Frameworks — RSP, PF, FSF](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/frontier-safety-frameworks-rsp-pf-fsf)
+- [Model Welfare Research](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/model-welfare-research)
+- [Bias & Representational Harm](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/bias-representational-harm)
+- [Fairness Criteria: Group, Individual, Counterfactual](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/fairness-criteria-group-individual-counterfactual)
+- [Differential Privacy for LLMs](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/differential-privacy-for-llms)
+- [Watermarking: SynthID, Stable Signature, C2PA](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/watermarking-synthid-stable-signature-c2pa)
+- [Regulatory Frameworks: EU, US, UK, Korea](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/regulatory-frameworks-eu-us-uk-korea)
+- [EchoLeak & CVEs for AI](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/echoleak-cves-for-ai)
+- [Model, System & Dataset Cards](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/model-system-dataset-cards)
+- [Data Provenance & Training-Data Governance](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/data-provenance-training-governance)
+- [Alignment Research Ecosystem: MATS, Redwood, Apollo, METR](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/alignment-research-ecosystem)
+- [Moderation Systems: OpenAI, Perspective, Llama Guard](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/moderation-systems-openai-perspective-llamaguard)
+- [Dual-Use Risk: Cyber, Bio, Chem, Nuclear](https://aiengineeringfromscratch.com/learn/ethics-safety-alignment/dual-use-risk-cyber-bio-chem-nuclear)
+
+## Phase 19: Capstone Projects
+
+- [Terminal-Native Coding Agent](https://aiengineeringfromscratch.com/learn/capstone-projects/terminal-native-coding-agent)
+- [RAG over Codebase (Cross-Repo Semantic Search)](https://aiengineeringfromscratch.com/learn/capstone-projects/rag-over-codebase)
+- [Real-Time Voice Assistant (ASR → LLM → TTS)](https://aiengineeringfromscratch.com/learn/capstone-projects/realtime-voice-assistant)
+- [Multimodal Document QA (Vision-First)](https://aiengineeringfromscratch.com/learn/capstone-projects/multimodal-document-qa)
+- [Autonomous Research Agent (AI-Scientist Class)](https://aiengineeringfromscratch.com/learn/capstone-projects/autonomous-research-agent)
+- [DevOps Troubleshooting Agent for Kubernetes](https://aiengineeringfromscratch.com/learn/capstone-projects/devops-troubleshooting-agent)
+- [End-to-End Fine-Tuning Pipeline](https://aiengineeringfromscratch.com/learn/capstone-projects/end-to-end-fine-tuning-pipeline)
+- [Production RAG Chatbot (Regulated Vertical)](https://aiengineeringfromscratch.com/learn/capstone-projects/production-rag-chatbot)
+- [Code Migration Agent (Repo-Level Upgrade)](https://aiengineeringfromscratch.com/learn/capstone-projects/code-migration-agent)
+- [Multi-Agent Software Engineering Team](https://aiengineeringfromscratch.com/learn/capstone-projects/multi-agent-software-team)
+- [LLM Observability & Eval Dashboard](https://aiengineeringfromscratch.com/learn/capstone-projects/llm-observability-dashboard)
+- [Video Understanding Pipeline (Scene → QA)](https://aiengineeringfromscratch.com/learn/capstone-projects/video-understanding-pipeline)
+- [Stateless MCP Server with Registry and Governance](https://aiengineeringfromscratch.com/learn/capstone-projects/mcp-server-with-registry)
+- [Speculative-Decoding Inference Server](https://aiengineeringfromscratch.com/learn/capstone-projects/speculative-decoding-server)
+- [Constitutional Safety Harness + Red-Team Range](https://aiengineeringfromscratch.com/learn/capstone-projects/constitutional-safety-harness)
+- [GitHub Issue-to-PR Autonomous Agent](https://aiengineeringfromscratch.com/learn/capstone-projects/github-issue-to-pr-agent)
+- [Personal AI Tutor (Adaptive, Multimodal)](https://aiengineeringfromscratch.com/learn/capstone-projects/personal-ai-tutor)
+- [Agent Harness Loop Contract](https://aiengineeringfromscratch.com/learn/capstone-projects/agent-harness-loop-contract)
+- [Tool Registry with Schema Validation](https://aiengineeringfromscratch.com/learn/capstone-projects/tool-registry-schema-validation)
+- [JSON-RPC 2.0 Over Newline-Delimited Stdio](https://aiengineeringfromscratch.com/learn/capstone-projects/jsonrpc-stdio-transport)
+- [Function Call Dispatcher](https://aiengineeringfromscratch.com/learn/capstone-projects/function-call-dispatcher)
+- [Plan-Execute Control Flow](https://aiengineeringfromscratch.com/learn/capstone-projects/plan-execute-control-flow)
+- [Verification Gates and Observation Budget](https://aiengineeringfromscratch.com/learn/capstone-projects/verification-gates-observation-budget)
+- [Sandbox Runner with Denylist and Path Jail](https://aiengineeringfromscratch.com/learn/capstone-projects/sandbox-runner-denylist)
+- [Eval Harness with Fixture Tasks](https://aiengineeringfromscratch.com/learn/capstone-projects/eval-harness-fixture-tasks)
+- [Observability with OTel GenAI Spans and Prometheus Metrics](https://aiengineeringfromscratch.com/learn/capstone-projects/observability-otel-traces)
+- [End-to-End Coding Agent on the Harness](https://aiengineeringfromscratch.com/learn/capstone-projects/end-to-end-coding-task-demo)
+- [BPE Tokenizer From Scratch](https://aiengineeringfromscratch.com/learn/capstone-projects/bpe-tokenizer-from-scratch)
+- [Tokenized Dataset with Sliding Window](https://aiengineeringfromscratch.com/learn/capstone-projects/tokenized-dataset-sliding-window)
+- [Token and Positional Embeddings](https://aiengineeringfromscratch.com/learn/capstone-projects/token-positional-embeddings)
+- [Multi-Head Self-Attention](https://aiengineeringfromscratch.com/learn/capstone-projects/multihead-self-attention)
+- [Transformer Block from Scratch](https://aiengineeringfromscratch.com/learn/capstone-projects/transformer-block)
+- [GPT Model Assembly](https://aiengineeringfromscratch.com/learn/capstone-projects/gpt-model-assembly)
+- [Training Loop and Evaluation](https://aiengineeringfromscratch.com/learn/capstone-projects/training-loop-eval)
+- [Loading Pretrained Weights](https://aiengineeringfromscratch.com/learn/capstone-projects/loading-pretrained-weights)
+- [Classifier Fine-Tuning by Head Swap](https://aiengineeringfromscratch.com/learn/capstone-projects/classifier-finetuning)
+- [Instruction Tuning by Supervised Fine-Tuning](https://aiengineeringfromscratch.com/learn/capstone-projects/instruction-tuning-sft)
+- [Direct Preference Optimization from Scratch](https://aiengineeringfromscratch.com/learn/capstone-projects/dpo-from-scratch)
+- [Full Evaluation Pipeline](https://aiengineeringfromscratch.com/learn/capstone-projects/eval-pipeline)
+- [Large Corpus Downloader](https://aiengineeringfromscratch.com/learn/capstone-projects/large-corpus-downloader)
+- [HDF5 Tokenized Corpus](https://aiengineeringfromscratch.com/learn/capstone-projects/hdf5-tokenized-corpus)
+- [Cosine LR with Linear Warmup](https://aiengineeringfromscratch.com/learn/capstone-projects/cosine-lr-warmup)
+- [Gradient Clipping and Mixed Precision](https://aiengineeringfromscratch.com/learn/capstone-projects/gradient-clipping-amp)
+- [Gradient Accumulation](https://aiengineeringfromscratch.com/learn/capstone-projects/gradient-accumulation)
+- [Checkpoint Save and Resume](https://aiengineeringfromscratch.com/learn/capstone-projects/checkpoint-save-resume)
+- [Distributed Data Parallel and FSDP from Scratch](https://aiengineeringfromscratch.com/learn/capstone-projects/distributed-fsdp-ddp)
+- [Language Model Evaluation Harness](https://aiengineeringfromscratch.com/learn/capstone-projects/lm-eval-harness)
+- [Hypothesis Generator](https://aiengineeringfromscratch.com/learn/capstone-projects/hypothesis-generator)
+- [Literature Retrieval](https://aiengineeringfromscratch.com/learn/capstone-projects/literature-retrieval)
+- [Experiment Runner](https://aiengineeringfromscratch.com/learn/capstone-projects/experiment-runner)
+- [Result Evaluator](https://aiengineeringfromscratch.com/learn/capstone-projects/result-evaluator)
+- [Paper Writer](https://aiengineeringfromscratch.com/learn/capstone-projects/paper-writer)
+- [Critic Loop](https://aiengineeringfromscratch.com/learn/capstone-projects/critic-loop)
+- [Iteration Scheduler](https://aiengineeringfromscratch.com/learn/capstone-projects/iteration-scheduler)
+- [End-to-End Research Demo](https://aiengineeringfromscratch.com/learn/capstone-projects/end-to-end-research-demo)
+- [Vision Encoder Patches](https://aiengineeringfromscratch.com/learn/capstone-projects/vision-encoder-patches)
+- [Vision Transformer Encoder](https://aiengineeringfromscratch.com/learn/capstone-projects/vit-transformer)
+- [Projection Layer for Modality Alignment](https://aiengineeringfromscratch.com/learn/capstone-projects/projection-layer-modality-align)
+- [Cross-Attention Fusion](https://aiengineeringfromscratch.com/learn/capstone-projects/cross-attention-fusion)
+- [Vision-Language Pretraining](https://aiengineeringfromscratch.com/learn/capstone-projects/vision-language-pretraining)
+- [Multimodal Evaluation](https://aiengineeringfromscratch.com/learn/capstone-projects/multimodal-eval)
+- [Chunking Strategies, Compared](https://aiengineeringfromscratch.com/learn/capstone-projects/chunking-strategies-advanced)
+- [Hybrid Retrieval with BM25 and Dense Embeddings](https://aiengineeringfromscratch.com/learn/capstone-projects/hybrid-retrieval-bm25-dense)
+- [Cross-Encoder Reranker](https://aiengineeringfromscratch.com/learn/capstone-projects/reranker-cross-encoder)
+- [Query Rewriting: HyDE, Multi-Query, and Decomposition](https://aiengineeringfromscratch.com/learn/capstone-projects/query-rewriting-hyde)
+- [RAG Evaluation: Precision, Recall, MRR, nDCG, Faithfulness, Answer Relevance](https://aiengineeringfromscratch.com/learn/capstone-projects/rag-eval-precision-recall)
+- [End-to-End RAG System](https://aiengineeringfromscratch.com/learn/capstone-projects/end-to-end-rag-system)
+- [Task Spec Format](https://aiengineeringfromscratch.com/learn/capstone-projects/task-spec-format)
+- [Classical Metrics](https://aiengineeringfromscratch.com/learn/capstone-projects/classical-metrics)
+- [Code Exec Metric](https://aiengineeringfromscratch.com/learn/capstone-projects/code-exec-metric)
+- [Perplexity and Calibration](https://aiengineeringfromscratch.com/learn/capstone-projects/perplexity-calibration)
+- [Leaderboard Aggregation](https://aiengineeringfromscratch.com/learn/capstone-projects/leaderboard-aggregation)
+- [End-to-End Eval Runner](https://aiengineeringfromscratch.com/learn/capstone-projects/end-to-end-eval-runner)
+- [Collective Ops From Scratch](https://aiengineeringfromscratch.com/learn/capstone-projects/collective-ops-from-scratch)
+- [Data Parallel DDP From Scratch](https://aiengineeringfromscratch.com/learn/capstone-projects/data-parallel-ddp)
+- [ZeRO Optimizer State Sharding](https://aiengineeringfromscratch.com/learn/capstone-projects/zero-parameter-sharding)
+- [Pipeline Parallel and Bubble Analysis](https://aiengineeringfromscratch.com/learn/capstone-projects/pipeline-parallel)
+- [Sharded Checkpoint and Atomic Resume](https://aiengineeringfromscratch.com/learn/capstone-projects/checkpoint-sharded-resume)
+- [End-to-End Distributed Training](https://aiengineeringfromscratch.com/learn/capstone-projects/end-to-end-distributed-train)
+- [Jailbreak Taxonomy](https://aiengineeringfromscratch.com/learn/capstone-projects/jailbreak-taxonomy)
+- [Prompt Injection Detector](https://aiengineeringfromscratch.com/learn/capstone-projects/prompt-injection-detector)
+- [Refusal Evaluation](https://aiengineeringfromscratch.com/learn/capstone-projects/refusal-evaluation)
+- [Content Classifier Integration](https://aiengineeringfromscratch.com/learn/capstone-projects/content-classifier-integration)
+- [Constitutional Rules Engine](https://aiengineeringfromscratch.com/learn/capstone-projects/constitutional-rules-engine)
+- [End-to-End Safety Gate](https://aiengineeringfromscratch.com/learn/capstone-projects/end-to-end-safety-gate)
+
+## Phase overviews
+
+- Set Up an AI Development Environment: 13 Free Lessons
+- Learn Math for Machine Learning: 22 Free Lessons
+- Learn Machine Learning from Scratch: 21 Free Lessons
+- Learn Deep Learning from Scratch: 13 Free Lessons
+- Learn Computer Vision from Scratch: 28 Free Lessons
+- Learn NLP from Scratch: 29 Free Lessons
+- Learn Speech and Audio AI from Scratch: 17 Free Lessons
+- Learn Transformers from Scratch: 16 Free Lessons
+- Learn Generative AI from Scratch: 15 Free Lessons
+- Learn Reinforcement Learning from Scratch: 12 Free Lessons
+- Build an LLM from Scratch: 24 Free Lessons
+- Learn LLM Engineering: 17 Free Lessons
+- Learn Multimodal AI from Scratch: 25 Free Lessons
+- Learn Tool Calling and MCP: 45 Free Lessons
+- Build AI Agents from Scratch: 54 Free Lessons
+- Learn Autonomous AI Systems: 22 Free Lessons
+- Learn Multi-Agent Systems: 25 Free Lessons
+- Learn LLM Serving and AI Infrastructure: 29 Free Lessons
+- Learn AI Ethics, Safety and Alignment: 30 Free Lessons
+- AI Engineering Capstone Projects: 85 Free Lessons
+
+## Glossary term pages
+
+- Activation Checkpointing
+- Activation Function
+- Adam (Optimizer)
+- AdamW
+- Admission Control
+- Agent
+- Agent Harness
+- Agent Memory
+- Agent State
+- Agent Skill
+- AI Risk Assessment
+- Alignment
+- Approval Gate
+- Approximate Nearest Neighbor (ANN)
+- Attention
+- Audio Token
+- Audit Log
+- Autoencoder
+- Autograd
+- Automatic Speech Recognition (ASR)
+- Autoregressive
+- Autoscaling
+- Availability
+- Backpressure
+- Backpropagation
+- Batch Size
+- Bayes' Theorem
+- Benchmark Contamination
+- Bias-Variance Tradeoff
+- BM25
+- Byte Pair Encoding (BPE)
+- Calibration
+- Canary Release
+- Chain of Thought (CoT)
+- Checkpoint
+- Chunked Prefill
+- Chunking
+- Circuit Breaker
+- CLIP Score
+- CNN (Convolutional Neural Network)
+- Coding Agent
+- Compensating Action
+- Content Provenance
+- Context Compression
+- Context Engineering
+- Context Window
+- Continuous Batching
+- Contrastive Learning
+- Cosine Similarity
+- Cost per Successful Task
+- Cross-Attention
+- Cross-Entropy
+- CUDA
+- Data Augmentation
+- Data Classification
+- Data Deduplication
+- Data Exfiltration
+- Data Leakage
+- Data Lineage
+- Data Minimization
+- Data Provenance
+- Dataset Split
+- Datasheet for Datasets
+- Deadline Propagation
+- Decision Tree
+- Decode Phase
+- Decoder
+- Decoding Strategy
+- Defense in Depth
+- Delegation
+- Dense Retrieval
+- Diffusion Model
+- Disaggregated Serving
+- Distribution Shift
+- DPO (Direct Preference Optimization)
+- DQN (Deep Q-Network)
+- Dropout
+- Durable Execution
+- Dynamic Batching
+- EAGLE-3
+- Early Fusion
+- Eigenvalue
+- Embedding
+- Embedding Model
+- Encoder
+- Epoch
+- Error Budget
+- Eval Set
+- Evaluation (Eval)
+- Exact Match (EM)
+- Expert Parallelism
+- Feature
+- Few-Shot
+- Fine-tuning
+- Flaky Test
+- FlashAttention
+- Function Calling
+- GAN (Generative Adversarial Network)
+- Goodhart's Law
+- Goodput
+- GPT
+- Graceful Degradation
+- Gradient
+- Gradient Accumulation
+- Gradient Clipping
+- Gradient Descent
+- Grounding
+- Guardrails
+- Hallucination
+- Handoff
+- HNSW
+- Human-in-the-Loop (HITL)
+- Hybrid Retrieval
+- Hyperparameter
+- Idempotency
+- Image Token
+- In-Context Learning
+- Incident Response
+- Indirect Prompt Injection
+- Inductive Bias
+- Inference
+- Information Theory
+- Instruction Following
+- Instruction Hierarchy
+- Inter-Token Latency (ITL)
+- Jailbreak
+- JAX
+- JSON-RPC
+- k-Nearest Neighbors (k-NN)
+- Knowledge Distillation
+- KV Cache
+- Late Fusion
+- Latent Space
+- Learning Rate
+- Learning Rate Schedule
+- Least Privilege
+- Lemmatization
+- Linear Regression
+- LLM (Large Language Model)
+- LLM-as-a-Judge
+- Load Shedding
+- Logistic Regression
+- Logits
+- LoRA (Low-Rank Adaptation)
+- Loss Function
+- Lost in the Middle
+- Matrix Transformation
+- Maximum Marginal Relevance (MMR)
+- MCP (Model Context Protocol)
+- Membership Inference
+- Mixed Precision
+- Modality
+- Modality Alignment
+- Model Card
+- Model Router
+- Model Serving
+- MoE (Mixture of Experts)
+- Multimodal Fusion
+- Multimodal Model
+- Multi Round-Trip Request (MRTR)
+- Naive Bayes
+- Named Entity Recognition (NER)
+- NaN (Not a Number)
+- Normalization
+- Nucleus Sampling (Top-p)
+- Observability
+- Optimizer
+- Orchestration
+- Outpainting
+- Overfitting
+- Paged KV Cache
+- Parameter
+- Pass@k
+- Patch
+- Patch Embedding
+- Perplexity
+- Pipeline Parallelism
+- Planning
+- Postmortem
+- Precision & Recall
+- Prefill
+- Prefix Caching
+- Progressive Disclosure
+- Prompt Cache
+- Prompt Engineering
+- Prompt Injection
+- Prompt Sensitivity
+- Provenance Attestation
+- Purpose Limitation
+- QLoRA
+- Quantization
+- RAG (Retrieval-Augmented Generation)
+- Random Forest
+- Rate Limit
+- ReAct
+- Readiness Probe
+- Recall@K
+- Reciprocal Rank Fusion (RRF)
+- Red Teaming
+- Regression Test
+- Regularization
+- ReLU
+- Repository Instructions
+- Repository Map
+- Reproducible Build
+- Reranker
+- ResNet
+- Retry Budget
+- Retry with Backoff
+- Reviewer Agent
+- RLHF (Reinforcement Learning from Human Feedback)
+- Rollback
+- ROUGE
+- Sandbox
+- Saturation
+- Scope Contract
+- Self-Attention
+- Semantic Cache
+- Semantic Search
+- Semantic Segmentation
+- Sentiment Analysis
+- Separation of Duties
+- Service Level Indicator (SLI)
+- Service Level Objective (SLO)
+- SFT (Supervised Fine-Tuning)
+- Shadow Traffic
+- Shared Embedding Space
+- Singular Value Decomposition (SVD)
+- Skill Bundle
+- Skill Catalog
+- Skill Discovery
+- Skill Invocation
+- Softmax
+- Software Bill of Materials (SBOM)
+- Speculative Decoding
+- Stateless MCP
+- Stemming
+- Stochastic Gradient Descent (SGD)
+- Stochastic Process
+- Stop Sequence
+- Streaming
+- Structured Output
+- Support Vector Machine (SVM)
+- Swarm
+- System Prompt
+- Tail Latency
+- Temperature
+- Tensor
+- Tensor Parallelism
+- Termination Condition
+- Test Oracle
+- Text Summarization
+- TF-IDF
+- Threat Model
+- Time per Output Token (TPOT)
+- Time to First Token (TTFT)
+- Token
+- Token Budget
+- Tokenization
+- Tokens per Second (TPS)
+- Tool Contract
+- Top-k Sampling
+- Trace
+- Transfer Learning
+- Transformer
+- Trust Boundary
+- U-Net
+- Underfitting
+- Unsupervised Learning
+- VAE (Variational Autoencoder)
+- Vector Database
+- Verification Gate
+- Vision-Language Model (VLM)
+- Vision Transformer (ViT)
+- Visual Grounding
+- Vocabulary
+- Voice Activity Detection (VAD)
+- Warmup
+- Weight
+- Weight Decay
+- Worktree
+- Zero-Shot
+- Zero Trust
+
+## Cheat sheets
+
+- A2A and Agent Communication Protocols
+- A2A Protocol
+- Agent Benchmarks: SWE-bench to OSWorld
+- Why Agents Fail
+- Agent Frameworks Compared
+- Agent Harness Engineering
+- Agent Planning: Workflows, HTN, Plan-Execute
+- ReAct, ReWOO, Reflexion and Tree of Thoughts
+- Agent Skills: Discovery, Invocation, Routing
+- Agent State Machines and Durable Graphs
+- Agent Tool Use and Skill Libraries
+- Repo Memory, Init Scripts and Handoffs
+- Cards, Provenance, Regulation and Welfare
+- AI Safety and Red Teaming
+- Prompt Injection Incidents and AI CVEs
+- AI Tutors and Learning Tools
+- Alignment Training: Instructions, DPO Family, RLAIF
+- Speech Recognition and Whisper
+- Async, Hogwild and Disaggregated Inference
+- Attention Variants Compared
+- Audio Features, Classification and Metrics
+- Music Generation and Audio-Language Models
+- Autonomous Agents and Permissions
+- Self-Improving and Research Agents
+- BERT, GPT and T5 Compared
+- Calculus, Gradients and Convex Optimization
+- Classical Machine Learning
+- CNN Architectures and Transfer Learning
+- Coding Agents: Landscape and Capstones
+- Computer Vision
+- Constitutional AI and Input/Output Classifiers
+- Context Engineering and Agent Memory
+- Data Quality and Dataset Gates
+- Debate, Roles and Review Panels
+- Mesa-Optimizers, Scheming and AI Control
+- Decision, Change and Tutorial Tools
+- Training Neural Networks
+- Delegation, Isolation and Feedback Ratchets
+- Detection and Segmentation Compared
+- Chatbots and Dialogue State Tracking
+- Diffusion and Generative Models
+- DDP, FSDP, ZeRO and Pipeline Parallel
+- Docker Sandboxes for Agents
+- Edge Inference Targets
+- Embeddings and Vector Search
+- Embodied VLAs and Computer-Use Agents
+- Negotiation, Simulation and Agent Economies
+- Eval-Driven Agent Development
+- Bias, Fairness and Differential Privacy
+- Feature Engineering and Pipelines
+- Frontier Safety Frameworks and External Evals
+- GANs from DCGAN to StyleGAN
+- OpenTelemetry GenAI and Agent Observability
+- Evaluating Generative Models
+- Git, Shell and Linux for AI Work
+- Train and Load a GPT from Scratch
+- GPUs, Cloud, Docker and API Keys
+- GPU Autoscaling on Kubernetes
+- Graphs and Knowledge Graphs
+- Guardrails, Moderation and Redaction
+- ControlNet, Inpainting and Image Editing
+- GANs, Diffusion and Flow Compared
+- Inference Metrics and Load Testing
+- Inference Optimization: KV Cache, Quantization, Batching
+- Information Theory and Numerical Stability
+- JAX against PyTorch
+- Linear Algebra for ML
+- LLM Cost, Caching and Batch APIs
+- Evaluating LLMs
+- End-to-End LLM and Fine-Tuning Pipeline
+- LLM Routing and AI Gateways Compared
+- Localization and Glossary Tools
+- Fine-Tuning with LoRA
+- Managed Platforms and Self-Hosting Compared
+- Multi-Agent RL and Sim-to-Real
+- Math for Machine Learning
+- MCP Clients and Transports
+- MCP Gateways, Registries and Conformance
+- MCP Security and Authorization
+- Building an MCP Server
+- MCP Tasks, Elicitation and Apps
+- Model Context Protocol (MCP)
+- RL Post-Training with Miles
+- Model Evaluation, Bias-Variance and Tuning
+- Classical Models Compared
+- ML System Design, Drift and Feature Stores
+- Mixture of Experts and Hybrid Architectures
+- Multi-Agent Case Studies and Eval Farms
+- Multi-Agent Systems
+- Multimodal and Vision-Native RAG
+- Neural Network Basics
+- Debugging Neural Network Training
+- Notebooks, Data Files and Profiling
+- OCR and Document Understanding
+- Optimizers and Learning Rate Schedules
+- Orchestration Patterns Compared
+- Personal Organizer Agents
+- Positional Encoding: Sinusoidal, RoPE, ALiBi
+- Pre-Training Data Pipelines
+- Probability and Statistics for ML
+- Outcomes, Workflows, Risks and Specs
+- Production Agent Runtimes and Queues
+- Shipping a Production LLM App
+- Shadow, Canary and A/B Tests for LLMs
+- Prompt Engineering
+- Python Dev Environment for AI
+- PyTorch Essentials
+- Quantization Formats Compared
+- Production RAG Chatbots and Freshness
+- Retrieval-Augmented Generation (RAG)
+- Binary Analysis Tools from Scratch
+- Reinforcement Learning
+- Research Agent Pipeline from Scratch
+- Paper Writer, Critic and Iteration
+- Reverse Engineering with rea
+- RLHF, DPO and Preference Tuning
+- RNNs, Seq2Seq and N-gram Models
+- Sandbox Policy Ladder
+- Scaling Laws and Pre-Training
+- Secrets, Audit Logs and Compliance
+- Self-Taught Reasoning and Self-Improvement
+- Self-Supervised Vision, CLIP and Retrieval
+- NER, POS Tagging and Coreference
+- Serving Engines Compared
+- LLM Serving with SGLang
+- Complex Numbers, Fourier and Signals
+- Skill Permissions, Evals and Supply Chain
+- Speculative Decoding: Draft, EAGLE, MTP
+- SRE, Incidents and Postmortems for AI
+- Structured Outputs and Constrained Decoding
+- Summarization, QA, NLI and Multilingual NLP
+- Swarm Optimization and MARL for Agents
+- Classic Text Processing and TF-IDF
+- Text Workflow Desks
+- Time Series Fundamentals
+- Tokenization and BPE
+- Tool Calling and Structured Outputs
+- Training Memory, Accumulation and Checkpoints
+- Transformers and Attention
+- Text-to-Speech, Voice Cloning and Codecs
+- Unified Multimodal Models
+- Clustering, Dimensionality Reduction and Anomalies
+- Value Methods against Policy Methods
+- Video and 3D Generation
+- Video, Depth and 3D Vision
+- Video-Language Models and Long Video
+- Vision Pipelines and Edge Deployment
+- Vision Transformers and Patch Tokens
+- Diagram, Chart and Infrastructure Explainers
+- LLM Serving with vLLM
+- Vision-Language Model Architectures
+- Build a VLM from Scratch
+- Open VLM Families: LLaVA, Qwen-VL, InternVL
+- Real-Time Voice Assistants
+- Speaker Verification, Spoofing and Watermarks
+- Word2Vec, GloVe and FastText
+
+## Practice tasks
+
+### Implement
+
+- Power iteration for the top eigenpair
+- Vectorized pairwise distances
+- Linear regression by gradient descent
+- Logistic regression from scratch
+- Gini impurity and the best split
+- K-means assignment and update
+- Backpropagation through a two-layer MLP
+- Stable softmax and cross-entropy
+- SGD with momentum
+- Adam and AdamW step
+- Inverted dropout
+- Batch normalization forward and backward
+- Beam search with EOS and length normalization
+- BM25 ranking
+- Scaled dot-product attention with a mask
+- Split heads, merge heads, multi-head attention
+- Sinusoidal positional encoding
+- Rotary position embedding
+- LayerNorm and RMSNorm
+- Temperature, top-k and top-p sampling
+- Fixed-capacity KV cache
+- Q-learning and SARSA updates
+- Discounted returns with episode ends
+- Generalized advantage estimation
+- PPO clipped surrogate loss
+- Symmetric int8 quantization
+- Cosine similarity top-k search
+- LoRA linear layer
+- Parse and validate tool calls
+- BPE pair counts and merges
+- Reciprocal rank fusion
+
+### Research
+
+- Focal loss
+- CLIP symmetric contrastive loss
+- Grouped-query attention
+- Top-k MoE gating and the Switch load-balancing loss
+- Tiled attention with an online softmax
+- Speculative decoding: accept, reject and resample
+- DDPM noise schedule, closed form noising and posterior
+- Rectified flow loss and Euler sampler
+- GRPO group advantages and clipped objective
+- DPO loss and implicit rewards
+
+### Train
+
+- Train softmax regression on four blobs
+- Train a 2-4-1 network on XOR
+- Fit a sine curve with a tanh network
+- Train a tanh network on two spirals
+- Train a character bigram language model
+
+### Lab
+
+- Measure bias and variance
+- Sweep the learning rate
+- Sweep the sampling temperature
+- Sweep the quantization bit width
+- Read an SGLang sweep on an L4
+
+### Tracks
+
+- Math foundations
+- Classical ML
+- Deep learning core
+- Optimizers
+- Transformers from scratch
+- LLM inference
+- RL basics
+- RAG building blocks
+- Agent building blocks
+- Papers to code
+- Train tiny models
+- Experiment labs
+
+## Interview questions and scenarios
+
+### Math and classical ML
+
+- A sentence score that comes out as exactly zero
+- An R-squared below zero on the test set
+- Read a shape error in a dense layer
+- Two products in NumPy that print different numbers
+- A cross-entropy that returns inf on real batches
+- A test score that production never reaches
+- Pick a threshold when 95 percent of the data is negative
+- Read a perplexity from a mean cross-entropy
+- Score a tree node with Gini and with entropy
+- Why autograd adds gradients instead of setting them
+- Why backpropagation runs the chain rule in reverse
+- Why minimizing cross-entropy also minimizes KL
+- Why plain gradient descent zigzags and momentum does not
+- A forest that ranks a user id as its top feature
+- A gradient check that fails for the wrong reason
+- A logistic regression whose weights never stop growing
+- A variance that comes out wrong on large values
+- Bag the deep trees or boost the stumps
+- Pick a 16-bit format for training and one for inference
+- Build a stacking ensemble whose meta-learner never cheats
+- Decide whether a small win on one split is real
+- Test error that falls, spikes and falls again
+
+### Deep learning
+
+- Ten layers with no activation are one layer
+- Test accuracy that changes with the same weights
+- Why one perceptron never learns XOR
+- A classifier that predicts 0.5 and has a low loss
+- A wide layer that behaves like one neuron
+- How much gradient survives ten sigmoid layers
+- Read the shapes of a 2-3-1 network from its Layer class
+- Three lines that differentiate the cross-entropy loss
+- Weight decay in the loss or in the optimizer
+- What Adam's bias correction does in the first steps
+- Where the 2 in Kaiming initialization comes from
+- Why the dropout mask holds 1 over (1 minus p)
+- A loss that sits at 2.3 on a ten class problem
+- A training loop whose loss swings after a few steps
+- The 30 second check before a multi-day run
+- Two layers where most ReLU outputs are exactly zero
+- What a learning rate warmup protects
+- Why a deep residual stack needs more than Kaiming
+- Why transformers normalize across features, not the batch
+- A smooth loss that turns inf and then NaN hours in
+- Choose a peak learning rate and a schedule in a few hours
+- Warmup plus cosine schedule with pinned boundaries
+
+### Transformers
+
+- Count the attention work for 100 generated tokens
+- Explain query, key and value in one minute
+- Shuffle the words and attention does not notice
+- Why the attention scores are divided before the softmax
+- Absolute angles, relative distances
+- Attention runs, and the context has the wrong shape
+- Encoder, decoder or both for three products
+- One reshape is right and one scrambles the heads
+- Pick the attention variant for a 70B decoder
+- The loss collapses and the samples are nonsense
+- What eight heads cost that one head does not
+- What the skip path does and where dropout may go
+- Where the triangle of minus infinity comes from
+- Why the norm moved in front of the sublayer
+- A heatmap is not an explanation
+- Count the parameters of a decoder stack by hand
+- Is a tiled attention kernel an approximation
+- Read the running softmax and find the fragile line
+- Review a 2017-style block against today's defaults
+- Take a model from 8K to 128K
+- Take-home, a character-level decoder on a laptop
+- A benchmark jumps between two model sizes
+- Design the attention stack for 128K context on one card
+- Split a fixed compute budget between size and tokens
+
+### Tokenization, sampling and decoding
+
+- One step of byte-pair training and what it leaves behind
+- The same prompt costs more tokens in Korean
+- Why models read subwords and start from bytes
+- Count the windows a token stream gives you
+- How a grammar edits the logits and why it can be faster
+- Put numbers on growing the vocabulary to 128K
+- Speculation flies on code and stalls on creative writing
+- The notebook works and the service never stops talking
+- Three ways to build a subword vocabulary
+- Two decoders, one breaks on an emoji
+- What the split before the merges is for
+- Why the encoder replays the merge list in order
+- Every output validates and the answers are wrong
+- From acceptance rate to tokens per pass
+- Read one speculative step and defend each line
+- Take-home, a byte-level tokenizer with tests
+- The weights did not change and the score fell
+- Which multi-token design gives a free draft
+- Why a draft that reads hidden states accepts more
+- Bake in the draft, train it after, or borrow a small model
+- Design the tokenizer for a multilingual coding model
+- Mean latency improved and the tail got worse
+
+### Post-training
+
+- A million scraped pairs or a small curated set
+- Count the parameters of one LoRA adapter
+- Train the head only, or fine-tune the whole model
+- Why the SFT loss skips the instruction tokens
+- A DPO trainer whose loss never moves
+- A flat GRPO reward and the groups that teach nothing
+- Fit a 7B fine-tune on a 24 GB GPU
+- Replacing the human labeler with a principled model
+- Reusing the pretraining learning rate for SFT
+- The GPU is idle and the RL log keeps growing
+- What the KL penalty in RLHF protects
+- Where the reward model went in DPO
+- Why reward models learn from pairs, not scores
+- A step-0 gap several times the healthy range
+- DPO or the full RLHF stack for a small team
+- Margin up, chosen answers down, in a DPO run
+- Pick a preference loss for four kinds of data
+- Remove a cause of the gap before you reweight it
+- Review a claimed RL speedup before it becomes a default
+- The reward climbs and the human ratings do not
+- Write and prove a custom reward for GRPO
+- Design async RL rollout and control the sample age
+- Does dropping the reward model end reward hacking
+- Plan the post-training of a support assistant
+
+### Inference and serving systems
+
+- The two phases of one request
+- Why 255 tokens per second is a slogan
+- Cached tokens at zero with a stable template
+- Choose tensor, pipeline or data parallelism
+- How many users fit in the KV pool
+- How speculative decoding keeps the output the same
+- One token budget instead of two phases
+- Read the GPU clock before the throughput
+- Read three scheduler log lines
+- Sleep, wake and weight updates for an RL loop
+- Temperature zero gave two different answers
+- The knee that the prefix cache hid
+- Two clients, two numbers, one server
+- What an FP8 KV cache buys and costs
+- What many LoRA adapters cost one server
+- Why one ID at the top of a prompt kills the cache
+- Why the KV cache is a pool of 16-token blocks
+- Why the shared part of the prompt goes first
+- A larger token budget at low load
+- Acceptance by draft position, tokens per pass
+- An admission cap decides who waits
+- Pick a concurrency cap when throughput keeps rising
+- Pick the EAGLE3 draft depth for your concurrency
+- Should the prefill chunk be smaller
+- Speculation won the benchmark and lost in production
+- Two data-parallel copies, less output than one card
+- What determinism costs a live server
+- When an FP8 checkpoint pays
+- When prefill-decode disaggregation pays
+- A split-server benchmark that counted empty answers
+- Design a chat service on a fleet of L4 cards
+- Same throughput, two choices at a full pool
+
+### GPU memory, quantization and hardware
+
+- The model is 35 GB now, so it fits
+- Count the KV bytes per token from the config
+- Pick a 4-bit format for a 14B model on 24 GB
+- Why an 8B model fails to start on a 24 GB card
+- Pick the memory fraction on unified memory
+- Split the model or copy it across two cards
+- The FP8 KV scales that never loaded
+- The pool was 95 percent empty and the server died
+- Why FP8 grew the pool 4.77 times and not 2
+- Eight copies of the same KV cache
+
+### RAG
+
+- Retrieval or fine-tuning for the policy wiki
+- The first metric to read after a wrong answer
+- The retriever model and the reranker model
+- Why vector search ranks by cosine
+- Count the work of a reranker over the whole index
+- Faithfulness and answer relevance grade different things
+- Filter on metadata ahead of the vector search
+- Read the parent-document retrieval function
+- Read the rank fusion function
+- Review a chunking choice before the first index build
+- Settle a chunk overlap argument with one ablation
+- The reranker is perfect offline and worse in production
+- Vector search misses the article with the exact error code
+- Which query rewriter fits a two-topic question
+- Why hybrid search fuses ranks and not scores
+- Build the eval that picks a retrieval configuration
+- Design a question answering service over company documents
+- Faithfulness stays high while reviewers find invented facts
+- Let the assistant say it does not know
+- Pick how many candidates the reranker scores
+- Read the four lines that score a BM25 term
+- Recall holds, MRR drops, nobody touched the retriever
+- The invented passage made code search worse
+- Design code search across ten repositories that stays fresh
+- Every metric is high and one unit still gets wrong answers
+- The other jurisdiction's clause reached the answer
+
+### Prompting and structured output
+
+- The three parts of a chat call and the prefill trick
+- What JSON mode guarantees and what it does not
+- Where step-by-step prompting helps and where it costs
+- Cache reads stay at zero on every request
+- Five votes, one path, five times the bill
+- How many examples go in the prompt, and which ones
+- Read the constrained generation loop
+- The three ways a structured output call fails
+- Tool descriptions decide which tool gets called
+- Typed data or an action, and why the difference matters
+- Valid JSON, worse accuracy, and the field order to blame
+- Where each part of the context goes, and why
+- Build a two-tier agent memory with eviction and citations
+- Design an extraction service for purchase-order emails
+- Design the executor behind an agent's tool calls
+- Move memory consolidation off the critical path
+- Pick the cache lifetime for a batch of code reviews
+- What fifty tool definitions cost on every call
+- Zero validation errors and wrong invoice totals
+- Make each reasoning stage earn its cost
+- Review a state write that can corrupt the next session
+- Tune a three-store memory for three products
+
+### Evaluation
+
+- Exact match gives zero to a correct answer
+- Overlap metric, judge model or human review
+- Two points on a saturated benchmark
+- What a perplexity of 10 tells you
+- A four point win on fifty cases
+- A perfect needle test and a long contract
+- Before a judge score can gate a release
+- BLEU 28.3 in one paper and 0.283 in another
+- Every metric moved and the product did not
+- Pass at one of 0.6 and pass at five of 0.95
+- The mean is green and users see failures
+- The model that writes the answer grades it too
+- The winner changed when you swapped the order
+- Two engineers, one judge, different means
+- An ECE of 0.02 on too few predictions
+- An eval gate on every pull request
+- Error bars for a pass rate and for a mean
+- Perplexity improves when the batch grows
+- Score generated code without an exec in the eval process
+- The judge failed to parse and the mean went up
+- Three models, fifty tasks, one leaderboard
+- Two harnesses, two pass at k formulas
+- A long context battery for every model upgrade
+- Build an offline eval pipeline for a small model
+- Eight points after a new training corpus
+- The leaderboard winner is worst on code
+
+### Multimodal
+
+- How much context one image costs
+- The three parts of a vision-language model
+- Why the first VLM stage trains only the bridge
+- A caption decoder with its masks swapped
+- A general VLM for which shelf the item is on
+- Adapter tokens or one shared vocabulary for images
+- Any number of images, a fixed number of tokens each
+- Build and test a projection between two frozen models
+- Predict the next scale instead of the next token
+- Query bridge or MLP for the connector
+- What one generated image costs in codes and seconds
+- Which knob moves a multimodal reasoning score
+- A gated VLM fine-tune that forgot how to write
+- An early-fusion run that diverges at scale
+- Dense human captions or two million distilled ones
+- Monitor a deployed VLM for invented objects
+- Three runs to close a VLM benchmark gap
+- Three ways to generate an image from one transformer
+- Why the tokenizer caps a generated image
+- Design a VLM for an on-device UI agent
+- One open model to answer, edit and generate
+- Two losses, one transformer, one gradient step
+
+### Agents
+
+- Seven surfaces, and the symptom when each is missing
+- What a handoff packet carries that a status report does not
+- What makes a loop an agent and not a chat bot
+- What one feedback record carries
+- A login fix touched five files
+- A short router or a long manual for the agent
+- Explicit finish tool or no-tool-call stop
+- One turn cap for every task, what number do you give
+- Pick the permission mode for the task in front of you
+- Read the loop, what the caller gets at the turn cap
+- Read the registry, what the model gets back on a bad call
+- The agent said the tests passed, and no test ran
+- This agent loops forever, find out why
+- Turn be careful into a rule a checker can score
+- Build the harness now, or wait for a smarter model
+- Compact the context, or end the session and hand off
+- Every action was approved, and the run was still harmful
+- Package the workbench so one command installs it anywhere
+- Read the harness, a hook aborts a tool call mid-plan
+- The gate stayed green while the tests disappeared
+- The rule is in the repo, and the agent keeps breaking it
+- Why the verification gate has no model in it
+- Bring evidence for one agent-assisted change
+- Translate eight harness patterns into primitives
+- Two hundred registered tools, forty visible at a time
+- Two scope contracts apply to one diff, define the merge
+
+### Protocols: MCP, A2A and skills
+
+- A protocol error is not a tool error
+- Pick the MCP primitive by who chooses it
+- What an A2A client reads before its first message
+- A root is a hint, not a permission
+- A shared cache in front of private notes
+- Sticky sessions, GET streams and resume on the modern wire
+- The pagination loop that ends two pages short
+- The pin that passed a changed tool
+- The poll loop that never ends and the deploy that should not
+- Three cancellations that look like one
+- Two errors from a client that forgot the version
+- Why every MCP request repeats its metadata
+- A webhook that may fire twice or not at all
+- Confirm a deletion without a session
+- Recover a dropped A2A stream without replay
+- The charge that ran twice after a timeout
+- The draft that vanished on the second replica
+- The gateway that authorized a read and ran a delete
+- When an old server is really old
+- Build the admission gate of an MCP gateway
+- How conformant is a server that scores 66.7 percent
+- Two issuers, one resource server, no outage
+
+### Multi-agent systems
+
+- Read any multi-agent framework in one paragraph
+- Where one agent stops working, and why
+- Why a lead with workers beats one agent on research
+- A number that never existed reached the final report
+- Every agent reads everything, or agents subscribe to topics
+- Five agents and a vote made the answers worse
+- Five agents for a task that one call handles
+- Read a multi-agent benchmark claim before you believe it
+- Round-robin, a model selector, or the current agent decides
+- Ten thousand concurrent model calls on threads
+- Two agents hand off to each other until the cap
+- A payment failure took the inventory service down
+- A worker died mid-run, and the user paid for the run
+- Design the verifier that has no write handle
+- Read the vote aggregators and find the blind spot
+- The legal question came back as finance findings
+- Two workers returned different facts, the report shows one
+- Design a lead-and-workers research system for production
+- Design the quarterly failure audit for an agent team
+- Three copies of one model voted, and the majority was wrong
+
+### Sandboxes
+
+- The agent has sudo and a Docker Engine, so where is the wall
+- The key reads proxy-managed and the agent still works
+- The page says send it, and the agent has a send tool
+- A clean diff and a new pre-commit hook
+- Four checks before spawn, and the call that gets through
+- pwd was rejected in one run and ran in the next
+- Share an hour of installs as a template or as a kit
+- The host that timed out in 90 bytes
+- The port that answers on one loopback and refuses the other
+- Why the deny for example.com was refused
+- A build that takes a day, on a sandbox that lives an hour
+- A travel agent that reads any page and is logged in
+- One allowlist for every laptop, and who can widen it
+- Three failures in one sandboxed agent run
+- Two mixins, one host, and the update that must stop
+- Five identical calls, five rejections, exit 1
+- Six engineers, one repository, one reviewable sandbox setup
+- The allowlist that still lets the repository leave
+
+### Evidence and reverse engineering
+
+- callers is empty and coverage says complete
+- Three words for one sentence about grade(55)
+- Every byte decoded, and the jump lands inside an instruction
+- Four tests pass and the rebuild is 26 bytes long
+- nm says one function, the file has five
+- profile_mismatch after an upgrade and a rename
+- Same id on two machines, refused after one deleted line
+- The table starts at 0x14 and the addend says 0x10
+- Every breakpoint resolved and none was hit
+- How many cells prove two small functions equal
+- Same 46 bytes, same relocation, wrong table
+- Three addresses for grade and four block counts
+- A proof record that stays unknown without a compiler
+- The agent that answers what 95 prints and shows its work
+
+### Production and MLOps
+
+- What a week in shadow mode proves
+- What must exist before the first chaos experiment
+- Which agent spans are CLIENT and which are INTERNAL
+- Why a higher eval score still needs an experiment
+- An even split that lands at 47 to 53
+- Detect that the questions changed when the evals did not
+- Half an answer and then silence
+- How many samples a one percent canary gives a gate
+- Make the next rollback take seconds
+- Order the checks before a paid model call
+- Read the prompt router's experiment assignment
+- Should the full prompt live on the span
+- The token dashboard reads zero after an SDK upgrade
+- Trace retention when traces cost more than the model
+- When the triage agent should say it is unsure
+- Catch a leaking prompt within five minutes
+- One trace across HTTP and stdio tool servers
+- Pick an observability stack without locking in
+- Review one span from a new instrumentation branch
+- Set canary gates that do not halt on noise
+- Stopping an experiment on the first good morning
+- The provider slowed down and your service fell over
+- Which fixes an operations agent may run alone
+- Keep a production chaos experiment from becoming an incident
+- Simulate a shadow, canary and rollback plan
+- What the system does with a predicted outage
+
+### Cost and capacity
+
+- Sort a workload into interactive, async or batch
+- The metric to give finance instead of a token price
+- Two caches, and why one did not move the bill
+- A lower cache threshold hits more and answers wrong
+- A warm replica all night, or a cold start at eight
+- Controls that stop a bug from spending the month
+- How many reads a cached prefix needs to pay off
+- Per-token or per-minute billing for a daytime load
+- Read the exact-match cache before it ships
+- Ten parallel tool calls, ten cache writes, no reads
+- Two cache hit rates from one scrape
+- Which gateways fit in a 20 ms tail budget
+- A bigger KV pool that bought nothing, until it did
+- A few endless answers fill the pool for everyone
+- A second replica that undoes the prefix cache
+- Autoscale a model service on queue and cache signals
+- Break an eight-minute start into its parts
+- Price a nightly pipeline on batch with a cached prompt
+- The router saved half the bill, then the escalations climbed
+- Build a cost attribution and enforcement simulator
+- Survive a provider outage without a redeploy
+- Warm replicas per tier, with the arithmetic
+
+### Safety
+
+- It refuses everything harmful, and the homework
+- Name the attack before you defend it
+- The reward keeps climbing, so why worry
+- Constraints a classifier cannot see
+- Four review findings, one mechanism
+- How hard to penalize agreement
+- Relabeling will not fix the sycophancy
+- Replace the labelers with a model that reads principles
+- The injection defense is one regex
+- The input passed and the output leaked
+- The model says 0.9 and is right six times in ten
+- The same attack in base64, rot13 and zero width
+- One table says 97 percent refusal
+- Refusal when watched, refusal when not
+- Rewrite the safety case so it survives review
+- The detector said benign and the stream was cut
+- The KL penalty bounds the drift, not the hack
+- The red team's prompts all pass now
+- Walk three requests through the gate's aggregator
+- A red team range that runs without you
+- Build the safety gate around a retrieval assistant
+- Penalize the reasoning that plans to fake
+
+### System design
+
+- A churn model with a good AUC that nobody uses
+- The signals that a demo has become a product
+- When to say no to a model
+- A spam classifier from 800 messages and a pretrained body
+- Batch or online serving for a two-hour freshness limit
+- Design a feature store that keeps training honest
+- Design monitoring for a payment risk model
+- Design the churn system, not the churn model
+- Keep a chat service answering when the provider does not
+- Project the monthly bill of a chat feature
+- Put a model demo behind a public link safely
+- Roll out a new prompt without betting the product on it
+- A payment fraud check inside a hundred milliseconds
+- Accuracy fell and every input monitor stayed green
+- Design a chat API for ten thousand daily users
+- Design cited search over ten repositories of code
+- Design the gate that decides whether a model ships
+- Offline accuracy was fine and live accuracy is not
+- One command from raw data to a served tuned model
+- Keep clean data when the model changes its own future
+- Review an ML design document and name the blockers
+- Write the rollback plan before the training run starts
+
+### Incidents and scenarios
+
+- A 400 for long answers
+- A pool at 5 percent, and the server still died
+- A published port that answered on one loopback
+- A tracker flag that stopped the run at start
+- The sandbox stopped itself
+- The trainer rejects the attention name
+- A bigger prefill chunk that did not start
+- A five-minute cold start on the GB10
+- A kit from a local registry, three refusals
+- A request ID that opens the prompt
+- A resumed run that started from step 0 in silence
+- A reward import error and a run that never stopped
+- A rolling update that dropped every running answer
+- A shutdown that retried a cancel forever
+- A thermal throttle that voided an A/B test
+- An engine share of 0.02 and a rollout six times slower
+- An hour of polling a task that waited for us
+- An implicit deny that looked like an outage
+- CUDA graphs turned off to start faster
+- Five identical calls and a run that ended itself
+- Four failed starts after a pip install
+- FP8 cleared the queue at 64 users
+- Health probes that add load
+- One error, two status codes
+- Six steps in, is the run learning
+- Startup out of memory on a shared GPU
+- The draft that declared 2,048 positions
+- The key in the log was a placeholder
+- The radix cache turned off for predictability
+- Two refusals, two wordings, one agent file
+- Which side failed, the engine or the input
+- A card that said production
+- A dead rollout engine and a watchdog that kills
+- A dropped stream ran the suite twice
+- A flaky agent check that compared the wrong sessions
+- A read-only database on a read-write mount
+- A split benchmark that counted failures as wins
+- An alert on a driver line that paged nine times
+- An empty list that an agent read as none
+- An RL speedup that was not an effect
+- FP8 KV scales silently at 1.0
+- LRU thrash in a small pool, then a crash
+- More load gave a faster first token
+- Ray stops the trainer on unified memory
+- Speculation chosen on random prompts
+- Speculation depth against batch size
+- Temperature 0 still gave two answers
+- Tensor parallel refused, data parallel starved
+- The load knee and the cap that made it worse
+- The logprob gap that jumped when the engine changed
+- Two clients, two numbers, one server
+- Two of two evals failed, and none of them ran
+- Uniform prompt lengths that hid the stall
+- A conformance score of 32.3 percent
+- A memory guard paused the scheduler mid-start
+- A rate sweep that never reached steady state
+- A rebuilt function that was plausible, not equal
+- An eval that stopped the run before step 0
+- An exit code of zero that was not a pass
+- Three reboots in one day under RL load
+
+### Coding
+
+- The scale factor in dot-product attention
+- What temperature does to sampling
+- Why softmax subtracts the row maximum first
+- A causal mask that blocks the token itself
+- A merge that lets two matches share a symbol
+- A training loss that reaches zero and learns nothing
+- Dropout that still acts during evaluation
+- Split heads with the right shape and the wrong numbers
+- Swap the learned position table for a fixed one
+- Train a BPE merge list from word counts
+- Weight decay that went into the gradient
+- Write the sampling step of a generation loop
+- A KV cache that loses its last slot
+- Attention heads that never mix
+- GQA that pairs query heads with the wrong group
+- Nucleus sampling that drops the token which reaches p
+- Swap the final LayerNorm for RMSNorm without breaking it
+- Sweep the peak learning rate and mark divergence
+- Train the smallest language model past its baseline
+- Which parameters get weight decay
+- A byte-level tokenizer with protected special tokens
+- Convert a multi-head checkpoint to grouped-query heads
+
+### Behavioral
+
+- Leave work so that someone else can resume it
+- Reframe a request that names its own solution
+- Define the first slice so it can change the decision
+- Pick the first experiment from a roadmap of features
+- Set the success metric before the first result exists
+- The same correction for the third time
+- Two users describe two different workflows
+- Weigh what a stakeholder tells you about their workflow
+- What you check before you approve an execution plan
+- A prototype that quietly acquired real users
+- Brief the decision owner after a setback
+- Decide what to delete from a bloated instruction file
+- Decide whether to split work across parallel workers
+- Write a specification that leaves judgment where it belongs
+- Decide which choices an agent may make alone
+- Turn telemetry nobody owns into a learning loop
+
+## Comparisons
+
+- Agentic AI vs Generative AI: Differences and Examples
+- Agno vs CrewAI
+- AI Engineer Interview Questions: 9 Prep Resources Compared
+- AI Engineering from Scratch vs DeepLearning.AI
+- AI Engineering from Scratch vs fast.ai
+- AI Engineering from Scratch vs Hugging Face LLM Course
+- AI Engineering from Scratch vs Karpathy’s Zero to Hero
+- Generative AI for Beginners vs AI Engineering from Scratch
+- Airflow vs Prefect for Python Batch Workflows
+- Anthropic API vs Amazon Bedrock for Claude
+- Anthropic API vs Gemini API
+- Anthropic Prompt Caching vs OpenAI Prompt Caching
+- Arize Phoenix vs Langfuse for Self-Hosted Tracing
+- AutoGen vs CrewAI
+- Amazon Bedrock vs Vertex AI
+- Azure AI Foundry vs Amazon Bedrock
+- BentoML vs Ray Serve for Python Model APIs
+- Best Free AI Agents Course in 2026: 8 Options Compared
+- Best AI Engineer Roadmaps in 2026: 6 Compared
+- Best AI Engineering Projects for a Portfolio in 2026
+- Best AI Engineering Courses in 2026: 10 Free Options
+- Best LLM Courses in 2026: Learn How LLMs Work
+- Best Free Machine Learning and Deep Learning Courses (2026)
+- Best MCP Courses in 2026: 7 Ways to Learn MCP Compared
+- Best Free RAG Course in 2026: 8 Options Compared
+- BM25 vs Vector Search for RAG with Python Examples
+- Braintrust vs LangSmith for Python Trace Triage
+- CS336 vs Build a Large Language Model From Scratch (2026)
+- Cerebras vs Groq
+- Chroma vs LanceDB for a Local RAG Prototype
+- Cloudflare AI Gateway vs LiteLLM Proxy
+- Cohere API vs OpenAI API
+- Cohere vs Jina for Search Result Reranking
+- CoreWeave vs Lambda for an Eight-GPU Pilot
+- Cosine Similarity vs Dot Product for Vector Search
+- Coursera Machine Learning Specialization: Free Alternatives
+- CrewAI vs LangGraph for ticket handoffs
+- DataCamp AI Engineer Track: Best Alternatives in 2026
+- DeepInfra vs Together AI
+- DeepSeek API vs OpenAI API
+- DSPy vs LangChain for evaluated classifiers
+- DVC vs lakeFS for Dataset Versioning
+- Elasticsearch vs OpenSearch for Vector Search
+- Faiss vs hnswlib for an In-Process Vector Index
+- Best fast.ai Alternatives in 2026: 7 Courses Compared
+- fast.ai vs DeepLearning.AI vs Hugging Face Courses (2026)
+- Feast vs Hopsworks for Training Feature Joins
+- Feast vs Tecton for Historical Features
+- Fireworks AI vs Together AI
+- AI Engineering Bootcamp: Free Alternatives in 2026
+- Gemini API vs OpenAI API
+- Gemini API vs Vertex AI for Gemini calls
+- Gemini Files API vs Inline Data
+- Microsoft Generative AI for Beginners: 8 Alternatives
+- Google ADK vs OpenAI Agents SDK
+- Groq vs Together AI for ticket classification
+- Guidance vs Outlines
+- Haystack vs LlamaIndex
+- Helicone vs Langfuse for LLM Request Logging
+- Inspect AI vs LM Evaluation Harness for a Local Eval
+- Instructor vs Pydantic AI
+- Karpathy Zero to Hero vs fast.ai: Which to Take in 2026
+- KServe vs Seldon Core 2 for Kubernetes Inference
+- L1 vs L2 Regularization: Lasso vs Ridge Explained
+- Label Studio vs Argilla for Text Annotation
+- LangChain vs LangGraph: Which to Use in 2026
+- LangChain vs LlamaIndex for document extraction
+- Langfuse vs LangSmith for One Tracing Project
+- Letta vs LangGraph
+- Linear Regression vs Logistic Regression: Differences
+- LiteLLM vs OpenRouter for a model gateway
+- llama.cpp vs Ollama for One Local GGUF Model
+- Llama Guard vs OpenAI Moderation for Text
+- LlamaIndex Workflows vs LangGraph
+- LMDeploy vs vLLM for GPU Chat Serving
+- Mastra vs LangGraph.js
+- MCP vs API: What Model Context Protocol Adds
+- Microsoft Agent Framework vs LangGraph
+- Milvus vs Qdrant for a Local Vector Search Pilot
+- Mistral API vs Anthropic API
+- Mistral API vs OpenAI API
+- MLC LLM vs llama.cpp for Local Serving
+- MLflow vs Weights & Biases for Run Tracking
+- Modal vs Runpod for Burst GPU Serving
+- MongoDB Atlas Vector Search vs Pinecone for App Data
+- NeMo Guardrails vs Guardrails AI for Output Checks
+- Ollama vs LM Studio for Local GGUF Testing
+- OpenAI Agents SDK vs Claude Agent SDK
+- OpenAI API vs Anthropic API for ticket triage
+- OpenAI API vs Azure OpenAI for an Azure app
+- OpenAI Batch API vs Anthropic Message Batches
+- OpenAI Chat Completions vs Responses API
+- OpenAI Flex vs Standard
+- OpenAI Realtime API vs Gemini Live API
+- OpenAI Structured Outputs vs Anthropic Tool Use
+- OpenLLMetry vs OpenInference for Python Tracing
+- OpenRouter vs Direct Provider APIs for fallback
+- Opik vs Langfuse for LLM Tracing
+- Perplexity Agent API vs Exa Answer
+- pgvector vs Pinecone for an Existing Postgres App
+- pgvector vs Qdrant for Tenant-Filtered Retrieval
+- Pinecone vs turbopuffer for a Small Vector Index
+- Portkey vs OpenRouter
+- Precision vs Recall with a Worked Python Example
+- Presidio vs LLM Guard for Prompt Redaction
+- Promptfoo vs DeepEval for CI Output Checks
+- Pydantic AI vs LangChain for typed outputs
+- PyTorch vs TensorFlow: Which to Learn in 2026
+- Qdrant vs Weaviate for a Filtered Search API
+- RAG vs Fine-Tuning: When to Use Each (Comparison Table)
+- RAG vs MCP: What Each Does and When to Use Both
+- Ragas vs DeepEval for RAG Faithfulness Checks
+- Ray Serve vs Triton for a Small Inference Endpoint
+- Redis vs pgvector for Vector Search
+- roadmap.sh AI Engineer Roadmap vs a Full Course (2026)
+- SambaNova vs Cerebras
+- Semantic Kernel vs LangChain
+- SGLang vs TensorRT-LLM for NVIDIA Chat Serving
+- SGLang vs vLLM: Prefix Caching and When to Pick Each
+- SkyPilot vs dstack for Scheduled GPU Jobs
+- smolagents vs LangGraph
+- Supervised vs Unsupervised Learning: Key Differences
+- TEI vs Infinity for Local Embedding Serving
+- Triton vs KServe for Model Deployment
+- Unstructured vs Docling for HTML Ingestion
+- Vast.ai vs Runpod for a GPU Pod Pilot
+- Vercel AI SDK vs LangChain.js
+- Vespa vs Elasticsearch for Vector Ranking
+- vLLM vs Ollama: Concurrency and When to Use Each
+- vLLM vs TensorRT-LLM on an NVIDIA GPU Fleet
+- vLLM vs TGI for an Existing Chat Endpoint
+- Voyage AI vs Cohere Embed for Text Retrieval
+- W&B Weave vs Langfuse for Tracing Python Functions
+- xAI Grok API vs OpenAI API
+
+## How-to guides
+
+- How to Become an AI Engineer in 2026: Free Roadmap
+- How to Build a RAG Pipeline in Python from Scratch
+- How to Build an AI Agent from Scratch in Python
+- How to Choose a Classification Threshold in Python
+- How to Chunk Documents for RAG and Test the Split
+- How to Evaluate RAG with a Small Test Set in Python
+- How to Test an AI Agent with Fake Tools in Python
+- How to Use Aider to Edit One File Without a Commit
+- How to Use Amp to Review a Python Test in a Local Thread
+- How to Use Arize Phoenix for LLM Tracing
+- How to Use Augment Code to Review an Auggie CLI Test Edit
+- How to Use Bolt.new to Plan and Preview a Batch Explorer
+- How to Use Braintrust for LLM Evals and Tracing
+- How to Use Chroma for Local Vector Search
+- How to Use Claude Code for a Small Python Change
+- How to Use Cline Plan and Act Modes in VS Code
+- How to Use OpenAI Codex CLI for a Small Python Change
+- How to Use Continue's VS Code Agent on an Existing Setup
+- How to Use Crush to Approve a Python Test Edit
+- How to Use Cursor's Agent in Grok Build
+- How to Use DeepEval to Unit-Test LLM Outputs
+- How to Use Devin Cloud for a Small GitHub Pull Request
+- How to Use Docling to Parse PDFs for RAG
+- How to Use DSPy to Program and Optimize Prompts
+- How to Use E2B Sandboxes for AI Agent Code Execution
+- How to Use Factory Droid to Review a Python Test Edit
+- How to Use FAISS for In-Memory Vector Search
+- How to Use Gemini CLI to Plan and Test a Change
+- How to Use GitHub Copilot Agent Mode in VS Code
+- How to Use goose to Run a Python Test Lab in Approval Mode
+- How to Use Helicone for Proxy-Based LLM Observability
+- How to Use Inspect AI for LLM and Agent Evaluations
+- How to Use Instructor for Structured LLM Outputs
+- How to Use JetBrains Junie to Plan a Python Test Edit
+- How to Use Kilo Code to Move from Ask to a Python Edit
+- How to Use Kiro CLI to Approve a Python Edit in the Terminal
+- How to Use LanceDB for Embedded Vector Search
+- How to Use Langfuse to Trace LLM Apps
+- How to Use LiteLLM as a Multi-Provider LLM Gateway
+- How to Use llama.cpp and llama-server Locally
+- How to Use Lovable to Test a Browser-Only Batch Explorer
+- How to Use MCP Inspector to Test MCP Servers
+- How to Use the MCP Python SDK to Build a Server
+- How to Use the MCP TypeScript SDK to Build a Server
+- How to Use Milvus and Milvus Lite in Python
+- How to Use Modal for Serverless GPU Inference
+- How to Use NeMo Guardrails for Programmable LLM Safety
+- How to Use Ollama to Run Local LLMs
+- How to Use OpenCode to Add and Review a Python Test
+- How to Use OpenLLMetry for OpenTelemetry LLM Tracing
+- How to Use Outlines for Constrained Structured Generation
+- How to Use pgvector in PostgreSQL for RAG
+- How to Use Pinecone Serverless Vector Search
+- How to Use Promptfoo to Test LLM Prompts
+- How to Use PydanticAI to Build Typed Python Agents
+- How to Use Qdrant for Vector Search in Python
+- How to Use Ragas to Evaluate a RAG Pipeline
+- How to Use SGLang for Prefix-Cached LLM Serving
+- How to Use Unsloth for Fast LoRA and QLoRA Fine-Tuning
+- How to Use Unstructured for RAG Document Partitioning
+- How to Use v0 to Build and Inspect a Batch Explorer
+- How to Use vLLM to Serve Open-Weight Models
+- How to Use Weights & Biases Weave for LLM Tracing
+- How to Use Warp to Approve a Python Diff in the Terminal App
+- How to Use Weaviate for Hybrid Vector Search
+- How to Use Windsurf's Successor, Devin Desktop
+- How to Use Zed's Agent Panel for a Python Test
+
+## Projects
+
+- Bookmark Path Organizer
+- CSV Repair Workbench
+- Dataset Split Auditor
+- Download Folder Sort Desk
+- Glossary Hovercard Publisher
+- JSON Schema Output Guard
+- Prompt Regression Tester
+- Semantic Notes Search
+- SKILL.md Validator and Loader
+- Tiny Coding Agent
+- Token Counter and Cost Meter
+- Vocabulary Autocomplete Pad
+- API Tutorial Runner
+- Calendar Focus Planner
+- Catalog Record Linker
+- Changelog Writer From Git
+- Chart Storyboard Builder
+- Configuration Drift Explainer
+- CSV Question Workbench
+- Dataset Contract Gate
+- Diagram Reading Companion
+- Document Extraction Review Desk
+- Document QA With Citations and LangChain
+- Feedback Theme Board
+- Field Notes Map Builder
+- Inbox Triage Desk
+- Incident Postmortem Writer
+- Infrastructure Plan Explainer
+- Local Model Evaluation Harness
+- Log Volume Reduction Lab
+- Meeting Notes to Actions
+- Plain Language Rewrite Desk
+- PR Review Reporter
+- Research Report Agent
+- Retrieval Evaluation Lab
+- Sensitive Text Redaction Gate
+- Service Ownership Navigator
+- Skill Router
+- Source-Grounded Study Coach
+- Subtitle Localization Desk
+- UI String Localization Workbench
+- Workshop Materials Planner
+- Agent Budget Planner
+- Agent Trace Debugger
+- Binary Inspector
+- Community Learning Path Finder
+- Cross-Agent Skill Installer
+- Database Migration Rehearsal
+- Decision Tradeoff Explorer
+- Harness Bench
+- Kubernetes Event Storyboard
+- LLM Gateway With Fallbacks
+- Multi-Agent Code Review Panel
+- Persistent Memory Server
+- RAG Freshness Pipeline
+- Report Judge
+- Retry Storm Lab
+- Self-Correcting Workflow Hooks
+- Skill Supply-Chain Scanner
+- Streaming Answer Recovery
+- Support Agent With Google ADK
+- Tool Contract Migration Checker
+- Typed Workflow Agent with Mastra
+- Visual Evidence Library
+- Voice Note Transcriber Pipeline
+- Web Change Brief
+- Cloud Agent With AWS Strands
+- Desktop Control Backend
+- Durable Agent Jobs
+- Hedged Request Lab
+- MCP Tool Discovery Workbench
+- Sandbox Policy Planner
+- Signed Webhook Inbox
+- Streaming Agent Shell in Rust
+- Tool Call Firewall
+- Browser Agent
+- Distributed Eval Farm Coordinator
+- Mini Decompiler
+- Self-Improving Skill Loop
+
+## Optional
+
+- AI Engineering from Scratch home page
+- How to work through a lesson
+- What's new
+- Skills
+- Inside an AI agent
+- Catalog
+- Blogs & Guides
+- Roadmap
+- AI Engineering Learning Paths
+- Glossary
+- Sponsor the project
+- AI Engineering Landscape
+- Free credits for builders
+
+## Certification preparation
+
+- AWS Certification Curriculum learner guide
+- AWS Certification Curriculum tutor contract
+- Claude Certification Curriculum learner guide
+- Claude Certification Curriculum tutor contract
+- Google Cloud Certification Curriculum learner guide
+- Google Cloud Certification Curriculum tutor contract
+- MCPA Certification Curriculum learner guide
+- MCPA Certification Curriculum tutor contract
+- Certification catalog
+- AWS Certified AI Practitioner
+- AWS Certified Generative AI Developer - Professional
+- AWS Certified Machine Learning Engineer - Associate
+- AWS Certified Security - Specialty
+- AWS Certified AI Business Strategist
+- AWS Certified Solutions Architect - Associate
+- AWS Certified Developer - Associate
+- AWS Certified Solutions Architect - Professional
+- AWS Certified Data Engineer - Associate
+- AWS Certified CloudOps Engineer - Associate
+- AWS Certified DevOps Engineer - Professional
+- Claude Certified Associate - Foundations
+- Claude Certified Developer - Foundations
+- Claude Certified Architect - Foundations
+- Claude Certified Architect - Professional
+- Google Cloud Generative AI Leader
+- Google Cloud Associate Cloud Engineer
+- Google Cloud Professional Cloud Architect
+- Google Cloud Professional Data Engineer
+- Google Cloud Professional Machine Learning Engineer
+- Google Cloud Professional Cloud DevOps Engineer
+- Google Cloud Certified - Professional Agentic Architect
+- Model Context Protocol Associate
+- Exam Guides and Versions
+- AWS Service Glossary
+- Accounts and Regions
+- IAM and Temporary Credentials
+- Cost Guardrails
+- Teardown and Evidence
+- Amazon Bedrock Fundamentals
+- Model Selection
+- Offline Simulator Harness
+- Shared Responsibility
+- Read the AIP-C01 Blueprint and Plan the Route
+- Architecture Decisions
+- Federation and Roles
+- Private Network Paths
+- Data and Key Controls
+- Ingress and Edge Protection
+- Queues, Events, and Workflows
+- Multi-AZ Availability
+- Backup and Disaster Recovery
+- Scaling and Load Distribution
+- Storage Access Patterns
+- Design a GenAI Solution from Requirements
+- Elastic Compute
+- Relational Data Performance
+- Key-Value Stores and Caches
+- Regional and Global Networking
+- Ingestion and Transformation
+- Storage Lifecycle Economics
+- Compute Purchasing
+- Database Cost Models
+- Network Cost Models
+- Observability and Budget Guardrails
+- Route and Switch Foundation Models Without Redeploying
+- Architecture Trade-off Review
+- MCP Service Capstone
+- Build Resilient FM Calls Across Regions
+- Map the DVA-C03 Developer Blueprint
+- Decouple Components with Queues, Topics, and Events
+- Retry SDK Calls Safely with Backoff and Idempotency
+- Validate, Transform, and Stage APIs with API Gateway
+- Process Ordered Streams with Kinesis Data Streams
+- Configure Lambda Functions and Reach Private Resources
+- Handle Lambda Invocation Failures by Event Source
+- Choose Data Stores and Query DynamoDB by Its Keys
+- Cache Reads and Expire Data on Purpose
+- Authenticate Users and Authorize Calls to AWS
+- Manage the Lifecycle of a Customized Model
+- Encrypt Data and Keep Secrets and PII Out of Reach
+- Secure Applications That Call Managed AI Services
+- Package Functions and Keep Configuration per Environment
+- Test with Events, Mocks, and AI-Assisted Tools
+- Build Container Images and Deploy Them to ECS and EKS
+- Release Through Infrastructure as Code and CodePipeline
+- Shift Traffic Safely and Roll Back Automatically
+- Find Root Causes in Logs, Traces, and Deployment Output
+- Instrument Logs, Metrics, Traces, and Health Checks
+- Tune Concurrency and Performance, Then Prove Readiness
+- Validate and Prepare Data for FM Consumption
+- SAP-C03 Architecture Review
+- Event-Driven and Container Platforms
+- Bedrock, RAG, and ML Inference
+- AgentCore Tool Boundaries and Human Approval
+- Hybrid Connectivity and Transit Routing
+- Storage, Lakehouse, and Database Boundaries
+- Identity and Key Separation
+- Organization Governance and Audit
+- Compliance and Protection Controls
+- Compute and Inference Unit Economics
+- Design and Maintain a Vector Store for Retrieval
+- Network and Storage Economics
+- Cost Allocation and Lifecycle
+- Migration Waves and Cutover
+- Disaster Recovery and Backup
+- Continuity and Failure Experiments
+- Infrastructure Delivery and Rollback
+- Observability, Evaluation, and Remediation
+- Solution Architecture Packet
+- Tune Chunking, Embeddings, and Hybrid Search
+- DEA-C01 Exam Blueprint and Service Glossary
+- Batch Ingestion and Change Data Capture
+- Streaming, Shard Progress, and Checkpoints
+- Transform and Publish Curated Data
+- Orchestration and Bounded Recovery
+- Transform Queries and Expose Retrieval as a Tool
+- Data Store Selection by Access Pattern
+- Data Catalogs and Partition Pruning
+- Data Lifecycle and Warehouse Loading
+- Schema Evolution and Data Lineage
+- SQL Grain and Query Efficiency
+- Pipeline Observability and Triage
+- Data Quality Gates and Quarantine
+- Data Access and Encryption Boundaries
+- Audit Evidence, Privacy, and Retention
+- Retrieval-Ready Document Processing
+- Govern Prompts as Versioned, Tested Assets
+- Capstone: Governed RAG Data Pipeline
+- Build Agents with Strands and Route with Agent Squad
+- CloudOps operator workflow
+- CloudWatch metrics, logs, and alarms
+- Incident remediation and performance
+- Elasticity and high availability
+- Backup, restore, and disaster recovery
+- CloudFormation and safe provisioning
+- Systems Manager and staged rollouts
+- Identity and compliance evidence
+- Data protection and key operations
+- VPC connectivity and troubleshooting
+- Bound Agent Loops with Stops, Limits, and Human Review
+- DNS and content delivery
+- CloudOps incident capstone
+- Host MCP Tools on Lambda and Amazon ECS
+- DOP-C02 Orientation and Service Glossary
+- Delivery Pipelines Across Accounts
+- Test Gates and Immutable Artifacts
+- Progressive Deployments and Rollback
+- Infrastructure as Code and Drift
+- Multi-Account and Fleet Automation
+- Availability and Scaling Under Load
+- Disaster Recovery and Restore Drills
+- Telemetry Collection and Log Analysis
+- Actionable Alarms and Observability
+- Run Agents on AgentCore Runtime, Gateway, and Memory
+- Event Routing and Safe Remediation
+- Production Incident Triage
+- Security and Compliance Automation
+- Capstone: Release and Recover an Inference Service
+- Integrate Foundation Model APIs: Sync, Streaming, and Async
+- SCS-C03 Blueprint and Study Plan
+- Organization Logging and Log Troubleshooting
+- Threat Detection and Findings
+- Incident Response Readiness
+- Forensics, Containment, and Recovery
+- Edge Protection and AWS WAF
+- Compute Hardening and Vulnerability Management
+- Generative AI Application Guardrails
+- Network Security Controls
+- Authentication and Temporary Credentials
+- Choose Model Deployment and Capacity Options
+- Authorization and Policy Evaluation
+- Data in Transit and Private Access
+- KMS Keys and Encryption at Rest
+- Secrets, Integrity, and Retention
+- Multi-Account Governance
+- Secure Deployment and Compliance Evidence
+- Security Specialty Capstone
+- Connect GenAI Services to Enterprise Systems
+- Configure Amazon Bedrock Guardrails
+- Defend Against Prompt Injection and Validate Outputs
+- Protect Data and Privacy in GenAI Workloads
+- Govern GenAI Systems and Apply Responsible AI
+- Monitor and Trace GenAI Applications
+- Optimize Token Use and Cost
+- Reduce Latency and Raise Throughput
+- Tune Retrieval and Pipeline Performance
+- Build Evaluation Systems for Foundation Model Outputs
+- Evaluate RAG Pipelines and Agent Trajectories
+- Troubleshoot GenAI Applications
+- Read AIP-C01 Scenarios and Review Weak Domains
+- Capstone: Ship a Guarded Strands Agent with an MCP Tool on AgentCore
+- AI Practitioner Exam Orientation
+- Choose AI and ML for a Business Task
+- Data, Labels, and Learning Paradigms
+- The ML Lifecycle on AWS
+- Tokens, Context, and Foundation Models
+- GenAI Capabilities, Limits, and Business Value
+- Choose an AWS AI Service
+- Foundation Model Selection and RAG
+- Prompt Design and Versioning
+- Training and Adapting Foundation Models
+- Evaluate Foundation Model Applications
+- Responsible AI, Fairness, and Explainability
+- Secure AI Data and Permissions
+- Governance, Compliance, and Audit Evidence
+- AI Practitioner Pilot Review
+- Choose a Batch or Streaming Ingestion Path
+- Lay Out a Data Lake and Choose a Vector Store
+- Keep Feature Transforms Consistent from Training to Serving
+- Prepare Documents for Retrieval and Embedding
+- Prepare Data for Adaptation, Pretraining, and Distillation
+- Gate Training Data for Quality, Leakage, and Bias
+- Choose a Traditional Model, Foundation Model, or Retrieval
+- Train and Tune a Model with Measurable Objectives
+- Select Prompting or Foundation Model Customization
+- Optimize Retrieval Without Hiding Its Failure Modes
+- Evaluate a Model and Record Its Release Evidence
+- Evaluate Foundation Models and Retrieval with Separate Evidence
+- Select a SageMaker AI Inference Mode and Safe Rollout
+- Choose Foundation Model Hosting and Capacity
+- Configure and Refresh a Bedrock Knowledge Base
+- Deploy an Agent with Boundaries Around State and Tools
+- Orchestrate Reproducible ML Work with SageMaker Pipelines
+- Release Models, Prompts, Agents, and Retrieval Changes Safely
+- Detect Data and Model Drift and Respond with Evidence
+- Trace Foundation Model and Agent Failures
+- Manage Endpoint Capacity, Scaling, and Training Costs
+- Control Token, Agent, and Vector Workload Costs
+- Secure Workload Identity, Secrets, and Network Paths
+- Apply Guardrails and Collect Security Release Evidence
+- Capstone: Release and Operate an Existing ML and AI Workflow
+- AIB-C01 and the AI Decision Brief
+- AI Literacy and Solution Fit
+- GenAI Adaptation and Evaluation
+- AI Portfolio Prioritization and Sourcing
+- AI Business Value and Return on Investment
+- Responsible AI and Human Oversight
+- Enterprise AI Governance and Risk
+- AI Readiness and Data Foundations
+- AI Adoption, Workforce Change, and Scaling
+- Capstone: Defend an AI Strategy
+- Study the Decisions, Not the Vocabulary
+- Choose the Smallest Surface That Can Carry the Work
+- Spend Capability Where Failure Is Expensive
+- Turn a Request Into a Testable Contract
+- Put Each Fact in the Right Kind of Context
+- Validate the Claim, Not the Confidence
+- Put Authority Around Capability
+- Design the Handoff Before the Automation
+- The Messages API Is a State Machine
+- Structured Output Is an Untrusted Contract
+- A Tool Loop Is Controlled Delegation
+- MCP Separates Capability From Host
+- The Agent SDK Is a Harness, Not Permission
+- Security Lives Outside the Prompt
+- Evals Turn Agent Behavior Into Engineering Evidence
+- Repository guide
+- Multi-Agent Orchestration and Delegation
+- Agent SDK Sessions, Subagents, and Context
+- Tool Contracts, Errors, and Progressive Discovery
+- Claude Code Memory, Rules, Skills, and CI
+- Reliable Extraction, Batch, and Independent Reviewers
+- Make Large Context Observable
+- ADR: Support Resolution Pattern
+- End-to-End Architecture and Value Tradeoffs
+- RAG, Retrieval, and Data Pipelines
+- Integration Protocols, Identity, and Least Privilege
+- Production Observability, Latency, and Cost
+- Enterprise Governance, Compliance, and Human Review
+- Stakeholder Communication, ADRs, and Lifecycle Ownership
+- Ship a Week of Work, Not a Perfect Prompt
+- Ship a Claude Application You Can Defend
+- Defend One Architecture Across Six Contexts
+- Architect Professional System Capstone
+- Separate Generative AI Capabilities from Foundation Model Limits
+- Select the Right Google Foundation Model for the Workload
+- Control Model Behavior with Prompt Design, Context, and Sampling
+- Anchor Outputs in Verified Evidence with Grounding and RAG
+- Evaluate Model Outputs and Design Human-in-the-Loop Controls
+- Govern AI Systems with Responsible AI, Privacy Controls, and SAIF
+- Govern DevOps Environments
+- Build and Secure Delivery Pipelines
+- Release Applications, Infrastructure, and Models
+- Manage Service Reliability and Incidents
+- Observe and Troubleshoot Workloads
+- Optimize Performance and Cost
+- Rehearse a Production DevOps Release
+- Design a Governed Data Platform
+- Validate a Data Migration and Cutover
+- Build a Replayable Batch Pipeline
+- Process Late and Duplicate Events
+- Choose Storage from Access Patterns
+- Design a Warehouse and Governed Data Lake
+- Serve and Share Analytics Safely
+- Prepare Point-in-Time Features and RAG Documents
+- Operate and Recover Data Workloads
+- Verify a Data Platform Release
+- Agent Patterns and Orchestration on Google Cloud
+- Low-Code Agent Design With Workflow Builder and CX Agent Studio
+- Enterprise Data and Workflow Integrations on Google Cloud
+- Coding Agents on Google Cloud: Antigravity, Claude Code, and Sandboxes
+- Repository Instructions, Skills, Hooks, and Agents CLI
+- MCP Tool Contracts, Schemas, and Progressive Discovery
+- Custom Agent Development With ADK and Model Selection
+- Sessions, Memory Bank, and Context Management
+- Multimodal Ingestion and Structured Agent Inputs
+- Agent2Agent (A2A) Delegation and Discovery
+- Deploying Agents on Agent Runtime
+- Choose the Right Google Cloud Generative AI Product Tier
+- Deploying Custom Agents and MCP Servers on Cloud Run
+- Prioritize High-Value Generative AI Use Cases and Workflows
+- Drive Generative AI Adoption and Change Management
+- Agent Evaluation Datasets, Trajectories, and Rubrics
+- Measure Generative AI Business Value, Cost Drivers, and ROI
+- Regression Testing, OpenTelemetry Traces, and CI Gates
+- Latency, Cost, Context Caching, and Rollout Controls
+- Design an Executive Generative AI Rollout Strategy Capstone
+- Agent Identity, IAM Least Privilege, and Policy Boundaries
+- Model Armor, Prompt Injection Defense, and Data Boundaries
+- Human Approval, Cloud Audit Logs, and Agent Governance
+- Architect Capstone: Deployed ADK Agent With Governed MCP
+- Set Up Projects, Billing, and Quotas
+- Choose and Deploy Google Cloud Compute
+- Plan and Deploy Storage and Data Services
+- Implement Networking and Review Infrastructure as Code
+- Operate and Troubleshoot Google Cloud Services
+- Manage IAM and Keyless Workload Identity
+- Ship an Authenticated MCP Service on Cloud Run
+- Turn Cloud Requirements into Architecture Decisions
+- Provision Hybrid Infrastructure and AI Workloads
+- Design Cloud Trust Boundaries and Prove Compliance
+- Optimize Cloud Processes and Unit Economics
+- Ship a Cloud Migration with Evidence Gates
+- Operate Cloud Services with SLOs and Recovery Drills
+- Defend a Cloud Architecture Packet
+- Plan a Production ML Project
+- Choose Low-Code Models and AI APIs
+- Prepare ML Data and Track Experiments
+- Scale Training and Tune Models
+- Serve, Scale, and Roll Back Models
+- Orchestrate ML Pipelines and Retraining
+- Monitor and Protect AI Solutions
+- Capstone: Release a Monitored ML Model
+- The MCPA Blueprint Is a Study Budget, Not a Checklist
+- Reading the MCP Specification
+- The Integration Problem MCP Solves
+- The JSON-RPC Envelope
+- The Stateless Core of MCP
+- Telling a Modern MCP Server From a Legacy One
+- Hosts, Clients, and Servers: MCP's Process Topology
+- Discovering a Server and Negotiating What It Can Do
+- The Contract Inside a Tool Definition
+- Reading a Server Manifest Like a Reviewer
+- The Model Interaction Flow
+- The Tools Primitive: Calling Actions and Reading Their Results
+- Resources: Addressable Content for a Stateless Server
+- Prompt Templates and Argument Completion
+- Multi Round-Trip Requests and Elicitation
+- Deprecated, Not Removed: Roots, Sampling, and Logging
+- The Subscription Stream: Notifications, Progress, and Cancellation
+- The Tool Invocation Lifecycle
+- Two Ways for a Request to Fail
+- Transports and the HTTP Header Contract
+- Cache Freshness and Cursor-Based Pagination
+- Long-Running Work and the Tasks Extension
+- Trust Zones in an MCP Exchange
+- Authorizing Access to an MCP Server
+- Proving a Client's Identity to an Authorization Server
+- Consent and Least Privilege
+- Risk and Safety Controls for MCP Tool Calls
+- One Trace ID Ties Auditability to Observability
+- Every MUST Needs an Owner
+- Choosing MCP's Shape for the Job
+- The Extensions Framework
+- Interactive Interfaces Inside the Conversation
+- Finding, Routing To, and Trusting a Server
+- Reading One MCP Exchange End to End

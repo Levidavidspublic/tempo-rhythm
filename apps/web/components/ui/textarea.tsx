@@ -1,10 +1,11 @@
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
 
 // Browser history knows the URL, but only the app knows who owns a draft.
 function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
   return (
-    <textarea
+    <WritingArea
       autoComplete="off"
       data-slot="textarea"
       className={cn(

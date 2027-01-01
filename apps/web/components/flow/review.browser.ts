@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 
 let browser: Browser;
 let bundle: string;
-beforeAll(async () => {
+function fixtureBundle(domains?: "on") {
   const result = spawnSync([
     process.execPath,
     "build",
@@ -13,12 +13,15 @@ beforeAll(async () => {
     "--target",
     "browser",
     "--define",
-    'process.env={"NODE_ENV":"production"}',
+    `process.env=${JSON.stringify({ NODE_ENV: "production", NEXT_PUBLIC_DOMAINS: domains })}`,
     "--loader",
     ".css:text",
   ]);
   if (!result.success) throw new Error(result.stderr.toString());
-  bundle = result.stdout.toString();
+  return result.stdout.toString();
+}
+beforeAll(async () => {
+  bundle = fixtureBundle();
   const executablePath = [
     chromium.executablePath(),
     "/usr/bin/chromium",
@@ -29,6 +32,25 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
 });
+
+test("focus opens with domains enabled while the clock is paused", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.route("http://localhost/", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<body></body>" })
+    );
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.goto("http://localhost/");
+    await page.addScriptTag({ content: fixtureBundle("on") });
+    await page.waitForFunction(() => window.reviewFixture);
+    await page.clock.pauseAt(now + 600000);
+    await page.evaluate(() => window.reviewFixture.open("/tracking"));
+    await page.getByRole("button", { name: "Start focus", exact: true }).waitFor({ timeout: 5000 });
+  } finally {
+    await page.close();
+  }
+}, 30000);
 
 function scenario(name: string, path: string, check: (page: Page) => Promise<void>) {
   test(name, async () => {

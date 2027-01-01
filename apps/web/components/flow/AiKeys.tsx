@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AiKeyView } from "@/lib/server/ops/ai-keys";
 import type { ProviderKey, ProviderRow } from "@/lib/server/ops/flow/keys";
 import { type FailureCode, type FlowArea, fail, reason } from "@/lib/insforge/flow/contract";
@@ -15,7 +15,14 @@ export type Note = { row: string; text: string; wrong?: boolean; field?: FieldNa
 type Said = Omit<Note, "row">;
 
 /** Every request that carries a key goes to this address. An answer in our own words comes back with a code. */
-async function callKeys(op: string, input: Record<string, unknown> = {}): Promise<Answer> {
+export const callKeys = (op: string, input: Record<string, unknown> = {}) => send(op, input);
+/**
+ * The same, for the person whose screen this is. After somebody else signed in, in another tab, the server refuses it
+ * before a key is tried or saved.
+ */
+export const keysOf = (expectedUser: string) => (op: string, input: Record<string, unknown> = {}) =>
+  send(op, { ...input, expectedUser });
+async function send(op: string, input: Record<string, unknown>): Promise<Answer> {
   const response = await fetch("/api/ai-keys", {
     method: "POST",
     headers: { "content-type": "application/json", "x-tempo-session": "1" },
@@ -43,6 +50,7 @@ const WORDS: Record<string, string> = {
   bad_input: "Something is missing or too long. A key has no spaces inside.",
   sealed_broken: "This saved key can’t be opened any more. Replace it with a new one.",
   no_server_key: "Your own keys can’t be saved on this copy of Tempo yet.",
+  session: "Somebody else is signed in now. Reload this page before you change a key. Nothing was saved.",
   full: "You have 20 keys, and that is the most. Remove one first.",
 };
 /** Why something did not work, in plain words. Never the provider's own text. */
@@ -124,20 +132,37 @@ export async function connect(
   call: Call = callKeys
 ): Promise<{ next: Submission; code?: string; said?: Said; stays?: boolean }> {
   const sent = async () => ((await call("list")).keys as Saved[]).find((k) => k.id === form.id);
-  const { practice, wrong } = await refused(call, input);
-  if (wrong) {
-    // Say what is true: the save whose answer was lost may be there.
-    const there = form.lost ? await sent() : undefined;
-    const rest = !there ? "Nothing was saved." : there.as_sent ? "What you sent before was saved after all. It stays until a new try works." : ELSEWHERE;
-    const text = `${why(wrong, firstModel(String(input.models)))} ${rest}`;
-    const field = fieldFor(wrong, input.provider === "custom" ? ["key", "models", "address"] : ["key", "models"]);
-    return { next: form, stays: Boolean(there), said: { text, wrong: true, field } };
+  // Hosted add already tests the key. A second try from the page would spend the same check twice.
+  const hosted = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+  let practice = false;
+  if (!hosted) {
+    const tried = await refused(call, input);
+    practice = tried.practice;
+    if (tried.wrong === "session") return { next: form, code: tried.wrong };
+    if (tried.wrong) {
+      const there = form.lost ? await sent() : undefined;
+      const rest = !there ? "Nothing was saved." : there.as_sent ? "What you sent before was saved after all. It stays until a new try works." : ELSEWHERE;
+      const text = `${why(tried.wrong, firstModel(String(input.models)))} ${rest}`;
+      const field = fieldFor(tried.wrong, input.provider === "custom" ? ["key", "models", "address"] : ["key", "models"]);
+      return { next: form, stays: Boolean(there), said: { text, wrong: true, field } };
+    }
   }
   const working = practice ? PRACTICE : "The key works.";
   // Until an answer comes, nobody knows whether it was saved.
   form.lost = true;
   form.turn += 1;
-  const { code, replaced } = await call("add", { ...input, once: form.id, turn: form.turn });
+  const added = await call("add", { ...input, once: form.id, turn: form.turn });
+  const { code, replaced } = added;
+  // Somebody else is signed in. The list is refused as well, so it is not asked.
+  if (code === "session") return { next: form, code };
+  if (hosted && (code || (added.reason && added.reason !== "practice"))) {
+    const wrong = String(code ?? added.reason);
+    const there = await sent();
+    const rest = !there ? "Nothing was saved." : there.as_sent ? "What you sent before was saved after all. It stays until a new try works." : ELSEWHERE;
+    const text = `${why(wrong, firstModel(String(input.models)))} ${rest}`;
+    const field = fieldFor(wrong, input.provider === "custom" ? ["key", "models", "address"] : ["key", "models"]);
+    return { next: { ...form, lost: false }, stays: Boolean(there), said: { text, wrong: true, field } };
+  }
   if (code === "changed") {
     const there = await sent();
     const text = !there ? GONE : beyondKey(input, there) ? onlyKey(there) : REPLACED;
@@ -521,7 +546,8 @@ export function Provider({
 }
 
 function Providers() {
-  const { run } = useFlow();
+  const { run, uid } = useFlow();
+  const callKeys = useMemo(() => keysOf(uid), [uid]);
   const [rows, setRows] = useState<ProviderRow[]>();
   const [saved, setSaved] = useState<Map<string, Saved>>(new Map());
   const [lost, setLost] = useState(false);
@@ -546,7 +572,7 @@ function Providers() {
     setLost(false);
     setUnread(undefined);
     return { providers, saved: kept };
-  }, []);
+  }, [callKeys]);
   /** A session that ended goes to the shell, as everywhere. */
   const problem = useCallback(
     (error: unknown) => {
@@ -616,7 +642,7 @@ function Providers() {
         row.id,
         async () => {
           const input = { ...typed, label: typed.label || row.name, provider: row.id };
-          const { next, code, said, stays } = await connect(from.begin(), input);
+          const { next, code, said, stays } = await connect(from.begin(), input, callKeys);
           out.next = next;
           if (code || !said) {
             const has: FieldName[] = row.id === "custom" ? ["key", "models", "address"] : ["key", "models"];
@@ -653,9 +679,17 @@ function Providers() {
     replace: (row, key, secret, open) =>
       change(row.id, async () => {
         const item = key.id;
-        const { practice, wrong } = await refused(callKeys, { id: item, key: secret });
-        if (wrong) return { text: `${why(wrong, key.models[0])} The old key stays.`, wrong: true, field: open() ? fieldFor(wrong, ["key"]) : undefined, item };
-        const { code } = await callKeys("replace", { id: item, key: secret, version: version(item) });
+        const hosted = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+        let practice = false;
+        if (!hosted) {
+          const tried = await refused(callKeys, { id: item, key: secret });
+          practice = tried.practice;
+          if (tried.wrong) return { text: `${why(tried.wrong, key.models[0])} The old key stays.`, wrong: true, field: open() ? fieldFor(tried.wrong, ["key"]) : undefined, item };
+        }
+        const replaced = await callKeys("replace", { id: item, key: secret, version: version(item) });
+        const { code } = replaced;
+        if (hosted && (code || (replaced.reason && replaced.reason !== "practice")))
+          return { text: `${why(code ?? replaced.reason, key.models[0])} The old key stays.`, wrong: true, field: open() ? fieldFor(code ?? replaced.reason, ["key"]) : undefined, item };
         if (code) return { ...(await notMade(code)), field: open() ? fieldFor(code, ["key"]) : undefined, item };
         await load();
         return { text: practice ? `Replaced. ${PRACTICE}` : "Replaced. The new key works." };

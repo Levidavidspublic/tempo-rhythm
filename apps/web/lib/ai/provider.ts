@@ -2,6 +2,7 @@
 // Native fetch to OpenAI-compatible endpoints. No vendor SDK (HARD_RULES §2).
 // Order: the user's own key for the chosen model (BYOK, P04), else built-in.
 // Tests and e2e use the fake provider (AI_PROVIDER=fake or NODE_ENV=test).
+import type { AnswerKey } from "./models";
 import { pictureModels } from "../guide/models";
 import { EMBED_DIM, fakeChat, fakeEmbed } from "./fake-provider";
 import { markOf } from "./dose-lines";
@@ -44,6 +45,7 @@ export type ChatOutput = {
   /** Cost to Amit in USD. Always 0 for BYOK calls. */
   costUsd: number;
   byok: boolean;
+  key?: AnswerKey;
   /** false when the endpoint could not take the intensity field. */
   intensityApplied: boolean;
   /** false when the price came from the fallback in prices.ts. */
@@ -70,6 +72,7 @@ export type Endpoint = {
   baseUrl: string;
   apiKey: string;
   byok: boolean;
+  key?: AnswerKey;
   /** How to reach it, when a plain fetch is not safe enough (byok.ts, a custom address). Only used with byok. */
   send?: (url: string, init: RequestInit) => Promise<Response>;
 };
@@ -119,9 +122,12 @@ export function plainError(e: unknown): string {
 }
 
 export type ProviderDeps = {
+  select?: (userId: string, defaultIntensity?: Intensity) => Promise<{ model?: string; intensity?: Intensity; endpoint?: Endpoint }>;
   env: Record<string, string | undefined>;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   sleep: (ms: number) => Promise<void>;
+  prepare?: (init: RequestInit) => Promise<RequestInit>;
+  reserved?: boolean;
   /** BYOK lookup (P04). Returns the user's own endpoint for this model, or null. */
   resolveUserEndpoint?: (userId: string, model: string) => Promise<Endpoint | null>;
 };
@@ -231,14 +237,23 @@ async function postOnce(
   try {
     // Tempo's own keys always go through deps.fetch, where the budget guard counts them.
     const send = (ep.byok && ep.send) || deps.fetch;
-    const res = await send(`${ep.baseUrl}${path}`, {
+    // Direct live calls (including unpriced embeddings) have no reservation.
+    if (!ep.byok && !deps.reserved && BUILTIN_PROVIDERS.some(
+      p => p.provider === ep.provider && process.env[p.keyName] === ep.apiKey
+    )) {
+      const { accessRpc } = await import("../access/db");
+      const policy = await accessRpc("ai_budget", { op: "enabled", a: {} });
+      if (policy.enabled !== false) throw new ProviderError("no_provider");
+    }
+    const init: RequestInit = {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${ep.apiKey}` },
       body: JSON.stringify(body),
       signal: ctrl.signal,
       redirect: "error",
       cache: "no-store",
-    });
+    };
+    const res = await send(`${ep.baseUrl}${path}`, deps.prepare ? await deps.prepare(init) : init);
     if (!res.ok) {
       if (picture) {
         void res.body?.cancel().catch(() => {});
@@ -297,7 +312,7 @@ function readCompletion(json: unknown, tool?: string) {
   if (typeof content !== "string") throw new ProviderError("bad_response");
   const [tin, tout] = [c.usage?.prompt_tokens, c.usage?.completion_tokens].map((n) => Number(n ?? Number.NaN));
   // Half a count is no count: the budget then charges all that was set aside.
-  const counted = Number.isFinite(tin) && Number.isFinite(tout);
+  const counted = Number.isSafeInteger(tin) && tin > 0 && Number.isSafeInteger(tout) && tout >= 0;
   return {
     ...(args.length > 0 && { toolArguments: args }),
     text: content.slice(0, MAX_ANSWER_CHARS),
@@ -309,10 +324,14 @@ function readCompletion(json: unknown, tool?: string) {
 
 async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model: string): Promise<ChatOutput> {
   const price = priceFor(model);
-  const timeoutMs = INTENSITY_SETTINGS[input.intensity].timeoutMs;
-  let withReasoning = price.reasoning && input.once?.intensityApplied !== false;
+  const timeoutMs = Math.min(INTENSITY_SETTINGS[input.intensity].timeoutMs, ep.provider === "custom" ? 12_000 : Infinity);
+  let withReasoning = !ep.byok && price.reasoning && input.once?.intensityApplied !== false;
   const picture = hasPicture(input);
   const body = buildChatBody(input, model, withReasoning);
+  if (ep.provider === "openai") {
+    body.max_completion_tokens = body.max_tokens;
+    delete body.max_tokens;
+  }
   let sent = picture || (input.once && !input.tool)
     ? await postOnce(deps, ep, "/chat/completions", body, timeoutMs, input.signal, picture)
     : await postWithRetry(deps, ep, "/chat/completions", body, timeoutMs, input.signal);
@@ -321,10 +340,13 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
   // The endpoint refused the intensity field: drop it once and say so on the answer.
   if (!input.once && !sent.ok && withReasoning && sent.error.code === "bad_request" && /reasoning/i.test(sent.detail)) {
     withReasoning = false;
-    sent = await postWithRetry(deps, ep, "/chat/completions", buildChatBody(input, model, false), timeoutMs, input.signal);
+    delete body.reasoning_effort;
+    sent = await postWithRetry(deps, ep, "/chat/completions", body, timeoutMs, input.signal);
   }
-  if (!sent.ok && input.tool && !input.once && sent.error.code === "bad_request")
-    sent = await postOnce(deps, ep, "/chat/completions", buildChatBody({ ...input, tool: undefined }, model, withReasoning), timeoutMs, input.signal);
+  if (!sent.ok && input.tool && !input.once && sent.error.code === "bad_request") {
+    delete body.tools;
+    sent = await postOnce(deps, ep, "/chat/completions", body, timeoutMs, input.signal);
+  }
   if (!sent.ok) throw sent.error;
   const out = readCompletion(sent.json, input.tool?.name);
   return {
@@ -334,6 +356,7 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
     provider: ep.provider,
     costUsd: ep.byok ? 0 : costOf(model, out.tokensIn, out.tokensOut),
     byok: ep.byok,
+    ...(ep.key && { key: ep.key }),
     intensityApplied: withReasoning,
     priceKnown: price.known,
   };
