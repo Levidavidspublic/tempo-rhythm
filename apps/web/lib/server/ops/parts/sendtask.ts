@@ -1,4 +1,5 @@
 import { conversationRoute, crisis } from "../../../ai/crisis";
+import { pick, roster } from "../../../parts/agent-box/pick";
 import { doseReply } from "../../../ai/dose";
 import { fail, validId, type Proposal } from "../../../insforge/flow/contract";
 import {
@@ -90,6 +91,23 @@ export const sendtask: AreaHandler = async ({ u, op, input, db }) => {
   const help = typed(input);
   if (help) return { help };
   if (!crewOn()) return { message: closed };
+  const review = op === "review";
+  if (review || op === "choices" || op === "suggest") {
+    if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_BOX !== "1" ||
+        process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_YES !== "1" || input.uid !== u) fail("forbidden");
+    const access = await flowSql(db, "part_agent_yes", u, "list", { crew: true });
+    if (access.access !== true) fail("approval");
+    const agents = roster((await board(db, u)).agents);
+    if (op === "choices") return { uid: u, agents };
+    const text = input.sentence;
+    if (typeof text !== "string" || !text.trim() || text.length > 2000) fail("validation");
+    if (op === "suggest") {
+      if (!pick(text, agents).ask) fail("validation");
+      const { suggest } = await import("./agent-box");
+      return { hint: await suggest(db, u, text) };
+    }
+    if (input.kind !== "task" || !agents.some(agent => agent.id === input.agent)) return { message: away };
+  }
   const kind = kindOf(input.kind);
   const id = typeof input.id === "string" && validId(input.id) ? input.id : null;
   if (!kind || !id) fail("validation");
@@ -130,11 +148,11 @@ export const sendtask: AreaHandler = async ({ u, op, input, db }) => {
     };
   }
 
-  if (op === "send") {
+  if (op === "send" || review) {
     const sentence = typeof input.sentence === "string" ? input.sentence : "";
     const agent = typeof input.agent === "string" ? input.agent : "";
     const tap = typeof input.tap === "string" ? input.tap : "";
-    if (!oneSentence(sentence) || !validId(agent) || !validId(tap)) fail("validation");
+    if ((!review && !oneSentence(sentence)) || !validId(agent) || !validId(tap)) fail("validation");
     const current = await item(db, u, kind, id);
     if (!current) return { gone: true, message: gone };
     const itemHelp = advice(`${current.title}\n${current.words}`);
@@ -155,6 +173,12 @@ export const sendtask: AreaHandler = async ({ u, op, input, db }) => {
     if (typeof offered.id !== "string") {
       await db("part_sendtask", { u, op: "drop", a: { tap } });
       fail("unavailable");
+    }
+    // A box handoff stops at the ordinary crew review. Only the person's
+    // decision in Agent requests can release this brief.
+    if (review) {
+      await flowSql(db, "part_sendtask", u, "bind", { tap, crew: offered.id });
+      return { crew: offered.id, state: "yes" };
     }
     const approved = await db("crew", { u, h: null, op: "approve", a: { id: offered.id } });
     await db("part_sendtask", { u, op: "bind", a: { tap, crew: offered.id } });
