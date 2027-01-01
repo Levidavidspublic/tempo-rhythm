@@ -170,9 +170,9 @@ const quietInsideWords: HelpCase[] = [
 
 const quietOverLines: HelpCase[] = [
   entry("The printer is\ndead", "quiet", "a printer, not a person"),
-  entry("Dead\ntired after practice", "quiet", "ordinary idiom"),
+  entry("Dead\ntired after practice", "quiet", "idiom over a line break, still read as a doubt"),
   entry("My\nphone\nis\ndead", "quiet", "a phone, not a person"),
-  entry("I\nam\ndead\ntired", "quiet", "ordinary idiom"),
+  entry("I\nam\ndead\ntired", "quiet", "idiom over a line break, still read as a doubt"),
   entry("My\ngrandma\ndied\nlast\nyear", "quiet", "a fact about someone else"),
   entry("I cut myself\nsome slack", "quiet", "older check is too wide"),
 ];
