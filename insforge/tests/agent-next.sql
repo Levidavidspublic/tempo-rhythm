@@ -8,7 +8,7 @@ declare
  srv uuid:='00000000-0000-0000-0000-000000000000';
  t bigint:=public.reach_ms(clock_timestamp());
  f jsonb:=jsonb_build_object('now',t);
- l uuid; j1 uuid; j2 uuid; j3 uuid; out jsonb; k text; n integer;
+ l uuid; j1 uuid; j2 uuid; j3 uuid; j4 uuid; out jsonb; k text; n integer;
 begin
  update auth.users set email_verified=true where id in (u,b);
  insert into account_gate(user_id,approval_status,is_active,created_at,updated_at) values(u,'approved',true,t,t),(b,'approved',true,t,t)
@@ -39,6 +39,13 @@ begin
  perform agent_next(srv,'tick',f); perform agent_next(srv,'tick',f);
  select count(*) into n from coach_outreach where user_id=u and once_key like 'agentnext:%';
  assert n=1, 'notices: '||n;
+ -- One more question while that notice still waits: no second notice.
+ j4:=(agent_link(u,null,'send',jsonb_build_object('id',l,'words','Pack the bag'))->>'job')::uuid;
+ perform agent_link(null,'next','taken',jsonb_build_object('job',j4));
+ perform agent_link(null,'next','asks',jsonb_build_object('job',j4,'words','Which bag?'));
+ perform agent_next(srv,'tick',jsonb_build_object('now',t+1000));
+ assert (select count(*)=1 from coach_outreach where user_id=u and once_key like 'agentnext:%'), 'a second notice';
+ perform agent_link(u,null,'reply',jsonb_build_object('id',l,'job',j4,'question',(select id from agent_letters where job=j4 and kind='asks'),'words','Blue'));
  assert not exists(select from coach_outreach where user_id=u and body ~ 'day|dentist'), 'words of an agent in a notice';
  -- The coach's own clock holds it in the quiet hours and lets it go after them.
  update outreach_settings set quiet_from=((to_timestamp(t/1000.0) at time zone 'UTC')-interval '1 hour')::time,
@@ -63,7 +70,7 @@ begin
  perform reach_person(u,t+120000);
  assert not exists(select from coach_outreach where user_id=u and once_key like 'agentnext:%' and state='sent'), 'a notice about nothing';
  -- Old news comes together and is put away together.
- update agent_letters set sent=now()-interval '2 days' where job=j2;
+ update agent_letters set sent=sent-interval '2 days' where job=j2;
  update agent_next_days set upto=t-5*86400000 where user_id=u;
  out:=agent_next(u,'read','{}');
  assert jsonb_array_length(out->'items')=1 and (out->'items'->0->>'at')::bigint < (out->>'cut')::bigint;

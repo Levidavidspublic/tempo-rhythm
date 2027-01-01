@@ -217,7 +217,7 @@ async function database() {
 // read, write, grant, function and row rule runs in the disposable Postgres.
 const serviceFunctions = new Set([
 	"agent_next",
-	"agent_link",
+	"ways_link",
 	"part_ways",
 	"crew",
 	"crew_tick",
