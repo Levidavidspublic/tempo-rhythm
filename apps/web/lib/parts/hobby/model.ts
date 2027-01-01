@@ -167,12 +167,16 @@ export function generalPlan(ask: Ask): Plan {
   const name = cut(ask.subject.trim() || "this", 80);
   const limit = dayLimit(ask);
   const source = ask.syllabus.trim() ? groups(ask.syllabus) : null;
+  const hebrew = /[א-ת]/.test(ask.subject.trim() || ask.syllabus);
+  const first = hebrew ? "הראו את החלק הקטן שחיקיתם" : "Show the one small part you copied";
   return {
     narrowed: null,
     goal: cut(ask.can.trim() || `I have made or done one small real thing with ${name}`, 160),
     today: {
-      text: `Set a timer for 10 minutes. Write down the smallest thing you would like to make or do with ${name}, and what you already have for it.`,
-      minutes: 10,
+      text: hebrew
+        ? "נסו לחקות חלק קטן מדוגמה אמיתית בעזרת מה שיש בבית. העתיקו צורה אחת, צליל אחד או תנועה אחת שאפשר לעשות בבטחה. עצרו אחרי ניסיון אחד."
+        : "Try copying one small part of a real example with what you have at home. Match one shape, sound or safe movement. Stop after one try.",
+      minutes: Math.min(10, limit),
     },
     practice: {
       text: `Spend a little time with ${name}: do, copy or repeat one small part`,
@@ -180,20 +184,20 @@ export function generalPlan(ask: Ask): Plan {
       small: "Look at your last try and name one thing you see",
     },
     week: [
-      { text: "Watch or read one short beginner’s lesson. Write down the first thing it asks you to do", minutes: Math.min(15, limit) },
-      { text: "Do only that first thing, with what you have at home", minutes: limit },
+      { text: "Repeat the part you copied today. Notice one detail you missed", minutes: Math.min(15, limit) },
+      { text: "Try that part again with the detail you noticed", minutes: limit },
       { text: "Do it once more and change one small thing", minutes: limit },
       { text: "Find one person, club, class or library book for this", minutes: Math.min(10, limit) },
     ],
     stages: source
       ? source.map((line, i) => ({
           title: cut(line.replace(/^#+\s*/, ""), 100),
-          make: i ? "Show one page, photo or try from this part" : "Write in your own words what this part is about",
+          make: i ? "Show one page, photo or try from this part" : first,
           moveOn: "You can explain the main idea of this part to somebody, without looking",
           from: cut(line.replace(/^#+\s*/, ""), 200),
         }))
       : [
-          { title: "See it up close", make: "A short list: what people do first, and what you already have", moveOn: "You can say in one sentence what a beginner does first", from: null },
+          { title: "Copy one part", make: first, moveOn: "You can repeat it once without looking", from: null },
           { title: "The smallest real try", make: "One small finished thing. It may be bad", moveOn: "You have done it once from start to end", from: null },
           { title: "Do it again, a little better", make: "A second and a third one, each with one change", moveOn: "You know what you would change next time", from: null },
           { title: "Show it", make: "One thing you show to a friend, a teacher or a club", moveOn: "You heard one tip and tried it", from: null },

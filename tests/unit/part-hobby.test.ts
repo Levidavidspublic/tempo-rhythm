@@ -117,3 +117,14 @@ describe.serial("On the server", () => {
     expect({ ...rest, hobby: { ...next, week: content.hobby.week } }).toEqual(content);
   });
 });
+
+test("the first plain step is a safe try at home in the person's language", () => {
+  for (const [subject, action, home] of [["Drawing", "Try", "at home"], ["ציור", "נסו", "בבית"]]) {
+    const plan = generalPlan({ ...ask, subject, minutes: 5 });
+    expect(plan.today.text).toContain(action);
+    expect(plan.today.text).toContain(home);
+    expect(plan.today.text).not.toMatch(/write|list|כתבו|רשימה/i);
+    expect(plan.today.minutes).toBeLessThanOrEqual(5);
+    expect(plan.stages[0].make).not.toContain("list");
+  }
+});
