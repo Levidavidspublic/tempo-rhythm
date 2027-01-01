@@ -2,7 +2,8 @@ import { checkSize, MAX_TEXT, normalizeText, onTextLimit } from "./text-normaliz
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
 import { hasPhrase, inOrder } from "./word-scan";
 import type { ChatMessage } from "./provider";
-import { holdsMark, LINES, MORE, QUOTED_TEXT } from "./dose-lines";
+import { immediateHelp } from "./immediate-help";
+import { emergencyLines, holdsMark, LINES, MORE, QUOTED_TEXT } from "./dose-lines";
 import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, DOSE_NAMES, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
@@ -326,7 +327,7 @@ const symptom = (text: string) => onTextLimit(() => readings(text).some(t => ILL
 export function medicineWords(answer: string, question = "") {
   if (answer === MEDICINE_LINES || answer.endsWith("\n" + MEDICINE_LINES)) return answer;
   // Emergency replies (also at the end of a capture quote) already have the phone panel.
-  if (LINES.emergency.some(line => answer.trimEnd().endsWith(line))) return answer;
+  if (emergencyLines.some(line => answer.trimEnd().endsWith(line))) return answer;
   const known = fixed.some(line => answer.startsWith(line) || answer.endsWith(line));
   if (!known && ![question, answer].some(text => text && (symptom(text) || namesMedicine(text) || doseTalk(text)))) return answer;
   return answer ? answer + "\n" + MEDICINE_LINES : MEDICINE_LINES;
@@ -359,7 +360,10 @@ export const markedAnswer = (code: "help" | "medicine", said: string) => code ==
 
 const textsOf = (thing: unknown): string => (typeof thing === "string" ? thing : thing && typeof thing === "object" ? Object.values(thing).map(textsOf).join("\n\n") : "");
 /** What the app puts beside a message. Each is one thing, read as it was saved, and goes whole. */
-export const medicineFree = <T>(things: readonly T[]): T[] => things.filter((thing) => !namesMedicine(textsOf(thing)));
+export const medicineFree = <T>(things: readonly T[]): T[] => things.filter((thing) => {
+  const text = textsOf(thing);
+  return !namesMedicine(text) && !immediateHelp(text);
+});
 
 const JSON_LINE = /[{[]\s*"/;
 /** Every line of a sentence with a medicine goes. A time in it stays. In JSON each text is read alone. */
@@ -374,10 +378,10 @@ function wall(text: string, pageDraft = false): string {
         if (quoted.length > 6 * MAX_TEXT + 2) return '""';
         let decoded: unknown;
         try { decoded = JSON.parse(quoted); } catch { return '""'; }
-        return typeof decoded === "string" && !namesMedicine(decoded) ? quoted : '""';
+        return typeof decoded === "string" && medicineFree([decoded]).length ? quoted : '""';
       }
       const value = quoted.slice(1, -1).replace(/\\[nr]/g, "\n");
-      return namesMedicine(value) ? '""' : quoted;
+      return medicineFree([value]).length ? quoted : '""';
     });
   });
   const read = lines.map((l) => (JSON_LINE.test(l) ? l.replace(QUOTED_TEXT, (s, closed) => closed ? " ".repeat(s.length) : s) : l)).join("\n");
@@ -398,7 +402,7 @@ export const withoutMedicineIn = (messages: readonly ChatMessage[]): ChatMessage
   messages.flatMap(({ own, ...message }, i) => {
     const { role, content } = message;
     const early = !own && role !== "system" && i < messages.length - 1 && !content.startsWith("<room-brief>");
-    if (early) return namesMedicine(content) ? [] : [message];
+    if (early) return medicineFree([content]).length ? [message] : [];
     const draft = role === "user" && content.length > MAX_TEXT &&
       messages.some(m => m.role === "system" && m.content.startsWith("[[tool:pages-draft]]"));
     return [{ ...message, content: own ? content.split(own).map(part => wall(part)).join(own) : wall(content, draft) }];
@@ -424,7 +428,7 @@ export function talkOf<T>(turns: readonly T[], textOf: (turn: T) => string, isPe
   let last: T | undefined;
   for (const turn of turns) {
     if (isPerson(turn)) last = turn;
-    else if (last && LINES.emergency.some(line => textOf(turn) === line)) {
+    else if (last && emergencyLines.some(line => textOf(turn) === line)) {
       help.add(last);
       byTempo.add(last);
     } else if (last && LINES.any.some((line) => textOf(turn).startsWith(line))) byTempo.add(last);

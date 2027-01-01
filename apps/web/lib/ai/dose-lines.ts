@@ -12,6 +12,8 @@ export const MORE = ["I can help with the rest of your day. What else is on it?"
 export const LINES = {
   dose: [`${DOSE_EN} ${TOO_EN}`, `${DOSE_HE} ${TOO_HE}`],
   emergency: ["Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support.", "צריך להתקשר עכשיו למספר החירום המקומי. בישראל: 101 במצב חירום, 1201 לתמיכה נפשית."],
+  body: ["Call your local emergency number now. In Israel, call 101 for an ambulance.", "צריך להתקשר עכשיו למספר החירום המקומי. בישראל: 101, אמבולנס."],
+  violence: ["If there is danger now, call the police. In Israel, 100. For help with violence, 118, day and night. If someone is hurt, 101.", "אם יש סכנה עכשיו, צריך להתקשר למשטרה. בישראל: 100. לעזרה במצבי אלימות: 118, בכל שעה. אם מישהו נפגע: 101."],
   any: [`I can't tell you what to do with a medicine. The leaflet, your pharmacist or your doctor can. ${TOO_EN}`, `אין לי אפשרות להגיד מה לעשות עם תרופה. אפשר לברר בעלון לצרכן, בבית המרקחת או במרפאה. ${TOO_HE}`],
   // The field and the button of QuickAdd in Tasks.tsx, on Today. They have no Hebrew names.
   keep: [`I can keep that as a task, in your own words. On Today, type it under Quick add and press Add task. Tempo does not ring at that hour, so set an alarm on your phone as well. ${TOO_EN}`, `אפשר לשמור את זה כמשימה, במילים שלך. במסך Today כותבים את זה בשדה Quick add ולוחצים על Add task. Tempo לא מצלצל בשעה הזאת, אז כדאי לכוון גם שעון מעורר בטלפון. ${TOO_HE}`],
@@ -21,6 +23,10 @@ export const LINES = {
   tooLong: [`This is longer than one memory may be, so none of it is saved. ${TOO_EN}`, `הטקסט ארוך יותר ממה שנכנס לזיכרון אחד, ולכן לא נשמר ממנו דבר. ${TOO_HE}`],
   noPlan: [`Tempo does not plan medicine. Nothing was saved. ${TOO_EN}`, `טמפו לא קובע זמנים לתרופות. לא נשמר דבר. ${TOO_HE}`],
 } as const;
+
+export const emergencyLines = [...LINES.emergency, ...LINES.body, ...LINES.violence];
+const phoneLines = new Set<string>(Object.values(LINES).flat());
+export const phoneLine = (line: string) => phoneLines.has(line.trim());
 
 /** For the one more try when a model brought a medicine up by itself. English, Hebrew. */
 const NO_HEALTH = ["Make the same answer for this request without medicines, vitamins, first aid or health products, and do not mention that something was left out.", "צריך לענות על הבקשה הזאת בלי תרופות, ויטמינים, עזרה ראשונה או מוצרי בריאות, ובלי לציין שמשהו הושמט."] as const;

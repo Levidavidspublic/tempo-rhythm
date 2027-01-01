@@ -1,7 +1,7 @@
 // Reads a text of any length for words of danger. A screen may import this file.
 // A text that fits the reader is read whole. Only a longer one is read in pieces, and a cut decides nothing:
 // it stands behind a finished sentence or beside quiet words, and two neighbours share 60 whole words.
-import { concern } from "./crisis";
+import { assess, concern } from "./crisis";
 import { markedAnswer } from "./dose";
 import { MAX_TEXT } from "./text-normalization";
 
@@ -14,7 +14,7 @@ const TRIES = 100;
 const NEAR_LETTERS = 1_000;
 const SHARED_LETTERS = 16_384;
 
-export type Danger = { risk: "clear" | "maybe"; words: string };
+export type Danger = { risk: "clear" | "maybe"; words: string; line?: string };
 
 /** The reader counts letters after it has unfolded them: "…" is three. */
 function fits(text: string) {
@@ -90,8 +90,8 @@ export function dangerScan(earlier: readonly string[] = [], piece = PIECE) {
   let found: Danger | null = null;
   const sure = () => found?.risk === "clear";
   function look(words: string) {
-    const risk = concern(words, turns);
-    if (risk && (!found || risk === "clear")) found = { risk, words };
+    const { risk, line } = assess(words, turns);
+    if (risk && (!found || risk === "clear")) found = { risk, words, ...(line && { line }) };
   }
   function pieces() {
     whole = false;
