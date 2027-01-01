@@ -6,7 +6,6 @@ import { conversationRoute, emergencyAnswer, needsDeviceVoice } from "./crisis";
 import { immediateHelp } from "./immediate-help";
 import { findDanger } from "./help-scan";
 import { LINES } from "./dose-lines";
-import { immediateHelp } from "./immediate-help";
 import { MEDICINE_LINES, medicineFree, medicineWords, withoutMedicineIn } from "./dose";
 import { voiceTurn } from "../voice-device";
 import { chatOp, helpFirst } from "../server/ops/chat";
