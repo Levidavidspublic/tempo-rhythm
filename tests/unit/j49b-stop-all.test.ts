@@ -458,6 +458,23 @@ test("two fast taps on Stop all are one stop, and the count stays", async () => 
   }
 }, 60_000);
 
+test("a correction arriving after Stop all cannot promise another turn", async () => {
+  const { page, close, release, sent } = await pendingOffer({ corrected: true, message: CORRECTED });
+  try {
+    await offer(page);
+    await page.getByRole("button", { name: /^stop all/i }).click();
+    await page.getByText("Stopped 1 repeat.").waitFor();
+    release();
+    await page.waitForFunction(() => !document.querySelector("button[type=submit]:disabled"));
+    expect(sent.map(({ op }) => op)).toEqual(["offer", "stopAll"]);
+    expect(await page.getByText(CORRECTED).count()).toBe(0);
+    expect(await page.getByText("Stopped 1 repeat.").isVisible()).toBe(true);
+  } finally {
+    release();
+    await close();
+  }
+}, 30000);
+
 test("a corrected daily job says so beside its button, until the next step or a stop", async () => {
   const { page, sent, close } = await open(await screen("1"), ({ op }) =>
     op === "offer" ? { id: "p", corrected: true, message: CORRECTED } : { message: "Stopped 1 repeat." });

@@ -167,7 +167,7 @@ async function request(command: object) {
   return out;
 }
 /** The page around it owns the one Stop all button. `stop` places it here, and gets the way to refresh this board. */
-export function AgentControl({ stop }: { stop?: (refresh: () => Promise<void>) => ReactNode }) {
+export function AgentControl({ stop }: { stop?: (refresh: (confirmed: boolean) => Promise<void>) => ReactNode }) {
   const { go } = useFlow();
   const [board, set] = useState<Board>();
   const gate = useHelpGate();
@@ -243,6 +243,7 @@ export function AgentControl({ stop }: { stop?: (refresh: () => Promise<void>) =
   const [refreshFailed, failRefresh] = useState(false);
   const [notice, say] = useState("");
   const [done, tell] = useState("");
+  const stops = useRef(0);
   const told = useRef<HTMLOutputElement>(null);
   useEffect(() => {
     if (done && !help) told.current?.scrollIntoView({ block: "center" });
@@ -320,13 +321,14 @@ export function AgentControl({ stop }: { stop?: (refresh: () => Promise<void>) =
     // Keep edits made while the server is accepting the submitted version.
     const snapshot = () => form && JSON.stringify(Array.from(new FormData(form)));
     const submitted = snapshot();
+    const before = stops.current;
     working(true);
     say("");
     tell("");
     try {
       const out = await request(command);
       if (out.token) show(out.token);
-      if (typeof out.message === "string") tell(out.message);
+      if (before === stops.current && typeof out.message === "string") tell(out.message);
       if (form && submitted === snapshot()) form.reset();
       await load();
     } catch (e) {
@@ -448,7 +450,13 @@ export function AgentControl({ stop }: { stop?: (refresh: () => Promise<void>) =
         Agents draft work for your approval, and built-in agents use practice replies.
         When work is active or scheduled, choose “Stop all jobs and repeats” below.
       </p>
-      {stop?.(async () => { tell(""); await load(); })}
+      {stop?.(async (confirmed) => {
+        if (confirmed) {
+          stops.current++;
+          tell("");
+        }
+        await load();
+      })}
       {notice && <p role="alert">{notice}</p>}
       {refreshFailed && <p role="alert">Couldn’t refresh the agents. Try again.</p>}
       {!board ? (

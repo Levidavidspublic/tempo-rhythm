@@ -80,7 +80,7 @@ function Agents() {
   }, [load]);
 
   // Not through `run`: that drops a tap while another save is on its way, or when the page could not load.
-  async function stopAll(refresh?: () => Promise<void>) {
+  async function stopAll(refresh?: (confirmed: boolean) => Promise<void>) {
     // The second tap of a double tap can also land after the answer. It must not replace the count.
     if (performance.now() < stoppingUntil.current) return;
     stoppingUntil.current = Infinity;
@@ -96,7 +96,7 @@ function Agents() {
       setSaid(UNSURE);
     } finally {
       setStopping(false);
-      await Promise.all([load(), refresh?.()]);
+      await Promise.all([load(), refresh?.(stoppingUntil.current !== 0)]);
     }
   }
   async function choose(everyMinutes: number) {
@@ -126,7 +126,7 @@ function Agents() {
   }
 
   // The one Stop all of this page. It does not wait for a list, because a list may not load.
-  const stop = (refresh?: () => Promise<void>) => (
+  const stop = (refresh?: (confirmed: boolean) => Promise<void>) => (
     <div className="stack">
       <Button className="self-start" aria-disabled={stopping} onClick={() => void stopAll(refresh)}>
         {collaboration ? "Stop all jobs and repeats" : "Stop all"}
