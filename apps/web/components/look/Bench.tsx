@@ -2,6 +2,7 @@
 
 // Every part of the new look in every state, on one page. For tests, pictures and builders: no route opens it and
 // nothing in the app imports it. Start it with `bun components/look/serve.ts` in apps/web. All people here are invented.
+import { dictation } from "@/lib/ear/on";
 import { Mic, Moon, Pencil, Trash2, Volume2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
@@ -113,7 +114,7 @@ export function Bench({ locale = "en" }: { locale?: "en" | "he" }) {
         </Part>
         <Part name="Message">
           <MessageBox label={t.ask} value={message} onChange={write} onSend={() => say("sent")}
-            tools={<Quiet aria-label="Speak"><Mic aria-hidden="true" size={20} /></Quiet>}>
+            tools={!dictation && <Quiet aria-label="Speak"><Mic aria-hidden="true" size={20} /></Quiet>}>
             <Choice>{t.yes}</Choice>
           </MessageBox>
           <MessageBox label="Waiting" value={t.typed} onChange={none} onSend={none} onStop={() => say("stop")} busy />

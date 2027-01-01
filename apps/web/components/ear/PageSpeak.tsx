@@ -25,7 +25,7 @@ export function PageSpeak({ page, add }: { page: string; add: (words: string) =>
       </Spoken>
       {warning && <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
       <div className="line">
-        <Button className="primary" disabled={!words.trim()} onClick={() => {
+        <Button className="primary" disabled={!words.trim()} disabledReason="Speak or type first." onClick={() => {
           add(words.trim());
           draft.clear();
           show(false);

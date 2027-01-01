@@ -6,19 +6,20 @@ import { packs, voiceFile } from "../../apps/web/lib/ear/packs";
 
 const fixture = join(import.meta.dir, "../../apps/web/components/look/frame.fixture.tsx");
 type Served = Awaited<ReturnType<typeof serveFixture>>;
-let browser: Browser, on: Served, off: Served, older: Served;
+let browser: Browser, on: Served, off: Served, older: Served, bench: Served;
 beforeAll(async () => {
   const { chromium } = await import("@playwright/test");
-  [browser, on, off, older] = await Promise.all([
+  [browser, on, off, older, bench] = await Promise.all([
     chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] }),
     serveFixture(fixture, ["NEWLOOK", "DICTATION", "MAP"]),
     serveFixture(fixture, ["NEWLOOK", "MAP"]),
     serveFixture(fixture, ["DICTATION"]),
+    serveFixture(join(fixture, "../bench.fixture.tsx"), ["NEWLOOK", "DICTATION"]),
   ]);
 }, 60_000);
 afterAll(async () => {
   await browser?.close();
-  for (const served of [on, off, older]) served?.stop();
+  for (const served of [on, off, older, bench]) served?.stop();
 });
 
 // The worker of these tests hears what the test says. The real one is tried by scripts/ear-sound.ts.
@@ -60,7 +61,7 @@ async function at<T>(path: string, check: (page: Page, asked: string[], context:
       const kept = await caches.open("tempo-ear-1");
       for (const file of files) await kept.put(file, new Response("pack"));
     }, [options.packs === false ? [] : [...Object.values(packs), voiceFile].map(address), lang] as const);
-    await open(page, path);
+    if (path) await open(page, path);
     const result = await check(page, asked, context);
     expect(errors).toEqual([]);
     return result;
@@ -224,6 +225,29 @@ for (const [name, words] of refusals) test("one kind sentence and typing works: 
   await field.fill("Typed");
   expect(await field.inputValue()).toBe("Typed");
 }));
+
+for (const width of [1280, 390]) test("the shared message box has it, on paper and as one line of glass: " + width, () => at("", async (page) => {
+  for (const form of await page.locator("form.look-message:not([aria-busy=true])").all()) {
+    expect(await form.locator(".ear-button").count()).toBe(1);
+    await form.locator("textarea").fill("");
+    await form.scrollIntoViewIfNeeded();
+    await form.locator(".ear-button").click();
+    await form.getByText("Listening. Speak now.").waitFor();
+    await say(page, "soFar", " Free at three");
+    await expectValue(form.locator("textarea"), "Free at three");
+    const inside = await form.evaluate((box) => {
+      const outer = box.getBoundingClientRect();
+      return Array.from(box.querySelectorAll("textarea, .ear-line, .ear-button, [type=submit]"), (part) => {
+        const own = part.getBoundingClientRect();
+        return own.left >= outer.left && own.right <= outer.right && own.top >= outer.top && own.bottom <= outer.bottom;
+      });
+    });
+    expect(inside).toEqual([true, true, true, true]);
+    await page.keyboard.press("Escape");
+    await closed(page);
+    expect(await page.locator("[data-said]").textContent()).not.toContain("sent");
+  }
+}, { width, served: bench }));
 
 test("the button is the same in every place", async () => {
   for (const path of ["/tasks", "/brain-dump", "/coach"]) await at(path, async (page) => {

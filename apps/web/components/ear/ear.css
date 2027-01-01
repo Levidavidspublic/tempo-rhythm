@@ -68,6 +68,8 @@
 .ear-page { display: grid; gap: 8px; margin-block: 12px; }
 .quick-add > .ear-field { flex: 1 1 24rem; }
 [data-ear-line]:empty { display: none; }
+/* In the one line of glass the words get a line of their own. */
+.look-message[data-glass] > [data-ear-line] { grid-column: 1 / -1; grid-row: 2; }
 .ear-line {
   box-sizing: border-box;
   min-width: 0;
