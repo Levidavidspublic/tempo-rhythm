@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { copy } from "../../apps/web/lib/parts/guide/copy";
 import { fixedAnswer, standsAlone } from "../../apps/web/lib/parts/guide/help";
 import { asksWhatItIs, honest, truth } from "../../apps/web/lib/parts/guide/honest";
 import { levelAt, loudness, mouthOf } from "../../apps/web/lib/parts/guide/lips";
 import { apart, type Box, choose } from "../../apps/web/lib/parts/guide/place";
+import recordings from "../../apps/web/lib/parts/guide/recordings.json";
+import { mouthLine, type Recordings, sumOf } from "../../apps/web/lib/parts/guide/recordings";
+import { spoken } from "../../apps/web/lib/parts/guide/spoken";
 import { tours } from "../../apps/web/lib/parts/guide/tours";
 
 const web = join(import.meta.dir, "../../apps/web");
@@ -101,4 +104,43 @@ test("the figure is the file its licence names, and small", () => {
   expect(readFileSync(join(web, "public/guide/LICENCE.md"), "utf8")).toContain(createHash("sha256").update(file).digest("hex"));
   expect(file.length).toBeLessThan(15_000_000);
   expect(file.subarray(20, 200_000).toString()).toContain('"licenseName":"CC0"');
+});
+
+describe("his recorded voice", () => {
+  const index: Recordings = recordings;
+  const folder = join(web, "public/guide/voice");
+  const sha = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
+  // Red? Then record again: bun scripts/voice/record.ts <python with pocket-tts>
+  test("every fixed English sentence has its own recording of exactly these words, and none is left over", () => {
+    const sentences = spoken();
+    for (const step of tours.flatMap((tour) => tour.steps)) expect(sentences).toContain(step.say.en);
+    for (const line of [copy.en.hello, copy.en.done, copy.en.lost, copy.en.failed, copy.en.notice, copy.en.limit, truth.en]) expect(sentences).toContain(line);
+    expect(Object.keys(index).sort()).toEqual([...sentences].sort());
+    for (const sentence of sentences) expect([sentence, index[sentence].sum]).toEqual([sentence, sumOf(sentence, sha)]);
+    expect(readdirSync(folder).filter((file) => file.endsWith(".mp3")).sort()).toEqual(sentences.map((s) => index[s].sum + ".mp3").sort());
+  });
+  test("each file is the one that was recorded, all are small, and the mouth line fits the sound", () => {
+    let bytes = 0;
+    for (const [sentence, recording] of Object.entries(index)) {
+      const file = readFileSync(join(folder, recording.sum + ".mp3"));
+      bytes += file.length;
+      expect([sentence, sha(file)]).toEqual([sentence, recording.file]);
+      const mouth = mouthLine(recording);
+      // 56 kbit a second.
+      expect(Math.abs(mouth.length * 0.04 - file.length / 7000)).toBeLessThan(0.2);
+      expect(Math.max(...mouth)).toBe(1);
+      expect(Math.min(...mouth)).toBe(0);
+    }
+    expect(bytes).toBeLessThan(1_500_000);
+  });
+  test("no danger or medicine sentence is recorded", () => {
+    for (const sentence of spoken()) expect([sentence, standsAlone(sentence)]).toEqual([sentence, false]);
+  });
+  test("the device's own voice starts at one place only, its button", () => {
+    const code = readFileSync(join(web, "components/parts/guide/Guide.tsx"), "utf8");
+    expect(code.match(/playAnswer\(/g)).toHaveLength(1);
+    expect(code.match(/sayWithDevice\(/g)).toHaveLength(2);
+    expect(code).toContain("onClick={() => void sayWithDevice(id, sentence)}>{words.device}");
+    expect(code + readFileSync(join(web, "lib/parts/guide/player.ts"), "utf8")).not.toMatch(/synth\.speak|speechSynthesis\.speak\b/);
+  });
 });

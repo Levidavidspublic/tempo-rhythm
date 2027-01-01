@@ -7,11 +7,14 @@ import { currentClip, currentlyReading, playAnswer, speechApi, stopSpeaking } fr
 import { DeviceDictation } from "@/components/coach/voice/DeviceDictation";
 import type { Screen } from "@/components/flow/routes";
 import { NoticeOwner, useVoiceCheck } from "@/lib/first-words-client";
+import { callKeys } from "@/components/flow/AiKeys";
+import { needsDeviceVoice } from "@/lib/ai/crisis";
 import { askCoach, type Turn } from "@/lib/parts/guide/ask";
 import { copy } from "@/lib/parts/guide/copy";
 import { fixedAnswer, helpOnPage, standsAlone } from "@/lib/parts/guide/help";
 import { asksWhatItIs, honest, type Lang } from "@/lib/parts/guide/honest";
 import { levelAt, loudness, mouthOf } from "@/lib/parts/guide/lips";
+import { loadRecordings, moment, play, playing, playRecording, recordingOf, stopPlaying } from "@/lib/parts/guide/player";
 import { type Box, choose, type Spot } from "@/lib/parts/guide/place";
 import { show, size, watch } from "@/lib/parts/guide/shown";
 import { type Tour, tours } from "@/lib/parts/guide/tours";
@@ -35,6 +38,13 @@ function useStill(asked: boolean) {
   return asked || system;
 }
 
+/** What is heard now: his own sentence, or the app's Read aloud. */
+const heardNow = () => playing()?.id ?? currentlyReading();
+function silence() {
+  stopPlaying();
+  stopSpeaking();
+}
+
 /** True while help numbers or medicine lines stand on the page. A voice that was already talking stops. */
 function useHelpBeside() {
   const [beside, set] = useState(false);
@@ -44,6 +54,7 @@ function useHelpBeside() {
       frame = 0;
       const now = helpOnPage();
       const reading = currentlyReading();
+      if (now) stopPlaying();
       if (now && !was && reading && (reading === before || reading.startsWith(MINE))) stopSpeaking();
       before = reading;
       was = now;
@@ -137,7 +148,14 @@ function Living({ lang, still: asked, go }: GuideProps) {
   const away = beside || alone;
 
   // His voice never goes on beside help or a medicine line, nor after he was sent away.
+  const saying = useRef(0);
+  /** The voice of a person's own key for one answer. It is paid once and can be heard again. */
+  const keyed = useRef({ text: "", address: "" });
+  /** The answer for which there is no own key, or no sound from it. */
+  const unkeyed = useRef("");
   const hush = useCallback(() => {
+    saying.current++;
+    stopPlaying();
     if (currentlyReading()?.startsWith(MINE)) stopSpeaking();
   }, []);
   useEffect(() => { if (away) hush(); }, [away, hush]);
@@ -148,7 +166,11 @@ function Living({ lang, still: asked, go }: GuideProps) {
     hush();
   }, [hush]);
   useEffect(() => {
-    const timer = window.setInterval(() => setReading(currentlyReading()), 120);
+    const timer = window.setInterval(() => {
+      // Somebody pressed Read aloud elsewhere. Only one voice at a time.
+      if (playing() && currentlyReading()) stopPlaying();
+      setReading(heardNow());
+    }, 120);
     return () => window.clearInterval(timer);
   }, []);
   // A mood is a moment, not a state to live in.
@@ -160,12 +182,21 @@ function Living({ lang, still: asked, go }: GuideProps) {
   const { at: tourAt, finished } = tour;
   useEffect(() => { if (tourAt > 0) feel("glad"); }, [tourAt]);
   useEffect(() => { if (finished) feel("proud"); }, [finished]);
+  // A sentence belongs to its step.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each of them is another sentence.
+  useEffect(() => hush, [hush, tourAt, finished, tour.lost]);
 
   // An answer starts at its first word, also where the card is taller than the phone.
   const slot = useRef<HTMLDivElement>(null);
   useEffect(() => { if (answer || alone) slot.current?.scrollTo(0, 0); }, [answer, alone]);
 
   const mouth = useCallback(() => {
+    const own = playing();
+    if (own) {
+      const { time, paused } = moment();
+      const words = mouthOf(own.text, time);
+      return { level: paused ? 0 : own.mouth ? levelAt(own.mouth, time) : words.level, shape: words.shape };
+    }
     const id = currentlyReading();
     if (!id) return { level: 0, shape: "aa" as const };
     const mine = spoken.current.id === id ? spoken.current.text : "";
@@ -186,26 +217,58 @@ function Living({ lang, still: asked, go }: GuideProps) {
     return mouthOf(spoken.current.text, (performance.now() - spoken.current.from) / 1000);
   }, []);
 
+  const first = () => {
+    if (!playing()) return;
+    if (moment().time > 0) return void performance.mark("guide:first-sound");
+    requestAnimationFrame(first);
+  };
+  /** A recorded sentence, or an answer that his person's own key has spoken already. Called inside the tap. */
   async function say(id: string, sentence: string) {
+    hush();
+    setVoiceless(false);
+    performance.clearMarks("guide:first-sound");
+    const recording = recordingOf(sentence);
+    const ok = recording ? playRecording(MINE + id, sentence, recording)
+      : play(MINE + id, sentence, keyed.current.address, loudness(keyed.current.address));
+    setReading(heardNow());
+    if (await ok) first();
+  }
+  /** Only a person with an own voice key hears an answer by itself. For everybody else it stays text, with one button. */
+  async function sayWithKey(id: string, sentence: string) {
+    unkeyed.current = sentence;
+    if (needsDeviceVoice(sentence)) return;
+    const mine = ++saying.current;
+    if (!await check() || mine !== saying.current) return;
+    const out = await callKeys("voice", { text: sentence }).catch(() => null);
+    if (mine !== saying.current || typeof out?.audio !== "string") return;
+    keyed.current = { text: sentence, address: "data:audio/wav;base64," + out.audio };
+    await say(id, sentence);
+  }
+  /** The device's own voice. Only its button calls this, and only for this sentence. */
+  async function sayWithDevice(id: string, sentence: string) {
+    hush();
     setVoiceless(false);
     spoken.current = { id: MINE + id, text: sentence, from: 0 };
-    await playAnswer(MINE + id, sentence, lang, check);
+    // Where no own key was asked yet, it still comes first, as in Read aloud.
+    await playAnswer(MINE + id, sentence, lang, check, unkeyed.current === sentence);
     const started = performance.now();
-    // The first moment that something can be heard. The report reads this mark.
     const listen = () => {
       const clip = currentClip();
       if (currentlyReading() !== MINE + id) {
-        if (!performance.getEntriesByName("guide:first-sound").length) setVoiceless(true);
+        if (!heard) setVoiceless(true);
         return;
       }
-      if (clip ? clip.currentTime > 0 : window.speechSynthesis?.speaking) return void performance.mark("guide:first-sound");
+      if (clip ? clip.currentTime > 0 : window.speechSynthesis?.speaking) {
+        heard = true;
+        return;
+      }
       if (performance.now() - started > 4000) {
         stopSpeaking();
         return setVoiceless(true);
       }
       requestAnimationFrame(listen);
     };
-    performance.clearMarks("guide:first-sound");
+    let heard = false;
     listen();
   }
 
@@ -230,7 +293,10 @@ function Living({ lang, still: asked, go }: GuideProps) {
         if (controller.signal.aborted) return;
         if ("problem" in out) {
           feel("calm");
-          return tell(out.problem === "notice" ? { say: words.notice, coach: true } : { say: out.say ?? words.failed });
+          const problem = out.problem === "notice" ? { say: words.notice, coach: true as const } : { say: out.say ?? words.failed };
+          tell(problem);
+          if (recordingOf(problem.say)) await say("problem", problem.say);
+          return;
         }
         chat.current = out.chat;
         reply = honest(out.text, lang);
@@ -249,7 +315,8 @@ function Living({ lang, still: asked, go }: GuideProps) {
     setAnswer(reply);
     if (standsAlone(reply)) return feel("calm");
     feel("glad");
-    await say("answer", reply);
+    if (recordingOf(reply)) await say("answer", reply);
+    else await sayWithKey("answer", reply);
   }
 
   function leave(next: "small" | "gone") {
@@ -262,6 +329,12 @@ function Living({ lang, still: asked, go }: GuideProps) {
   const large = shown === "large" || tour.on;
   const talking = !!reading;
   const face: Mood = tour.on ? (mood === "proud" || mood === "glad" ? mood : "calm") : busy ? "thinking" : focused && !talking ? "listening" : mood;
+  useEffect(() => {
+    if (!large) return;
+    const controller = new AbortController();
+    void loadRecordings(controller.signal);
+    return () => controller.abort();
+  }, [large]);
   const spot = usePlace(!large && !away, lang === "he");
 
   // One holder that moves between the corner, his own column and an open window, so the figure is never loaded twice.
@@ -292,9 +365,10 @@ function Living({ lang, still: asked, go }: GuideProps) {
   useEffect(() => () => holder.remove(), [holder]);
 
   const figure = <Figure mood={face} still={still} large={large && !tour.on} speaking={talking} mouth={mouth} aim={aim} />;
-  const stopVoice = talking && <button type="button" className="tavi-main" onClick={() => stopSpeaking()}>{words.stop}</button>;
-  const hear = (id: string, sentence: string) => !talking &&
-    <button type="button" onClick={() => void say(id, sentence)}>{words.hear}</button>;
+  const stopVoice = talking && <button type="button" className="tavi-main" onClick={() => { saying.current++; silence(); setReading(null); }}>{words.stop}</button>;
+  const hear = (id: string, sentence: string) => !talking && (recordingOf(sentence) || keyed.current.text === sentence
+    ? <button type="button" onClick={() => void say(id, sentence)}>{words.hear}</button>
+    : <button type="button" onClick={() => void sayWithDevice(id, sentence)}>{words.device}</button>);
   const begin = (one: Tour) => { tell(null); setAnswer(""); hush(); tour.start(one); };
 
   let card: ReactNode;
@@ -310,9 +384,11 @@ function Living({ lang, still: asked, go }: GuideProps) {
           {finished ? <>
             <button type="button" className="tavi-main" onClick={() => { tour.stop(); show("small"); }}>{words.close}</button>
             <button type="button" onClick={() => { tour.stop(); show("large"); turn("tours"); }}>{words.more}</button>
+            {stopVoice || hear("done", sentence)}
           </> : tour.lost ? <>
             <button type="button" className="tavi-main" onClick={tour.again}>{words.again}</button>
             <button type="button" onClick={tour.stop}>{words.end}</button>
+            {stopVoice || hear("lost", sentence)}
           </> : <>
             <button type="button" disabled={tour.at === 0} onClick={tour.back}>{words.back}</button>
             <button type="button" onClick={tour.skip}>{words.skip}</button>
@@ -359,13 +435,13 @@ function Living({ lang, still: asked, go }: GuideProps) {
                 void ask();
               }} />
           </label>
-          {text.length > LIMIT && <small>{words.limit}</small>}
+          {text.length > LIMIT && <div className="tavi-row"><small>{words.limit}</small>{hear("limit", words.limit)}</div>}
           <div className="tavi-row">
             <button type="submit" className="tavi-main" disabled={busy || !text.trim() || text.length > LIMIT}>{words.send}</button>
           </div>
           <div onClickCapture={() => feel("listening")}><DeviceDictation draft={text} append={(said) => { write(said); feel("calm"); }} /></div>
         </form>}
-        {problem && <div className="tavi-row"><output>{problem.say}</output>{problem.coach && <button type="button" onClick={() => go("coach")}>{words.coach}</button>}</div>}
+        {problem && <div className="tavi-row"><output>{problem.say}</output>{hear("problem", problem.say)}{problem.coach && <button type="button" onClick={() => go("coach")}>{words.coach}</button>}</div>}
       </div>
     );
   }
@@ -387,7 +463,7 @@ function Living({ lang, still: asked, go }: GuideProps) {
             {card}
           </> : <>
             <button type="button" className="tavi-open" aria-label={talking ? words.stop : words.open}
-              onClick={() => talking ? stopSpeaking() : show("large")}>{figure}</button>
+              onClick={() => talking ? silence() : show("large")}>{figure}</button>
             <button type="button" className="tavi-away" aria-label={words.away} title={words.away} onClick={() => leave("gone")}><X aria-hidden="true" /></button>
           </>}
         </section>, holder)}
