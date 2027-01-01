@@ -2,10 +2,14 @@
    It also gives the screens that have no parts of their own yet the colours and shapes of the new look. */
 html[data-newlook][data-look="glass"]:not(#_#_) {
   background: var(--look-sky-1);
+  /* Nothing bounces here. */
+  --water-spring: cubic-bezier(0.2, 0.8, 0.2, 1) !important;
   body { background-color: var(--look-sky-1); }
 
   /* ---- The print ---- */
-  .sea { background: linear-gradient(var(--look-sky-1), var(--look-sky-2) 15%, var(--look-sky-3) 34%, var(--look-sky-4) 52%, var(--look-sky-5) 68%); }
+  /* Deep as far down as white words go, so it grows with the letters. */
+  .sea { --deep: max(15%, 8rem); background: linear-gradient(var(--look-sky-1), var(--look-sky-2) var(--deep), var(--look-sky-3) calc(var(--deep) + 19%), var(--look-sky-4) calc(var(--deep) + 37%), var(--look-sky-5) calc(var(--deep) + 53%)); }
+  @media (max-width: 920px) { .sea { --deep: 17rem; .mist { display: none; } } }
   .print-dusk { display: none; }
   .look-disc { width: clamp(132px, 12vw, 168px); top: 126px; left: 79vw; transform: none; }
   .look-moon { display: none; }

@@ -325,6 +325,43 @@ test("nothing of the frame lies over a help number", async () => {
   })))));
 }, 60_000);
 
+test("white words on the print are 4.5 to 1 against what is really behind them", async () => {
+  await Promise.all([1280, 390].flatMap((width) => [100, 200].flatMap((size) => ["light", "dark"].map((theme) => at(frame.url, width, async (page) => {
+    await open(page, "/today");
+    await page.evaluate(([letters, night]) => {
+      document.documentElement.style.fontSize = letters + "%";
+      document.documentElement.dataset.theme = night;
+      document.querySelector(".tf")?.setAttribute("data-zen-theme", night);
+    }, [size, theme] as const);
+    const boxes = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".page-head :is(time, h1, .help-link)")].map((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const { x, y, width: w, height: h } = range.getBoundingClientRect();
+      el.style.visibility = "hidden";
+      return { name: el.textContent, x, y, w, h };
+    }));
+    const picture = (await page.screenshot()).toString("base64");
+    const weak = await page.evaluate(async ([data, places]) => {
+      const image = new Image();
+      image.src = "data:image/png;base64," + data;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const pen = canvas.getContext("2d") as CanvasRenderingContext2D;
+      pen.drawImage(image, 0, 0);
+      const light = (v: number) => v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+      return places.map(({ name, x, y, w, h }) => {
+        const dots = pen.getImageData(x, y, Math.max(1, w), Math.max(1, h)).data;
+        const ratios: number[] = [];
+        for (let i = 0; i < dots.length; i += 4) ratios.push(1.05 / (0.05 + 0.2126 * light(dots[i]) + 0.7152 * light(dots[i + 1]) + 0.0722 * light(dots[i + 2])));
+        ratios.sort((a, b) => a - b);
+        // The grain of the paper is finer than a letter: leave out its lightest hundredth.
+        return [name, Math.round(ratios[Math.floor(ratios.length / 100)] * 10) / 10] as const;
+      }).filter(([, ratio]) => ratio < 4.5);
+    }, [picture, boxes] as const);
+    expect({ width, size, theme, weak }).toEqual({ width, size, theme, weak: [] });
+  })))));
+}, 60_000);
+
 test("with double letters the whole pill is still in the window, and the menu scrolls inside it", async () => {
   for (const width of [1280, 390, 320]) await at(frame.url, width, async (page) => {
     await open(page, "/today");
