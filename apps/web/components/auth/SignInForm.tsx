@@ -13,7 +13,7 @@ import { TpIcon } from "@/components/tempo/TpIcon";
 import { AccessSheet, SignInCard } from "./AccessSheet";
 import { AgentSignIn } from "./AgentSignIn";
 import { DATA_BACKEND } from "@/lib/backend-flag";
-import { useBetaAccess } from "@/lib/insforge/beta-entry";
+import { useBetaAccess, useSignUpOpen } from "@/lib/insforge/beta-entry";
 import { normalizeSignInEmail } from "@/lib/email-link-sign-in";
 import { attachPreviewSignInHost, previewSignInHintForPage } from "@/lib/preview-sign-in-origin";
 
@@ -260,6 +260,7 @@ function EmailSignInForm({
     nextPath ? { pathname, query: { next: nextPath } } : pathname;
 
   const beta = useBetaAccess() !== null;
+  const signUpOpen = useSignUpOpen();
   const [agent, setAgent] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const busy = disabled || isLoading;
@@ -371,15 +372,17 @@ function EmailSignInForm({
             <span>{isLoading ? pendingLabel : submitLabel}</span>
           </button>
         </form>
-        <p className="tp-auth-card__foot">
-          No account yet?{" "}
-          <Link
-            href={otherHref("/sign-up")}
-            className="inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-2"
-          >
-            {switchLabel}
-          </Link>
-        </p>
+        {signUpOpen && (
+          <p className="tp-auth-card__foot">
+            No account yet?{" "}
+            <Link
+              href={otherHref("/sign-up")}
+              className="inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-2"
+            >
+              {switchLabel}
+            </Link>
+          </p>
+        )}
         {children}
         {beta && (
           <button

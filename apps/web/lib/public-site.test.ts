@@ -13,6 +13,29 @@ describe("the public site", () => {
   });
 });
 
+test("a beta with closed pages names none of them to search engines", () => {
+  const names = ["TEMPO_SURFACE", "TEMPO_BETA_OPEN_PAGES"] as const;
+  const before = names.map((name) => [name, process.env[name]] as const);
+  try {
+    process.env.TEMPO_SURFACE = "invite-beta";
+    for (const value of [undefined, "", "0", "true", " 1", "1 ", "11"]) {
+      if (value === undefined) delete process.env.TEMPO_BETA_OPEN_PAGES;
+      else process.env.TEMPO_BETA_OPEN_PAGES = value;
+      expect(robots()).toEqual({
+        rules: { userAgent: "*", allow: ["/$", "/about$", "/about/amit$", "/contact$"], disallow: "/" },
+      });
+    }
+    process.env.TEMPO_BETA_OPEN_PAGES = "1";
+    expect(robots()).toMatchObject({ sitemap: "https://tempoflow.dev/sitemap.xml" });
+    expect(JSON.stringify(robots())).toContain("/features$");
+  } finally {
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
 describe("public contact setting", () => {
   test("a release fails clearly without a usable address", () => {
     for (const address of ["", "amitlevin@amitlevin.tech"]) {

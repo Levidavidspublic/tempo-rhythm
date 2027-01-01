@@ -25,6 +25,7 @@ import {
   ACCESS_ROUTE,
   appProxyApplies,
   BETA_API_POSTS,
+  betaPagesOpen,
   betaSignOutPath,
   sameOriginSignOut,
   type ComingSoonDecision,
@@ -179,7 +180,7 @@ export async function betaProxy(
   if (request.nextUrl.buildId || headers.has("x-nextjs-data"))
     return closed();
   if (action)
-    return (signIn || pathname === "/sign-up") && method === "POST" ? NextResponse.next() : closed();
+    return (signIn || (pathname === "/sign-up" && betaPagesOpen())) && method === "POST" ? NextResponse.next() : closed();
   if (reading && PUBLIC_VISITOR_PAGES.has(pathname)) return NextResponse.next();
   if (PAID_PATH.test(pathname)) return closed();
 
@@ -235,8 +236,8 @@ export async function betaProxy(
     return finish(response);
   }
 
-  // Open sign-up. Someone who already has an account in this browser does not need the form.
-  if (pathname === "/sign-up") {
+  // Open sign-up, where it is open. Closed, a visitor goes to sign-in below. Someone who already has an account in this browser does not need the form.
+  if (pathname === "/sign-up" && betaPagesOpen()) {
     if (!reading) return closed();
     const access = betaAccess(await session());
     if (access === "approved") return finish(closed());

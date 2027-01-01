@@ -275,6 +275,7 @@ async function main() {
 		HOME: root,
 		NEXT_TELEMETRY_DISABLED: "1",
 		TEMPO_SURFACE: "invite-beta",
+		TEMPO_BETA_OPEN_PAGES: "1",
 		BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 		NEXT_PUBLIC_DATA_BACKEND: "insforge",
 		NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,

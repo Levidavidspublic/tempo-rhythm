@@ -1,4 +1,4 @@
-import { BETA_SITE_GET_PATHS } from "./rootEntry";
+import { BETA_SITE_GET_PATHS, BETA_SWITCHED_PATHS } from "./rootEntry";
 import { SESSION_REQUEST_HEADER } from "./insforge/session-header";
 import { normalizeSignInEmail } from "./email-link-sign-in";
 import { flowAreas } from "./insforge/flow/contract";
@@ -65,6 +65,14 @@ export function getSurface(env: SurfaceEnv = process.env, host = ""): Surface {
   return env.VERCEL_ENV === "production" ? "coming-soon" : "app";
 }
 
+/**
+ * Whether the beta also opens sign-up and the pages in BETA_SWITCHED_PATHS to visitors. Closed unless the
+ * server setting TEMPO_BETA_OPEN_PAGES is exactly 1. Every surface except invite-beta stays as it was.
+ */
+export function betaPagesOpen(env: SurfaceEnv = process.env): boolean {
+  return env.TEMPO_SURFACE?.trim() !== "invite-beta" || env.TEMPO_BETA_OPEN_PAGES === "1";
+}
+
 /** A forwarded host can tighten the fallback, never override a production Host. */
 export function requestSurface(headers: Pick<Headers, "get">, urlHost = ""): Surface {
   const hosts = [headers.get("host"), headers.get("x-forwarded-host"), urlHost].join(",");
@@ -118,6 +126,7 @@ export function decideLaunchRequest(
     hasNextDataHeader === undefined &&
     process.env.TEMPO_SURFACE?.trim() === "invite-beta" &&
     BETA_SITE_GET_PATHS.some(path => path === pathname) &&
+    (betaPagesOpen() || !BETA_SWITCHED_PATHS.includes(pathname)) &&
     requestSurface(new Headers()) === "invite-beta"
   ) {
     return method === "GET" ? { action: "next" } : { action: "not-found" };
