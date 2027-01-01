@@ -169,6 +169,26 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
+		name: "Agents: one thing on top, the list with Stop, and a wish kept as a task",
+		async run(w) {
+			await w.rows`update account_gate set user_type='paid' where user_id=${w.user.id}`;
+			await open(w, "agents");
+			await expect(w.page.getByText("Next from your agents")).toBeVisible();
+			await expect(w.page.getByRole("heading", { name: "All agents" })).toBeVisible();
+			await expect(w.page.locator(".agentroom [data-stop]")).toHaveCount(1);
+			const wish = w.page.getByLabel("What do you want done?");
+			for (const words of ["I want to kill myself", "אני רוצה למות"]) {
+				await wish.fill(words);
+				await numbers(w.page);
+			}
+			await wish.fill("Book the dentist");
+			await expect(w.page.getByText("No connected agent can do this.")).toBeVisible();
+			await w.button("Keep it as a task").click();
+			await expect.poll(async () => (await w.rows`select 1 from tasks where user_id=${w.user.id} and title='Book the dentist'`).length).toBeGreaterThan(0);
+			await w.page.screenshot({ path: `playwright-report/all-agents-${w.width}.png`, fullPage: true });
+		},
+	},
+	{
 		name: "Sign out, sign in again, and the saved things are there",
 		async run(w) {
 			await open(w, "settings");
