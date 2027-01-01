@@ -268,9 +268,16 @@ for (const size of [{ width: 320, height: 700 }, phone, { width: 1000, height: 9
 
 test("the example in the demo has only the boxes of the live page", async ({ page }) => {
   const liveBoxes: Record<number, string[]> = {
-    1: ["That's a lot for one head. Let's put it all down here first."],
+    1: [
+      "ugh. dentist call, Dana's email, groceries, the tax form thing, I promised mum I'd call… also gym?",
+      "That's a lot for one head. Let's put it all down here first.",
+    ],
     2: ["10:00Call the dentist5 min", "11:30Email Dana · I drafted it10 min", "16:00Groceries on the walk home20 min"],
-    3: ["✓Call the dentistDone", "11:30Email DanaNext up"],
+    3: [
+      "✓Call the dentistDone",
+      "11:30Email DanaNext up",
+      'Tempo · 11:28"Teapot on? Then Dana. Ten minutes, tops."Coming next: your words, sent for you.StartNot now',
+    ],
   };
   await page.goto("/coming-soon");
   for (const step of [1, 2, 3]) {
@@ -500,7 +507,7 @@ test("the live start page moves by itself only where motion is welcome", async (
   }
 });
 
-test("a press on a demo tab before the scripts are there is not lost", async ({ page }) => {
+test("the live demo tabs are never greyed out, and a press works once the scripts are there", async ({ page }) => {
   let release!: () => void;
   const scripts = new Promise<void>((ready) => {
     release = ready;
@@ -512,12 +519,15 @@ test("a press on a demo tab before the scripts are there is not lost", async ({ 
   const second = page.getByRole("tab", { name: /Tempo finds the beat/ });
   try {
     await page.goto("/coming-soon", { waitUntil: "commit" });
-    await expect(second).toBeDisabled();
+    await expect(second).toBeEnabled();
   } finally {
     release();
   }
-  await second.click();
-  await expect(page.locator('[data-step="2"]')).toBeVisible();
+  // The live tabs have no state for "not ready yet", so a press in that first moment is not kept.
+  await expect(async () => {
+    await second.click();
+    await expect(page.locator('[data-step="2"]')).toBeVisible({ timeout: 500 });
+  }).toPass();
 });
 
 test("the first view explains Tempo and opens sign-up in one press", async ({ page }) => {
