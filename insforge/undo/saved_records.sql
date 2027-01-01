@@ -64,3 +64,32 @@ begin
     execute replace(body,edit.original,edit.replacement);
   end loop;
 end $$;
+
+do $$
+declare
+  edit record;
+  body text;
+begin
+  for edit in select * from (values
+    ('public.connect_mcp(text,text,jsonb)'::regprocedure,
+      $old$   return jsonb_build_object('note',public.connect_note(n));
+ elsif op='calendar_list' then$old$,
+      $new$   if a->>'body' is not null then
+     -- The server codec ignores quoted examples and counts Unicode characters.
+     update public.page_tasks p set start_pos=0 where p.user_id=u and p.note_id=n.id;
+     update public.page_tasks p set start_pos=x.start_pos,source=x.source
+       from (select link->>'id' as block_id,(link->>'start')::int as start_pos,link->>'source' as source
+         from jsonb_array_elements(a->'links') link) x
+       where p.user_id=u and p.note_id=n.id and p.block_id=x.block_id
+         and x.start_pos>0 and substr(n.body,x.start_pos,length(x.source))=x.source;
+   end if;
+   return jsonb_build_object('note',public.connect_note(n));
+ elsif op='calendar_list' then$new$)
+  ) edits(fn,replacement,original) loop
+    body := pg_get_functiondef(edit.fn);
+    if length(body)-length(replace(body,edit.original,'')) <> length(edit.original) then
+      raise exception 'Unexpected definition of %',edit.fn;
+    end if;
+    execute replace(body,edit.original,edit.replacement);
+  end loop;
+end $$;
