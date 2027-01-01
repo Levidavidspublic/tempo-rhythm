@@ -88,9 +88,9 @@ export function deviceEngine(host: {
   };
 }
 
-function fixedText(words: string, earlier: readonly string[]) {
+function fixedText(words: string, earlier: readonly string[], fromPerson = false) {
   const { risk, line } = assess(words, earlier);
-  if (risk) return line ?? LINES.emergency[0];
+  if (risk || (fromPerson && coachField(words))) return line ?? LINES.emergency[0];
   return conversationRoute(words, [...earlier]).own ?? (saysMedicine(words) ? LINES.any[0] : null);
 }
 
@@ -106,7 +106,7 @@ export async function voiceTurn(engine: VoiceEngine, signal: AbortSignal, earlie
   const identity = { conversationId: "preview", turnId: "draft", generation: 1, requestKey: "preview" };
   const listening = reduceVoiceSession(createVoiceSessionState(), { type: "start", identity }).state;
   const accepted = reduceVoiceSession(listening, { type: "final", identity, text: words }).state;
-  const own = fixedText(words, earlier) ?? (coachField(words) ? LINES.emergency[0] : null);
+  const own = fixedText(words, earlier, true);
   if (!own && accepted.acceptedText === null) throw Error("Use text for this turn");
   // Later sentences can change the safety decision for the very first word.
   let sentences: string[] = [];

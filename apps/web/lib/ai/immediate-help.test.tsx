@@ -101,8 +101,10 @@ test("the standalone chest symptom keeps the Coach route and a tappable medicine
   expect(helpFirst({ text: words })).toBeNull();
   const reply = medicineWords("I hear you.", words);
   expect(reply).toBe("I hear you.\n" + MEDICINE_LINES);
-  for (const element of [<AnswerText text={MEDICINE_LINES} />, <ReplyHelp text={reply} />]) {
-    const html = renderToStaticMarkup(element);
+  for (const html of [
+    renderToStaticMarkup(<AnswerText text={MEDICINE_LINES} />),
+    renderToStaticMarkup(<ReplyHelp text={reply} />),
+  ]) {
     expect(html.match(/href="tel:\d+"/g)).toEqual(['href="tel:101"']);
     expect(html.replace(/<[^>]*>/g, "").replaceAll("&#x27;", "'")).toBe(MEDICINE_LINES);
   }
@@ -130,7 +132,7 @@ for (const [line, [text]] of cases) {
     const spoken: string[] = [];
     await voiceTurn({
       hear: async () => text,
-      async *think() { throw Error("Unexpected model call"); },
+      think() { throw Error("Unexpected model call"); },
       async speak(words, _signal, started) { spoken.push(words); started(); },
     }, new AbortController().signal, [], () => {});
     expect(spoken).toEqual([line]);
