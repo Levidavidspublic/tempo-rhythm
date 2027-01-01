@@ -8,6 +8,7 @@
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
+import { coachField } from "@/lib/ai/self-harm";
 import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AnswerText, Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
@@ -781,7 +782,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [typing, setTyping] = useState(false);
   const [dismissed, dismiss] = useState<string>();
   const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
-  const gate = useHelpGate();
+  const gate = useHelpGate(coachField);
   const worried = gate.read(input, earlier);
   // Closed, the numbers stay above the message as long as its words do.
   const folded = !!worried && !worried.hint && dismissed === input;

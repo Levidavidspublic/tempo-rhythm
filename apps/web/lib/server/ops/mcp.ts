@@ -1,12 +1,56 @@
+import { doseReply, doseTalk } from "@/lib/ai/dose";
+import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
 import { dayBoundsMs, isValidTimeZone, localDateOf } from "@/convex/lib/mcp/dates";
 import { handleRpc, SUPPORTED_PROTOCOL_VERSIONS } from "@/convex/lib/mcp/dispatch";
-import { isRecord, parseRequest, rpcError } from "@/convex/lib/mcp/jsonrpc";
+import { isRecord, parseRequest, rpcError, rpcResult } from "@/convex/lib/mcp/jsonrpc";
 import { isTokenShaped, hashToken, parseBearer } from "@/convex/lib/mcp/token";
 import { readBodyLimited } from "../read-body";
 import { type Input, reply, rpc } from "./connect";
 
+const DUMP_HELP = {
+  crisis: true,
+  accepted: false,
+  created: 0,
+  plan: { priorities: [] },
+  resources: crisisCardText(CRISIS_CARD),
+};
+
+// Words that were not read may hold danger, so the refusal carries the fixed help.
+function tooLarge() {
+  const message = `The request is too large and was not read.\n\n${DUMP_HELP.resources}`;
+  return reply(rpcError(null, -32600, message, DUMP_HELP), 413);
+}
+
 function calendarWrite(name: unknown) {
   return name === "calendar_create" || name === "calendar_update";
+}
+
+// The agent address stops what the live site stops there, and nothing else. What people write is read more widely elsewhere.
+function dumpNeedsHelp(text: string) {
+  return isCrisisText(text);
+}
+
+function dumpHelp(text: string) {
+  if (doseTalk(text) !== "emergency") return DUMP_HELP;
+  return { ...DUMP_HELP, resources: doseReply("emergency", text) };
+}
+
+function dumpTextOf(value: unknown) {
+  if (!isRecord(value) || value.method !== "tools/call" || !isRecord(value.params)) return null;
+  if (value.params.name !== "brain_dump" || !isRecord(value.params.arguments)) return null;
+  return typeof value.params.arguments.text === "string" ? value.params.arguments.text : null;
+}
+
+function helpReply(value: Record<string, unknown>, text: string) {
+  if (value.id === undefined) return new Response(null, { status: 202 });
+  const id = value.id === null || typeof value.id === "string" || typeof value.id === "number" ? value.id : null;
+  const help = dumpHelp(text);
+  return reply(
+    rpcResult(id, {
+      content: [{ type: "text", text: JSON.stringify(help) }],
+      structuredContent: help,
+    }),
+  );
 }
 
 function prepare(name: string, a: Input): Input | null {
@@ -56,16 +100,19 @@ export async function mcp(request: Request, db = rpc) {
   const token = parseBearer(request.headers.get("authorization"));
   if (!token || !isTokenShaped(token)) return unauthorized();
   const h = await hashToken(token);
-  const version = request.headers.get("mcp-protocol-version");
-  if (version && !SUPPORTED_PROTOCOL_VERSIONS.some((v) => v === version)) return reply({}, 400);
   const raw = await readBodyLimited(request, 262144);
-  if (raw === null) return reply({}, 413);
-  let message: ReturnType<typeof parseRequest>;
+  if (raw === null) return tooLarge();
+  let parsed: unknown;
   try {
-    message = parseRequest(JSON.parse(raw));
+    parsed = JSON.parse(raw);
   } catch {
     return reply(rpcError(null, -32700, "Parse error"), 400);
   }
+  const dumpText = dumpTextOf(parsed);
+  if (dumpText && dumpNeedsHelp(dumpText) && isRecord(parsed)) return helpReply(parsed, dumpText);
+  const version = request.headers.get("mcp-protocol-version");
+  if (version && !SUPPORTED_PROTOCOL_VERSIONS.some((v) => v === version)) return reply({}, 400);
+  const message = parseRequest(parsed);
   if (!message) return reply(rpcError(null, -32600, "Invalid request"), 400);
   let checked = false;
   let failure: Response | undefined;
