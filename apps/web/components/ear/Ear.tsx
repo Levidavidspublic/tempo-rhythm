@@ -102,7 +102,9 @@ function Button({ off }: { off?: boolean }) {
   const blocked = off && on;
   useEffect(() => { if (blocked) ear.current?.drop(); }, [blocked]);
   useEffect(() => {
-    if (state.at === "offer" || state.at === "here") go.current?.querySelector<HTMLElement>(".look-lit")?.focus();
+    if (state.at === "offer" || state.at === "here") go.current?.querySelector<HTMLElement>(".look-lit")?.focus({ preventScroll: true });
+    // The card pushes what stands under it. Help and Send are in the same row as the button, so they come along.
+    if (state.at !== "rest") button.current?.scrollIntoView({ block: "nearest" });
   }, [state.at]);
 
   const start = useCallback((language: EarLang) => {

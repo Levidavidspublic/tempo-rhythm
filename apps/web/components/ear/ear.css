@@ -64,7 +64,7 @@
 .ear-field:has(textarea) > .ear-button:not(#_) { grid-area: 1 / 1; justify-self: end; margin: 0 6px 6px 0; }
 .ear-field:has(textarea) > :first-child { grid-area: 1 / 1 / 2 / -1; }
 .ear-field:has(textarea) > .ear-button:not(#_) { grid-column: 2; }
-.ear-field:has(textarea) textarea:not(#_) { padding-block-end: 58px; }
+.ear-field:has(textarea) textarea:not(#_) { margin-block-end: 0; padding-block-end: 58px; }
 .ear-page { display: grid; gap: 8px; margin-block: 12px; }
 .quick-add > .ear-field { flex: 1 1 24rem; }
 [data-ear-line]:empty { display: none; }
@@ -82,9 +82,17 @@
 .ear-line :is(p, output, small) { margin: 0; color: inherit; }
 .ear-line small { font-size: 0.9375rem; color: var(--ear-soft); }
 .ear-offer { display: grid; justify-items: start; gap: 10px; max-width: 34rem; padding: 14px 16px; border-radius: 18px; background: var(--ear-wash); }
+/* In a message box at the foot of a screen Help and Send stand under this card. It stays low, so they stay in the window. */
+:is(.look-message, form[data-component="Composer"]) .ear-offer {
+  gap: 6px;
+  padding: 8px 14px;
+  max-height: min(184px, 26dvh);
+  overflow-y: auto;
+  > p:has(strong), > small { display: none; }
+}
 .ear-go { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ear-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
-.ear-heard { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.ear-heard:not(#_) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .ear-sorry { display: block; }
 .ear-heard > span:last-child { color: var(--ear-soft); }
 .ear-times { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }

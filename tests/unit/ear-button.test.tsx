@@ -249,6 +249,22 @@ for (const width of [1280, 390]) test("the shared message box has it, on paper a
   }
 }, { width, served: bench }));
 
+for (const [width, height, size] of [[390, 844, 100], [390, 664, 100], [390, 844, 200], [1280, 800, 100]])
+  test(`Help and Send of the Coach stay in reach beside the card: ${width}x${height} ${size} %`, () => at("/coach", async (page) => {
+    await page.evaluate((to) => { document.documentElement.style.fontSize = to + "%"; }, size);
+    await mic(page).click();
+    await page.getByRole("group", { name: "Speak instead of typing" }).waitFor();
+    const reach = await page.locator("form[data-component=Composer] .coach-row > *").evaluateAll((all) => all
+      .map((part) => part.matches("button") ? part : part.querySelector("button"))
+      .filter((button): button is HTMLButtonElement => !!button && /^(?:Help|Send|Speak)/.test(button.getAttribute("aria-label") ?? button.textContent ?? ""))
+      .map((button) => {
+        const box = button.getBoundingClientRect();
+        return [box.left + box.width / 2, box.top + box.height / 2];
+      }).map(([x, y]) => !!document.elementFromPoint(x, y)?.closest("form[data-component=Composer]")));
+    expect(reach.length).toBeGreaterThanOrEqual(3);
+    expect(reach).not.toContain(false);
+  }, { width, height, packs: false }));
+
 test("the button is the same in every place", async () => {
   for (const path of ["/tasks", "/brain-dump", "/coach"]) await at(path, async (page) => {
     expect(await page.locator(".ear-button:visible").count()).toBe(1);
