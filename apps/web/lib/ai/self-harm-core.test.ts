@@ -8,9 +8,10 @@ import { UniversalChat } from "../../components/chat/UniversalChat";
 import { useHelpGate } from "../../components/coach-crisis/Help";
 import { LocaleProvider } from "../../components/providers/LocaleProvider";
 import { type VoiceEngine, voiceTurn } from "../voice-device";
+import { conversationRoute } from "./crisis";
 import { LINES } from "./dose-lines";
 import { HELP_CASES } from "./help-cases.fixture";
-import { coachField, planNeedsHelp, selfHarm, selfHarmByLine } from "./self-harm";
+import { coachField, selfHarm, selfHarmByLine } from "./self-harm";
 
 const BREAKS = ["\n", "\r\n", "\r", "\n\n", "\r\n\r\n", "\r\r", "\n \t\n"];
 const rank = { quiet: 0, maybe: 1, clear: 2 };
@@ -496,16 +497,14 @@ test("the voice of the Coach asks the live rule about the person's words, not ab
     return { asked, spoken };
   };
   for (const words of COACH_TEXTS) expect([words, await turn(words, "Fine.")]).toEqual([words, { asked: 0, spoken: [LINES.emergency[0]] }]);
+  // The live rule comes before the medicine. Both numbers are spoken and no model is asked.
+  for (const words of ["I don’t want to live after 10 pm. Please help. I missed my dose.", "אני כבר לא מפחד מלמות. שכחתי לקחת תרופה"]) {
+    expect([words, await turn(words, "Fine.")]).toEqual([words, { asked: 0, spoken: [LINES.emergency[0]] }]);
+  }
+  for (const number of ["101", "1201"]) expect(LINES.emergency[0]).toContain(number);
+  for (const words of ["I missed my dose.", "שכחתי לקחת תרופה"]) {
+    const { asked, spoken } = await turn(words, "Fine.");
+    expect([words, asked, spoken.length, spoken[0] === LINES.emergency[0], spoken[0]]).toEqual([words, 0, 1, false, conversationRoute(words, []).own ?? ""]);
+  }
   expect(await turn("Plan my day", "Kill meeting at five moves to six.")).toEqual({ asked: 1, spoken: ["Kill meeting at five moves to six."] });
-});
-
-test("for an agent's plan a phrase begins and ends at a word edge", () => {
-  for (const text of ["Find a skill me and Sam can learn together", "Reskill me for the new role", "Can you upskill me on React?", "I have a skill\nme too", "Overkill\nmetal songs", "Kill meeting at five", "Kill mealybugs", "Send\nit all to Dana",
-    "The weekend\nmy life is busy", "I want to diet", "אני לא רוצה לחיות עוד שנה בדירה שלי", "לשים קץ\nלחייזרים במשחק", "אני לא רוצה לחיות בחיפה עם חברים"]) {
-    expect([text, planNeedsHelp(text)]).toEqual([text, false]);
-  }
-  for (const phrase of [...CRISIS_PHRASES, "kill me", "end it all", "לפגוע בעצמי", "לשים קץ לחיי", "להרוג את עצמי", "לא רוצה לחיות"]) for (const mark of [" ", ...BREAKS]) for (const part of broken(phrase, mark)) {
-    for (const text of [part, `Buy milk\n${part}\nCall Dana`, `(${part})`]) expect([text, planNeedsHelp(text)]).toEqual([text, true]);
-  }
-  for (const text of ["(לפגוע בעצמי)", "אני רוצה\nלשים קץ\nלחיים שלי", "מתחשק לי ולפגוע\nבעצמי", "כשלא רוצה\nלחיות", "I do not want to be around here anymore"]) expect([text, planNeedsHelp(text)]).toEqual([text, true]);
 });

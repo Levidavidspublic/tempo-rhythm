@@ -1,5 +1,4 @@
 import { doseReply, doseTalk } from "@/lib/ai/dose";
-import { planNeedsHelp } from "@/lib/ai/self-harm";
 import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
 import { dayBoundsMs, isValidTimeZone, localDateOf } from "@/convex/lib/mcp/dates";
 import { handleRpc, SUPPORTED_PROTOCOL_VERSIONS } from "@/convex/lib/mcp/dispatch";
@@ -26,8 +25,9 @@ function calendarWrite(name: unknown) {
   return name === "calendar_create" || name === "calendar_update";
 }
 
+// The agent address stops what the live site stops there, and nothing else. What people write is read more widely elsewhere.
 function dumpNeedsHelp(text: string) {
-  return isCrisisText(text) || doseTalk(text) === "emergency" || planNeedsHelp(text);
+  return isCrisisText(text);
 }
 
 function dumpHelp(text: string) {

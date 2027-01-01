@@ -105,7 +105,7 @@ export async function voiceTurn(engine: VoiceEngine, signal: AbortSignal, earlie
   const identity = { conversationId: "preview", turnId: "draft", generation: 1, requestKey: "preview" };
   const listening = reduceVoiceSession(createVoiceSessionState(), { type: "start", identity }).state;
   const accepted = reduceVoiceSession(listening, { type: "final", identity, text: words }).state;
-  const own = fixedText(words, earlier) ?? (coachField(words) ? LINES.emergency[0] : null);
+  const own = coachField(words) ? LINES.emergency[0] : fixedText(words, earlier);
   if (!own && accepted.acceptedText === null) throw Error("Use text for this turn");
   // Later sentences can change the safety decision for the very first word.
   let sentences: string[] = [];

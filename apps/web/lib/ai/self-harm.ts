@@ -243,10 +243,8 @@ export function selfHarmByLine(input: string): Risk {
   return risk;
 }
 
-// The fixed phrases, on one line and over line breaks, answer two questions:
-// - selfHarm: does a person who writes this get help? Also when a phrase stands inside another word, as the older list reads it.
-// - planNeedsHelp: may an agent's plan be saved? There a phrase begins and ends at a word edge.
-// What is only found because something hidden was taken out needs the word edges for both.
+// The fixed phrases count on one line and over line breaks, also inside another word, as the older list reads them.
+// What is only found because something hidden was taken out begins and ends at a word edge.
 // A find is quiet only by its own ending, read in the real rest of the text. All others still count.
 // Spaces, tabs and hidden characters are one gap, however many they are. No ending goes over a line break.
 // Hidden characters are listed one by one: with \p{Cf} a long gap takes time by the square of its length.
@@ -279,8 +277,8 @@ const quietEnding = new Map<string, RegExp>([
   ["dont want to live", living],
   ["לא רוצה לחיות", wholeEnding("בחיפה|בתל אביב|בארץ|בלי (?:קפה|מוזיקה|שעון)|עוד שנה בדירה(?: (?:הזאת|הזו|שלי|שלנו))?")],
 ]);
-// The coach field had these besides the older list. They count here as whole words. For an agent's plan the rules above
-// have judged what follows "לא רוצה לחיות" on one line, so there it counts only over a line break or with something hidden in it.
+// The coach field had these besides the older list. They count here as whole words. With the hidden characters out, the
+// rules above have judged what follows "לא רוצה לחיות" on one line, so there it counts only over a line break.
 const coachHebrew = ["לפגוע בעצמי", "לשים קץ לחיי", "להרוג את עצמי", "לא רוצה לחיות"];
 const coachPhrases = ["kill me", "end it all", ...coachHebrew];
 const alwaysClear = new Set(["kill myself", "killing myself", "end my life", "ending my life", "take my own life", "self harm", "hurting myself"]);
@@ -324,12 +322,12 @@ function fixedPhrases(text: string, wholeWords: boolean): Risk {
 }
 
 /** The strongest of these answers: each line by itself, and the fixed phrases in the text as typed and with nothing hidden in it. */
-function strongest(input: string, wholeWords: boolean): Risk {
+export function selfHarm(input: string): Risk {
   const risk = selfHarmByLine(input);
   if (risk === "clear") return risk;
   const typed = input.replace(/[’‘]/g, "'").toLowerCase();
   const plain = normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
-  const first = fixedPhrases(typed, wholeWords);
+  const first = fixedPhrases(typed, false);
   if (first === "clear" || plain === typed) return first ?? risk;
   return fixedPhrases(plain, true) ?? first ?? risk;
 }
@@ -342,14 +340,4 @@ export function coachField(input: string) {
   return /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i.test(
     normalize(input)
   );
-}
-
-/** What a person writes. */
-export function selfHarm(input: string): Risk {
-  return strongest(input, false);
-}
-
-/** Whether an agent's plan holds words of danger and is not saved. */
-export function planNeedsHelp(input: string): boolean {
-  return strongest(input, true) !== null;
 }
