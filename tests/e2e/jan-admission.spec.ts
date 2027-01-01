@@ -236,6 +236,7 @@ async function admission(
 			const { reply, hold } = age;
 			age.got.push(op);
 			await hold;
+			if (reply && "ask" in reply && reply.ask === false) age.asks = false;
 			return reply ? route.fulfill({ json: reply }) : route.abort();
 		}
 		return route.fulfill({ status: 404 });
@@ -629,7 +630,7 @@ for (const width of [390, 1280]) {
 			// A late no of the line: the closed question stays closed and the focus stays where the person is.
 			for (const late of [null, { ask: false }]) {
 				const gate = Promise.withResolvers<void>();
-				Object.assign(account.age, { hold: gate.promise, reply: late });
+				Object.assign(account.age, { asks: true, hold: gate.promise, reply: late });
 				await page.reload();
 				account.age.got.length = 0;
 				await ask.getByRole("button", { name: "I am at least 13 years old" }).click();
@@ -650,6 +651,7 @@ for (const width of [390, 1280]) {
 			}
 
 			// A browser that keeps nothing: that is said, there is another try, and leaving warns.
+			account.age.asks = true;
 			account.age.reply = null;
 			await page.reload();
 			await page.evaluate(() => {
@@ -677,7 +679,12 @@ for (const width of [390, 1280]) {
 			await expect(loose).toHaveCount(0);
 			expect(account.age.got).toEqual(["age_confirm", "age_confirm"]);
 			// Saved now, so nothing warns any more.
+			const restored = page.waitForResponse(r => r.url().endsWith("/api/flow/access") &&
+				r.request().method() === "POST" && r.request().postDataJSON().op === "age");
 			await page.reload();
+			await expect(page.locator(".tf .content > fieldset[aria-busy=false]")).toBeVisible();
+			expect(await (await restored).json()).toEqual({ ask: false });
+			await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 			await expect(ask).toHaveCount(0);
 		});
 
