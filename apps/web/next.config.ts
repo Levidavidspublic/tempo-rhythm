@@ -1,3 +1,4 @@
+import { installVoice } from "./lib/parts/livevoice/build";
 import { isTestSite, testSiteParts } from "./lib/parts/test-site";
 import { buildSwitches, type Environment } from "./lib/parts/switchboard/catalog";
 import { CONTACT_EMAIL } from "./lib/contact";
@@ -46,15 +47,19 @@ export function buildPartSettings(env: Environment, backend?: string) {
   const settings = { ...env };
   if (testSite) {
     for (const flag of testSiteParts) {
+      if (flag === "NEXT_PUBLIC_TEMPO_PART_LIVEVOICE" && env[flag] !== undefined) continue;
       if (env[flag]?.trim() !== "0") settings[flag] = "1";
     }
   }
   return { ...buildSwitches(settings), TEMPO_BUILD_TEST_SITE: testSite ? "1" : "0" };
 }
 
-const partSettings = buildPartSettings(process.env);
+const partSettings: Record<string, string> = buildPartSettings(process.env);
 
 const nextConfig: NextConfig = {
+  compiler: {
+    runAfterProductionCompile: ({ distDir }) => installVoice(partSettings.NEXT_PUBLIC_TEMPO_PART_LIVEVOICE, distDir),
+  },
   env: {
     TEMPO_BUILD_REVISION: buildRevision(),
     NEXT_PUBLIC_TEMPO_SELF_HOST: process.env.TEMPO_SURFACE?.trim() === "self-host" ? "1" : "0",
