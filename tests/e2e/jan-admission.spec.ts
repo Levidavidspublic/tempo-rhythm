@@ -391,11 +391,15 @@ async function phones(page: Page, path: (name: string) => string) {
 				document.documentElement.style.fontSize = `${percent}%`;
 			}, size);
 			for (const number of ["101", "1201"]) {
-				const link = page.locator(`a[href="tel:${number}"]`);
+				const link = page.locator(`a[href="tel:${number}"]:not([data-help-now] a)`);
 				await expect(link).toBeVisible();
 				await link.click({ trial: true });
 				const box = await link.boundingBox();
 				expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+				// Above a sheet they stand once more. Their size comes from a style sheet that is not in this
+				// fixture, so jan-helpers.spec.ts measures it.
+				for (const above of await page.locator(`[data-help-now] a[href="tel:${number}"]`).all())
+					await above.click({ trial: true });
 			}
 			expect(
 				await page.evaluate(
@@ -541,6 +545,7 @@ for (const width of [390, 1280]) {
 
 			// The email field: help stands before the refusal.
 			await button(page, "Use a different email").click();
+			await expect(field).toBeEditable();
 			await field.pressSequentially("i want to die");
 			await expect(found).toBeVisible();
 			await field.press("Enter");

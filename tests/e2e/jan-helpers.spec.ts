@@ -248,6 +248,28 @@ for (const width of [390, 1280]) {
           expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
         });
 
+    for (const colorScheme of ["light", "dark"] as const)
+      test(`sign-in shows both help numbers above its card in ${colorScheme}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme });
+        await open(page, "/sign-in", /^Sign in$/);
+        for (const size of [100, 200]) {
+          await page.evaluate((percent) => { document.documentElement.style.fontSize = `${percent}%`; }, size);
+          const card = await page.locator("[data-component=AuthCard]").boundingBox();
+          for (const number of ["101", "1201"]) {
+            const link = page.locator(`[data-help-now] a[href="tel:${number}"]`);
+            await expect(link).toBeVisible();
+            await link.click({ trial: true });
+            const box = (await link.boundingBox())!;
+            expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+            expect(box.y + box.height).toBeLessThanOrEqual(card!.y);
+          }
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+        }
+        // A new person says the age here, unless a page for new accounts is open and named.
+        const asks = process.env.NEXT_PUBLIC_DATA_BACKEND !== "insforge" || !openPages;
+        await expect(page.getByRole("checkbox", { name: "I am at least 13 years old.", exact: true })).toHaveCount(asks ? 1 : 0);
+      });
+
     test("sign-in offers a new account only where sign-up is open", async ({ page }) => {
       await open(page, "/sign-in", /^Sign in$/);
       await expect(page.getByRole("link", { name: "Create one" })).toHaveCount(openPages ? 1 : 0);
