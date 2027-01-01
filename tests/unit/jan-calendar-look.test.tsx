@@ -295,6 +295,9 @@ describe("calendars from elsewhere", () => {
     await seen(meeting).toHaveAccessibleName(/read only/);
     await meeting.focus();
     await page.keyboard.press("Shift+ArrowDown");
+    // Not even a try: no notice that it stays.
+    await page.waitForTimeout(400);
+    await seen(told(page)).toHaveCount(0);
     await meeting.click();
     await seen(page.getByRole("dialog")).toContainText("From Work calendar. Tempo can only read it");
     await seen(button(page, "15 min later")).toHaveCount(0);
