@@ -62,12 +62,13 @@ export function Look() {
     const update = () => {
       const query = new URLSearchParams(location.search).get("look");
       let choice = query;
-      try {
-        if (query === "paper" || query === "glass")
-          localStorage.setItem("tempo.look", query);
-        else choice = localStorage.getItem("tempo.look");
-      } catch {
-        /* The URL also works without storage. */
+      // The address only shows a look. It must not decide for the next visit on a shared browser.
+      if (query !== "paper" && query !== "glass") {
+        try {
+          choice = localStorage.getItem("tempo.look");
+        } catch {
+          /* The URL also works without storage. */
+        }
       }
       root.dataset.look = choice === "paper" ? "paper" : "glass";
       setGlass(choice !== "paper");
