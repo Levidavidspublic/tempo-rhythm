@@ -5,21 +5,22 @@ import { Activity, type ReactNode, useCallback, useEffect, useLayoutEffect, useR
 import { createPortal, flushSync } from "react-dom";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
-import { showPerson } from "@/lib/insforge/flow/operations";
+import { checkDone, showPerson, tapped } from "@/lib/insforge/flow/operations";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
 import { sessionEndedChannel } from "@/lib/insforge/session-ended";
 import { heldDrafts, letGo } from "@/lib/self/morning";
 import { discardAll, discardTab, dropOld, enter, enteredUnder, IN_DOUBT, leftSince, newMark, signOutKey, signOutNote, signOutNotes } from "@/lib/self/discard";
-import { look, put, UNREADABLE } from "@/lib/self/look";
+import { look, opens, put, UNREADABLE } from "@/lib/self/look";
 import { adoptTab } from "@/lib/tab-state";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
-import { HelpLines } from "@/components/coach-crisis/HelpLines";
+import { HelpLines, phoneStyle } from "@/components/coach-crisis/HelpLines";
 import { Button } from "@/components/ui/button";
 import { FirstWords } from "./FirstWords";
 import { AgeQuestion } from "./AgeQuestion";
 import { EntryFrame } from "@/components/auth/EntryFrame";
 import { AccountDeleted } from "./DeleteAccount";
 import { keepPlace } from "./place";
+import { turnFace, watchPresses } from "./press";
 import { Field, Form, useFlow } from "./ui";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./flow.css";
@@ -48,6 +49,22 @@ export function Onboarding() {
         pattern={".*\\S.*"}
       />
     </Form>
+  );
+}
+
+/** The fixed line that came with a refusal. It stays until it is closed, whatever happens to the page below. */
+function RefusedHelp() {
+  const [line, show] = useState("");
+  useEffect(() => {
+    const hear = (event: Event) => show(String((event as CustomEvent).detail));
+    window.addEventListener("tempo:refused-help", hear);
+    return () => window.removeEventListener("tempo:refused-help", hear);
+  }, []);
+  return line && (
+    <div role="alert" className="pointer-events-auto sticky top-0 z-[100] border-b bg-background p-4 text-base text-foreground" data-component="RefusedHelp">
+      <p dir="auto">{line.split(/\b(101|1201)\b/).map((part, i) => i % 2 ? <a key={i} href={`tel:${part}`} style={phoneStyle}>{part}</a> : part)}</p>
+      <Button size="touch" variant="outline" onClick={() => show("")}>Close</Button>
+    </div>
   );
 }
 
@@ -143,7 +160,29 @@ function PrivatePage({ locked, place, children }: {
   );
 }
 
+/** Stands in front of the page until the server has said who is here. */
+function Cover({ children }: { children: ReactNode }) {
+  useLayoutEffect(() => {
+    turnFace();
+    return turnFace;
+  }, []);
+  return (
+    <main className="tp-auth">
+      <AccessSheet title="One moment" guidance={<output>Checking your sign-in…</output>}>
+        {/* Retry comes below, so that the numbers never move under a finger. */}
+        <HelpLines />
+        {children}
+      </AccessSheet>
+    </main>
+  );
+}
+
 export function LiveFlow({ path }: { path: string }) {
+  return <><RefusedHelp /><CheckedFlow path={path} /></>;
+}
+
+function CheckedFlow({ path }: { path: string }) {
+  useLayoutEffect(watchPresses, []);
   const [live, setLive] = useState(() => browserAdapter(createTempoBackend));
   // Undefined while loading, null if the code needs a manual retry.
   const [Workspace, setWorkspace] = useState<typeof import("./App").Workspace | null>();
@@ -195,8 +234,11 @@ export function LiveFlow({ path }: { path: string }) {
     let active = true;
     let pause = 500;
     let retryTimer: number | undefined;
+    /** The server knows this person, and the browser cannot say yet whether they left in between. */
+    let unknown = false;
     function cancel() {
       epoch++;
+      unknown = false;
       window.clearTimeout(retryTimer);
     }
     stop.current = () => {
@@ -223,9 +265,25 @@ export function LiveFlow({ path }: { path: string }) {
     let asking = false;
     /** The server has just said who is signed in. Only this starts the 55 seconds. */
     function verified() {
+      checkDone();
       // Replace the deadline before the next render, even when both timers are due.
       window.clearTimeout(shieldTimer.current);
-      shieldTimer.current = window.setTimeout(cover, 55_000);
+      shieldTimer.current = window.setTimeout(() => {
+        unknown = false;
+        cover();
+      }, 55_000);
+    }
+    const locked = () => document.body.hasAttribute("data-page-locked");
+    /** Opens the page of the same person again. While their mark cannot be read it stays covered, and the clock looks again. */
+    function uncover() {
+      const id = owner.current;
+      const open = !id || opens(id, enteredUnder(id));
+      unknown = open === UNREADABLE && locked();
+      if (unknown) return cover();
+      if (open === false) return check();
+      setShielded(false);
+      // A line above the page would move it from its place.
+      if (place.current) setConnecting(false);
     }
     /** The session is over. When that is because the account is gone, this tab clears up like the one that deleted it. */
     async function wasDeleted(token: number) {
@@ -315,6 +373,7 @@ export function LiveFlow({ path }: { path: string }) {
         if (token === epoch) setConnecting(true);
       }, 1500);
       let heard: number | undefined;
+      let fresh = false;
       try {
         // The proxy checks revocation on this request. Avoid rebuilding the
         // workspace and refetching every table on each periodic check.
@@ -336,11 +395,8 @@ export function LiveFlow({ path }: { path: string }) {
             heard = performance.now();
             verified();
             // The page need not wait for its data. Somebody else's data may still load or fail.
-            if (id === owner.current) {
-              setShielded(false);
-              // A line above the page would move it from its place.
-              if (place.current) setConnecting(false);
-            } else if (owner.current) close(shown.current);
+            if (id === owner.current) uncover();
+            else if (owner.current) close(shown.current);
           });
           if (token !== epoch) return;
           if (next.status !== "approved" && unsure) return signedOut(owner.current, true);
@@ -358,7 +414,11 @@ export function LiveFlow({ path }: { path: string }) {
             await second();
             if (token !== epoch) return;
           }
-          if (id !== owner.current) place.current = undefined;
+          if (id !== owner.current) {
+            // A new page, with nothing of before on it.
+            place.current = undefined;
+            fresh = true;
+          }
           adoptTab(id, true);
           owner.current = id;
           person.current = id;
@@ -376,8 +436,13 @@ export function LiveFlow({ path }: { path: string }) {
         if (heard === undefined) verified();
         // The data can come long after the answer about the person.
         const age = heard === undefined ? 0 : performance.now() - heard;
-        if (age < 55_000) setShielded(false);
-        setConnecting(false);
+        if (age < 55_000) {
+          if (fresh) setShielded(false);
+          else uncover();
+          if (token !== epoch) return;
+        }
+        // Nobody is stuck behind the cover without a button.
+        setConnecting(unknown);
         pause = 500;
         retryTimer = window.setTimeout(() => void restore(token, true), Math.max(0, 30_000 - age));
       } catch (error) {
@@ -434,31 +499,19 @@ export function LiveFlow({ path }: { path: string }) {
       asking ||= back;
       check();
     }
-    function drop(event: Event) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (event.type === "click") letThrough();
-    }
-    const rest = ["touchstart", "touchend", "pointerup", "mousedown", "mouseup", "click"];
-    let restTimer: number | undefined;
-    function letThrough() {
-      window.clearTimeout(restTimer);
-      for (const type of rest) window.removeEventListener(type, drop, true);
-    }
     /** The clock, or the first touch, key or text after a sleep. The one that puts the cover up does nothing else. */
     function wake(event?: Event) {
-      if (event?.type === "pointerdown") letThrough();
-      if (!slept()) return;
-      const locked = () => document.body.hasAttribute("data-page-locked");
+      if (event?.type === "click" || event?.type === "drop" || (event as KeyboardEvent)?.key === "Enter") tapped();
+      if (!slept()) {
+        if (!event && unknown) uncover();
+        return;
+      }
       const before = locked();
       foreground(undefined, true);
       // On a cover that was there already, a number works at the first touch.
       if (!event || before || !locked()) return;
-      drop(event);
-      if (event.type !== "pointerdown") return;
-      // The browser still makes a click from this touch, and it would land on the cover.
-      for (const type of rest) window.addEventListener(type, drop, { capture: true, passive: false });
-      restTimer = window.setTimeout(letThrough, 1000);
+      event.preventDefault();
+      event.stopImmediatePropagation();
     }
     const clock = window.setInterval(wake, 1000);
     const off = live.subscribe(foreground);
@@ -476,7 +529,6 @@ export function LiveFlow({ path }: { path: string }) {
       window.removeEventListener("storage", storage);
       off?.();
       window.clearInterval(clock);
-      letThrough();
       for (const type of returns) window.removeEventListener(type, foreground, true);
       for (const type of touches) window.removeEventListener(type, wake, true);
     };
@@ -535,15 +587,7 @@ export function LiveFlow({ path }: { path: string }) {
   return (
     <div>
       {!covered && again}
-      {covered && (
-        <main className="tp-auth">
-          <AccessSheet title="One moment" guidance={<output>Checking your sign-in…</output>}>
-            {/* Retry comes below, so that the numbers never move under a finger. */}
-            <HelpLines />
-            {again}
-          </AccessSheet>
-        </main>
-      )}
+      {covered && <Cover>{again}</Cover>}
       {connecting && !ended && (!session || !Workspace) && <div className="p-4 text-sm"><HelpLines /></div>}
       {connecting && !ended && (!session || !Workspace) && <EntryFrame path={path} />}
       {ended && (

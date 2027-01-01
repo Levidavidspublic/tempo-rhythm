@@ -24,12 +24,24 @@ export function showPerson(id: string) {
 export const openPerson = () => shown;
 /** Names the person an action belongs to. The server refuses it for anybody else. Read it when the action starts. */
 export const personHeader = (person?: string): Record<string, string> => (person ? { "x-tempo-person": person } : {});
-let asked: { person: string; at: number } | undefined;
-/** A refusal can mean that somebody else is signed in now. Auth.tsx hears this and asks, for one person at most every 30 seconds. */
-export function checkRefusal(status: number, person?: string) {
+/** What is left of an action stops when another person was let in since its tap. */
+export function stillOpen(person?: string) {
+  if (person !== shown) fail("session");
+}
+let asked: string | undefined;
+let checking = false;
+/** A tap, or Enter. What it sends may ask again; what a screen repeats by itself may not. */
+export const tapped = () => { asked = undefined; };
+/** The server has said who is signed in. */
+export const checkDone = () => { checking = false; };
+/** A refusal can mean that somebody else is signed in now. Auth.tsx hears this and asks: one question at a time, and one for each tap. */
+export function checkRefusal(status: number, person?: string, help?: unknown) {
   if (status !== 403 || !person || typeof window === "undefined") return;
-  if (asked?.person === person && Math.abs(Date.now() - asked.at) < 30_000) return;
-  asked = { person, at: Date.now() };
+  // The form can be gone in a moment, so Auth.tsx shows the fixed help line above every screen.
+  if (typeof help === "string") window.dispatchEvent?.(new CustomEvent("tempo:refused-help", { detail: help }));
+  if (checking || asked === person) return;
+  asked = person;
+  checking = true;
   window.dispatchEvent?.(new Event("tempo:insforge-session-changed"));
 }
 
@@ -42,6 +54,7 @@ export async function callFlow<T = Record<string, unknown>>(
   onTimeChoice?: (at: number) => void,
   person = openPerson()
 ): Promise<T> {
+  stillOpen(person);
   const response = await send(`/api/flow/${area}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-tempo-session": "1", ...personHeader(person) },
@@ -63,7 +76,7 @@ export async function callFlow<T = Record<string, unknown>>(
     return data as T;
   }
   const code = data && typeof data === "object" && "error" in data ? data.error : null;
-  if (code === "session") checkRefusal(response.status, person);
+  if (code === "session") checkRefusal(response.status, person, (data as { help?: unknown }).help);
   return fail(failureCodes.find((known) => known === (code as FailureCode)) ?? "unavailable");
 }
 

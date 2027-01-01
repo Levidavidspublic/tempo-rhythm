@@ -997,6 +997,38 @@ test("words stay through the cover and go with a chosen sign-out, with help in r
 });
 
 // Playwright keeps every tab of its own browsers visible. This one hides a tab like any other Chrome.
+test("the help line of a refused form stays in reach on a page that is scrolled", async ({ browser }, info) => {
+	const context = await browser.newContext({ viewport: { width: 390, height: 508 }, reducedMotion: "reduce", serviceWorkers: "block" });
+	const page = await context.newPage();
+	await startWithDraft(page);
+	await page.addStyleTag({ content: await appStyles() });
+	const line = page.locator("[data-component=RefusedHelp]");
+	for (const colorScheme of ["light", "dark"] as const)
+		for (const size of ["100%", "200%"]) {
+			await page.emulateMedia({ colorScheme });
+			await page.evaluate((size) => {
+				document.documentElement.style.fontSize = size;
+				const space = document.createElement("div");
+				space.style.height = "2000px";
+				document.querySelector(".tf")?.append(space);
+				window.scrollTo(0, 120);
+				window.dispatchEvent(new CustomEvent("tempo:refused-help", { detail: "Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support." }));
+			}, size);
+			for (const width of [320, 390]) {
+				await page.setViewportSize({ width, height: 508 });
+				for (const number of ["101", "1201"]) {
+					const link = line.getByRole("link", { name: number, exact: true });
+					await expect(link).toBeInViewport({ ratio: 1 });
+					await link.click({ trial: true });
+				}
+				await page.screenshot({ path: info.outputPath(`refused-${colorScheme}-${size}-${width}.png`) });
+			}
+			await line.getByRole("button", { name: "Close", exact: true }).click();
+			await expect(line).toHaveCount(0);
+		}
+	await context.close();
+});
+
 test("coming back to a hidden tab shows the cover, and then the page as it was", async ({}, info) => {
 	test.setTimeout(90_000);
 	const chrome = spawn(chromium.executablePath(), [

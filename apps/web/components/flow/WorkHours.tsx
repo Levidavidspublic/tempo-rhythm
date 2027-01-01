@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { minutes } from "@/lib/insforge/flow/dates";
-import { callFlow } from "@/lib/insforge/flow/operations";
+import { callFlow, openPerson, stillOpen } from "@/lib/insforge/flow/operations";
 import type { ReachSettings } from "@/lib/reach/types";
 import { words } from "@/lib/time/words";
 import { usePlannerText } from "./Pages";
@@ -78,23 +78,27 @@ export function WorkHours({ quiet, schedule }: {
         <div className="line">
           <Button onClick={() => move(item.id)}>Move</Button>
           <Button onClick={() => finish(item.id)}>Keep</Button>
-          <Button onClick={() => run(() => oneTab(async () => {
+          <Button onClick={() => { const person = openPerson(); run(() => oneTab(async () => {
             // On this page a second press waits for the first one. Then there is nothing left to do.
             if (covered.current.has(item)) return;
             const dueAt = Math.max(Date.now() + 600000, Math.min(item.start - 3600000, Date.now() + 86400000));
             // The zone comes first, so that a failure adds no task.
-            if (!quiet.timezone && !prefs.timeZone) await schedule(await firstZone(client, uid, cal.timeZone));
+            if (!quiet.timezone && !prefs.timeZone) {
+              const zone = await firstZone(client, uid, cal.timeZone);
+              stillOpen(person);
+              await schedule(zone);
+            }
             const title = "Arrange cover for " + when;
             // Another tab may have added it a moment ago.
             const same = (await client.list(uid, "tasks")).find(task =>
               task.title === title && task.status === "todo" && (task.dueAt ?? 0) > Date.now());
             const taskId = same?._id ?? await create("tasks", { title, status: "todo", priority: "medium", dueAt });
             covered.current.add(item);
-            const result = await callFlow<{ dueAt?: number }>("reach", "remind", { taskId, dueAt }).catch(() => null);
+            const result = await callFlow<{ dueAt?: number }>("reach", "remind", { taskId, dueAt }, undefined, undefined, person).catch(() => null);
             tell(result?.dueAt ? "Reminder set for " + dates.when(result.dueAt) + "." :
               "Added to Tasks. The reminder couldn’t be confirmed.");
             finish(item.id);
-          }))}>Remind me to arrange cover</Button>
+          })); }}>Remind me to arrange cover</Button>
         </div>
         {moving === item.id && <form onSubmit={event => {
           event.preventDefault();

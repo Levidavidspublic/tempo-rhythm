@@ -20,6 +20,7 @@ import {
   type NeedsYouItem,
   type NeedsYouJob,
 } from "../../rooms/needs-you";
+import { refusedHelp } from "../help-scan";
 import { readBodyLimited } from "../read-body";
 import { agents as agentsOp } from "./agents";
 import { type Input, reply as json, owner, type Rpc, rpc } from "./connect";
@@ -1244,7 +1245,7 @@ export async function roomsRoute(
   };
   try {
     const u = await identity(request);
-    if (!u) return json({}, 403);
+    if (!u) return json(await refusedHelp(request), 403);
     // Far more than is taken, so that a long paste is read for danger before it is refused.
     const { raw, over } = await readWhole(request, 2 * 1024 * 1024);
     if (over) return json({}, 413);

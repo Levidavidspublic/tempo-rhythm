@@ -6,7 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Label } from "@/components/ui/label";
 import { shift, validDay } from "@/lib/insforge/flow/dates";
-import { callFlow } from "@/lib/insforge/flow/operations";
+import { callFlow, openPerson } from "@/lib/insforge/flow/operations";
 import { Drafts, type SessionDrafts } from "./Pages";
 import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
@@ -511,9 +511,10 @@ export function Capture() {
     }
   }
   function acceptAll(ids: string[]) {
+    const person = openPerson();
     run(async () => {
       for (const id of ids) {
-        const out = await callFlow<{ proposal: Proposal }>("capture", "proposals.accept", { id });
+        const out = await callFlow<{ proposal: Proposal }>("capture", "proposals.accept", { id }, undefined, undefined, person);
         change(out.proposal);
       }
     });
