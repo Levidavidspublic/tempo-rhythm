@@ -5,7 +5,7 @@
 // link with its reason code, and nothing else is stored.
 import type { NextRequest } from "next/server";
 import { isChatId } from "../../conversationHistory";
-import { chunkText } from "../../sources/chunk";
+import { ChunkLimit, chunkText } from "../../sources/chunk";
 import {
   fetchLink,
   LINK_MAX_URL_CHARS,
@@ -52,14 +52,14 @@ const STATUS: Record<LinkErrorCode | "unavailable", number> = {
   unavailable: 503,
 };
 
-function cleanLine(text: string): string {
+function cleanLine(text: string, limit = NAME_MAX_CHARS): string {
   return (
     text
       // biome-ignore lint/suspicious/noControlCharactersInRegex: strips control characters on purpose
       .replace(/[\u0000-\u001f\u007f]/g, " ")
       .replace(/\s+/g, " ")
       .trim()
-      .slice(0, NAME_MAX_CHARS)
+      .slice(0, limit)
   );
 }
 
@@ -82,7 +82,7 @@ async function saveFailed(
   chatId: string | null,
   db: Rpc
 ): Promise<{ id: string; status: "failed" } | null> {
-  const url = cleanLine(rawUrl.slice(0, LINK_MAX_URL_CHARS * 2)).slice(0, LINK_MAX_URL_CHARS);
+  const url = cleanLine(rawUrl.slice(0, LINK_MAX_URL_CHARS * 2), LINK_MAX_URL_CHARS);
   if (!url) return null;
   try {
     const row = await db("source_link_store", {
@@ -112,7 +112,13 @@ export async function linkOp(
       link: await saveFailed(u, rawUrl, got.code, chatId, db),
     };
   }
-  const chunks = chunkText(got.text);
+  let chunks: string[];
+  try {
+    chunks = chunkText(got.text);
+  } catch (error) {
+    if (!(error instanceof ChunkLimit)) throw error;
+    return { error: error.message, code: "too_big", link: await saveFailed(u, rawUrl, "too_big", chatId, db) };
+  }
   if (chunks.length === 0) {
     return {
       error: LINK_MESSAGES.empty,

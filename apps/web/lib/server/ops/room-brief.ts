@@ -181,9 +181,11 @@ async function suggestBrief(u: string, room: string, before: Input, patch: Brief
     const out = await roomCall(u, "approval_add", {
       room, reason: "plan", payload: cardOf(briefSuggestion), seen: cards.map((c) => c.id), version: row.version,
     }, db);
-    if (out.error !== "again") return;
+    if (out.approval) return;
+    if (out.error !== "again") throw Error("Brief suggestion unavailable");
     row = (await roomCall(u, "brief_get", { room }, db)).brief as Input | null;
   }
+  throw Error("Brief suggestion unavailable");
 }
 
 export type BriefAnswer = "saved" | "kept" | "same" | "stale" | "empty" | "no_room" | "already_decided" | "not_saved" | "changed";
@@ -228,7 +230,7 @@ export async function autoPatchBrief(
   room: string,
   messages: readonly RoundMessage[],
   deps: { db: Rpc; chat?: BriefChat }
-): Promise<{ changed: false; brief: Brief | null }> {
+): Promise<{ changed: false; brief: Brief | null; suggestionError?: true }> {
   let before: Brief | null = null;
   try {
     const { brief: row } = await roomCall(u, "brief_get", { room }, deps.db);
@@ -248,9 +250,9 @@ export async function autoPatchBrief(
     });
     const patch = withoutDose(parseBriefPatch(out.text));
     if (!patch) return { changed: false, brief: before };
-    await suggestBrief(u, room, row as Input, patch, deps.db).catch(() => undefined);
+    await suggestBrief(u, room, row as Input, patch, deps.db);
     return { changed: false, brief: before };
   } catch {
-    return { changed: false, brief: before };
+    return { changed: false, suggestionError: true, brief: before };
   }
 }

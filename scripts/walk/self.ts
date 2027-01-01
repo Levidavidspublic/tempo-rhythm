@@ -51,6 +51,8 @@ const hook = (w: AreaWalk, op: string, how = "", also = "") =>
     ([op, how, also]) => {
       const it = window as any;
       it.freed?.();
+      const current = { answer: undefined as unknown };
+      it.held = current;
       it.realFetch ??= window.fetch;
       if (op === "release") {
         window.fetch = it.realFetch;
@@ -68,7 +70,7 @@ const hook = (w: AreaWalk, op: string, how = "", also = "") =>
         if (how === "drop second" && n === 2) throw new TypeError("lost");
         const answer = it.realFetch(url, init);
         if (how === "hold" || (how === "hold first" && n === 1)) {
-          it.held = await (await answer).clone().json();
+          current.answer = await (await answer).clone().json();
           const stop = new Promise<never>((_, no) => init?.signal?.addEventListener("abort", () => no(init.signal?.reason)));
           await Promise.race([free, stop]);
         }
@@ -83,8 +85,8 @@ const hook = (w: AreaWalk, op: string, how = "", also = "") =>
   );
 /** The answer that "hold" or "hold first" keeps back, once the server has given it. */
 async function held(w: AreaWalk) {
-  await w.page.waitForFunction(() => (window as any).held);
-  return w.page.evaluate(() => (window as any).held);
+  const answer = await w.page.waitForFunction(() => (window as any).held?.answer);
+  return answer.jsonValue();
 }
 const count = async (w: AreaWalk, table: string, who = w.user.id) =>
   Number((await w.rows`select count(*) as n from ${w.rows(table)} where user_id = ${who} and deleted_at is null`)[0].n);

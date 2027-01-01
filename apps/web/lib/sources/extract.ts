@@ -42,7 +42,14 @@ function baseName(name: string): string {
   return base.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }
 /** The same, cut to 200 characters. */
-export const cleanName = (name: string): string => baseName(name).slice(0, MAX_NAME_CHARS);
+export function cleanName(name: string): string {
+  const base = baseName(name);
+  if (base.length <= MAX_NAME_CHARS) return base;
+  const dot = base.lastIndexOf(".");
+  const suffix = dot > 0 ? base.slice(dot) : "";
+  if (suffix.length >= MAX_NAME_CHARS) return base.slice(-MAX_NAME_CHARS);
+  return base.slice(0, MAX_NAME_CHARS - suffix.length) + suffix;
+}
 
 export function extensionOf(name: string): string {
   const dot = name.lastIndexOf(".");

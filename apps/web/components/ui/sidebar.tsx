@@ -68,13 +68,10 @@ function SidebarProvider({
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
       const openState = typeof value === "function" ? value(open) : value;
-      if (setOpenProp) {
-        setOpenProp(openState);
-      } else {
-        _setOpen(openState);
-      }
+      if (openProp === undefined) _setOpen(openState);
+      setOpenProp?.(openState);
     },
-    [setOpenProp, open]
+    [openProp, setOpenProp, open]
   );
 
   // Helper to toggle the sidebar.

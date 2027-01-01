@@ -8,6 +8,9 @@ test("the SDK keeps verified identity for the gate, list and owner-scoped tick",
   let first = false;
   let profileWrites = 0;
   const profile = { user_id: user.id, name: "River", full_name: null, onboarded_at: 1 };
+  const bearer = (exp: number) => "test." + Buffer.from(JSON.stringify({ exp })).toString("base64url") + ".test";
+  const fresh = bearer(Math.floor(Date.now() / 1000) + 3600);
+  let renewals = 0;
   let reads = 0;
   let writes = 0;
   const task = { id, user_id: user.id, title: "Read a page", priority: "medium", status: "todo",
@@ -17,9 +20,14 @@ test("the SDK keeps verified identity for the gate, list and owner-scoped tick",
     async fetch(req) {
       const { pathname, searchParams } = new URL(req.url);
       if (pathname === "/api/auth/email/send-otp") return Response.json({ success: true });
-      if (pathname === "/api/auth/sessions") return Response.json({ user, accessToken: crypto.randomUUID() });
+      if (pathname === "/api/auth/sessions") return Response.json({ user, accessToken: approved ? bearer(1) : fresh, refreshToken: "renew" });
+      if (pathname === "/api/auth/refresh" && (await req.json()).refreshToken === "renew") {
+        renewals++;
+        return Response.json({ user, accessToken: fresh });
+      }
       if (!req.headers.has("authorization")) return new Response(null, {status: 401});
-      if (pathname === "/api/auth/sessions/current") return Response.json({user});
+      if (pathname === "/api/auth/sessions/current")
+        return req.headers.get("authorization") === "Bearer " + fresh ? Response.json({user}) : new Response(null, {status: 401});
       if (pathname === "/api/auth/logout") return Response.json({success: true});
       if (searchParams.get("user_id") !== "eq." + user.id) return new Response(null, {status: 403});
       if (pathname.endsWith("/account_gate")) return Response.json([{
@@ -64,6 +72,7 @@ test("the SDK keeps verified identity for the gate, list and owner-scoped tick",
     approved = true;
     await phone.request(user.email);
     expect(await phone.verify(user.email, code)).toBe(true);
+    expect(renewals).toBe(1);
     expect(await phone.today()).toEqual([{id, title: task.title, done: false}]);
     await expect(phone.tick(crypto.randomUUID(), true)).rejects.toThrow();
     await phone.tick(id, true);

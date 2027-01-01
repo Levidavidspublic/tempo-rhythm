@@ -83,7 +83,9 @@ async function withoutStatement(rawEmail: unknown): ReturnType<typeof otpActions
   } catch {
     return { status: "unavailable" };
   }
-  return otpActions.requestCode(email);
+  const result = await otpActions.requestCode(email);
+  if (result.status === "unavailable") console.warn("OTP delivery unavailable");
+  return { status: "requested" };
 }
 
 /** For the agent account only. Everyone else keeps the emailed code. */

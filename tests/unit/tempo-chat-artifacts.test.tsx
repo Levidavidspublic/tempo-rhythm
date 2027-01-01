@@ -104,7 +104,7 @@ function memoryDb(contextHits: Record<string, unknown>[] = []) {
           sources: null,
         });
       }
-      return { id };
+      return { id, message_id: rows.at(-1)?.id };
     }
     if (name === "chat_thread" && args.op === "open") {
       if (chats.get(String(a.id)) !== u) return { chat: null };
@@ -121,7 +121,7 @@ function memoryDb(contextHits: Record<string, unknown>[] = []) {
     }
     if (name === "chat_extras" && args.op === "set") {
       if (chats.get(String(a.id)) !== u) return { ok: false };
-      const last = rows.filter((r) => r.chat === a.id && r.user === u && r.role === "assistant").at(-1);
+      const last = rows.find(r => r.chat === a.id && r.user === u && r.role === "assistant" && r.id === a.message_id);
       if (!last) return { ok: false };
       last.artifact = a.artifact ?? null;
       last.sources = a.sources ?? null;
@@ -305,7 +305,7 @@ describe("saved with the chat", () => {
     };
     const out = await chatOp(U, { op: "ask", text: "Make me a checklist" }, deps(db));
     if (!("text" in out)) throw new Error(JSON.stringify(out));
-    expect(out.saved).toBe(true);
+    expect(out.saved).toBe(false);
     expect(out.artifact).not.toBeNull();
     const opened = await chatOp(U, { op: "open", id: CHAT }, deps(db));
     if (!("chat" in opened) || !opened.chat) throw new Error("not opened");
@@ -448,3 +448,18 @@ test("a card after a long paragraph keeps the words and the complete fence", () 
   expect(out.text).toBe(words);
   expect(out.artifact?.program).toBe(CHECKLIST.trim());
 }, 2000);
+
+test("late extras attach only to the answer that requested them", async () => {
+  const m = memoryDb();
+  const db = async (name: string, args: Record<string, unknown>) => {
+    if (name === "chat_extras" && args.op === "set") {
+      await m.db("chat_thread", { u: U, op: "save", a: { id: CHAT, user: "second", assistant: "later" } });
+    }
+    return m.db(name, args);
+  };
+  const out = await chatOp(U, { op: "ask", text: "Make me a checklist" }, deps(db));
+  if (!("text" in out)) throw Error("missing answer");
+  expect(out.saved).toBe(true);
+  expect(m.rows[1].artifact).toEqual(out.artifact);
+  expect(m.rows[3].artifact).toBeNull();
+});

@@ -369,6 +369,7 @@ function EmailSignInForm({
       // The statement belongs to one address. For another one it is asked again.
       if (addressOf(event.currentTarget.value) !== addressOf(email)) setStated(false);
       setEmail(event.currentTarget.value);
+      setError("");
       if (event.currentTarget.validity.valid) setInvalid(false);
     },
     onInvalid: (event: React.FormEvent<HTMLInputElement>) => {

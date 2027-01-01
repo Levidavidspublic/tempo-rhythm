@@ -19,6 +19,8 @@ export function useLayers() {
   );
   const [layers, set] = useState<Layers>({});
   const desktop = useRef(false);
+  const forwardDialog = useRef(false);
+  const destination = useRef<string | null>(null);
   // Reload keeps the same-address entries but discards the covering UI.
   // Return to its opener once, including Find opened over a phone coach.
   const started = useRef(false);
@@ -34,6 +36,7 @@ export function useLayers() {
     const next = { coach: !dialog || desktop.current || !!history.state?.tempo?.coach, dialog };
     if (!dialog) opener.current = document.activeElement as HTMLElement;
     if (dialog || phone().matches) {
+      forwardDialog.current = false;
       const current = history.state?.tempo;
       const depth = current?.dialog ? current.depth : current ? 2 : 1;
       const state = { tempo: { ...next, depth } };
@@ -59,7 +62,13 @@ export function useLayers() {
   };
   useEffect(() => {
     function restore(event: PopStateEvent) {
+      if (destination.current !== null) {
+        history.pushState(null, "", destination.current);
+        destination.current = null;
+        return;
+      }
       const next = event.state?.tempo ?? { coach: desktop.current };
+      forwardDialog.current = !!layers.dialog && next.coach && next.depth === 1;
       if (layers.coach && !layers.dialog && !next.coach) opener.current?.focus();
       set(next);
     }
@@ -69,7 +78,12 @@ export function useLayers() {
   const navigate = useCallback((url: string, fullCoach: boolean) => {
     if (phone().matches || fullCoach) desktop.current = false;
     set({ coach: desktop.current });
-    if (history.state?.tempo) history.replaceState(null, "", url);
+    if (forwardDialog.current && history.state?.tempo) {
+      // Return to the opener and push from there, dropping both covering entries.
+      forwardDialog.current = false;
+      destination.current = url;
+      history.back();
+    } else if (history.state?.tempo) history.replaceState(null, "", url);
     else history.pushState(null, "", url);
   }, []);
   return { ...layers, narrow, open, close, navigate };

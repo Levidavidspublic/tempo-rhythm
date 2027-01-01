@@ -28,6 +28,7 @@ function SkillText({ id }: { id: string }) {
 }
 export function Skills() {
   const [opened, open] = useState("");
+  const [imports, refresh] = useState(0);
   const [list, set] = useState<Skill[]>([]);
   const [busy, lock] = useState(true);
   const [filter, search] = useState("");
@@ -37,6 +38,7 @@ export function Skills() {
     warn("");
     try {
       set((await requestConnection<{ items: Skill[] }>("skills", input)).items);
+      if (input.op === "import") refresh(n => n + 1);
     } catch {
       warn(input.op === "list" ? "Skills didn’t load." : input.op === "import"
         ? "Couldn’t import skills. Check the name, description and file size."
@@ -99,7 +101,7 @@ export function Skills() {
               <ItemContent className="basis-64 min-w-0">
                 <h3>{x.name}</h3>
                 <p>{x.description}</p>
-                {opened === x.id && <SkillText id={x.id} />}
+                {opened === x.id && <SkillText key={imports} id={x.id} />}
               </ItemContent>
               <ItemActions>
                 <Button aria-expanded={opened === x.id} onClick={() => open(opened === x.id ? "" : x.id)}>

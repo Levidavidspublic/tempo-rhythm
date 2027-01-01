@@ -137,6 +137,7 @@ export const steps: AreaStep[] = [
   },
   {
     name: "other account",
+    needs: ["review plan"],
     async run({ page, rows, other, api, flow, width }) {
       const hidden = "Private outline " + width;
       const [row] = await rows`select flow_jobs(${other.id},'start',jsonb_build_object(
@@ -149,7 +150,20 @@ export const steps: AreaStep[] = [
       await page.getByText(goal(width), { exact: true }).first().waitFor();
       await expect(page.getByText(hidden)).toHaveCount(0);
       if (width === 390) {
-        const [a] = await rows`select id from harness_runs where user_id=${other.id} and goal=${goal(1280)}`;
+        let [a] = await rows`select r.id from harness_runs r join flow_proposals p
+          on p.user_id=r.user_id and p.from_area='jobs' and p.from_id=r.id::text
+          where r.user_id=${other.id} and r.goal=${goal(1280)} and p.status='pending'`;
+        if (!a) {
+          const title = goal(1280);
+          const [job] = await rows`select flow_jobs(${other.id},'start',jsonb_build_object(
+            'goal',${title}::text,'plan','[{"action":"actions","text":"Draft two small actions"}]'::jsonb)) as answer`;
+          a = job.answer.run;
+          const proposal = { from: { area: "jobs", id: a.id }, items: [
+            { kind: "page", title, payload: { title, body: "Private draft" }, confidence: 0.7, why: "Draft" },
+          ] };
+          const [made] = await rows`select flow_proposal(${other.id},'propose',${JSON.stringify(proposal)}::text::jsonb) as answer`;
+          expect(made.answer.proposals).toHaveLength(1);
+        }
         expect((await api("jobs", "get", { id: a.id })).status).toBe(404);
         expect((await api("jobs", "proposals.list", { from: { area: "jobs", id: a.id } })).data.proposals).toEqual([]);
         await expect(page.getByText(goal(1280))).toHaveCount(0);

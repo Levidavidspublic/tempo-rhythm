@@ -34,7 +34,7 @@ function okReply(): Response {
 
 const input: ChatInput = {
   userId: "00000000-0000-4000-8000-000000000001",
-  model: "unpriced-model",
+  model: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   intensity: "fast",
   messages: [{ role: "user", content: "hi" }],
 };
@@ -63,7 +63,7 @@ describe("budget guard", () => {
     expect(out.text).toBe("ok");
     expect(spy).toHaveBeenCalledTimes(1);
     expect(ledger.rows).toHaveLength(1);
-    expect(ledger.rows[0]?.costUsd).toBe(0.004);
+    expect(ledger.rows[0]?.costUsd).toBe(0.0008);
     expect(ledger.rows[0]?.byok).toBe(false);
   });
 
@@ -85,9 +85,9 @@ describe("budget guard", () => {
 
   test("an unknown model price uses the fallback and sets the flag", async () => {
     const ledger = memoryLedger(0);
-    const out = await chatWithBudget(input, {
+    const out = await chatWithBudget({ ...input, model: "unpriced-model" }, {
       ledger,
-      deps: liveDeps({ DEEPINFRA_API_KEY: KEY }, async () => okReply()),
+      deps: { ...liveDeps({ DEEPINFRA_API_KEY: KEY }, async () => okReply()), resolveUserEndpoint: async () => ({ byok: true, baseUrl: "https://llm.example.com", provider: "custom", apiKey: KEY }) },
     });
     expect(out.priceKnown).toBe(false);
     expect(ledger.rows[0]?.priceKnown).toBe(false);
@@ -114,10 +114,19 @@ test("an answer with half a count costs all that was set aside", async () => {
   const ledger = memoryLedger(0);
   const reply = async () => Response.json({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: 1000 } });
   await chatWithBudget(input, { ledger, deps: liveDeps({ DEEPINFRA_API_KEY: KEY }, reply) });
-  expect(ledger.rows[0].costUsd).toBe(estimateUsd(input, "unpriced-model"));
+  expect(ledger.rows[0].costUsd).toBe(estimateUsd(input, input.model!));
 });
 test("a stopped practice question is not written down", async () => {
   const ledger = memoryLedger(0);
   await expect(chatWithBudget({ ...input, signal: AbortSignal.abort() }, { ledger, deps: liveDeps({ AI_PROVIDER: "fake" }, async () => okReply()) })).rejects.toMatchObject({ name: "AbortError" });
   expect(ledger.rows).toHaveLength(0);
+});
+
+test("unpriced built-in picks and defaults never reach the provider", async () => {
+  for (const model of ["unlisted", "fake", undefined]) {
+    const spy = mock(async () => okReply());
+    const deps = liveDeps({ DEEPINFRA_API_KEY: KEY, TEMPO_DEFAULT_MODEL: "unlisted" }, spy);
+    await expect(chatWithBudget({ ...input, model }, { ledger: memoryLedger(0), deps })).rejects.toMatchObject({ code: "no_provider" });
+    expect(spy).toHaveBeenCalledTimes(0);
+  }
 });

@@ -256,7 +256,10 @@ export async function confirmDraft(
   advance: () => Promise<void>
 ) {
   const saved = drafts?.pages.get(key);
-  const changed = changedDuringSave(element, sent);
+  const storedTimeChanged = saved?.fields && ["date", "time", "length"].some(
+    (field) => (saved.fields?.[field] ?? null) !== sent.get(field)
+  );
+  const changed = changedDuringSave(element, sent) || (storedTimeChanged ? "time" : "");
   if (changed || (saved && (saved.inline !== id || saved.title !== sent.get("title")))) {
     if (element.isConnected) await advance();
     throw new ScheduleNotice(

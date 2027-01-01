@@ -2,7 +2,7 @@
 // Room screens (contract P14): one room. Messages, the agents with their status, and the message box.
 // While a message or a yes / no is out, the screen checks the room every 2 seconds so "Working" and replies show up.
 // Cards waiting for a yes follow the conversation. The brief stays with the agent list.
-import { Empty, Loading } from "@/components/flow/ui";
+import { Button, Empty, Loading } from "@/components/flow/ui";
 import { RoomFace } from "./RoomFace";
 import { messageWords } from "./change-words";
 import { medicineWords, talkOf } from "@/lib/ai/dose";
@@ -64,6 +64,7 @@ export type RoomViewBodyProps = {
   busy?: boolean;
   error?: string | null;
   initialDraft?: string;
+  retryRead?: () => void;
   onSaved?: () => void;
   onStop: (handle: string) => void;
   onSend: (text: string) => Promise<boolean> | boolean;
@@ -71,7 +72,7 @@ export type RoomViewBodyProps = {
   approvals?: readonly NeedsYouItem[];
   busyOf?: (item: NeedsYouItem) => Decision | null;
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
-  onDecide?: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
+  onDecide?: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit, acknowledged?: boolean) => void;
   onKeep?: (id: string, keep: boolean) => void;
   /** The room is not there any more, but typed words for its brief still are. */
   gone?: boolean;
@@ -158,6 +159,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
           <h1 className="tp-pagehead__title" dir="auto" style={{ overflowWrap: "anywhere" }}>
             {room.title}
           </h1>
+          {props.retryRead && <div role="alert">Couldn’t refresh the room or its requests. <Button onClick={props.retryRead}>{t("rooms.retry")}</Button></div>}
           {room.purpose && !props.onSaveBrief ? (
             <p
               className="tp-pagehead__sub"
@@ -295,6 +297,7 @@ export function RoomScreen({ id }: { id: string }) {
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
   const [stopping, setStopping] = useState<string[]>([]);
   const alive = useRef(true);
   const generation = useRef(0);
@@ -306,9 +309,10 @@ export function RoomScreen({ id }: { id: string }) {
     try {
       const [out, aps] = await Promise.all([
         roomsApi({ op: "get", room: id }),
-        roomsApi({ op: "approvals", room: id }).catch(() => ({ approvals: [] })),
+        roomsApi({ op: "approvals", room: id }).catch(() => null),
       ]);
       if (!alive.current || generation.current !== request) return;
+      setReadFailed(!aps);
       if (!out.room) {
         setState("missing");
         setData((old) => old && { ...old, approvals: [] });
@@ -318,20 +322,23 @@ export function RoomScreen({ id }: { id: string }) {
       const messages = Array.isArray(out.messages) ? (out.messages as RoomMessage[]) : [];
       const at = performance.now();
       setSeen((prev) => new Map(messages.map((m) => [m.id, prev.get(m.id) ?? at])));
-      setData({
+      setData(old => ({
         room,
         agents: Array.isArray(out.agents) ? (out.agents as RoomAgent[]) : [],
         messages,
         brief: normalizeBrief(out.brief),
-        approvals: (Array.isArray(aps.approvals) ? (aps.approvals as ApprovalRow[]) : []).map((a) =>
-          itemFromApproval(a, room.title)
-        ),
-      });
+        approvals: !aps && old?.room.id === room.id ? old.approvals :
+          (Array.isArray(aps?.approvals) ? (aps.approvals as ApprovalRow[]) : []).map((a) =>
+            itemFromApproval(a, room.title)
+          ),
+      }));
       setState("ready");
     } catch {
-      if (alive.current && generation.current === request)
-        // Only a first read can fail as a whole. Later ones leave what stands there, with the typed words in it.
+      if (alive.current && generation.current === request) {
+        setReadFailed(true);
+        // Keep mounted editors on a failed refresh.
         setState((s) => (s === "loading" ? "error" : s));
+      }
     } finally {
       if (generation.current === request) loading.current = false;
     }
@@ -420,6 +427,7 @@ export function RoomScreen({ id }: { id: string }) {
       const out = await pending;
       if (out.ok !== true) throw new Error(String(out.error ?? "not_sent"));
       if (pendingSend.current === sending) pendingSend.current = null;
+      if (out.suggestionError) setError(t("brief.suggestionError"));
       return !sending.edited && field?.value.trim() === text;
     } catch {
       setError(t("rooms.sendError"));
@@ -488,6 +496,7 @@ export function RoomScreen({ id }: { id: string }) {
   return (
     <RoomViewBody
       key={id}
+      retryRead={readFailed ? () => void load() : undefined}
       onSaved={() => void load()}
       room={data.room}
       agents={data.agents}
@@ -501,9 +510,9 @@ export function RoomScreen({ id }: { id: string }) {
       approvals={[...data.approvals, ...waitingWords]}
       busyOf={busyOf}
       outcomeOf={outcomeOf}
-      onDecide={(item, decision, edit) => {
+      onDecide={(item, decision, edit, acknowledged) => {
         if (item.brief) setAsked((ids) => [...ids, item.id]);
-        void decide(item, decision, edit);
+        void decide(item, decision, edit, acknowledged);
       }}
       onKeep={onKeep}
       brief={data.brief}

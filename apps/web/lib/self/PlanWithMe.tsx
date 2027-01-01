@@ -86,7 +86,10 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
       // Tempo answers this itself. No model was asked, or it said that it should not answer.
       if (typeof out?.own === "string" && out.own) return change({ answer: { day, question: text, is: "own", own: out.own } });
       // What the answer says counts only with the cards that are really there. A lost one can have made them too.
-      const cards = await refreshDay(uid, day, cal.timeZone).catch(() => []);
+      const cards = await refreshDay(uid, day, cal.timeZone).catch(() => null);
+      if (!cards) return change({
+        answer: { day, question: text, is: "own", own: "I couldn’t refresh your cards. Reload to check your plan." },
+      });
       const made = Array.isArray(out?.proposals) ? out.proposals : undefined;
       const ids = cards.map((card) => card.id);
       const all = made?.flatMap((one) => (typeof one?.id === "string" && ids.includes(one.id) ? [one.id] : [])) ?? [];

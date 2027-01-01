@@ -184,9 +184,8 @@ for (const width of [390, 1280]) {
       await open(page, "/contact", /Write to Amit/);
       const main = page.getByRole("main");
       const mail = main.locator('a[href^="mailto:"]');
-      const configured = process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim();
-      if (configured || await mail.count()) {
-        if (configured) await expect(mail).toHaveAttribute("href", "mailto:" + configured);
+      if (await mail.count()) {
+        await expect(mail).toHaveAttribute("href", "mailto:amitlevin@amitlevin.tech");
         await expect(mail).toHaveAttribute("href", /^mailto:[^@?\s]+@[^@?\s]+\.[a-z]+$/i);
         await expect(mail).toBeVisible();
         return;

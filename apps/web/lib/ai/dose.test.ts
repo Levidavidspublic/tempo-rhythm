@@ -111,7 +111,7 @@ const TOO_CAREFUL: Record<string, string[]> = {
   "My medication is at 8 each day. What should I start with?": ["It takes two minutes."],
 };
 /** What it cannot see: no medicine word, and none of the short list of orders. */
-const LEAKS = new Set(["Since 8:00 has gone, move it to 14:00.", "If you skipped this morning, catch up now."]);
+const LEAKS = new Set(["If you skipped this morning, catch up now."]);
 describe("what speaks of a medicine goes, whole", () => {
   test("which of these talks are answered by code", () => {
     for (const [said] of [...GONE, ...GONE_TOO, ...STAYS, ...STAYS_TOO]) expect([said, doseTalk(said)]).toEqual([said, BY_CODE.has(said) ? "dose" : null]);

@@ -1,6 +1,6 @@
 // Tests of the reach area. Its wave 1 branch adds to this file.
 // The rules themselves run on a real Postgres: apps/web/lib/reach/flow-reach.sql.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Browser, BrowserContext } from "@playwright/test";
 import { createECDH, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -77,6 +77,9 @@ function browser(endpoint = "https://fcm.googleapis.com/fcm/send/invented") {
   };
 }
 const before = { ...process.env };
+beforeEach(() => {
+  for (const name of Object.keys(env)) delete process.env[name];
+});
 afterEach(() => {
   for (const name of Object.keys(env))
     if (before[name] === undefined) delete process.env[name];
@@ -203,10 +206,10 @@ describe("the tick", () => {
       { u: SERVER, op: "gone", a: { ids: [other.id] } },
     ]);
   });
-  test("a browser that fails is not tried again and does not fail the tick", async () => {
+  test("a failed push is reported without retry", async () => {
     let tries = 0;
     const { calls, db: rpc } = db({ tick: { sent: [{ ...message(), subscriptions: [target] }], failed: 0 } });
-    await reachTick(1, rpc, async () => (tries++, "failed"));
+    await expect(reachTick(1, rpc, async () => (tries++, "failed"))).rejects.toThrow("reach tick");
     expect([tries, calls.length]).toEqual([1, 1]);
   });
   test("says when one person failed, after everyone else was told", async () => {
@@ -276,10 +279,13 @@ describe("a browser message", () => {
     const lost = async () => Promise.reject(new Error("offline"));
     expect(await pushTo(target, message(), details, lost)).toBe("failed");
     // Without keys, or to an address that is not a message service, nothing leaves the server.
+    let attempts = 0;
     const never = async () => {
+      attempts++;
       throw new Error("must not send");
     };
     expect(await pushTo(target, message(), null, never)).toBe("failed");
+    expect(attempts).toBe(0);
     let left = 0;
     await pushTo({ ...target, endpoint: "https://127.0.0.1/x" }, message(), details, async () => (left++, new Response()));
     expect(left).toBe(0);

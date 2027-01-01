@@ -81,6 +81,7 @@ export async function admitPreapproved(identity: BetaIdentity, db: Rpc = accessR
   try {
     await serverWork(db, "admit", { id: identity.user.id });
   } catch {
+    console.warn("Pre-approval check failed");
     // Still waiting. The next sign-in tries again, and an admin can approve by hand.
   }
 }
