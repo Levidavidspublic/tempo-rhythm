@@ -127,7 +127,7 @@ function Agents() {
 
   // The one Stop all of this page. It does not wait for a list, because a list may not load.
   const stop = (refresh?: (confirmed: boolean) => Promise<void>) => (
-    <div className="stack">
+    <div className="stack agents-stop">
       <Button className="self-start" aria-disabled={stopping} onClick={() => void stopAll(refresh)}>
         {collaboration ? "Stop all jobs and repeats" : "Stop all"}
       </Button>

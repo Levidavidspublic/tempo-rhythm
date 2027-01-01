@@ -1,0 +1,80 @@
+.agentTalk {
+  box-sizing: border-box;
+  width: min(100%, 48rem);
+  margin: 0 auto;
+  padding: clamp(1rem, 4vw, 2.5rem);
+  color: var(--tp-ink, #1b1b1b);
+  background: var(--tp-paper, #fff);
+  font: 400 1.125rem / 1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.agentTalk *,
+.agentTalk {
+  min-width: 0;
+}
+.agentTalk h1,
+.agentTalk h2 {
+  font: 600 clamp(1.6rem, 5vw, 2.4rem) / 1.2 var(--font-newsreader, Georgia), serif;
+  margin: 0.6rem 0;
+}
+.agentTalk h2 {
+  font-size: 1.35rem;
+}
+.agentTalk p,
+.agentTalk li,
+.agentTalk label {
+  margin-block: 0.5rem;
+}
+.agentTalk button,
+.agentTalk textarea,
+.agentTalk input,
+.agentTalk select {
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  max-width: 100%;
+}
+.agentTalk button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem 0.9rem;
+  margin: 0.25rem 0.25rem 0.25rem 0;
+  border: 1px solid var(--tp-line-control, #888);
+  background: var(--tp-paper, #fff);
+  cursor: pointer;
+}
+.agentTalk button:focus-visible,
+.agentTalk textarea:focus-visible,
+.agentTalk input:focus-visible,
+.agentTalk select:focus-visible {
+  outline: 3px solid var(--tp-accent, #345);
+  outline-offset: 3px;
+}
+.agentTalk textarea {
+  width: 100%;
+  min-height: 6rem;
+  padding: 0.6rem;
+  border: 1px solid var(--tp-line-control, #888);
+  background: var(--tp-ground, #fafafa);
+}
+.agentTalk .limits {
+  border-inline-start: 3px solid var(--tp-accent, #345);
+  padding-inline-start: 0.8rem;
+}
+.agentTalk .line {
+  white-space: pre-wrap;
+  border-block-end: 1px solid var(--tp-line, #ddd);
+  padding-block: 0.4rem;
+}
+.agentTalk .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+.agentTalk .pick {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 44px;
+}

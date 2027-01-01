@@ -259,6 +259,12 @@ begin
       insert into public.workshop_links(digest,user_id,page,snapshot,expires)
       select replace(u::text,'-','')||repeat('0',32),u,id,'{}',current_date+1 from page;
     insert into public.part_feedback(id,user_id,report) values(gen_random_uuid(),u,'{}');
+    insert into public.part_agenttalk(user_id,body) values(u,'{}');
+    insert into public.part_sendtask(user_id,tap,kind,item) values(u,gen_random_uuid(),'task',gen_random_uuid());
+    with saved as (insert into public.workflows(user_id,id,name,steps,tap)
+        values(u,gen_random_uuid(),'Plan','[{}]',gen_random_uuid()) returning id),
+      started as (insert into public.workflow_runs(user_id,id,workflow,name) select u,gen_random_uuid(),id,'Plan' from saved returning id)
+      insert into public.workflow_steps(user_id,run,n,words,agent_name,cents,ask) select u,id,1,'Read','Reader',0,false from started;
     insert into public.first_words(user_id,version) values(u,'v1');
     insert into public.age_statements(user_id,confirmed_at) values(u,now());
     insert into public.saved_dashboards(user_id,definition,created_at,updated_at)

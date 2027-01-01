@@ -6,8 +6,7 @@ import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
 import { Access, AccessLink, AgentAlerts } from "./Access";
-import { AgentMap } from "./AgentMap";
-import { AgentNext } from "../parts/agent-next/Door";
+import { AgentsPage } from "./AgentsPage";
 import { WhoAnswers } from "./WhoAnswers";
 import { Calendar } from "./Calendar";
 import { Capture } from "./Capture";
@@ -120,7 +119,7 @@ export function Content({ screen, writingTools }: { screen: Screen; writingTools
     case "needsYou":
       return <Rooms />;
     case "agentMap":
-      return <>{AgentNext && <Suspense fallback={null}><AgentNext place="agents" /></Suspense>}<AgentMap /></>;
+      return <AgentsPage />;
     case "aiKeys":
       return <WhoAnswers />;
     case "guide":
