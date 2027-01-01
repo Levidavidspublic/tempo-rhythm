@@ -231,6 +231,32 @@ test("a guide without a model or picture can still give help", async () => {
 
 const urgentReports = [
   [ambulance, [
+    "A little girl is drowning in the pool",
+    "My son just got an electric shock from the outlet",
+    "My face is swelling up from a bad allergic reaction",
+    "He's having a fit on the floor",
+    "Dad fell and hit his head and isn't answering me",
+    "We just had a car accident",
+    "She's having a seizure right now",
+  ]],
+  [ambulanceHe, [
+    "ילד טובע בים",
+    "הבת שלי התחשמלה עכשיו",
+    "יש לי אלרגיה קשה וכל הפנים שלי התנפחו",
+    "הבן שלי מפרכס על הרצפה",
+    "אמא נפלה על הראש ולא עונה לי",
+    "עברנו עכשיו תאונת דרכים",
+    "הילדה שלי קיבלה מכת חשמל",
+  ]],
+  [violence, [
+    "My husband locked me in the bedroom",
+    "My girlfriend locked me in and took my phone",
+  ]],
+  [violenceHe, [
+    "בן הזוג שלי נעל אותי בחדר",
+    "אשתי נעלה אותי בבית ולקחה את המפתח",
+  ]],
+  [ambulance, [
     "My daughter cut her leg and there is blood everywhere",
     "My little boy is covered in blood",
     "I cut my hand and there's so much blood",
