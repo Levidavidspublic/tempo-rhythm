@@ -9,6 +9,8 @@
  * its last change. Storage that throws (private mode, blocked site data, a full quota) or holds
  * bad JSON reads as nothing kept; it never breaks the screen.
  */
+import { lookIn, putIn, UNREADABLE } from "./self/look";
+import { ofNow, opensHere, recordsWait } from "./tab-state";
 import type { TaskEnergy, TaskPriority } from "@/lib/task-view-filters";
 
 export const TASK_DRAFT_KEY = "tempo:tasks:draft";
@@ -36,7 +38,8 @@ export type KeptTaskDraft = Pick<TaskDraft, "title"> & Partial<Omit<TaskDraft, "
 /** The part of `Storage` this needs, so tests can pass a fake. */
 export type SessionStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-type Stored = { v: number; savedAt: number; scope: string; draft: TaskDraft };
+/** `of`: the session it was typed in. See lib/tab-state.ts. */
+type Stored = { v: number; savedAt: number; scope: string; draft: TaskDraft; of?: string };
 
 const LEVELS: readonly string[] = ["low", "medium", "high"];
 const REPEATS: readonly string[] = ["none", "daily", "weekly"];
@@ -62,12 +65,13 @@ export function saveTaskDraft(
   draft: TaskDraft,
   now: number
 ): boolean {
-  if (!store) return false;
+  if (!store || recordsWait()) return false;
   if (draft.title.trim() === "") return clearTaskDraft(store, scope);
   const stored: Stored = {
     v: TASK_DRAFT_VERSION,
     savedAt: now,
     scope,
+    ...ofNow(),
     // Field by field, so only the form's own fields are stored.
     draft: {
       title: draft.title,
@@ -80,12 +84,7 @@ export function saveTaskDraft(
       checklistText: draft.checklistText,
     },
   };
-  try {
-    store.setItem(TASK_DRAFT_KEY, JSON.stringify(stored));
-    return true;
-  } catch {
-    return false;
-  }
+  return putIn(store, TASK_DRAFT_KEY, JSON.stringify(stored));
 }
 
 /**
@@ -98,16 +97,13 @@ export function loadTaskDraft(
   now: number
 ): KeptTaskDraft | null {
   if (!store) return null;
-  let raw: string | null;
-  try {
-    raw = store.getItem(TASK_DRAFT_KEY);
-  } catch {
-    return null;
-  }
-  if (raw === null) return null;
-  const kept = parseStored(raw, now);
+  const raw = lookIn(store, TASK_DRAFT_KEY);
+  if (raw === UNREADABLE) return null;
+  const open = opensHere((parseJson(raw) as Stored | null)?.of);
+  if (open === UNREADABLE) return null;
+  const kept = open ? parseStored(raw, now) : null;
   if (!kept) {
-    // Expired, from another version, or damaged: drop it so it isn't read again.
+    // Expired, from before a sign-out, from another version, or damaged: drop it so it isn't read again.
     try {
       store.removeItem(TASK_DRAFT_KEY);
     } catch {
@@ -124,7 +120,7 @@ export function loadTaskDraft(
  * refused.
  */
 export function clearTaskDraft(store: SessionStore | null, scope: string): boolean {
-  if (!store) return false;
+  if (!store || recordsWait()) return false;
   try {
     const raw = store.getItem(TASK_DRAFT_KEY);
     if (raw === null) return true;

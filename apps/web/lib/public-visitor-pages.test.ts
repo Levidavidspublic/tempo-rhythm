@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { betaProxy } from "../proxy";
 import { aboutAmitWords } from "./about-amit-words";
 import { aboutWords } from "./about-words";
+import { inBeta } from "./beta-setting.fixture";
 import { CONTACT_EMAIL } from "./contact";
 import { frontWords } from "./front-words";
 import { pricingWords } from "./pricing-words";
@@ -27,7 +28,7 @@ describe("public visitor pages", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  test("closed addresses and methods stay closed", async () => {
+  test("closed addresses and methods stay closed", () => inBeta("closed", async () => {
     const read = mock(async () => null);
     const closed = [
       "/checkout",
@@ -79,7 +80,13 @@ describe("public visitor pages", () => {
     expect(query.headers.get("x-middleware-next")).toBe("1");
     const contactQuery = await betaProxy(request("/contact?next=/checkout"), read);
     expect(contactQuery.headers.get("x-middleware-next")).toBe("1");
-  });
+  }));
+
+  test("the closed addresses are closed in a configured beta too", () => inBeta("closed", async () => {
+    for (const path of ["/features", "/download", "/helpers", "/changelog", "/coming-soon", "/sign-up", "/sitemap.xml", "/checkout", "/plans"])
+      for (const method of ["GET", "HEAD", "POST"])
+        expect((await betaProxy(request(path, method), async () => null)).ok, `${method} ${path}`).toBe(false);
+  }));
 
   test("the word files keep the owner text letter for letter", () => {
     expect(frontWords.description).toBe(
@@ -157,7 +164,16 @@ describe("public visitor pages", () => {
         "Do I need to install an app?",
         "Is Tempo therapy?",
       ]],
-      ["contact/page", ["mailto:amitlevin@amitlevin.tech", "amitlevin@amitlevin.tech"]],
+      ["contact/page", [
+        "Tempo Flow is built by one person. For a question, an idea, or something that broke, email Amit.",
+        "Signed up and still waiting for approval? Amit approves each new account by hand. Once you're in, signing in with the same email opens the app.",
+        "mailto:amitlevin@amitlevin.tech",
+        ">amitlevin@amitlevin.tech</a>",
+        ">Need help now?</h2>",
+        ">For an emergency, call your local emergency number. In Israel, you can call these numbers.</p>",
+        ">101 for an emergency</a>",
+        ">1201 for emotional support</a>",
+      ]],
     ] as const;
     for (const [page, strings] of pages) {
       const rendered = spawnSync([process.execPath, "-e", `

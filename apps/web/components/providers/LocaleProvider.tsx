@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, type ReactNode, useContext } from "react";
+import { watchRanges } from "@/lib/i18n/ranges";
+import { useEffect, createContext, type ReactNode, useContext } from "react";
 import { translate, type MessageKey } from "@/lib/i18n";
 
 const english = {
@@ -11,6 +12,12 @@ const english = {
 const LocaleContext = createContext<typeof english | null>(null);
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
+  useEffect(watchRanges, []);
+  useEffect(() => {
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+      void navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  }, []);
   return <LocaleContext.Provider value={english}>{children}</LocaleContext.Provider>;
 }
 

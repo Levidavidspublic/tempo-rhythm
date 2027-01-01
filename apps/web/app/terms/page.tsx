@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { CONTACT_EMAIL as EMAIL } from "@/lib/contact";
+import { DATA_BACKEND } from "@/lib/backend-flag";
 import { publicPageMetadata } from "@/lib/public-metadata";
 import { type LegalDoc, LegalDraft } from "../privacy/LegalDraft";
 
 /**
  * /terms: a plain first draft of the beta's terms, marked "draft, to be
- * reviewed". The coach and crisis lines match convex/coach.ts and convex/lib/crisisWords.ts (the
- * help card's three resources are repeated here); the price line matches the landing page's beta
+ * reviewed". The coach and help lines match lib/ai/crisis.ts and
+ * components/coach-crisis/Help.tsx (its two numbers are repeated here); the price line matches the landing page's beta
  * pricing. The limits section is marked for legal review. Amit reviews before release.
  */
 
@@ -16,6 +17,15 @@ export const metadata: Metadata = publicPageMetadata({
     "A plain first draft of the rules for using Tempo Flow during the beta. To be reviewed.",
   path: "/terms",
 });
+
+/**
+ * What happens when someone turns out to be younger. On InsForge an admin can delete one person for good
+ * (delete_person, insforge/migrations/20261227150000_access-delete.sql). The old backend only hides an account.
+ */
+const younger =
+  DATA_BACKEND === "insforge"
+    ? "If you are younger than 13, you can't have an account. If we learn that someone with an account is younger than 13, we close the account and delete its data. The privacy page says what deleting an account does."
+    : "If you are younger than 13, you can't have an account. If we learn that someone with an account is younger than 13, we close the account.";
 
 const en: LegalDoc = {
   title: "Terms of use",
@@ -28,11 +38,21 @@ const en: LegalDoc = {
       blocks: [`Tempo Flow is built and run by one person, Amit. Contact: ${EMAIL}.`],
     },
     {
+      id: "age",
+      heading: "Who can use Tempo",
+      blocks: [
+        "Tempo is made for adults. You must be at least 13 years old to use it.",
+        younger,
+        `If you know of an account like that, write to ${EMAIL}.`,
+      ],
+    },
+    {
       id: "beta",
       heading: "Tempo is in beta",
       blocks: [
         [
-          "Amit approves each new account by hand. Until yours is approved, you see a waiting screen.",
+          "During the beta, testers are 18 or older.",
+          "Amit decides by hand who gets in, before or after you sign up. Until your account is approved, you see a waiting screen.",
           "Features may change, move or go away, and things may break. Keep your own copy of anything important.",
           "Amit can pause or close an account, for example when these rules are broken.",
         ],
@@ -55,13 +75,14 @@ const en: LegalDoc = {
       heading: "Not therapy, not an emergency service",
       blocks: [
         "Tempo is a coach, not a therapist or counselor. It doesn't diagnose or treat any condition, and it is not an emergency service.",
-        "When a message to the coach or a brain dump contains certain crisis words, Tempo doesn't answer with AI. It shows a help card with the same resources as here:",
+        "When a message to the coach or a brain dump contains clear words of danger, in English or in Hebrew, Tempo doesn't answer with AI. It shows these help lines instead. The check can miss words.",
         [
-          "Emergency services: call your local emergency number if you are in immediate danger.",
-          "A crisis line near you: search for a suicide or crisis helpline in your country and call or text them.",
-          "Someone you trust: tell a friend, family member or doctor how you feel. You don't have to wait for a good moment.",
+          "In Israel, call 101 for an emergency.",
+          "In Israel, call 1201 for emotional support.",
         ],
-        "Tempo doesn't show a helpline number for your country yet, and for now the word check knows English words only. Don't wait for Tempo: if you are in danger, call your local emergency number now.",
+        "Outside Israel, call your local emergency number if you are in immediate danger, or search for a suicide or crisis helpline in your country and call or text them.",
+        "You can also tell someone you trust: a friend, family member or doctor. You don't have to wait for a good moment.",
+        "Don't wait for Tempo: if you are in danger, call your local emergency number now.",
       ],
     },
     {
@@ -88,8 +109,9 @@ const en: LegalDoc = {
       heading: "Your account",
       blocks: [
         [
-          "You sign in with a link sent to your email. Anyone who can read that email can sign in as you, so keep it safe.",
-          "You can delete your account at any time in Settings → Privacy. The privacy page says what happens then.",
+          (DATA_BACKEND === "insforge" ? "You sign in with a six-digit code sent to your email." : "You sign in with a link sent to your email.") +
+            " Anyone who can read that email can sign in as you, so keep it safe.",
+          "Once your account is approved, you can delete it in Settings → Privacy. The only admin account can’t be deleted this way. While you wait for approval, you have no settings screen yet. The privacy page says what you can do then, and what deleting does.",
         ],
       ],
     },
@@ -110,6 +132,11 @@ const en: LegalDoc = {
           "As far as the law allows, Amit isn't responsible for losses that come from using Tempo or from relying on what the coach suggests.",
         ],
       ],
+    },
+    {
+      id: "law",
+      heading: "Law (to be reviewed)",
+      blocks: ["The laws of Israel apply to these terms. This is part of the draft and needs legal review."],
     },
     {
       id: "changes",

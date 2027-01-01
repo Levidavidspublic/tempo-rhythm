@@ -40,8 +40,7 @@ async function day(uid: string, date: string, start: number, end: number): Promi
       .select("id,title,status,updated_at,repeat_cfg_id")
       .eq("user_id", uid)
       .is("deleted_at", null)
-      .gte("due_at", start)
-      .lt("due_at", end)
+      .or(`due_on.eq.${date},and(due_on.is.null,due_at.gte.${start},due_at.lt.${end})`)
       .neq("status", "cancelled")
       .order("due_at")
       .order("id"),
@@ -94,6 +93,13 @@ function OwnerDay({
   const [intention, setIntention] = useState("");
   const [energy, setEnergy] = useState<Energy | null>(null);
   const [title, setTitle] = useState("");
+  const quickAdd = useRef<HTMLInputElement>(null);
+  const resumeTyping = useRef(false);
+  useEffect(() => {
+    if (pending || !resumeTyping.current) return;
+    resumeTyping.current = false;
+    if (document.activeElement === document.body) quickAdd.current?.focus({ preventScroll: true });
+  }, [pending]);
   const draftTask = useRef<{ id: string; title: string } | null>(null);
   useEffect(() => {
     let active = true;
@@ -179,7 +185,8 @@ function OwnerDay({
         title: draft.title,
         status: "todo",
         priority: "medium",
-        due_at: end - 1,
+        due_at: start,
+        due_on: date,
         created_at: now,
         updated_at: now,
       });
@@ -282,16 +289,20 @@ function OwnerDay({
           <ul>
             {current.tasks.map((task) => (
               <li key={task.id}>
-                <label>
+                <div className="flex items-start gap-2">
                   <input
                     type="checkbox"
+                    aria-label={task.title}
                     checked={task.status === "done"}
                     disabled={pending || task.repeat_cfg_id !== null}
                     onChange={() => void run(() => toggle(task))}
                   />
-                  <bdi>{task.title}</bdi>
-                </label>
-                {task.repeat_cfg_id && <small>Recurring task</small>}
+                  <details>
+                    <summary><bdi>{task.title}</bdi></summary>
+                    <p>{task.status === "done" ? "Completed" : "Open"} · {date}</p>
+                    {task.repeat_cfg_id && <small>Recurring task</small>}
+                  </details>
+                </div>
               </li>
             ))}
           </ul>
@@ -301,6 +312,7 @@ function OwnerDay({
         <form
           onSubmit={(event) => {
             event.preventDefault();
+            resumeTyping.current = document.activeElement === quickAdd.current;
             void run(addTask);
           }}
         >
@@ -308,6 +320,7 @@ function OwnerDay({
           <input
             className="tp-input"
             id="today-new-task"
+            ref={quickAdd}
             dir="auto"
             value={title}
             disabled={pending}

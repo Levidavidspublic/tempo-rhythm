@@ -1,3 +1,5 @@
+import { CONTACT_EMAIL } from "./lib/contact";
+import { isReleaseBuild } from "./lib/release-build";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import type { NextConfig } from "next";
@@ -31,11 +33,17 @@ export function buildRevision(configured = process.env.VERCEL_GIT_COMMIT_SHA): s
   }
 }
 
+if (process.env.NODE_ENV === "production" && !CONTACT_EMAIL) {
+  const message = "Release check failed. NEXT_PUBLIC_CONTACT_EMAIL is missing or invalid.";
+  if (isReleaseBuild()) throw new Error(message);
+  console.warn(message);
+}
+
 const nextConfig: NextConfig = {
   env: { TEMPO_BUILD_REVISION: buildRevision() },
   output: "standalone",
   outputFileTracingRoot: workspaceRoot,
-  transpilePackages: ["@tempo/ui", "@tempo/mock-data", "@tempo/types", "@tempo/utils"],
+  transpilePackages: ["@tempo/ui", "@tempo/types", "@tempo/utils"],
   async redirects() {
     return [
       { source: "/page1", destination: "/dashboard", permanent: false },
@@ -49,6 +57,11 @@ const nextConfig: NextConfig = {
   webpack(config) {
     // Allow webpack to resolve files from the workspace root (shared convex/)
     config.resolve.roots = [workspaceRoot, ...(config.resolve.roots ?? [])];
+    config.module.rules.push({
+      test: /\.md$/,
+      include: path.join(workspaceRoot, "docs/guide") + path.sep,
+      type: "asset/source",
+    });
     return config;
   },
 };

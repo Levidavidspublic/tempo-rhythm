@@ -4,23 +4,24 @@
 > **Base:** `02-TRD.md` (20 Sep) with its 30 Sep decision update folded in. **Changed only where the 5 Oct PRD forces it.** Each forced change is marked **(5 Oct)**.
 > `[EXTRAPOLATED]` = filled in by Claude, for Amit to confirm. `UNKNOWN` = not verifiable.
 > **Added 28 Nov 2026:** §5e Coach presence (PRD §15).
+> **Added 26 Dec 2026:** §10 What the app runs on now. It wins over everything above it. Lines that no longer hold carry **[REPLACED 26 Dec, see §10]** and stay for history.
 
 **Verdict.**
 
-- Tempo stays on Convex + Next.js + Expo, on Bun + Turborepo.
-- Pages are markdown with JSON blocks, drawn by json-render through its plain React path.
-- Memory is one adapter on Convex over the existing `memories` table.
+- **[REPLACED 26 Dec, see §10]** Tempo stays on Convex + Next.js + Expo, on Bun + Turborepo.
+- **[REPLACED 26 Dec, see §10]** Pages are markdown with JSON blocks, drawn by json-render through its plain React path.
+- **[REPLACED 26 Dec, see §10]** Memory is one adapter on Convex over the existing `memories` table.
 - **(5 Oct)** Ticket one is now the DeepSeek V4.1 Flash seam.
 - **(5 Oct)** Voice streams from the browser to Deepgram with a 30-second token.
 - **(5 Oct)** Modules are validated data.
-- **(5 Oct)** Language direction comes from the user's locale.
+- **(5 Oct)** **[REPLACED 26 Dec, see §10]** Language direction comes from the user's locale.
 
 ## 1. Stack
 
 | Layer | Choice | Note |
 |---|---|---|
-| Back end | Convex + Convex Auth | **(5 Oct)** Magic link only, through the Auth.js Resend provider (repo `convex/auth.ts`). No Password provider, no passkeys. |
-| Web | Next.js 16 App Router PWA on Vercel | **(5 Oct)** Vercel project `tempo-web`. |
+| Back end | **[REPLACED 26 Dec, see §10]** Convex + Convex Auth | **(5 Oct)** Magic link only, through the Auth.js Resend provider (repo `convex/auth.ts`). No Password provider, no passkeys. |
+| Web | **[REPLACED 26 Dec, see §10]** Next.js 16 App Router PWA on Vercel | **(5 Oct)** Vercel project `tempo-web`. |
 | Mobile | Expo + NativeWind, one-to-one native shell | Newest stable Expo SDK when the shell phase starts, pinned in that ticket. The repo has `~54.0.9` today. Not in next week's batch. |
 | Styling | Tailwind v4, shadcn primitives | Anthropic palette (`04-UI-BRIEF.md`). |
 | Block rendering | `@json-render/core`, `@json-render/react`, `@json-render/react-native` | Apache-2.0. Pre-1.0: pin the exact version. **(5 Oct)** Not installed in the repo yet; the next-week batch installs it. Zod validates. |
@@ -40,6 +41,8 @@
 
 ## 2. Services and environments
 
+> **[REPLACED 26 Dec, see §10]** Kept for history and ideas. It does not describe the app that runs.
+
 | | dev | test / preview | live |
 |---|---|---|---|
 | Convex | `tremendous-bass-443` | `ceaseless-dog-617` | `precious-wildcat-890` |
@@ -51,6 +54,8 @@
 - Values are set by interactive prompt only. RULE: a bare `npx convex env list` prints values; use the names-only form.
 
 ## 3. Provider routing (names only)
+
+> **[REPLACED 26 Dec, see §10]** Kept for history and ideas. It does not describe the app that runs.
 
 These are RUNTIME models. They never write Tempo's code.
 
@@ -80,6 +85,8 @@ These are RUNTIME models. They never write Tempo's code.
 **Gate:** a written DeepInfra Service Order before any paid tier.
 
 ## 4. Markdown + JSON blocks + json-render
+
+> **[REPLACED 26 Dec, see §10]** Kept for history and ideas. It does not describe the app that runs.
 
 - A page is one row in `notes`. Blocks are fenced JSON inside `body`, info string `json tempo`, envelope `type` / `id` / `v` / `data`. Convention and schemas: `05-BACKEND-SCHEMA.md` (fixed 20 Sep).
 - **(5 Oct)** The next-week subset of block types is `page-meta`, `task`, `template`. The other block types (`event`, `habit`, `nag`) come at MVP.
@@ -112,6 +119,8 @@ These are RUNTIME models. They never write Tempo's code.
 - **Dev skills for the factory's coding agents:** install json-render's own skills with `npx skills add vercel-labs/json-render --skill core` and `--skill react` now, and `--skill react-native` at the Expo phase. Not the `shadcn` skill (Tempo draws blocks with its own components), and never the `redux` / `zustand` / `jotai` skills (banned).
 
 ## 5. Memory — the Convex adapter, kept as written
+
+> **[REPLACED 26 Dec, see §10]** Kept for history and ideas. It does not describe the app that runs.
 
 | Call | On Convex |
 |---|---|
@@ -147,6 +156,8 @@ Hebrew quality is UNKNOWN for all of these. Before locking one, run a check on 2
 
 ## 5d. Scheduled jobs (5 Oct)
 
+> **[REPLACED 26 Dec, see §10]** Kept for history and ideas. It does not describe the app that runs.
+
 - **NW:** the coach tool `scheduleJob({ cron, task, targetPageType })` needs approval. It registers a job with `@convex-dev/crons`, and each run writes into a page (e.g. Today). Jobs list with on/off in the Modules screen. Times are stored in UTC and shown in the user's time zone [EXTRAPOLATED].
 - **MVP:** any agent task on a schedule (a `ToolLoopAgent` run inside an action), plus nag delivery (F-60).
 - **System crons in `crons.ts`:** nightly reflect (MVP).
@@ -164,6 +175,8 @@ Patterns taken from Graphify, Understand Anything and Hindsight; none of the thr
 
 ## 5a. Voice (5 Oct)
 
+> **[REPLACED 26 Dec, see §10]** Kept for history and ideas. It does not describe the app that runs.
+
 Convex-only: no separate voice server. The browser talks to Deepgram directly; Convex does the token, the coach (Agent component) and the TTS. Audio is made one sentence at a time, not streamed byte by byte, so first-audio latency is UNKNOWN until measured. Fallback if it is too slow: a managed voice agent (Deepgram Voice Agent API or ElevenLabs Agents), with coach actions run as client-side tools that call the same Convex mutations.
 
 
@@ -175,6 +188,8 @@ Convex-only: no separate voice server. The browser talks to Deepgram directly; C
 6. **Latency budget (16 Sep):** acknowledgement < 0.2 s, response about 1 s.
 
 ## 5b. Language and direction (5 Oct) [EXTRAPOLATED mechanics]
+
+> **[REPLACED 26 Dec, see §10]** Kept for history and ideas. It does not describe the app that runs.
 
 - `users.locale` (`en` / `he`; any locale code accepted); default from the browser, switchable in the app.
 - `<html lang dir>` is set from the locale. A locale in the RTL list (`he`, `ar`, `fa`, `ur`) gets `dir="rtl"`.
@@ -211,7 +226,7 @@ Executor (executor.sh) behind an adapter: reads plus light writes, heavy writes 
 6. BYOK keys are encrypted per user and never returned to the client. No Anthropic key in third-party code, ever.
 7. Crisis card text is fixed content, never written by a model.
 8. **(5 Oct, revised)** Data modules use only catalog components and actions and are validated before going live. Code written into a page runs only in a sandbox (an iframe without same-origin, or a Vercel Sandbox micro-VM). It never runs in the app's own process, never gets environment variables or user keys, and never runs before the user approves it.
-9. **(5 Oct)** Magic link only. Remove the passkeys flag (`NEXT_PUBLIC_ENABLE_PASSKEYS`) and the `/settings/passkeys` page.
+9. **(5 Oct)** **[REPLACED 26 Dec, see §10]** Magic link only. Remove the passkeys flag (`NEXT_PUBLIC_ENABLE_PASSKEYS`) and the `/settings/passkeys` page.
 
 10. **(5 Oct)** Approval-gated sign-up: `createOrUpdateUser` in `convex/auth.ts` (Convex Auth's documented hook for refusing a sign-in) refuses any email without an approved `signupRequests` row. The magic link is sent only after approval. Approved users get the premium tier. This replaces today's open signup.
 
@@ -246,6 +261,52 @@ Diagrams and Graphify: Graphify 0.9.74 runs on push to `integration`.
 - JSON shown to the user
 - **(5 Oct)** user or model-written code running outside a sandbox
 - FullCalendar premium / scheduler plugins (commercial licence)
+
+## 10. What the app runs on now (26 December 2026)
+
+Read from the code on the work branch, and from `docs/contracts/tempo-status.md`.
+
+| Layer | Now |
+|---|---|
+| Web app | Next.js 16 in `apps/web`, built as a standalone Node server. The Workspace (`components/flow/**`) is Tempo. The older routes in `app/(tempo)/**` get nothing new |
+| Hosting | Live site on Hostinger, from the branch `release` (`docs/RELEASE.md`). The private test link runs on the build machine. Vercel is not used |
+| Database, sign-in, files | InsForge (Postgres) through `@insforge/sdk`. Row security, one function for each area, additive migrations with an undo |
+| Sign-in | A code by email. Password only for the agent test account |
+| Server operations | `POST /api/flow/<area>`, handlers in `apps/web/lib/server/ops/flow/<area>.ts` |
+| Saving what the AI proposes | `flow_proposals`: propose, accept, edit, reject, undo |
+| Jobs and messages | One wake-up address, `POST /api/flow/tick`, called every minute. Safe to run twice |
+| AI | DeepSeek V4.1 Flash on DeepInfra, native `fetch`, spending limit before each call. Own keys from a list |
+| Page editor | Milkdown. The saved text is Markdown |
+| Interactive pieces in the chat | OpenUI (`@openuidev/react-lang`) |
+| Calendar | FullCalendar, standard plugins only |
+| Components | shadcn/ui on Radix, reading the `--tp-*` tokens |
+| Language | English only |
+
+### 10.1 A date that matters
+
+InsForge says its hosted service closes on **31 March 2027**. Free projects stopped on 7 December 2026; paid ones run until the end. Source: a public copy of its email, read on 24 and 26 December. The backend stays open source.
+
+So self-hosting is not only a feature. It is also how tempoflow.dev keeps its database. Which InsForge plan the live site is on: UNKNOWN. Nothing moves without Amit's yes.
+
+### 10.2 Payments: Paddle
+
+- Paddle's own checkout. Tempo never sees a card.
+- Paddle tells Tempo about a payment through a signed message. The server checks the signature, saves each message once, and only then changes the plan.
+- First in Paddle's test mode. Live payments need Amit's yes.
+- Key names (EXTRAPOLATED): `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN`.
+- The builder reads Paddle's own documents first. Nothing here was tried.
+
+### 10.3 The phone app
+
+A new folder, `apps/phone` (EXTRAPOLATED name), from Expo's own starter. Native screens, not a web page in a frame. Same InsForge account and same server operations. Shared logic goes to `packages/core`, which is new. Nothing is copied from `apps/mobile`, and that folder stays closed.
+
+### 10.4 Self-hosting
+
+One command starts the web app, InsForge with Postgres, and the clock that runs jobs and messages. Railway template and Hostinger guide, using InsForge's own images. Secrets are made at install. The first person to sign up is the owner. Nothing calls home.
+
+### 10.5 Old parts still in the code
+
+They are not used by the Workspace and nobody builds on them: `@polar-sh/nextjs` and `app/checkout`, the Whop message address (it writes to Firestore), `@vercel/oidc`, `firebase`, `convex` and `@convex-dev/auth`. Row 13 of the week plan replaces the checkout. The rest leaves in its own cleanup, later.
 
 ## Open questions
 

@@ -22,6 +22,7 @@ export const PUBLIC_ROUTE_PATTERNS = [
   "/pricing",
   "/privacy",
   "/contact",
+  "/download",
   "/success",
   // Coming-soon page and the two routes it needs (design export: public-coming-soon.html).
   "/coming-soon",
@@ -83,3 +84,26 @@ export function decideEntryRedirect(input: {
 
   return null;
 }
+
+/** Public GET destinations for the invite-beta site. Keep the app's method-independent list separate. */
+export const BETA_SITE_PAGES = ["/", "/features", "/about", "/about/amit", "/contact", "/download"] as const;
+export const PUBLIC_INFO_GET_PATHS = ["/helpers", "/changelog"] as const;
+/** Closed for visitors of the beta, as on the live site, until TEMPO_BETA_OPEN_PAGES is exactly 1. */
+export const BETA_SWITCHED_PATHS: readonly string[] = [
+  "/features",
+  "/download",
+  "/helpers",
+  "/changelog",
+  "/coming-soon",
+  "/sitemap.xml",
+];
+export const BETA_SITE_GET_PATHS = [
+  ...BETA_SITE_PAGES,
+  ...PUBLIC_INFO_GET_PATHS,
+  "/coming-soon",
+  "/sitemap.xml",
+  "/robots.txt",
+  "/tempo-share.png",
+  "/tempo-today.webp",
+  "/tempo-tasks.webp",
+] as const;

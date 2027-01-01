@@ -1,0 +1,144 @@
+/* One light source for the workspace and account sheets. Keep the fibre still
+   beneath scrolling content. All pigments follow the current paper palette. */
+.tf[data-tempo-flow], .tp-auth .access {
+  --paper-light: radial-gradient(ellipse at top left, var(--tp-paper), transparent 78%);
+  --paper-lift: inset 0 1px var(--tp-edge-light, var(--tp-highlight)),
+    1px 3px 6px -2px color-mix(in srgb, var(--tp-shade) 16%, transparent),
+    5px 20px 46px -18px color-mix(in srgb, var(--tp-shade) 25%, transparent);
+  --paper-wash: color-mix(in srgb, var(--tp-accent-wash) 56%, var(--tp-paper));
+  --paper-title: clamp(2.375rem, 4vw, 3.25rem);
+  --paper-small: max(1.0625rem, .9em);
+  --paper-body: 1.1875rem;
+}
+.tf[data-tempo-flow][data-large="true"] { --paper-body: 1.45rem; }
+.tf[data-tempo-flow]:not(.auth) {
+  font-size: var(--paper-body);
+  line-height: 1.579;
+}
+.tf[data-tempo-flow][data-reading="true"] { line-height: 1.9; }
+.tf[data-tempo-flow] .page-head .display {
+  font-size: var(--paper-title);
+  text-wrap: balance;
+}
+.tf[data-tempo-flow]:not(.auth) :is(.quiet, small, .eyebrow, .tag, .chip, kbd) {
+  font-size: var(--paper-small);
+}
+.tf[data-tempo-flow]:not(.auth, [data-plain="true"]) main::before,
+.tf[data-tempo-flow]:not(.auth, [data-plain="true"]) #workspace-coach > div::before {
+  background: radial-gradient(ellipse at top left, var(--tp-paper), transparent 76%),
+    linear-gradient(color-mix(in srgb, var(--tp-ground) 68%, transparent) 0 100%), url("./art/fibre.svg"), var(--tp-ground);
+  border-radius: 28px 28px 12px 12px;
+  box-shadow: var(--paper-lift);
+}
+.tf[data-tempo-flow]:not(.auth) :is(.content, .side-coach) {
+  border: none;
+  border-block-end: 1px solid var(--tp-sheet-foot, var(--tp-edge-dark));
+  border-radius: 28px 28px 12px 12px;
+  box-shadow: none;
+}
+.tf[data-tempo-flow]:not(.auth) :is(.row, section:not([aria-live]), .paper, [data-slot="item-group"], [data-slot="item-group"] > [data-slot="item"]) {
+  border-block: none;
+}
+.tf[data-tempo-flow] :is(.row, [data-slot="item"]) {
+  min-height: 48px;
+  border-radius: 18px;
+}
+.tf[data-tempo-flow]:not([data-plain="true"]) :is([data-slot="card"], .proposal-card, form.message-box, [data-slot][role="dialog"], [data-slot][role="alertdialog"], [data-slot][role="menu"], [data-slot="select-content"]),
+.tp-auth .access .access-sheet {
+  background: var(--paper-light), var(--tp-paper);
+  box-shadow: var(--paper-lift);
+  border: none;
+  border-radius: 32px;
+}
+.tf[data-tempo-flow]:not([data-plain="true"]) :is([data-slot="card"], [data-slot][role="menu"]) {
+  border-block-end: 1px solid var(--tp-sheet-foot, var(--tp-edge-dark));
+  box-shadow: inset 0 1px var(--tp-edge-light), inset 0 -2px 3px -2px var(--tp-shade), var(--tp-shadow-card);
+}
+.tf[data-tempo-flow]:not([data-plain="true"]) [data-slot][role="menu"] {
+  box-shadow: inset 0 1px var(--tp-edge-light), inset 0 -2px 3px -2px var(--tp-shade), var(--tp-shadow-lift);
+}
+.tf[data-tempo-flow] [data-slot="popover-content"][role="dialog"] {
+  padding: 22px;
+  max-width: calc(100vw - 20px);
+}
+.tf[data-tempo-flow] [data-slot="card"] [data-slot="card"] {
+  border-radius: 20px;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Retain native validation, focus, selected states and the geometry of the
+   time grid. Text actions are buttons, actual links keep their underline. */
+.tf[data-tempo-flow] :is(button[data-variant], .chip):where(:not(.cal-scroll *)),
+.tp-auth .access [data-slot="button"] {
+  border-radius: 999px;
+  text-decoration: none;
+}
+.tf[data-tempo-flow] button[data-variant]:where(:not(.grid7 *, .rule *, .cal-scroll *, [data-slot="calendar"] *)),
+.tp-auth .access [data-slot="button"] {
+  min-height: 48px;
+  min-width: 48px;
+  font-size: var(--paper-small);
+  border-color: transparent;
+}
+.tf[data-tempo-flow]:not(.auth) :is(.content, .side-coach) button[data-variant="outline"]:where(:not([aria-pressed="true"], [aria-current], .rule *, .cal-scroll *, .rail *, .grid7 *, .board *, .result, .quiet-button)),
+.tf[data-tempo-flow] button[data-variant="link"],
+.tp-auth .access [data-slot="button"][data-variant="link"] {
+  background: var(--paper-wash);
+  color: var(--tp-accent);
+  box-shadow: none;
+  border: 0;
+  padding-inline: 14px;
+}
+.tf[data-tempo-flow] button[data-variant="link"].remove { background: transparent; color: var(--tp-ink-muted); }
+.tf[data-tempo-flow] button.primary:focus-visible { outline-offset: 3px; }
+.tf[data-tempo-flow] :is(input[data-slot="input"], textarea[data-slot="textarea"], [data-slot="select-trigger"]):not([aria-invalid="true"], .today-main .quick-add *, .message-box *, [data-component="Composer"] *),
+.tp-auth .access .access-sheet [data-slot="input"] {
+  min-height: 48px;
+  border: 0;
+  border-radius: 20px;
+  color: var(--tp-ink);
+  background: var(--tp-sunken);
+  box-shadow: var(--tp-shadow-well);
+  font-size: var(--paper-body);
+}
+.tf[data-tempo-flow] :is(input,textarea)::placeholder,
+.tp-auth .access input::placeholder { color: var(--tp-ink-muted); opacity: 1; }
+.tf[data-tempo-flow] :is(.check, .today-check, label:has(> input[type="radio"])) {
+  min-height: 48px;
+  min-width: 48px;
+  align-items: center;
+  justify-content: center;
+}
+@media (hover: hover) {
+  .tf[data-tempo-flow] button:is([data-variant="link"], [data-variant="outline"], .quiet-button):hover:not(:disabled, [aria-current], [aria-pressed="true"]) {
+    color: var(--tp-ink);
+    background-color: var(--tp-accent-wash);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tf[data-tempo-flow]:not([data-still="true"]) button[data-variant],
+  :root:not([data-still="true"]) .tp-auth .access [data-slot="button"] {
+    transition: translate 220ms ease;
+  }
+  .tf[data-tempo-flow]:not([data-still="true"]) button.primary:active:enabled { translate: 0 2px; }
+}
+@media (forced-colors: active) {
+  .tf[data-tempo-flow] button[data-variant], .tp-auth .access [data-slot="button"] {
+    border: 1px solid ButtonText;
+  }
+}
+
+/* Keep the small ink mark inside a full thumb target. */
+.tf[data-tempo-flow] :is([data-slot="dialog-close"], [data-slot="sheet-close"]) {
+  min-height: 48px;
+  min-width: 48px;
+}
+.tf[data-tempo-flow] .today-check [data-slot="checkbox"]::after {
+  content: "";
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+}

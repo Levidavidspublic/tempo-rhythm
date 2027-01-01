@@ -1,0 +1,69 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { createElement } from "../../apps/web/node_modules/react";
+import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import { CoachThread } from "../../apps/web/components/chat/CoachThread";
+import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
+import { launchChrome } from "./launch-chrome";
+
+test("Coach gives the conversation room and keeps its controls reachable", async () => {
+  const noop = () => {};
+  const thread = createElement(CoachThread, {
+    coach: {
+      storageKey: "layout", mock: false, text: "", panel: "", storageError: false,
+      write: noop, toggle: noop, show: noop, tools: () => null, starters: () => null,
+    },
+    history: null, stopForHelp: () => false, onNew: noop, phase: "", announcement: "",
+    limited: false, failureCode: "", stop: noop, models: [], model: "", intensity: "fast",
+    input: "", busy: false, error: null, onModel: noop, onIntensity: noop, onInput: noop, onSend: noop,
+    turns: [
+      { id: "1", role: "user", content: "Where do I begin?" },
+      { id: "2", role: "assistant", content: "Start with one page. ".repeat(20) },
+    ],
+  });
+  const markup = renderToStaticMarkup(createElement(LocaleProvider, { children: thread }));
+  const flow = join(import.meta.dir, "../../apps/web/components/flow");
+  const css = await Bun.file(join(flow, "areas/coach.css")).text();
+  const shared = (await Bun.file(join(flow, "flow.css")).text()).replace(/^@import .*$/gm, "");
+  const font = async (path: string) =>
+    Buffer.from(await Bun.file(join(flow, "../../fonts", path)).arrayBuffer()).toString("base64");
+  const browser = await launchChrome({ args: ["--no-sandbox"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.setContent(`<!doctype html><style>
+      @font-face{font-family:"Source Sans 3";src:url(data:font/woff2;base64,${await font("source-sans-3/SourceSans3-latin.woff2")});font-weight:200 900}
+      @font-face{font-family:News;src:url(data:font/woff2;base64,${await font("newsreader/Newsreader-latin.woff2")});font-weight:400 700}
+      :root{--font-newsreader:News}
+      button,textarea{font:inherit}
+      *{box-sizing:border-box;margin:0;padding:0}
+      .sr-only{position:absolute;width:1px;height:1px;overflow:hidden}
+      ${css}${shared}
+    </style><div class="tf" style="display:block" data-tempo-flow><fieldset>${markup}</fieldset></div>`);
+    await page.evaluate(async () => { await document.fonts.ready; });
+    const space = page.locator(".coach-space");
+    const box = page.getByRole("textbox", { name: "Message" });
+    const text = page.locator('[data-role="assistant"] .tp-msg__text');
+    for (const width of [1280, 1366, 390, 320]) {
+      await page.setViewportSize({ width, height: 768 });
+      await page.locator(".tf").evaluate(el => { el.dataset.large = "false"; });
+      expect((await space.boundingBox())!.width).toBeGreaterThan(width / 2);
+      expect(await page.getByText("Enter sends.", { exact: false }).isVisible()).toBe(true);
+      expect((await page.locator(".coach-scroll").boundingBox())!.height).toBeGreaterThan(384);
+      expect(await text.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBe(19);
+      expect(await text.evaluate(el => Math.round(parseFloat(getComputedStyle(el).lineHeight)))).toBe(30);
+      const send = (await page.getByRole("button", { name: "Send" }).boundingBox())!;
+      expect(Math.min(send.width, send.height)).toBeGreaterThanOrEqual(60);
+      const composer = (await page.locator("[data-component=Composer]").boundingBox())!;
+      if (width === 1366) expect(composer.height).toBeLessThanOrEqual(150);
+      expect(composer.y + composer.height).toBeLessThanOrEqual(768);
+      await box.fill("שלום");
+      expect(await box.evaluate(el => getComputedStyle(el).direction)).toBe("rtl");
+      await page.locator(".tf").evaluate(el => { el.dataset.large = "true"; });
+      expect(await text.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThan(19);
+      expect(await space.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await box.fill("");
+    }
+  } finally {
+    await browser.close();
+  }
+}, 30000);

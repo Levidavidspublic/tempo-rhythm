@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { adoptTab } from "../tab-state";
 import { makeInsforgeSessionSource } from "./client";
 
 /**
@@ -29,11 +30,14 @@ type CurrentUserResult = {
 export type InsforgeSessionAuth = {
   getCurrentUser(): Promise<CurrentUserResult>;
   subscribe(listener: () => void): () => void;
+  /** Hears and tells the other tabs whose session the server has clearly ended. */
+  endedChannel?(onEnded: (id: unknown) => void): { tell(id: string): void; close(): void };
 };
 
 export type InsforgeSessionStore = {
   getSnapshot(): InsforgeSession;
   subscribe(listener: () => void): () => void;
+  reconnecting(): boolean;
   refetch(): void;
   start(): void;
   stop(): void;
@@ -62,9 +66,8 @@ function sameSession(a: InsforgeSession, b: InsforgeSession): boolean {
 /**
  * React-free session store. Starts `loading`. `start()` reads the current user once and re-reads
  * it on invalidation. Only the newest read publishes. `null` auth (client not configured) is
- * signed out. A failed lookup is signed out too, but is also passed to `onError` so an auth outage
- * can be told apart from a signed-out user. `stop()` unsubscribes and ignores answers that arrive
- * later.
+ * signed out. A failed recheck preserves the last verified identity for up to 55 seconds and retries. A clear answer
+ * counts at once, in every tab. `stop()` unsubscribes and ignores answers that arrive later.
  */
 export function createInsforgeSessionStore(
   auth: InsforgeSessionAuth | null,
@@ -73,8 +76,13 @@ export function createInsforgeSessionStore(
   let snapshot: InsforgeSession = auth ? LOADING : SIGNED_OUT;
   const listeners = new Set<() => void>();
   let unsubscribe: (() => void) | null = null;
+  let tabs: ReturnType<NonNullable<InsforgeSessionAuth["endedChannel"]>> | undefined;
   let generation = 0;
   let readSequence = 0;
+  let attempts = 0;
+  let looks = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let privacyTimer: ReturnType<typeof setTimeout> | undefined;
 
   const set = (next: InsforgeSession) => {
     if (sameSession(snapshot, next)) return;
@@ -84,6 +92,7 @@ export function createInsforgeSessionStore(
 
   const read = async (readGeneration: number) => {
     if (!auth) return;
+    clearTimeout(timer);
     const sequence = ++readSequence;
     let next: InsforgeSession;
     let failure: unknown;
@@ -96,7 +105,36 @@ export function createInsforgeSessionStore(
       next = SIGNED_OUT;
     }
     if (readGeneration !== generation || sequence !== readSequence) return;
-    set(next);
+    const previous = attempts;
+    attempts = failure === undefined ? 0 : attempts + 1;
+    // A stalled request must not keep private content visible indefinitely.
+    // Retry attempts never extend the last successful verification.
+    if (!attempts) {
+      clearTimeout(privacyTimer);
+      privacyTimer = next.status === "signedIn" ? setTimeout(() => set(LOADING), 55_000) : undefined;
+    }
+    const keep = attempts > 0 && privacyTimer !== undefined;
+    const delay = attempts ? Math.min(20_000, 1000 * 2 ** (attempts - 1)) : 35_000;
+    if (attempts || next.status === "signedIn") {
+      timer = setTimeout(() => void read(readGeneration), delay);
+    }
+    if (!keep && next.status === "signedIn") {
+      // Two looks a second apart. After that the screens open, and what was saved waits unseen.
+      const adopted = adoptTab(next.uid, looks >= 2);
+      looks = adopted === null ? looks + 1 : 0;
+      if (adopted === null) {
+        next = LOADING;
+        clearTimeout(timer);
+        timer = setTimeout(() => void read(readGeneration), 1000);
+      }
+      // The open screen shows words from before a sign-out, or not yet the saved ones. It starts anew.
+      if (adopted === "changed" && sameSession(snapshot, next)) set(LOADING);
+    }
+    const was = snapshot;
+    if (!keep) set(next);
+    if (!attempts && was.status === "signedIn" && !(next.status === "signedIn" && next.uid === was.uid))
+      tabs?.tell(was.uid);
+    if (!!previous !== !!attempts) for (const listener of listeners) listener();
     if (failure === undefined) return;
     try {
       onError?.(failure);
@@ -106,6 +144,7 @@ export function createInsforgeSessionStore(
   };
 
   return {
+    reconnecting: () => attempts > 0,
     getSnapshot: () => snapshot,
     subscribe(listener) {
       listeners.add(listener);
@@ -123,12 +162,25 @@ export function createInsforgeSessionStore(
       unsubscribe = auth.subscribe(() => {
         void read(startGeneration);
       });
+      tabs = auth.endedChannel?.((id) => {
+        if (snapshot.status !== "signedIn" || id !== snapshot.uid) return;
+        // The server has told another tab. A failed check here must not bring this person back.
+        clearTimeout(privacyTimer);
+        privacyTimer = undefined;
+        set(SIGNED_OUT);
+        void read(startGeneration);
+      });
       void read(startGeneration);
     },
     stop() {
+      clearTimeout(timer);
+      clearTimeout(privacyTimer);
+      privacyTimer = undefined;
       generation += 1;
       unsubscribe?.();
       unsubscribe = null;
+      tabs?.close();
+      tabs = undefined;
     },
   };
 }
@@ -172,7 +224,13 @@ export function InsforgeSessionProvider({
     previousPath.current = pathname;
     store.refetch();
   }, [pathname, store]);
-  return <SessionStoreContext.Provider value={store}>{children}</SessionStoreContext.Provider>;
+  const retrying = useSyncExternalStore(store.subscribe, store.reconnecting, () => false);
+  return (
+    <SessionStoreContext.Provider value={store}>
+      {retrying && <output>Connecting again...</output>}
+      {children}
+    </SessionStoreContext.Provider>
+  );
 }
 
 const getSignedOut = () => SIGNED_OUT;

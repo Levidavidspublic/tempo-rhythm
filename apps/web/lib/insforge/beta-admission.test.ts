@@ -1,6 +1,6 @@
 import { spawn } from "bun";
-import { describe, expect, mock, test } from "bun:test";
-import { approveBetaTester } from "./beta-admission";
+import { describe, expect, mock, spyOn, test } from "bun:test";
+import { admitPreapproved, approveBetaTester } from "./beta-admission";
 
 const user = { id: "subject", email: " Tester@Example.COM ", emailVerified: true };
 const gate = { user_id: "subject", approval_status: "pending", is_active: null, deleted_at: null };
@@ -105,11 +105,17 @@ test("only a successful beta OTP can change the newly verified owner's pending g
   process.env.INSFORGE_API_KEY = env.INSFORGE_API_KEY;
   const { NextRequest } = await import("next/server");
   const session = new NextRequest("https://tempoflow.dev/today");
-  mock.module("next/headers", () => ({ cookies: async () => session.cookies }));
+  mock.module("next/headers", () => ({
+    cookies: async () => session.cookies,
+    headers: async () => session.headers,
+  }));
   const { verifyInsforgeOtp } = await import("../../app/sign-in/insforge-actions");
   const { betaProxy } = await import("../../proxy");
   let status = "pending";
+  let admin = false;
   let writes = 0;
+  let broken = true;
+  const { keyed } = await import("../access/db");
   let verified = { ...user };
   const token = crypto.randomUUID();
   const upstream = mock(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -129,6 +135,18 @@ test("only a successful beta OTP can change the newly verified owner's pending g
       status = JSON.parse(String(init.body)).approval_status;
       return new Response(null, { status: 204 });
     }
+    // The server counts the try before it checks a code. Without that answer no code is checked.
+    if (path.endsWith("/rpc/flow_access") && authorization === `Bearer ${env.INSFORGE_API_KEY}`)
+      return Response.json({ ok: true, admin });
+    if (path.endsWith("/rpc/coach_receipt")) throw Error(user.email);
+    if (path.endsWith("/rpc/age_statement") && authorization === `Bearer ${env.INSFORGE_API_KEY}`) {
+      const { op, a } = JSON.parse(String(init?.body));
+      expect([op, a.id]).toEqual(["arrive", verified.id]);
+      // The kept yes is found by the proven address, never by the one that was typed.
+      expect(a.key).toBe(keyed("age-signup", verified.email.trim().toLowerCase()));
+      if (broken) return Response.json({}, { status: 500 });
+      return Response.json({ settled: a.stated === true });
+    }
     if (authorization !== `Bearer ${token}`) return new Response(null, { status: 401 });
     if (path === "/api/auth/sessions/current") return Response.json({ user: verified });
     if (path.endsWith("/account_gate")) return Response.json({ ...gate, approval_status: status });
@@ -142,9 +160,48 @@ test("only a successful beta OTP can change the newly verified owner's pending g
   expect(writes).toBe(0);
   expect((await betaProxy(session)).status).toBe(307);
   verified = user;
-  expect(await verifyInsforgeOtp(user.email, "123456")).toEqual({ status: "verified" });
+  // A new account without the statement waits, also when its email is on the list. A text is no yes.
+  broken = false;
+  for (const stated of [undefined, false, "true"]) {
+    expect(await verifyInsforgeOtp(user.email, "123456", stated)).toEqual({ status: "verified" });
+    expect([status, writes]).toEqual(["pending", 0]);
+  }
+  // When the database cannot keep the yes, the account waits.
+  broken = true;
+  const quiet = spyOn(console, "warn").mockImplementation(() => {});
+  expect(await verifyInsforgeOtp(user.email, "123456", true)).toEqual({ status: "verified" });
+  quiet.mockRestore();
+  expect([status, writes]).toEqual(["pending", 0]);
+  broken = false;
+  expect(await verifyInsforgeOtp(user.email, "123456", true)).toEqual({ status: "verified" });
   expect(status).toBe("approved");
   expect((await betaProxy(session)).headers.get("x-middleware-next")).toBe("1");
   await verifyInsforgeOtp(user.email, "123456");
+  for (admin of [false, true]) {
+    for (const [path, method] of [["/coach-status", "GET"], ["/api/coach-status", "GET"], ["/api/coach-status", "POST"]]) {
+      const req = new NextRequest(new URL(path, session.url), { method, headers: session.headers });
+      const result = await betaProxy(req);
+      expect(result.status).toBe(admin ? 200 : 404);
+      if (admin) expect(result.headers.get("x-middleware-next")).toBe("1");
+    }
+  }
+  admin = true;
+  const log = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(await verifyInsforgeOtp(user.email, "123456")).toEqual({ status: "verified", receiptMissing: true });
+    expect(log.mock.calls).toEqual([["coach_receipt email failed"]]);
+  } finally {
+    log.mockRestore();
+  }
   expect(writes).toBe(1);
+});
+
+test("failed admission warns without including account details", async () => {
+  const warning = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await admitPreapproved({ user, gate }, async () => { throw Error(user.email); });
+    expect(warning.mock.calls).toEqual([["Pre-approval check failed"]]);
+  } finally {
+    warning.mockRestore();
+  }
 });

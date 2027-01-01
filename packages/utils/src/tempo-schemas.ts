@@ -48,7 +48,10 @@ export const connection = z.enum([
   "revoking",
   "disconnected",
 ]);
-export const planRow = z.strictObject({ id, title: required.max(500), dueAt: ms });
+export const planRow = z.strictObject({
+  id, title: required.max(500), dueAt: ms, dueOn: date.optional(),
+  timeEstimate: ms.min(1).max(1440).optional(), projectId: id.optional(), doOn: date.optional(),
+}).refine(row => !row.doOn || !row.dueOn);
 const step = z.strictObject({ id: required, text: required, completed: flag });
 const phrase = z.strictObject({
   id: required,
@@ -96,6 +99,8 @@ export const writable = {
     timeEstimate: ms.nullish(),
     flexibility: z.enum(["fixed", "elastic"]).nullish(),
     dueAt: ms.nullish(),
+    dueOn: date.nullish(),
+    doOn: date.nullish(),
     completedAt: ms.nullish(),
     projectId: text.nullish(),
     projectName: text.nullish(),
@@ -166,6 +171,12 @@ export const writable = {
     timeZone: zone.optional(),
     emailReminders: flag.optional(),
     inAppNotifications: flag.optional(),
+    largerType: flag.nullish(),
+    friendlyLetters: flag.nullish(),
+    extraSpacing: flag.nullish(),
+    lessMotion: flag.nullish(),
+    warmPaper: flag.nullish(),
+    saveSound: flag.nullish(),
     coachWebSearch: flag.optional(),
   }),
   coach_settings: z.strictObject({ dial: ms.min(0).max(10).optional(), panicUntil: ms.nullish() }),
