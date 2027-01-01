@@ -5,8 +5,9 @@
   max-inline-size: 60rem;
   color: var(--tp-ink);
   font: 400 1.0625rem/1.5 var(--tp-font-sans, system-ui);
+  /* No container-type here: when the card above loads at the same moment, Chromium then draws this page without
+     its title, its Stop and its footer. 17 of 48 loads. */
   overflow-wrap: anywhere;
-  container-type: inline-size;
 }
 /* English sentences keep their full stop at the end on a page that runs right to left. */
 .tf[data-tempo-flow] .agentroom :is(p, dd, output, summary) { unicode-bidi: plaintext; text-align: start; }
@@ -69,7 +70,7 @@
 }
 .tf[data-tempo-flow] .agentroom-link[data-main] { background: var(--tp-accent); color: var(--tp-on-accent); text-decoration: none; }
 .tf[data-tempo-flow] .agentroom :is(a, button, summary, h2):focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 3px; }
-@container (min-width: 44rem) {
+@media (min-width: 68rem) {
   .tf[data-tempo-flow] .agentroom dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 /* The present Agents page under the one Stop: its own Stop for everything never, the ones for a single job, repeat
