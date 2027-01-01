@@ -2,7 +2,7 @@
 // `flowRoute` and the chat are behind it already, so a new area needs nothing. Any other address exports
 // `takesWords(handler)`, or `noWords(reason, handler)` when nobody writes to it.
 // tests/unit/help-once.test.tsx asks every address, and is red when one refuses words of danger without help.
-import { findDanger, readTurn } from "./help-scan";
+import { findDanger, readPrefix } from "./help-scan";
 import { phoneLine } from "../ai/crisis";
 import { line, talkOf } from "../ai/dose";
 import { readBodyLimited } from "./read-body";
@@ -63,7 +63,7 @@ export function talkHelp(text: string, history: unknown): string | null {
 }
 
 /** Everything in a body that a person writes now. Not what was said before, by anybody. */
-function* written(value: unknown): Generator<string> {
+function* written(value: unknown, skipMessage = false): Generator<string> {
   if (typeof value === "string") {
     // Pictures and files are no words.
     if (!/^(?:data:[^\s]*|[\w+/=-]{200,})$/.test(value)) yield value;
@@ -71,7 +71,10 @@ function* written(value: unknown): Generator<string> {
     for (const item of value) yield* written(item);
   } else if (value && typeof value === "object") {
     if ("role" in value && ["assistant", "system", "tool"].includes(String(value.role))) return;
-    for (const [key, item] of Object.entries(value)) if (key !== "history") yield* written(item);
+    for (const [key, item] of Object.entries(value)) {
+      if (skipMessage && key === "text") continue;
+      if (!/^(?:history|pictures?|images?|files?|fileData|base64|attachments?|audio|video)$/i.test(key)) yield* written(item);
+    }
   }
 }
 
@@ -83,10 +86,15 @@ export function helpFor(raw: string): string | null {
   } catch {
     body = raw;
   }
-  if (body && typeof body === "object" && "op" in body && body.op === "ask" && "text" in body && typeof body.text === "string")
-    return talkHelp(body.text, "history" in body ? body.history : null);
+  let messageRead = false;
+  if (body && typeof body === "object" && "op" in body && body.op === "ask" && "text" in body && typeof body.text === "string") {
+    if ("role" in body && ["assistant", "system", "tool"].includes(String(body.role))) return null;
+    const help = talkHelp(body.text, "history" in body ? body.history : null);
+    if (help) return help;
+    messageRead = true;
+  }
   let left = MAX_READ;
-  for (const text of written(body)) {
+  for (const text of written(body, messageRead)) {
     const own = text.split("\n").filter((row) => !phoneLine(row)).join("\n").slice(0, left);
     left -= own.length;
     if (findDanger(own)) return line("emergency", own);
@@ -124,14 +132,47 @@ export async function rpcRefuses(response: Response) {
   return !!body && typeof body === "object" && ("error" in body || (body as { result?: { isError?: unknown } }).result?.isError === true);
 }
 
-// Match Coach's anonymous limits. Only the message is scanned beyond the retained body.
-const readUnknown = (request: Request) => readTurn(request, MAX_UNKNOWN, 1024 * 1024)
-  .catch(() => ({ raw: null, danger: null }));
+// Complete an interrupted JSON string and its containers before selecting fields.
+// A raw search of the prefix could mistake a file or an assistant reply for a message.
+function closePrefix(raw: string) {
+  const ends: string[] = [];
+  let quoted = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (quoted && c === "\\") {
+      const end = i + (raw[i + 1] === "u" ? 6 : 2);
+      if (end > raw.length) raw = raw.slice(0, i);
+      i = end - 1;
+    } else if (c === '"') quoted = !quoted;
+    else if (!quoted) {
+      if (c === "{" || c === "[") ends.push(c === "{" ? "}" : "]");
+      if (c === "}" || c === "]") ends.pop();
+    }
+  }
+  return raw + (quoted ? '"' : "") + ends.reverse().join("");
+}
+
+// An oversized body can supply help but can never become an accepted chat turn.
+async function readUnknown(request: Request) {
+  const most = 1024 * 1024;
+  let raw = "";
+  let bytes = 0;
+  try {
+    for await (const chunk of readPrefix(request, most)) {
+      raw += chunk.part;
+      bytes = chunk.bytes;
+    }
+  } catch {
+    bytes = most + 1;
+  }
+  if (bytes <= MAX_UNKNOWN) return { raw, help: null };
+  return { raw: null, help: helpFor(bytes > most ? closePrefix(raw) : raw) };
+}
 
 /** The help line for a request refused before anybody has read it. */
 export async function doorHelp(request: Request): Promise<string | null> {
-  const { raw, danger } = await readUnknown(request);
-  return danger ? line("emergency", danger.words) : raw ? helpFor(raw) : null;
+  const { raw, help } = await readUnknown(request);
+  return raw ? helpFor(raw) : help;
 }
 
 type Answer = (raw: string, status: number) => Response | null;
@@ -160,11 +201,11 @@ export function takesWords<A extends [Request, ...unknown[]]>(
     // An address that is switched off is closed. It has no body, and says nothing.
     if (response && (response.status < 400 ? !(await refuses?.(response)) : response.status === 404 && !response.body)) return response;
     const unread = !bodies.has(request);
-    const scan = unread && answer ? await readUnknown(request) : null;
-    const raw = scan ? scan.raw : unread ? await readBodyLimited(request, MAX_UNKNOWN).catch(() => null) : bodies.get(request);
+    const scan = unread ? await readUnknown(request) : null;
+    const raw = scan ? scan.raw : bodies.get(request);
     const own = raw && answer?.(raw, response?.status ?? 503);
     if (own) return own;
-    const help = scan?.danger ? line("emergency", scan.danger.words) : raw && helpFor(raw);
+    const help = scan?.help ?? (raw && helpFor(raw));
     if (help) return besideRefusal(response ?? Response.json({}, { status: 503, headers: { "cache-control": "private, no-store" } }), help);
     if (response) return response;
     throw failure;

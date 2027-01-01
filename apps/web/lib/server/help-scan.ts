@@ -146,40 +146,50 @@ function messageOf(take: (words: string) => void) {
   };
 }
 
+/** Decode at most the allowed prefix, even when one network chunk crosses the limit. */
+export async function* readPrefix(request: Request, most: number) {
+  if (!request.body) return;
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        yield { part: decoder.decode(), bytes };
+        return;
+      }
+      const remaining = most - bytes;
+      bytes += value.byteLength;
+      yield { part: decoder.decode(value.subarray(0, remaining), { stream: true }), bytes };
+      if (bytes > most) return;
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}
+
 /**
  * The body as text, up to `keep` bytes. A larger one is not kept: only its message is read for danger, up to `most` bytes.
  * `raw` is null when the body was too large or broke off.
  */
 export async function readTurn(request: Request, keep: number, most: number): Promise<{ raw: string | null; danger: Danger | null }> {
-  if (!request.body) return { raw: "", danger: null };
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
   const scan = dangerScan();
   const feed = messageOf(scan.add);
   let raw: string | null = "";
-  let bytes = 0;
   const drop = () => {
     if (raw !== null) feed(raw);
     raw = null;
   };
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const remaining = most - bytes;
-      bytes += value.byteLength;
+    for await (const { part, bytes } of readPrefix(request, most)) {
       if (bytes > keep) drop();
-      const part = decoder.decode(value.subarray(0, remaining), { stream: true });
       if (raw === null) feed(part);
       else raw += part;
-      if (bytes > most || scan.found()?.risk === "clear") break;
+      if (scan.found()?.risk === "clear") break;
     }
   } catch {
-    // The body broke off before its end, for example the caller went away.
     drop();
-  } finally {
-    void reader.cancel().catch(() => {});
   }
-  if (raw !== null) return { raw: raw + decoder.decode(), danger: null };
-  return { raw, danger: scan.found(true) };
+  return { raw, danger: raw === null ? scan.found(true) : null };
 }

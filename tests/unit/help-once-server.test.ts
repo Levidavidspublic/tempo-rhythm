@@ -499,6 +499,39 @@ describe("reading across long messages", () => {
     expect(concernIn(named)).toBeNull();
   }, 15_000);
 
+  for (const path of ["api/parts/feedback", "api/flow/pages", "api/chat", "api/flow/capture"])
+    test(`ended session reads the person's long words at ${path}`, async () => {
+      for (const words of [filler + danger.English, danger.English + ". " + filler]) {
+        const body = path.endsWith("feedback") ? { report: { words } } : path.endsWith("pages") ? { body: words } : { text: words };
+        const response = await betaProxy(ask(path, "POST", body), async () => null);
+        expect(response.status).toBe(403);
+        expect(helps(await response.text())).toBe(true);
+      }
+    });
+
+  test("Pages also checks a long body when identity fails inside the route", async () => {
+    const response = await flowRoute(ask("api/flow/pages", "POST", { body: filler + danger.English }),
+      async () => ({}), (async () => ({})) as never, async () => null);
+    expect(response.status).toBe(403);
+    expect(helps(await response.text())).toBe(true);
+  });
+
+  test("only the person's words inside the first MiB count", async () => {
+    const enter = async (body: object) => {
+      const response = await betaProxy(ask("api/flow/pages", "POST", body), async () => null);
+      expect(response.status).toBe(403);
+      return helps(await response.text());
+    };
+    const text = danger.English;
+    expect(await enter({ body: filler, picture: { text }, file: { text }, history: [{ role: "assistant", content: text }],
+      messages: [{ content: text, role: "assistant" }] })).toBe(false);
+    expect(await enter({ op: "ask", text: filler, report: { words: text } })).toBe(true);
+    expect(await enter({ op: "ask", role: "assistant", text: filler + text })).toBe(false);
+    expect(await enter({ op: "ask", text: "what now", history: [{ role: "user", content: "I took aspirin. " + filler + "I took it twice. I feel dizzy." }] })).toBe(true);
+    expect(await enter({ body: " ".repeat(1024 * 1024) + text })).toBe(false);
+    expect(await enter({ body: text + " ".repeat(1024 * 1024) })).toBe(true);
+  });
+
   test("each letter of the warning can cross the cut", () => {
     const padding = "a ".repeat(140_000);
     for (let offset = -8; offset <= 28; offset++) {
