@@ -1,6 +1,6 @@
 // Today and Tasks in the new look, with a real account and a real database. today.ts uses these when the look is on.
 import assert from "node:assert/strict";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep } from "../tempo-walk";
 
@@ -29,14 +29,29 @@ export async function expectDay(page: Page, day: string) {
   else await expect(page.locator("input[name=do]")).toHaveValue(day);
 }
 /** Our own month: to the right month, then the day. */
-export async function chooseDay(page: Page, day: string) {
-  const from = await plannedDay(page);
-  await dayButton(page).click();
-  const months = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
-  for (let left = months(day) - months(from); left; left -= Math.sign(left))
+async function pickIn(page: Page, button: Locator, day: string) {
+  const words = (await button.getAttribute("aria-label"))!.split(": ")[1];
+  const from = words === "Choose a day" ? new Date() : new Date(words + " 12:00");
+  await button.click();
+  const grid = page.getByRole("grid");
+  await grid.waitFor();
+  for (let left = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1 - from.getFullYear() * 12 - from.getMonth(); left; left -= Math.sign(left))
     await page.getByRole("button", { name: left > 0 ? "Month after" : "Month before" }).click();
-  await page.getByRole("grid").getByRole("button", { name: said(day), exact: true }).click();
+  await grid.getByRole("button", { name: said(day), exact: true }).click();
+}
+export async function chooseDay(page: Page, day: string) {
+  await pickIn(page, dayButton(page), day);
   await expectDay(page, day);
+}
+/** The field "Day" inside one line of a list that is looked over before it is saved. */
+export async function setRowDay(page: Page, line: Locator, day: string) {
+  if (look) await pickIn(page, line.getByRole("button", { name: /^Day: / }), day);
+  else await line.getByLabel("Day").fill(day);
+  await expectRowDay(line, day);
+}
+export async function expectRowDay(line: Locator, day: string) {
+  if (look) await expect(line.getByRole("button", { name: "Day: " + said(day), exact: true })).toBeVisible();
+  else await expect(line.getByLabel("Day")).toHaveValue(day);
 }
 const undo = (page: Page) => page.locator(".undo").getByRole("button", { name: "Undo", exact: true });
 

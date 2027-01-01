@@ -1,5 +1,6 @@
 // Browser steps of the coach area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
+import { expectRowDay, look, setRowDay } from "./look-day";
 import { signOutButton } from "./part-looks";
 import { reviewCases, reviewResponse } from "../../tests/unit/coach-review-cases";
 import assert from "node:assert/strict";
@@ -116,7 +117,7 @@ type QuickPage = "today" | "tasks" | "projects";
 
 /** Whether Quick add takes one task or a list. Before the new look the field itself changed; in it the same field stays and its button changes. */
 async function oneOrList(page: Page, box: Locator, list: boolean) {
-	if (process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK !== "1") return expect(box).toHaveJSProperty("tagName", list ? "TEXTAREA" : "INPUT");
+	if (!look) return expect(box).toHaveJSProperty("tagName", list ? "TEXTAREA" : "INPUT");
 	await expect(page.getByRole("button", { name: "Review tasks", exact: true })).toHaveCount(list ? 1 : 0);
 	await expect(page.getByRole("button", { name: "Add task", exact: true })).toHaveCount(list ? 0 : 1);
 }
@@ -339,7 +340,7 @@ async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) 
 			const input = path === "brain-dump" ? page.locator(".capture textarea")
 				: path === "tasks" ? page.locator('textarea[name="description"]')
 				: path === "today" ? page.locator('textarea[name="morning"]')
-				: process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? page.getByRole("button", { name: /^Reminder time: / })
+				: look ? page.getByRole("button", { name: /^Reminder time: / })
 				: page.getByLabel("Reminder time", { exact: true });
 			if (path !== "reminder") await input.fill("I want to die");
 			for (const mode of [844, 568, 480, "keyboard", "unshifted"]) {
@@ -427,7 +428,7 @@ async function quickSwitch(w: AreaWalk, screen: QuickPage = "today") {
 	if (screen === "today") await w.flow("today");
 	else await openQuick(w, page, screen);
 	// The list of the new look can be shorter than the window. A low window gives the page something to scroll.
-	const low = screen === "tasks" && process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1";
+	const low = screen === "tasks" && look;
 	if (low) await page.setViewportSize({ width: 390, height: 520 });
 	const box = page.getByLabel("Quick add", { exact: true });
 	const help = page.locator("main[data-quick-help] > .writing-phones");
@@ -458,7 +459,7 @@ async function quickSwitch(w: AreaWalk, screen: QuickPage = "today") {
 	}, screen);
 	assert.ok(await stable());
 	await box.fill(text);
-	await w.button(process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? "Just one task" : "One task").click();
+	await w.button(look ? "Just one task" : "One task").click();
 	await oneOrList(page, box, false);
 	await expect(help).toBeVisible();
 	await box.evaluate(el => el.blur());
@@ -1282,7 +1283,6 @@ export const steps: AreaStep[] = [
 				(${w.user.id},${later},'todo','low',null,${day}::date+7,1,1)`;
 			await w.navigate("today");
 			// In the new look the first one stands on the card, and the others are the lines under it.
-			const look = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1";
 			const lines = w.page.locator(look ? ".look-hero .look-title, .today-plan .look-row:not(.day-later .look-row)"
 				: ".today-main > :not(.today-folds) .today-task, .today-folds .today-fold:not(.day-later) .today-task");
 			await expect(lines.filter({ hasText: first })).toHaveCount(1);
@@ -1497,7 +1497,7 @@ steps.push(
 			await w.button("Stop").click();
 			await rows.first().getByRole("checkbox").uncheck();
 			await rows.nth(1).getByLabel("Minutes").fill("14");
-			await rows.nth(1).getByLabel("Day").fill("2030-04-03");
+			await setRowDay(w.page, rows.nth(1), "2030-04-03");
 			await w.button("Accept and save").click();
 			await w.page.getByText("Action saved.").waitFor();
 			const saved = await w.rows`select title, time_estimate, due_on::text as day from tasks where user_id=${w.user.id}
@@ -1522,11 +1522,13 @@ steps.push(
 			await fits(w);
 			await w.button("Accept and save").click();
 			await expect(box).toHaveValue("");
-			const first = w.page.getByRole("checkbox", { name: "collect paper", exact: true });
+			// A line of the new look says what its circle does.
+			const circle = (title: string) => w.page.getByRole("checkbox", { name: (look ? "Done: " : "") + title, exact: true });
+			const first = circle("collect paper");
 			// Completion moves the task to another group after the server confirms.
 			await first.click();
 			await expect(first).toBeChecked();
-			const second = w.page.getByRole("checkbox", { name: "collect pens", exact: true });
+			const second = circle("collect pens");
 			await expect(second).toBeVisible();
 			await expect(second).not.toBeChecked();
 			const tasks = await w.rows`select status from tasks where user_id=${w.user.id}
@@ -1628,7 +1630,7 @@ for (const screen of ["coach", "tasks", "brain-dump"]) {
 		const field = coach ? w.page.locator("[data-component=Composer] textarea")
 			: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
 			: w.page.getByLabel("Quick add", { exact: true });
-		if (screen === "tasks" && await field.evaluate(el => el.tagName === "INPUT")) await field.press("Shift+Enter");
+		if (screen === "tasks" && (look ? !await w.button("Review tasks").count() : await field.evaluate(el => el.tagName === "INPUT"))) await field.press("Shift+Enter");
 		const restored = dump && !!(await field.inputValue());
 		if (!restored) await field.fill("tape\nglue");
 		const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
@@ -1693,7 +1695,7 @@ for (const screen of ["coach", "tasks", "brain-dump"]) {
 			const field = coach ? w.page.locator("[data-component=Composer] textarea")
 				: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
 				: w.page.getByLabel("Quick add", { exact: true });
-			if (screen === "tasks" && await field.evaluate(el => el.tagName === "INPUT")) await field.press("Shift+Enter");
+			if (screen === "tasks" && (look ? !await w.button("Review tasks").count() : await field.evaluate(el => el.tagName === "INPUT"))) await field.press("Shift+Enter");
 			await field.fill("tape\nglue");
 			const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
 			await plan.click();
@@ -1748,7 +1750,7 @@ steps.push({
 		const field = w.page.getByLabel("Quick add", { exact: true });
 		await expect(field).toHaveValue("");
 		await field.click();
-		if (process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1") {
+		if (look) {
 			// On Today the keys begin a list. Its button is behind the three dots on Tasks.
 			await field.press("Shift+Enter");
 			await expect(field).toBeFocused();
@@ -1775,7 +1777,7 @@ for (const screen of ["coach", "tasks", "brain-dump"]) {
 			const field = coach ? w.page.locator("[data-component=Composer] textarea")
 				: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
 				: w.page.getByLabel("Quick add", { exact: true });
-			if (screen === "tasks" && await field.evaluate(el => el.tagName === "INPUT")) await field.press("Shift+Enter");
+			if (screen === "tasks" && (look ? !await w.button("Review tasks").count() : await field.evaluate(el => el.tagName === "INPUT"))) await field.press("Shift+Enter");
 			const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
 			const back = w.button(coach ? "Cancel" : dump ? "Start over" : "Back");
 			const rows = w.page.locator(".coach-task-review li");
@@ -1785,7 +1787,7 @@ for (const screen of ["coach", "tasks", "brain-dump"]) {
 			if (!dump) await rows.first().getByRole("button", { name: "Edit" }).click();
 			await rows.first().locator("textarea").fill(earlier);
 			await rows.first().getByLabel("Minutes").fill("25");
-			await rows.first().getByLabel("Day").fill("2031-02-04");
+			await setRowDay(w.page, rows.first(), "2031-02-04");
 			await back.click();
 			const latest = "Buy the tapes " + screen;
 			await field.fill(latest);
@@ -1795,7 +1797,7 @@ for (const screen of ["coach", "tasks", "brain-dump"]) {
 			await expect(rows.last().getByRole("checkbox")).not.toBeChecked();
 			await expect(rows.last()).toContainText("Earlier version");
 			await expect(rows.last().getByLabel("Minutes")).toHaveValue("25");
-			await expect(rows.last().getByLabel("Day")).toHaveValue("2031-02-04");
+			await expectRowDay(rows.last(), "2031-02-04");
 			if (dump) await expect(rows.last().locator("textarea")).toHaveValue(earlier);
 			else await expect(rows.last()).toContainText(earlier);
 			await fits(w);
@@ -1857,19 +1859,19 @@ for (const editOne of [false, true]) {
 			await rows.first().getByRole("button", { name: "Edit" }).click();
 			await rows.first().locator("textarea").fill(earlier);
 			await rows.first().getByLabel("Minutes").fill("25");
-			await rows.first().getByLabel("Day").fill("2031-02-04");
+			await setRowDay(w.page, rows.first(), "2031-02-04");
 			await mode(!editOne).check();
 			await w.button("Cancel").click();
 			await field.fill(latest);
 			await w.button("Plan tasks").click();
 			await expect(rows).toHaveCount(2);
 			await expect(rows.first().locator(".coach-review-text")).toHaveText(task);
-			await expect(rows.first().getByLabel("Day")).toHaveValue(day);
+			await expectRowDay(rows.first(), day);
 			await expect(w.page.getByText("Earlier edits are below the current tasks.")).toBeVisible();
 			await expect(rows.last()).toContainText("Earlier version");
 			await expect(rows.last()).toContainText(earlier);
 			await expect(rows.last().getByLabel("Minutes")).toHaveValue("25");
-			await expect(rows.last().getByLabel("Day")).toHaveValue("2031-02-04");
+			await expectRowDay(rows.last(), "2031-02-04");
 			await expect(rows.last().getByRole("checkbox")).not.toBeChecked();
 			await w.button("Accept and save").click();
 			await expect(rows).toHaveCount(0);
