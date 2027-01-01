@@ -198,10 +198,7 @@ function checkedHistory(input: unknown, current: string): ChatMessage[] | null {
 /** Chat and Coach use the same reading for both a refusal and a fixed answer. */
 export function fixedAnswer(text: string, earlier: readonly string[], danger: { risk: string } | null) {
   if (danger?.risk === "clear") return markedAnswer("help", text);
-  const own = conversationRoute(text, earlier).own;
-  // A negated repeat can still look like a dose to the short follow-up shortcut.
-  // Keep the fixed medicine advice when the shared reading found no emergency.
-  return !danger && earlier.length && emergencyAnswer(own) ? leaveMedicine(text) : own;
+  return conversationRoute(text, earlier).own;
 }
 
 /** The fixed help answer beside a request that is refused. Nothing is saved and no model is asked. */
@@ -221,11 +218,14 @@ export function helpReply(a: Record<string, unknown>, words: string) {
 export function helpFirst(a: Record<string, unknown>) {
   if (typeof a.text !== "string") return null;
   const { words } = talkOf(chosenTurns(a.history), (turn) => turn.content, (turn) => turn.role === "user");
-  const danger = findDanger(a.text.trim(), words);
+  const text = a.text.trim();
+  const danger = findDanger(text, words);
   if (!danger) return null;
-  // A dose follow-up that depends on a long history used to get the line beside the refusal.
+  // A follow-up that depends on a long history used to get the line beside the refusal.
   // Keep that status without cutting the history used to decide whether help is needed.
-  const beside = danger.doseFollowUp && words.slice(-3).some(turn => turn.length > 65_536);
+  const recent = words.slice(-3);
+  const beside = recent.some(turn => turn.length > 65_536) && !findDanger(text) &&
+    !recent.some(turn => emergencyAnswer(turn) || findDanger(turn)?.risk === "clear");
   return { risk: danger.risk, reply: helpReply(a, danger.words), beside };
 }
 

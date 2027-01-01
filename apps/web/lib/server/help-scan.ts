@@ -81,9 +81,10 @@ function messageOf(take: (words: string) => void) {
 
 /**
  * The body as text, up to `keep` bytes. A larger one is not kept: only its message is read for danger, up to `most` bytes.
+ * Above `firstTextLimit`, also preserve the first text field even if a duplicate hides it in JSON.parse.
  * `unread`: it was larger than that or broke off, so nobody knows what stands in it.
  */
-export async function readTurn(request: Request, keep: number, most: number): Promise<{ raw: string | null; danger: Danger | null; unread: boolean }> {
+export async function readTurn(request: Request, keep: number, most: number, firstTextLimit = keep): Promise<{ raw: string | null; danger: Danger | null; unread: boolean }> {
   if (!request.body) return { raw: "", danger: null, unread: false };
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
@@ -115,6 +116,10 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
   } finally {
     void reader.cancel().catch(() => {});
   }
-  if (raw !== null) return { raw: raw + decoder.decode(), danger: null, unread: false };
+  if (raw !== null) {
+    raw += decoder.decode();
+    if (bytes <= firstTextLimit) return { raw, danger: null, unread: false };
+    feed(raw);
+  }
   return { raw, danger: scan.found(true), unread: false };
 }

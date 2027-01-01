@@ -140,7 +140,9 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
     return fail(403, "access", "request", "Reload this page before sending.");
   const u = await identity(request).catch(() => null);
   // Without a session the body is read only for words of danger.
-  const { raw, danger, unread } = await readTurn(request, u ? MAX_KEEP : MAX_BODY, u ? MAX_READ.person : MAX_READ.nobody);
+  const { raw, danger, unread } = u
+    ? await readTurn(request, MAX_KEEP, MAX_READ.person)
+    : await readTurn(request, MAX_READ.nobody, MAX_READ.nobody, MAX_BODY);
   // A refusal and no answer: the line stands in its own field, so a screen does not take it for an alarm.
   if (unread) beside = { help: LINES.emergency[/^he\b/i.test(request.headers.get("accept-language") ?? "") ? 1 : 0] };
   // The door behind this function puts help before the refusals further down.
