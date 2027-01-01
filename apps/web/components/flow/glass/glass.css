@@ -845,12 +845,18 @@ html[data-look="glass"]:is(
     [data-still="true"],
     :has(.tf[data-still="true"])
   )
-  :is(.tf, .tf *, .sea *):not(.self-lines *),
-/* A layer that is closing waits for the end of its own animation. Cut short by the help numbers,
-   which come with the focus of a writing field, it would stay open and block the page. */
-html[data-look="glass"]:has(section[role="alert"], a[href^="tel:"])
-  :is(.tf, .tf *, .sea *):not(.self-lines *, [data-state="closed"]:is([role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"], [data-slot$="-overlay"], [data-slot$="-content"])) {
+  :is(.tf, .tf *, .sea *):not(.self-lines *) {
   animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+/* The help numbers come and go with the focus of a writing field. Nothing moves while they are there.
+   Do not take the animations away for it: they would start again when the numbers go, in the middle
+   of the press that took the focus, and the press would miss its button. */
+html[data-look="glass"]:has(section[role="alert"], a[href^="tel:"])
+  :is(.tf, .tf *, .sea *):not(.self-lines *) {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
   transition: none !important;
   scroll-behavior: auto !important;
 }
@@ -1647,12 +1653,10 @@ html[data-look=glass] .tf[data-screen=today] #flow-content .today-name {
 
 /* The emergency door can be portalled outside the workspace. */
 html[data-look=glass]:has(section[role=alert],a[href^="tel:"]) {
-  & :is([data-slot=dialog-overlay],[data-slot=dialog-content]):not([data-state=closed]),
-  & :is(section[role=alert],section[role=alert] *) {
-    animation:none !important;
-    transition:none !important;
-  }
   & :is([data-slot=dialog-overlay],[data-slot=dialog-content],section[role=alert],section[role=alert] *) {
+    animation-duration:0s !important;
+    animation-delay:0s !important;
+    transition:none !important;
     backdrop-filter:none !important;
   }
   & :is([data-slot=dialog-content]:has(section[role=alert]),section[role=alert]) {

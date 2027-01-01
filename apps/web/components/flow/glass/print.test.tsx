@@ -286,30 +286,42 @@ test("the Coach keeps Send and Help above the edge under the bars of the parts",
   expect(seen).toEqual(["Standard", "Advanced", "Simple"].map(mode => ({ mode, send: true, help: true, messages: true })));
 }, 60000);
 
-test("help numbers that come while a window closes do not keep it open", async () => {
+test("help numbers that come and go with the focus start no animation again", async () => {
   const { chromium } = await import("@playwright/test");
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ reducedMotion: "no-preference" });
-    await page.setContent(`<html data-look="glass"><style>@keyframes leave { to { opacity: 0 } } @keyframes enter { from { opacity: 0 } }
-      [data-state=closed] { animation: leave 300ms } [data-state=open] { animation: enter 300ms }</style>
-      <div class="tf" data-tempo-flow>${["overlay", "content"].map(part => `<div data-slot="dialog-${part}" ${part === "content" ? 'role="dialog"' : ""} data-state="open"></div>`).join("")}</div></html>`);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "no-preference" });
+    await page.setContent(`<html data-look="glass" style="--water-arrive:200ms;--water-spring:linear"><style>@keyframes float { from { translate: 0 60px } }
+      [data-state=open] { animation: float 200ms; position: fixed; top: 200px }</style>
+      <div class="tf" data-tempo-flow data-screen="tasks"><div id="flow-content"><input aria-label="Task"><button>Add</button></div>
+      <div role="dialog" data-slot="dialog-content" data-state="open"><button>Save</button></div></div></html>`);
     await page.addStyleTag({ path: import.meta.dir + "/glass.css" });
+    await page.waitForTimeout(500);
     const seen = await page.evaluate(async () => {
-      const layers = [...document.querySelectorAll("[data-slot]")];
-      const names = () => layers.map(layer => getComputedStyle(layer).animationName);
-      const ended: string[] = [];
-      document.addEventListener("animationend", event => ended.push((event as AnimationEvent).animationName));
-      for (const layer of layers) layer.setAttribute("data-state", "closed");
-      const leaving = names();
-      // The focus goes back to a writing field, and its numbers come.
-      document.querySelector(".tf")!.insertAdjacentHTML("beforeend", '<a href="tel:101">101</a>');
-      const withHelp = names();
-      await new Promise(done => setTimeout(done, 600));
-      for (const layer of layers) layer.setAttribute("data-state", "open");
-      return { leaving, withHelp, ended, open: names() };
+      const places = () => [...document.querySelectorAll("button")].map(button => button.getBoundingClientRect().top);
+      const frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const still = places();
+      const started: string[] = [];
+      document.addEventListener("animationstart", event => started.push((event as AnimationEvent).animationName));
+      const numbers = document.createElement("a");
+      numbers.href = "tel:101";
+      document.body.append(numbers);
+      await frame();
+      const withHelp = places();
+      // What comes up now stands at once, without its entrance.
+      const late = document.querySelector("[role=dialog]")!.cloneNode(true) as HTMLElement;
+      document.querySelector(".tf")!.append(late);
+      const place = late.getBoundingClientRect().top;
+      await frame();
+      const entrance = place - late.getBoundingClientRect().top;
+      late.replaceWith();
+      started.length = 0;
+      numbers.replaceWith();
+      const gone = places();
+      await frame();
+      return { moved: [withHelp, gone, places()].some(now => now.some((top, i) => top !== still[i])), started, entrance };
     });
-    expect(seen).toEqual({ leaving: ["leave", "leave"], withHelp: ["leave", "leave"], ended: ["leave", "leave"], open: ["none", "none"] });
+    expect(seen).toEqual({ moved: false, started: [], entrance: 0 });
   } finally {
     await browser.close();
   }
