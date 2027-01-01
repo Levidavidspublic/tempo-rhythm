@@ -1180,7 +1180,8 @@ export const steps: AreaStep[] = [
 					assert.deepEqual(requests, []);
 				}
 				await expect(panel.getByText(/First step|About \d|Only this|Done so far/)).toHaveCount(0);
-				await expect(panel.getByRole("button")).toHaveText(["Close"]);
+				// The medicine lines under the answer name 101 once more, and that one calls too.
+				await expect(panel.getByRole("button")).toHaveText(text === "I missed my pill" ? ["101", "Close"] : ["Close"]);
 				await fits(w);
 				await panel.getByRole("button", { name: "Close", exact: true }).click();
 				await expect(panel.getByRole("heading", { name: "Stuck on something?" })).toBeVisible();
