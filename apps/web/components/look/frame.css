@@ -185,6 +185,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   .topbar > .brand { display: none; }
   .tf[data-tempo-flow][data-zen-theme] .topbar .look-pill {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 2px;
     min-height: 52px;
@@ -449,7 +450,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     &::before { content: none; }
   }
   @container today-page (min-width: 940px) {
-    .tf[data-tempo-flow][data-screen="today"]:not(.auth, :has(.today-small)) {
+    .tf[data-tempo-flow][data-screen="today"]:not(.auth, :has(.today-small), :has(.mode-bar[data-focus="step"])) {
       .content {
         isolation: isolate;
         display: grid;
@@ -479,6 +480,10 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       }
     }
   }
+
+  /* One thing alone: one sheet in the middle. */
+  .tf[data-tempo-flow][data-screen="today"]:not(.auth):has(.mode-bar[data-focus="step"]) .content > fieldset { display: flex; flex-direction: column; max-width: 760px; margin-inline: auto; padding: 48px 30px; }
+  @media (min-width: 921px) { .tf[data-tempo-flow]:not(.auth):has(.mode-bar[data-focus="step"]) .content { padding-block-start: 96px; } }
 
   /* ---- The Coach beside a page ---- */
   .tf[data-tempo-flow] .side-coach { color: var(--look-ink); background: var(--look-paper); border: 0; border-radius: var(--look-r-sheet) var(--look-r-sheet) 0 0; box-shadow: var(--look-paper-shadow); &::before { content: none; } }
@@ -533,7 +538,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     .tf[data-tempo-flow]:not(.auth) {
       main { display: flex; min-height: 0; height: 100%; }
       .topbar { position: relative; min-height: 64px; padding: 8px 12px; justify-content: space-between; }
-      .topbar > .brand { display: inline-flex; width: auto; height: auto; align-items: center; gap: 8px; margin: 0; padding: 0 4px; font: 500 1.1875rem/1 var(--look-title) !important; color: #fff; background: none; text-shadow: var(--look-title-shadow); }
+      .topbar > .brand { display: inline-flex; width: auto; height: auto; align-items: center; gap: 8px; margin: 0; padding: 0 4px; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; font: 500 min(1.1875rem, 5.2vw)/1.2 var(--look-title) !important; color: #fff; background: none; text-shadow: var(--look-title-shadow); }
       .topbar .print-wordmark { position: static; width: auto; height: auto; clip-path: none; }
       .topbar .seal { width: 28px; height: 28px; }
       .topbar .look-pill .phone-find.phone-find { display: grid; }
@@ -569,6 +574,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
           &[aria-label="Empty your head"] svg { box-sizing: content-box; width: 22px; height: 22px; padding: 12px; color: var(--look-on-accent); background: linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2) 55%, var(--look-lit-3)); border-radius: 50%; box-shadow: inset 0 1px 0 var(--look-lit-light), 0 4px 12px -2px var(--look-blue-fall); }
         }
       }
+      &:has(.mode-bar[data-mode="simple"]:not([data-focus="workspace"])) .dock { display: none; }
       /* The paper goes on behind the dock, so a page never ends on a strip of sea. */
       &::before { content: "" !important; position: fixed; z-index: -1; inset: auto 0 0; height: 84px; background: var(--look-paper-foot); opacity: 1; transform: none; }
     }

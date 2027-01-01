@@ -1,4 +1,4 @@
-import { signOutButton } from "./walk/part-looks";
+import { openPersonMenu, signOutButton } from "./walk/part-looks";
 import { firstUse, manualAccounts } from "./walk/first-words";
 // Run from the repo root with Bun 1.3.9. No persisted browser state or external credentials.
 //   bun scripts/tempo-walk.ts                              every step, at 1280 and 390
@@ -1096,13 +1096,15 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		const link = (name: string) => nav.getByRole("button", { name, exact: true });
 		if (key !== "command" && await link(item.en).isVisible()) await link(item.en).click();
 		else {
+			if (width === 390) await openPersonMenu(page);
 			await page.locator(width === 390 ? ".topbar" : ".rail nav").getByRole("button", { name: "More", exact: true }).click();
 			await page.locator("[role=dialog] .palette-list").getByRole("button", { name: item.en, exact: true }).click();
 		}
 		await expect(page).toHaveURL(beta + item.path);
 		await page.locator(`.tf[data-screen="${key}"]`).waitFor();
 		await ready();
-		await expect(page.locator(".page-head h1")).toHaveText(item.en);
+		// The new look greets by name on Today, after the name of the page.
+		await expect(page.locator(".page-head h1")).toHaveText(key === "today" && process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? /^Today\. \S/ : item.en);
 		if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
 			throw Error("overflow " + item.path);
 	}

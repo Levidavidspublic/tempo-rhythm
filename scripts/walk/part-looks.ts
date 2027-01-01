@@ -10,6 +10,12 @@ export async function signOutButton(root: Page | Locator) {
   return header.getByRole("button", { name: "Sign out", exact: true });
 }
 
+/** With the new look the rest of the top bar lies in the menu behind the person. Without it there is nothing to open. */
+export async function openPersonMenu(root: Page | Locator) {
+  const person = root.locator(".look-person-button");
+  if (await person.count() && await person.getAttribute("aria-expanded") === "false") await person.click();
+}
+
 export const steps: AreaStep[] = [{
   name: "saved reading choices, Coach, device override and undo",
   async run({ page, width, flow, signedInTab, user, rows, beta }) {

@@ -325,6 +325,22 @@ test("nothing of the frame lies over a help number", async () => {
   })))));
 }, 60_000);
 
+test("with double letters the whole pill is still in the window, and the menu scrolls inside it", async () => {
+  for (const width of [1280, 390, 320]) await at(frame.url, width, async (page) => {
+    await open(page, "/today");
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    expect([width, await wide(page)]).toEqual([width, 0]);
+    await page.locator(".look-person-button").click();
+    const seen = await page.evaluate(() => {
+      const inside = (el: Element) => { const b = el.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; };
+      return [...document.querySelectorAll(".look-pill button:not(.look-person-panel *)"), document.querySelector(".look-person-panel") as Element]
+        .filter((el) => el.checkVisibility() && !inside(el)).map((el) => el.ariaLabel);
+    });
+    expect([width, seen]).toEqual([width, []]);
+    await page.locator(".look-person-panel").getByRole("button", { name: "Exit practice" }).click();
+  });
+}, 30_000);
+
 test("the keyboard goes all the way through the bar and its menu", async () => {
   for (const width of [1280, 390]) await at(frame.url, width, async (page) => {
     await open(page, "/today");
