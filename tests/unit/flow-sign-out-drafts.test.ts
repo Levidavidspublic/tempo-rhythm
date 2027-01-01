@@ -3,6 +3,7 @@ import type { Browser, BrowserContext, Page, Request } from "@playwright/test";
 import { resolve } from "node:path";
 import { VERSION } from "../../apps/web/lib/first-words";
 import { practice } from "../../apps/web/lib/insforge/flow/practice";
+import { TASK_DRAFT_TTL_MS } from "../../apps/web/lib/task-draft-session";
 import { discardAll, discardWork } from "../../apps/web/lib/self/discard";
 import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
@@ -382,6 +383,38 @@ test("the page without a connection clears old words also when it opens after th
   await other.goto(back);
   expect(await other.locator("#draft").inputValue()).toBe("");
   expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+test("the page without a connection shows a copy for two hours, as the app does", async () => {
+  const { server, context, typed } = await person();
+  const { other } = await typed();
+  const draft = other.locator("#draft");
+  const tab = () => other.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"));
+  const aged = async (age: string) => {
+    await other.evaluate((age) => {
+      const tab = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1")!);
+      tab.savedAt = age === "none" ? undefined : age === "words" ? String(Date.now() - 60_000) : age === "broken" ? Date.now() - 60_000.5 : Date.now() - Number(age);
+      sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify(tab));
+    }, age);
+    const before = await tab();
+    await other.reload();
+    expect(await tab()).toBe(before);
+    return [await draft.inputValue(), await other.locator("#status").textContent()];
+  };
+  server.offline = true;
+  const shown = ["Grow ferns\n\nQuiet words", "Your words are safe on this device. You can read and copy them here."];
+  const hidden = ["", "Reconnect to open Tempo."];
+  expect(await aged("60000")).toEqual(shown);
+  expect(await aged(String(TASK_DRAFT_TTL_MS + 60_000))).toEqual(hidden);
+  for (const time of ["-60000", "none", "words", "broken"]) expect(await aged(time)).toEqual(hidden);
+  // The same limit as in the app, on both sides of it.
+  expect(await aged(String(TASK_DRAFT_TTL_MS))).toEqual(hidden);
+  expect(await aged(String(TASK_DRAFT_TTL_MS - 20_000))).toEqual(shown);
+  // It also ends while the page stays open.
+  expect(await aged(String(TASK_DRAFT_TTL_MS - 3_000))).toEqual(shown);
+  await other.waitForFunction(() => !(document.querySelector("#draft") as HTMLTextAreaElement).value, undefined, { timeout: 6000 });
+  expect(await tab()).toContain("Quiet words");
   await context.close();
 }, 60000);
 

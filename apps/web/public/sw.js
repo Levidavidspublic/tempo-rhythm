@@ -2,6 +2,8 @@
 // The server includes a task preview only for the subscription that opted in.
 const LINE = "Tempo has a message for you";
 const SIGN_OUT = "/api/auth/insforge/sign-out";
+// As long as the app itself keeps a tab copy (TASK_DRAFT_TTL_MS in lib/task-draft-session.ts).
+const DRAFT_TTL_MS = 2 * 60 * 60 * 1000;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -95,11 +97,12 @@ function look(area, key) {
   return null;
 }
 const TAB = "tempo:flow:tab:v1";
-let signOut, again = 0;
+let signOut, again = 0, over = 0, until = 0;
 // Nothing is shown that could not be judged. Then it is hidden, kept, and looked at again each second.
 function read() {
   clearTimeout(again);
-  again = 0;
+  clearTimeout(over);
+  again = until = 0;
   hide();
   const raw = look("sessionStorage", TAB);
   const open = look("sessionStorage", "tempo:open-draft");
@@ -121,17 +124,22 @@ function read() {
       try { sessionStorage.removeItem(TAB); } catch { later(); }
       return;
     }
+    // Too old, or a time that cannot be right: not shown, and kept for the app to decide.
+    const age = Date.now() - tab.savedAt;
+    if (!Number.isSafeInteger(tab.savedAt) || age < 0 || age >= ${DRAFT_TTL_MS}) return;
     if (pointer?.path !== location.pathname || pointer.owner !== tab.owner) return;
     const page = new Map(JSON.parse(tab.data).pages).get(pointer.scope);
     if (!page) return;
     draft.value = [page.title, page.body, pointer.scope.startsWith("form:") ? "" : page.inline].filter(Boolean).join("\\n\\n");
     statusLine.textContent = "Your words are safe on this device. You can read and copy them here.";
     section.hidden = false;
+    until = tab.savedAt + ${DRAFT_TTL_MS};
+    over = setTimeout(read, until - Date.now());
   } catch { /* No readable tab copy. Never search another account's drafts. */ }
 }
 addEventListener("storage", event => { if (event.key === signOut) read(); else if (!event.key) hide(); });
 addEventListener("pageshow", read);
-addEventListener("focus", () => { if (again) read(); });
+addEventListener("focus", () => { if (again || (until && Date.now() >= until)) read(); });
 read();
 document.getElementById("copy").onclick = async () => {
   const output = document.querySelector("output");
