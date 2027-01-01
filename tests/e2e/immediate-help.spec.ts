@@ -71,9 +71,14 @@ function draftField(page: Page, path: string) {
 for (const path of ["coach", "today", "brain-dump"]) {
   test(path + " keeps each emergency number tappable without sending the draft", async ({ page }) => {
     test.setTimeout(90000);
-    const calls = await open(page, path);
-    calls.length = 0;
+    const timezone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const calls = await open(page, path, true, path === "today" ? { settings: { timezone } } : {});
+    // Today's inbox and settings load independently of the composer.
+    if (path === "today") await expect(page.locator(".reach[data-loaded]").first()).toBeAttached();
     const box = draftField(page, path);
+    await box.focus();
+    await page.waitForLoadState("networkidle");
+    calls.length = 0;
     for (const [text, numbers] of examples) await test.step(text, async () => {
       await box.fill(text, { timeout: 5000 });
       const panel = await links(page, numbers);
