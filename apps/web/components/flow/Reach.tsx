@@ -5,7 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { deviceZone, presentZone } from "@/lib/ai/now";
 import { fail, ulid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
-import { callFlow } from "@/lib/insforge/flow/operations";
+import { callFlow, openPerson } from "@/lib/insforge/flow/operations";
 import { words } from "@/lib/time/words";
 import {
   askPush,
@@ -45,6 +45,7 @@ function useReach(today = false) {
   const zone = presentZone(cal.timeZone) ?? cal.timeZone;
   const load = useCallback(async () => {
     const mine = ++turn.current;
+    const person = openPerson();
     try {
       const [{ items }, first] = await Promise.all([
         callFlow<{ items: ReachItem[] }>("reach", "inbox"),
@@ -55,7 +56,7 @@ function useReach(today = false) {
       if (settings.timezone !== zone)
         ({ settings } = await callFlow<{ settings: ReachSettings }>("reach", "settings", {
           change: { timezone: zone },
-        }));
+        }, undefined, undefined, person));
       if (mine !== turn.current) return;
       if (ScheduledReminders && (!Array.isArray(items) || items.some(item => !item || !Object.hasOwn(said, item.kind))))
         return fail("unavailable");
@@ -411,13 +412,14 @@ export function BrowserMessages({
         pushKey && (
           <Button
             onClick={async () => {
+              const person = openPerson();
               const refused = await askPush(pushKey);
               setProblem(refused);
               if (refused) return;
               run(
                 async () =>
                   setProblem(
-                    await subscribePush(pushKey, (push) => callFlow("reach", "subscribe", { ...push }))
+                    await subscribePush(pushKey, (push) => callFlow("reach", "subscribe", { ...push }, undefined, undefined, person))
                   ),
                 load
               );
@@ -451,6 +453,7 @@ function CoachSettings({ settings, load }: { settings: ReachSettings; load: () =
         className="reach-times"
         after={load}
         submit={async (d) => {
+          const person = openPerson();
           await callFlow("reach", "settings", {
             change: {
               morningAt: value(d, "morningAt"),
@@ -462,7 +465,7 @@ function CoachSettings({ settings, load }: { settings: ReachSettings; load: () =
           });
           if (d.has("app") === wanted) return;
           // A first row of preferences takes the zone this browser was seen in, so the screens keep their clock.
-          if (!prefs.timeZone) await callFlow("reach", "seen", { timeZone: deviceZone() });
+          if (!prefs.timeZone) await callFlow("reach", "seen", { timeZone: deviceZone() }, undefined, undefined, person);
           await preferences({ inAppNotifications: d.has("app") });
         }}
       >

@@ -50,7 +50,7 @@ async function request(body: object, signal: AbortSignal, person?: string) {
   }).catch(() => {
     throw Error("offline");
   });
-  checkRefusal(result.status, person);
+  if (result.status === 403) checkRefusal(403, person, (await result.json().catch(() => null))?.help);
   if (result.status === 429) throw Error("limit");
   if (result.status === 503 && (await result.json().catch(() => null))?.error === "unconfirmed")
     throw Error("unclear");

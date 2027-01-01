@@ -20,6 +20,7 @@ import {
   type NeedsYouItem,
   type NeedsYouJob,
 } from "../../rooms/needs-you";
+import { refusedHelp } from "../help-scan";
 import { readBodyLimited } from "../read-body";
 import { heard, readWords, takesWords } from "../help-door";
 import { concernIn } from "../help-scan";
@@ -1269,7 +1270,7 @@ async function answerRooms(
   };
   try {
     const u = await identity(request);
-    if (!u) return json({}, 403);
+    if (!u) return json(await refusedHelp(request), 403);
     // Far more than is taken is read, so that a long paste is read for danger before it is refused. The door keeps it.
     let over = false;
     const kept = await readWords(request, 64 * 1024, true, (broke) => { over = !broke; });

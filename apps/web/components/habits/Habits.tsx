@@ -8,6 +8,7 @@ import { Item, ItemGroup } from "@/components/ui/item";
 import { ChevronRight } from "lucide-react";
 import { DayRing, dayWords } from "./DayRing";
 import { request } from "@/lib/habits/client";
+import { openPerson } from "@/lib/insforge/flow/operations";
 import { recall, type Tap, tap, touch as remember } from "@/lib/habits/recent";
 import { action, needsCheck, countLabel, goal, isSmall, opensAgain, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
 import { reason, uuid } from "@/lib/insforge/flow/contract";
@@ -273,6 +274,8 @@ export function goodJournal(answer: unknown): answer is Journal {
 
 function JournalScreen({ day }: { day: string }) {
   const { rows, screen, uid } = useFlow();
+  // Taps wait for each other here, so each keeps the person this screen was opened for.
+  const [person] = useState(openPerson);
   const [data, set] = useState<Journal>();
   const latest = useRef<Journal>(undefined);
   const tapNow = useCallback(() => tap(uid, latest.current?.seen ?? null), [uid]);
@@ -284,13 +287,13 @@ function JournalScreen({ day }: { day: string }) {
   const refresh = useCallback(async (touched?: string, at?: Tap) => {
     const n = ++sequence.current;
     try {
-      let next = await request<unknown>("list");
+      let next = await request<unknown>("list", {}, person);
       if (!goodJournal(next)) throw new Error("Broken answer");
       // A create or restore can be acknowledged before the list includes it.
       // Retry the read only. Never repeat the write or override a later removal.
       if (touched && !latest.current?.items.some(h => h.id === touched)
         && !next.items.some(h => h.id === touched) && !next.removed.some(h => h.id === touched)) {
-        next = await request<unknown>("list");
+        next = await request<unknown>("list", {}, person);
         if (!goodJournal(next)) throw new Error("Broken answer");
       }
       if (touched && at) remember(tabSessionStore(), next, touched, at);
@@ -302,7 +305,7 @@ function JournalScreen({ day }: { day: string }) {
       if (touched && at && latest.current) remember(tabSessionStore(), latest.current, touched, at);
       if (sequence.current === n) report("Could not load habits. Try again.");
     }
-  }, []);
+  }, [person]);
   const touch: Touch = () => {
     const at = tapNow();
     return id => refresh(id, at);
@@ -338,7 +341,7 @@ function JournalScreen({ day }: { day: string }) {
         // Follow our own queued write only. A different tab's receipt still conflicts.
         if (op === "undo" && previous?.seen) payload.seen = previous.seen;
         type Reply = {seen?:string; newDay?:string};
-        let result = await request<Reply>(op,{...payload, today:date===data.day});
+        let result = await request<Reply>(op,{...payload, today:date===data.day}, person);
         if (result.newDay) {
           // An Undo ends here. Another tap still has to be saved under the new day.
           await refresh(op === "undo" ? touched : undefined, at);
@@ -346,7 +349,7 @@ function JournalScreen({ day }: { day: string }) {
             report("A new day has started. The previous day is unchanged.");
             return;
           }
-          result = await request<Reply>(op,{...payload,date:result.newDay});
+          result = await request<Reply>(op,{...payload,date:result.newDay}, person);
         }
         receipt.seen = result.seen;
         report("");

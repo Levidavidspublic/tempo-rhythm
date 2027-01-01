@@ -560,7 +560,6 @@ async function post(
     body: JSON.stringify(input),
     signal,
   });
-  checkRefusal(res.status, person);
   if (res.ok) answering?.();
   if (progress && res.body && res.headers.get("content-type")?.includes("application/x-ndjson")) {
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -579,6 +578,7 @@ async function post(
     }
   }
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  checkRefusal(res.status, person, data.help);
   // A refused message can come with help, for example from the entry when the session has ended. It is shown as an
   // answer, and the message stays in the box.
   if (!res.ok && input.op === "ask" && typeof data.help === "string")

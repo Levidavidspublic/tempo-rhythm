@@ -395,6 +395,7 @@ function EmailSignInForm({
     onInvalid: (event: React.FormEvent<HTMLInputElement>) => {
       event.preventDefault();
       setInvalid(true);
+      setUnstated(false);
       event.currentTarget.focus();
     },
     "aria-invalid": invalid || undefined,

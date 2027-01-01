@@ -13,6 +13,10 @@ import { Context, type View } from "../../apps/web/components/flow/ui";
 import { GONE_HEADER } from "../../apps/web/lib/access/client";
 import { goneTicket, removeUser } from "../../apps/web/lib/access/delete";
 import { clearIfGone, forgetPerson, isGone, keepTicket, ownAccount, someoneElse } from "../../apps/web/lib/access/gone";
+import { verifyDraft } from "../../apps/web/components/calendar/useSchedule";
+import { loadBrainDumpSession, saveBrainDumpSession } from "../../apps/web/lib/brain-dump-session";
+import { adoptTab } from "../../apps/web/lib/tab-state";
+import { loadTaskDraft, saveTaskDraft } from "../../apps/web/lib/task-draft-session";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { jobsTick } from "../../apps/web/lib/server/ops/flow/jobs";
 import { betaProxy } from "../../apps/web/proxy";
@@ -667,6 +671,65 @@ test("nothing of a person stays in the browser's storage, only how the device lo
   expect([...theirs.map.keys()]).toEqual(["tempo:flow:tab:v1", "tempo:open-draft"]);
   expect([...stuck.map.keys()]).toEqual([kept(id)[0], ...kept(other)]);
   for (const one of [own, unread, ...unclear]) expect([...one.map.keys()]).toEqual([]);
+});
+
+test("what the older drafts and the calendar keep for somebody else stays, as their own screens wrote it", async () => {
+  const store = () => {
+    const map = new Map<string, string>();
+    return {
+      map,
+      get length() { return map.size; },
+      key: (i: number) => [...map.keys()][i] ?? null,
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => void map.set(key, value),
+      removeItem: (key: string) => void map.delete(key),
+    };
+  };
+  const given = (["window", "localStorage"] as const).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+  const now = Date.now();
+  const words = { title: "Quiet task", projectName: "", priority: "medium", energy: "medium", dueToday: false, dueDate: "", repeat: "none", checklistText: "" } as const;
+  const dump = { draft: "Quiet dump", plan: null, accepted: [], rejected: [], savedPageId: null };
+  const write = async (who: string) => {
+    const sessionStorage = store(), localStorage = store();
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { sessionStorage, localStorage } });
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: localStorage });
+    localStorage.setItem(`tempo:flow:sign-out:${who}`, "17");
+    adoptTab(who);
+    expect(saveTaskDraft(sessionStorage, "inbox", words, now)).toBe(true);
+    expect(saveBrainDumpSession(sessionStorage, dump, now)).toBe(true);
+    await verifyDraft(async () => {}, async () => ({ updatedAt: 1 }), {}, undefined, who, "event", () => {}, () => "");
+    return { sessionStorage, localStorage };
+  };
+  try {
+    for (const who of [other, `${id}2`, id]) {
+      const { sessionStorage, localStorage } = await write(who);
+      const before = [...sessionStorage.map, ...localStorage.map];
+      expect(before.map(([key]) => key).sort()).toEqual([
+        "tempo-calendar-sent:" + who, "tempo:brain-dump:session", "tempo:flow:sign-out:" + who, "tempo:tab-person", "tempo:tasks:draft",
+      ]);
+      // Without a person inside, or with something else there, it goes.
+      const loose = store();
+      for (const [key, value] of sessionStorage.map) if (value.startsWith("{")) loose.setItem(key, JSON.stringify({ ...JSON.parse(value), of: undefined }));
+      const broken = store();
+      for (const key of sessionStorage.map.keys()) broken.setItem(key, "{");
+      forgetPerson(id, () => [loose, broken, sessionStorage, localStorage]);
+      expect([loose.length, broken.length]).toEqual([0, 0]);
+      const left = [...sessionStorage.map, ...localStorage.map];
+      if (who !== other) {
+        // An id that only begins like this one is nobody's. Its sign-out note stays, as it always did.
+        expect(left.map(([key]) => key)).toEqual(who === id ? [] : ["tempo:flow:sign-out:" + who]);
+        continue;
+      }
+      expect(left).toEqual(before);
+      expect(loadTaskDraft(sessionStorage, "inbox", now)?.title).toBe("Quiet task");
+      expect(loadBrainDumpSession(sessionStorage, now)?.draft).toBe("Quiet dump");
+    }
+  } finally {
+    for (const [name, was] of given) {
+      if (was) Object.defineProperty(globalThis, name, was);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
 });
 
 describe("a job whose person goes in the middle", () => {

@@ -34,10 +34,11 @@ export function AgeStatement({
           onChange={(event) => onChange(event.currentTarget.checked)}
           onInvalid={(event) => {
             event.preventDefault();
-            onMissing();
-            // The email comes first. When it is missing too, it keeps the focus.
+            // The email comes first. While it is wrong, its line is the only one and keeps the focus.
             const { form } = event.currentTarget;
-            if (form?.querySelector("input:invalid") === event.currentTarget) event.currentTarget.focus();
+            if (form?.querySelector("input:invalid") !== event.currentTarget) return;
+            onMissing();
+            event.currentTarget.focus();
           }}
         />
         <span>{AGE_STATEMENT}</span>

@@ -24,6 +24,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type { MessageKey } from "@/lib/i18n";
+import { openPerson } from "@/lib/insforge/flow/operations";
 import { roomsApi } from "./api";
 import { type AgentPick, checkPicks, FAKE_REF, handleFromPath } from "./mention";
 
@@ -480,23 +481,26 @@ export function RoomsScreen() {
     setBusy(true);
     setError(null);
     setNotice(null);
+    const person = openPerson();
     try {
       const out = await roomsApi({
         op: "create",
         title: form.title.trim(),
         purpose: form.purpose.trim() || null,
-      });
+      }, person);
       const room = out.room as { id?: string } | null;
       if (!room?.id) throw new Error("not_created");
       const missed: string[] = [];
       for (const p of picks) {
         try {
-          const added = await roomsApi({ op: "add_agent", room: room.id, ...p });
+          const added = await roomsApi({ op: "add_agent", room: room.id, ...p }, person);
           if (!added.agent) missed.push(`@${p.handle}`);
         } catch {
           missed.push(`@${p.handle}`);
         }
       }
+      // The next person's page stays where it is.
+      if (openPerson() !== person) return;
       if (missed.length > 0) {
         setNotice({
           text: t("rooms.form.someAgents").replace("{list}", missed.join(", ")),
