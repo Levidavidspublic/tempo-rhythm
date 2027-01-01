@@ -200,7 +200,8 @@ test("person mismatch still gives the right line", async () => {
 test("agent brain dump stops before old version or acceptance", async () => {
   const res = await mcp(request({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
     name: "brain_dump", arguments: { text, accept: true },
-  } }), db);
+  // The address reads words only after the database knows the token. Nothing else may be asked.
+  } }), async (_, { op }) => { expect(op).toBe("auth"); return {}; });
   expect((await res.json()).result.structuredContent).toMatchObject({ resources: violence, accepted: false, created: 0 });
 });
 test("agent text gets help before a missing right or invalid id", async () => {
