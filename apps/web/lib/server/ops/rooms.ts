@@ -1188,6 +1188,9 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
         db: deps.db,
         chat: deps.briefChat,
       });
+      if (patched.suggestionError) return a.requestId
+        ? { ok: true, message: out.message, suggestionError: true }
+        : { ...out, brief: patched.brief, suggestionError: true };
       if (!a.requestId) return { ...out, brief: patched.brief } as unknown as Input;
     }
     if (out.ok && a.requestId) return { ok: true, message: out.message };
