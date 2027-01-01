@@ -10,7 +10,7 @@ function put(bytes) {
   memory().set(bytes, at);
   return at;
 }
-const putText = (text) => put(new TextEncoder().encode(text + "\0"));
+const putText = (text) => put(new TextEncoder().encode(`${text}\0`));
 function read(at) {
   if (!at) return "";
   const all = memory();
@@ -36,7 +36,7 @@ async function program() {
   }
   throw Error("program");
 }
-const join = (words) => words.map((word) => (word.join ? "" : " ") + word.text).join("");
+const join = (words) => words.map((word) => `${word.join ? "" : " "}${word.text}`).join("");
 function tell(json) {
   for (const event of JSON.parse(json || "[]")) {
     if (event.type === "commit") postMessage({ type: "final", words: join(event.words) });

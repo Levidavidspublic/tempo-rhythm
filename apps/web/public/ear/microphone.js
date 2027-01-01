@@ -1,5 +1,6 @@
 // The sound of the microphone as 16 kHz, in pieces of 40 ms. Nothing is kept here.
-class Microphone extends AudioWorkletProcessor {
+const { sampleRate: rate, AudioWorkletProcessor: Processor } = globalThis;
+class Microphone extends Processor {
   constructor() {
     super();
     this.at = 0;
@@ -10,7 +11,7 @@ class Microphone extends AudioWorkletProcessor {
   process(inputs) {
     const sound = inputs[0]?.[0];
     if (!sound) return true;
-    const step = sampleRate / 16000;
+    const step = rate / 16000;
     const count = sound.length;
     // A short average keeps high tones from folding back into the speech.
     const soft = new Float32Array(count);
@@ -34,4 +35,4 @@ class Microphone extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor("microphone", Microphone);
+globalThis.registerProcessor("microphone", Microphone);
