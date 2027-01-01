@@ -137,7 +137,7 @@ export const steps: AreaStep[] = [
       await flow("journal");
       const count = async () => Number((await rows`select count(*) as n from notes where user_id=${user.id} and page_type='journal'`)[0].n);
       const before = await count();
-      const field = page.getByLabel("Reflection", { exact: true });
+      const field = page.locator("textarea[name=body]");
       await speak(walk, "journal", page.locator("form").filter({ has: field }), field);
       expect(await count()).toBe(before);
       await page.getByRole("button", { name: "Add reflection" }).click();

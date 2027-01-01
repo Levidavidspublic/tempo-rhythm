@@ -162,6 +162,16 @@ test("the last words still come after Stop, but never into a field that was sent
   expect(await field.inputValue()).not.toContain("again");
 }));
 
+for (const path of ["/journal", "/brain-dump"]) test("words come and stay, also the last ones: " + path, () => at(path, async (page) => {
+  const field = page.locator(".ear-field textarea").first();
+  await speak(page);
+  await say(page, "soFar", " Call the dentist");
+  await expectValue(field, "Call the dentist");
+  await page.evaluate(() => { const channel = new BroadcastChannel("test-ear"); channel.postMessage({ type: "last", words: " Call the dentist on Thursday at quarter past four." }); channel.close(); });
+  await mic(page).click();
+  await expectValue(field, "Call the dentist on Thursday at quarter past four.");
+}));
+
 const ends: [string, (page: Page, context: BrowserContext) => Promise<unknown>][] = [
   ["Escape", (page) => page.keyboard.press("Escape")],
   ["leaving the page", (page) => page.evaluate(() => window.reviewFixture.open("/calendar"))],
