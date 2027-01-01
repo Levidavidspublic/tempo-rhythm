@@ -767,13 +767,15 @@ describe.skipIf(!pg)("saved state on a real local Postgres", () => {
     expect(stale).toHaveLength(0);
     const [now] = await db`select status from tasks where id = ${row.id}`;
     expect(now.status).toBe("in_progress");
-    await db`set role authenticated`;
-    await db`select set_config('request.jwt.claim.sub', ${B}, true), set_config('request.jwt.claim.role', 'authenticated', true)`;
-    const seenByB = await db`select id from tasks where user_id = ${A}`;
-    expect(seenByB).toHaveLength(0);
-    const changed = await db`update tasks set status = 'done' where id = ${row.id} returning id`;
-    expect(changed).toHaveLength(0);
-    await db`reset role`;
+    await db.begin(async tx => {
+      await tx`set local role authenticated`;
+      await tx`select set_config('request.jwt.claim.sub', ${B}, true), set_config('request.jwt.claim.role', 'authenticated', true)`;
+      expect(await tx`select id from tasks where user_id = ${B} and title = 'Other secret'`).toHaveLength(1);
+      const seenByB = await tx`select id from tasks where user_id = ${A}`;
+      expect(seenByB).toHaveLength(0);
+      const changed = await tx`update tasks set status = 'done' where id = ${row.id} returning id`;
+      expect(changed).toHaveLength(0);
+    });
   });
   test("planning writes do_on and never due_at", async () => {
     const [row] = await db`select id, due_at from tasks where user_id = ${A} and title = 'Cover the floor'`;

@@ -77,13 +77,20 @@ test("Today, capture, decisions, stuck and chat use the web envelopes", async ()
 
 test("no retries and no transport details in failures", async () => {
   for (const error of ["approval", "rate-limit", "other"]) {
-    const flow = createFlow(async () => ({ ok: false, json: async () => ({ error }) }), "UTC");
+    let calls = 0;
+    const flow = createFlow(async () => {
+      calls++;
+      return { ok: false, json: async () => ({ error }) };
+    }, "UTC");
     await expect(flow.startFresh("2026-12-27")).rejects.toEqual({
       code: error === "other" ? "unavailable" : error, retryable: error !== "approval",
     });
+    expect(calls).toBe(1);
   }
-  await expect(createFlow(async () => { throw Error(); }, "UTC").split("Read"))
+  let attempts = 0;
+  await expect(createFlow(async () => { attempts++; throw Error(); }, "UTC").split("Read"))
     .rejects.toEqual({ code: "unavailable", retryable: true });
+  expect(attempts).toBe(1);
 });
 
 test("the three match web across local midnight, kept rows and focus", () => {
