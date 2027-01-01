@@ -88,7 +88,7 @@ async function answerFeedback(request: NextRequest, identify = owner, db = rpc) 
     !request.headers.get("content-type")?.startsWith("application/json")
   )
     return refuse(403);
-  let u;
+  let u: string | null;
   try {
     u = await identify(request);
   } catch {
