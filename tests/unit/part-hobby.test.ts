@@ -23,22 +23,47 @@ const syllabus = "Week 1: Supply and demand\nWeek 2: Elasticity\nWeek 3: Taxes\n
 
 describe("The model's answer is checked before anybody sees it", () => {
   test("a good answer stays as it is", () => expect(readPlan(samplePath, ask)).toEqual(samplePath));
-  const bad: [string, object, Ask?][] = [
+  const cases: [string, object, Ask?, object?][] = [
     ["no answer", {}],
     ["two stages", { stages: samplePath.stages.slice(0, 2) }],
-    ["six practices", { week: [...samplePath.week, ...samplePath.week] }],
-    ["an hour today", { today: { text: "Bake", minutes: 60 } }],
-    ["a practice over the chosen minutes", { practice: { ...samplePath.practice, minutes: 15 } }, { ...ask, minutes: 5 }],
+    ["six practices", { week: [...samplePath.week, ...samplePath.week] }, ask, { week: [...samplePath.week, samplePath.week[0]] }],
+    ["an hour today", { today: { text: "Bake", minutes: 60 } }, ask, { today: { text: "Bake", minutes: 15 } }],
+    ["a practice over the chosen minutes", { practice: { ...samplePath.practice, minutes: 15 } }, { ...ask, minutes: 5 }, { practice: samplePath.practice }],
     ["a text without an end", { goal: "x".repeat(400) }],
     ["sparring this week", { week: [...samplePath.week.slice(1), { text: "Spar with a friend", minutes: 10 }] }],
     ["a syllabus nobody followed", {}, { ...ask, syllabus }],
   ];
-  for (const [name, patch, who] of bad)
-    test(name, () => expect(readPlan(name === "no answer" ? null : { ...samplePath, ...patch }, who ?? ask)).toBeNull());
+  for (const [name, patch, who, repair] of cases)
+    test(name, () => expect(readPlan(name === "no answer" ? null : { ...samplePath, ...patch }, who ?? ask))
+      .toEqual(repair ? { ...samplePath, ...repair } : null));
+  test("a sixth stage and practice are left out, with week minutes capped", () => {
+    const stages = [...samplePath.stages, ...samplePath.stages.slice(0, 2)];
+    const week = [...samplePath.week, { text: "Draw the jar", minutes: 90 }, { text: "Draw the lid", minutes: 5 }];
+    expect(readPlan({ ...samplePath, stages, week }, ask)).toEqual({
+      ...samplePath, stages: stages.slice(0, 5), week: [...samplePath.week, { text: "Draw the jar", minutes: 30 }],
+    });
+  });
+  test("small text overruns survive the preview and save without clipping", () => {
+    const longer = (n: number) => "Draw ".repeat(n / 5) + "the whole shape.";
+    const plan = {
+      ...samplePath, goal: longer(160), today: { text: longer(240), minutes: 5 },
+      practice: { ...samplePath.practice, text: longer(200), small: longer(200) },
+      week: samplePath.week.map(item => ({ ...item, text: longer(240) })),
+      stages: samplePath.stages.map(s => ({ ...s, title: longer(100), make: longer(200), moveOn: longer(160) })),
+    };
+    expect(readPlan(plan, ask)).toEqual(plan);
+    const saved = toSaved(ask, plan, false, ids, "2027-01-01");
+    expect(hobbies([{ content: saved }])[0]?.content).toEqual(saved);
+    expect(saved.stations[0].step).toContain(longer(160));
+    expect(roadmapPath.safeParse(saved).success).toBe(true);
+  });
+  test("a bad-day step cannot hide an unsafe instruction", () => {
+    expect(readPlan({ ...samplePath, practice: { ...samplePath.practice, small: "Spar alone" } }, ask)).toBeNull();
+  });
   test("stages follow the syllabus, and what the model added has no source", () => {
     const from = (rows: (string | null)[]) => readPlan({ ...samplePath, stages: samplePath.stages.map((s, i) => ({ ...s, from: rows[i] })) }, { ...ask, syllabus });
     expect(from(["Week 1: Supply and demand", "Week 3: Taxes", "A week nobody wrote", "Week 5: Exam"])?.stages.map((s) => s.from))
-      .toEqual(["Week 1: Supply and demand", "Week 3: Taxes", null, "Week 5: Exam"]);
+      .toEqual(["Week 1: Supply and demand\nWeek 2: Elasticity", "Week 3: Taxes\nWeek 4: Trade", null, "Week 5: Exam"]);
     expect(from(["Week 3: Taxes", "Week 1: Supply and demand", null, null])).toBeNull();
   });
   test("prices go, and a warning is no unsafe step", () => {
@@ -57,6 +82,35 @@ test("The plain path fits every subject and follows a syllabus", () => {
     expect(habitName(plan).length).toBeLessThanOrEqual(200);
   }
   expect(generalPlan({ ...ask, syllabus }).stages[0].from).toBe("Week 1: Supply and demand");
+});
+test("the plain path covers every grade, subheading and short list in order", () => {
+  for (const lines of [
+    ["9th kyu", "8th kyu", "7th kyu", "6th kyu", "5th kyu", "4th kyu"],
+    ["Week 1", "Introduction", "Week 2", "123", "Week 3", "Final"],
+    ["One", "Two"], ["One"],
+  ]) {
+    const given = { ...noAsk, subject: "Karate", syllabus: lines.join("\n") };
+    const plan = generalPlan(given);
+    expect(plan.stages.map(s => s.from).filter(Boolean).join("\n")).toBe(given.syllabus);
+    expect(plan.stages.length).toBeLessThanOrEqual(5);
+    expect(toSaved(given, plan, true, ids, "2027-01-01").stations.map(s => s.step).join()).toContain(lines.at(-1)!);
+  }
+});
+test("skipping the time question never assigns half an hour on the plain path", () => {
+  const plan = generalPlan({ ...noAsk, subject: "Karate" });
+  expect(plan.practice.minutes).toBeLessThan(30);
+  expect(habitName(plan)).not.toContain("30 min");
+  expect(generalPlan({ ...ask, minutes: 30 }).practice.minutes).toBe(30);
+});
+test("all twelve weeks appear under their own stage in the saved path", () => {
+  const lines = Array.from({ length: 12 }, (_, i) => "Week " + (i + 1) + ": a lesson on psychology");
+  const given = { ...ask, syllabus: lines.join("\n") };
+  const stages = [0, 2, 4, 7, 9].map((at, i) => ({ ...samplePath.stages[i % 4], from: lines[at] }));
+  const plan = readPlan({ ...samplePath, stages }, given)!;
+  const saved = toSaved(given, plan, false, ids, "2027-01-01");
+  expect(saved.stations.map(s => s.step.split("From your list: ")[1])).toEqual(
+    [[0, 2], [2, 4], [4, 7], [7, 9], [9, 12]].map(([start, end]) => lines.slice(start, end).join("\n")));
+  expect(roadmapPath.safeParse(saved).success).toBe(true);
 });
 test("The saved path stays an ordinary goal path of the roadmap", () =>
   expect(roadmapPath.safeParse(toSaved(ask, samplePath, false, ids, "2027-01-01")).success).toBe(true));
@@ -192,6 +246,13 @@ describe.serial("One request from the hobby form, through the budget to the wire
       clock.mockRestore();
     }
   }
+
+  test("one finished answer with excess minutes needs no second call", async () => {
+    const answer = { ...samplePath, practice: { ...samplePath.practice, minutes: 65 } };
+    const { calls, out } = await tap(() => completion(JSON.stringify(answer), false));
+    expect(calls).toHaveLength(1);
+    expect(out).toEqual({ general: false, plan: { ...samplePath, practice: { ...answer.practice, minutes: 15 } } });
+  });
 
   test("a cut even with readable JSON gets one fresh answer, both direct and capped", async () => {
     const { requests, calls, out } = await tap(n => completion(JSON.stringify(samplePath), n === 1));

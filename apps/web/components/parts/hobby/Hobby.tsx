@@ -35,6 +35,18 @@ function sorted(ask: Ask): Ask {
   return { ...ask, subject: lines[0].trim().slice(0, 100), syllabus: text };
 }
 
+// Include long quotes for reading. A tick only changes completion, never the stored step text.
+function withSources(path: Saved): Saved {
+  const sources = path.hobby.sources;
+  if (!sources) return path;
+  return {
+    ...path,
+    stations: path.stations.map((station, i) => sources[i]
+      ? { ...station, step: station.step + "\nFrom your list: " + sources[i] }
+      : station),
+  };
+}
+
 function Page() {
   const { uid, day, client, run, go, create, update } = useFlow();
   const [draft, setDraft] = useState<Draft>(() => readDraft(uid) ?? { ask: noAsk, step: "subject" });
@@ -217,8 +229,11 @@ function Page() {
       <>
         {head}
         <PathCard
-          value={content}
-          save={(value) => save(entry, value)}
+          value={withSources(content)}
+          save={(value) => save(entry, {
+            ...value,
+            stations: content.stations.map((station, i) => ({ ...station, done: value.stations[i].done })),
+          })}
           first={weekOver(content.hobby.week, day) ? <WeekQuestion busy={!!busy} answer={(word) => answer(entry, word)} /> : isNew ? (
             <>
               <h3>Today, {content.hobby.today.minutes} min</h3>
@@ -248,7 +263,7 @@ function Page() {
         {head}
         {draft.general && !offer && <p>The coach’s answer did not fit, so this is a plain general path. You can ask again.</p>}
         <PathCard
-          value={toSaved(ask, plan, !!draft.general, nobody, day)}
+          value={withSources(toSaved(ask, plan, !!draft.general, nobody, day))}
           syllabus={ask.syllabus}
           first={<><h3>Today, {plan.today.minutes} min</h3><p dir="auto">{plan.today.text}</p></>}
         />
