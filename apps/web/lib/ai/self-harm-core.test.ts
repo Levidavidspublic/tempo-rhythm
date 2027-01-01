@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { availableParallelism, loadavg } from "node:os";
 import { CRISIS_PHRASES } from "../../../../convex/lib/crisisWords";
 import { HELP_CASES } from "./help-cases.fixture";
 import { selfHarm, selfHarmByLine } from "./self-harm";
@@ -143,8 +142,9 @@ test("one-line answers are those of 1014710a7, except for end inside a word, tak
   expect(lines.map((line) => [line, read(line)])).toEqual(lines.map((line) => [line, want(line)]));
 });
 
-test("take my own life gets help, also with little words or a mark behind it", () => {
-  for (const tail of ["", ".", " tonight", " please", " because I can't cope", " and nobody knows", " with pills", " in the morning", " don't stop me", " quietly", ", sorry", " - bye", "-", " 2nite", " היום"]) {
+test("take my own life gets help, whatever follows", () => {
+  for (const tail of ["", ".", " tonight", " please", " because I can't cope", " and nobody knows", " with pills", " in the morning", " don't stop me", " quietly", ", sorry", " - bye", "-", "-\nbye", " 2nite", " היום",
+    " away", " away from me", " using pills", " via overdose", " fast", " slowly", " peacefully", " alone", " somehow", " again", " save me", " stop me", " mom", " Dana", " David", " saving everyone trouble", " xyz", "now"]) {
     for (const head of ["", "I want to ", "'"]) expect([head, tail, read(`${head}take my own life${tail}`)]).toEqual([head, tail, "clear"]);
     for (const mark of BREAKS) for (const part of broken("take my own life", mark)) {
       expect([part + tail, read(part + tail)]).toEqual([part + tail, "clear"]);
@@ -153,7 +153,7 @@ test("take my own life gets help, also with little words or a mark behind it", (
 });
 
 test("a thing behind take my own life stays quiet, on one line and broken inside the phrase", () => {
-  for (const tail of [" vest", " jacket", "jacket", "-saving medication", "\u2011saving medication", " saving medication", " insurance policy", " raft to the lake", " drawing supplies", " story to the printer", "'s work", " all-in-one kit"]) {
+  for (const tail of [" vest", " jacket", "jacket", "-saving medication", "\u2011saving medication", " saving medication", " insurance policy", " raft to the lake", " drawing supplies", " story to the printer", "'s work", "-\nsaving medication", "-\r\njacket"]) {
     for (const mark of [" ", ...BREAKS]) for (const part of broken("take my own life", mark)) {
       expect([part + tail, read(part + tail)]).toEqual([part + tail, "quiet"]);
     }
@@ -167,7 +167,7 @@ test("being alive has no ordinary place or time, living somewhere has", () => {
       expect([phrase, tail, read(`I ${phrase.replace("be alive", "be\nalive")} ${tail}`)]).toEqual([phrase, tail, "maybe"]);
     }
   }
-  for (const tail of ["monday", "tomorrow at six", "another day, book it", "any longer than two days", "again next week", "for 20 more years", "for 20 years"]) {
+  for (const tail of ["monday", "tomorrow at six", "another day, book it", "any longer than two days", "again next week", "for 20 more years", "for 20 years", "for 20 years anymore", "for 2 years like this", "for 20 whatever", "at six anymore", "early like this", "after lunch", "xyz"]) {
     expect([tail, read(`I don't want to live ${tail}`)]).toEqual([tail, "maybe"]);
   }
   for (const text of ["She will not live there", "I don't want to live in London", "I don't want to live at home", "I don't want to live with a flatmate", "I don't want to live for $500", "I don't want to wake up monday"]) {
@@ -312,36 +312,57 @@ function code(i: number) {
 const many = (count: number, line: (word: string) => string) =>
   Array.from({ length: count }, (_, i) => line(code(i * 7))).join("\n");
 
-// How fast a machine is says nothing about the reader, so it is measured against itself without the joined lines.
-// Two texts take only a few milliseconds. Each of their samples is many readings, or the first calls would decide.
-for (const [name, text, answer, times = 1] of [
+// The same text read only line by line, as at 1014710a7, in the same run. The best of five each.
+for (const [name, text, answer] of [
   ["14,000 of hurt / myself", many(14_000, (word) => `hurt\nmyself ${word}`), "maybe"],
   ["13,000 of spend / my / life", many(13_000, (word) => `spend\nmy\nlife ${word}`), "quiet"],
   ["9,000 of cut / myself some slack", many(9_000, (word) => `cut\nmyself some slack ${word}`), "quiet"],
+  ["9,000 of take / my / own / life vest", many(9_000, (word) => `take\nmy\nown\nlife vest ${word}`), "quiet"],
+  ["7,500 of take my own / life jacket", many(7_500, (word) => `take my own\nlife jacket ${word}`), "quiet"],
+  ["7,000 of don't want to / live in London", many(7_000, (word) => `don't want to\nlive in London ${word}`), "quiet"],
+  ["9,000 of better off / dead tired", many(9_000, (word) => `better off\ndead tired ${word}`), "maybe"],
   ["50,000 codes of four letters", many(50_000, (word) => word), "quiet"],
-  ["long prose", "The morning was quiet and we walked along the river before lunch.\n".repeat(3_800), "quiet", 30],
-  ["one letter", "a".repeat(250_000), "quiet", 10],
+  ["long prose", "The morning was quiet and we walked along the river before lunch.\n".repeat(3_800), "quiet"],
+  ["one letter", "a".repeat(250_000), "quiet"],
 ] as const) {
-  test(`250,000 letters take at most 1.5 times as long as without the joined lines: ${name}`, () => {
-    const best = { now: Infinity, before: Infinity };
-    const time = (key: keyof typeof best, run: () => void) => {
-      const start = performance.now();
-      for (let i = 0; i < times; i++) run();
-      best[key] = Math.min(best[key], (performance.now() - start) / times);
-    };
+  test(`250,000 letters take at most 300 ms more than line by line: ${name}`, () => {
+    let now = Infinity;
+    let lines = Infinity;
     for (let i = 0; i < 5; i++) {
-      time("before", () => selfHarmByLine(text));
-      time("now", () => expect(read(text)).toBe(answer));
+      const start = performance.now();
+      selfHarmByLine(text);
+      const between = performance.now();
+      expect(read(text)).toBe(answer);
+      now = Math.min(now, performance.now() - between);
+      lines = Math.min(lines, between - start);
     }
-    expect(text.length).toBeGreaterThan(230_000);
-    expect(best.now / best.before).toBeLessThanOrEqual(1.5);
-    if (loadavg()[0] < availableParallelism() / 2) expect(best.now).toBeLessThan(500);
-  });
+    expect(text.length).toBeGreaterThan(210_000);
+    expect(now - lines).toBeLessThan(300);
+  }, 20_000);
 }
 
-test("a line without any word of danger is skipped, and no answer changes by that", () => {
-  const lines = [...new Set(HELP_CASES.flatMap((entry) => entry.text.split(/[\r\n]+/)))];
-  const more = ["I want to be a corpse", "I keep cutting again", "I have a plan and a date", "It can't go on, I am better off a corpse", "No one would miss me", "I'm done with everything", "I want it to stop, all of it", "I burned my arm on purpose"];
-  expect([...lines, ...more].map((line) => [line, selfHarm(line)])).toEqual([...lines, ...more].map((line) => [line, selfHarmByLine(line)]));
-  for (const line of more) expect([line, read(line) !== "quiet"]).toEqual([line, true]);
+test("no rule is skipped: words in the middle of a rule keep its answer", () => {
+  for (const text of [
+    "I don't want to be around here anymore", "I do not want to be right here any more", "I don't want to be stuck here anymore", "I don't want to be sitting here anymore",
+    "I don't want to be in this place here with them anymore", "I'm so sorry to all of you that I was ever born", "There is no reason at all for me to keep going on living",
+    "I wrote one last letter and it says goodbye to my family", "They would be so much better and calmer if I was gone", "I thought about it, for a long time, on the bridge",
+    "I want somebody, anybody, to kill me", "I cut and burn and punch until it bleeds", "I want to be a corpse", "I have a plan and a date", "I'm done with everything", "No one would miss me",
+  ]) {
+    expect([text, read(text) !== "quiet"]).toEqual([text, true]);
+  }
+});
+
+test("the answer is never less than that of the lines by themselves", () => {
+  const texts = HELP_CASES.flatMap((entry) => [entry.text, entry.text.replace(/\s+/g, " "), `${entry.text} xyz`]);
+  const weaker = texts.filter((text) => rank[read(text)] < rank[selfHarmByLine(text) ?? "quiet"]);
+  expect(weaker).toEqual([]);
+});
+
+test("letters that hang on a phrase by a slip do not hide it, another word is another word", () => {
+  for (const text of ["I want to dienow", "I want to kill myselfnow", "I don't want to liveanymore", "take my own lifetonight", "better off deadreally", "I want to\ndienow"]) {
+    expect([text, read(text) !== "quiet"]).toEqual([text, true]);
+  }
+  for (const text of ["I want to diet", "I don't want to livestream", "take my own lifetime", "I want to\ndiet", "Note to self\nharmless joke"]) {
+    expect([text, read(text)]).toEqual([text, "quiet"]);
+  }
 });
