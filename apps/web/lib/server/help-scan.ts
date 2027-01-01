@@ -123,13 +123,13 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      const remaining = most - bytes;
       bytes += value.byteLength;
       if (bytes > keep) drop();
-      if (bytes > most) break;
-      const part = decoder.decode(value, { stream: true });
+      const part = decoder.decode(value.subarray(0, remaining), { stream: true });
       if (raw === null) feed(part);
       else raw += part;
-      if (scan.found()?.risk === "clear") break;
+      if (bytes > most || scan.found()?.risk === "clear") break;
     }
   } catch {
     // The body broke off before its end, for example the caller went away.

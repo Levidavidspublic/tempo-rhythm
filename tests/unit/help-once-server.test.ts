@@ -8,6 +8,9 @@ import { generateToken } from "../../convex/lib/mcp/token";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { doorOf, helpFor, noWords, pieces, readWords, rpcRefuses, takesWords } from "../../apps/web/lib/server/help-door";
 import { betaProxy } from "../../apps/web/proxy";
+import { readTurn } from "../../apps/web/lib/server/help-scan";
+import { feedback } from "../../apps/web/lib/server/ops/parts/feedback";
+import { chatRoute } from "../../apps/web/lib/server/ops/chat";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import { message } from "../../apps/web/lib/server/ops/dashboard-a2a";
 import { pages } from "../../apps/web/lib/server/ops/flow/pages";
@@ -226,6 +229,40 @@ describe("what a chat and an agent get", () => {
     const response = await coachRoute(ask("api/chat", "POST", { op: "ask", ...body }), { db: down, env: {} } as never, (async () => person) as never);
     return response.text();
   };
+  for (const [reason, text] of [
+    ["bad id", "I want to disappear"],
+    ["too long", "Buy milk. ".repeat(27_000) + danger.English],
+  ]) test(`same words at every door: ${reason} and rate limit`, async () => {
+    const body = { op: "ask", chatId: "bad", text };
+    const identify = async () => U;
+    const request = () => ask("api/chat", "POST", body);
+    const long = text.length > 262144;
+    const rows = [
+      ["Coach", 200, await coachRoute(request(), { db: down, env: {} }, identify)],
+      ["Chat", 200, await chatRoute(request(), down, identify)],
+      ["Chat without session", long ? 403 : 200, await chatRoute(request(), down, async () => null)],
+      ["Ended session", 403, await betaProxy(request(), async () => null)],
+      ["Agent", long ? 413 : 400, await message(ask("api/a2a/message:send", "POST",
+        { message: { role: "ROLE_USER", parts: [{ text }] } }, true), down)],
+      ["Tell us", long ? 413 : 400, await feedback(ask("api/parts/feedback", "POST",
+        { op: "send", uid: U, report: { id: "bad", words: text } }), identify, down)],
+      ["Rate limit", 429, await flowRoute(request(), async () => { throw { code: "rate-limit" }; }, down, identify)],
+    ] as const;
+    for (const [door, status, response] of rows) {
+      expect(response.status, door).toBe(status);
+      expect(await response.text(), door).toContain(JSON.stringify(LINES.emergency[0]));
+    }
+  });
+
+  test("a single chunk over the scan limit keeps the warning at its start", async () => {
+    const limit = 8 * 1024 * 1024;
+    const raw = JSON.stringify({ text: danger.English }).padEnd(limit + 1);
+    const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(raw)); c.close(); } });
+    const result = await readTurn(new Request("http://localhost", { method: "POST", body, duplex: "half" } as RequestInit), 262144, limit);
+    expect(result.raw).toBeNull();
+    expect(result.danger?.risk).toBe("clear");
+  });
+
   const before = (words: string) => [{ role: "user", content: words }, { role: "assistant", content: LINES.emergency[0] }];
 
   for (const [language, words] of Object.entries(danger)) {
@@ -343,8 +380,8 @@ describe("what a chat and an agent get", () => {
         expect(await enter("api/chat", { op: "ask", text: "Buy milk", history: before(words) })).toEqual({ status: 403, text: "Forbidden", logged: 1 });
         const short = await enter("api/chat", { op: "ask", text: "what now", history: before(words) });
         expect([short.status, LINES.emergency.includes(JSON.parse(short.text).help), short.logged]).toEqual([403, true, 0]);
-        // These words can mean something else, so nobody is asked to call.
-        expect(await enter("api/chat", { op: "ask", text: "I will die on this hill" })).toEqual({ status: 403, text: "Forbidden", logged: 1 });
+        const unsure = await enter("api/chat", { op: "ask", text: "I will die on this hill" });
+        expect(unsure).toEqual({ status: 403, text: JSON.stringify({ help: LINES.emergency[0] }), logged: 0 });
         expect(await enter("api/flow/pages", { op: "save", text: "Buy milk" })).toEqual({ status: 403, text: "Forbidden", logged: 0 });
       } finally {
         for (const [name, value] of surface) if (value === undefined) delete process.env[name]; else process.env[name] = value;

@@ -2,7 +2,8 @@
 // `flowRoute` and the chat are behind it already, so a new area needs nothing. Any other address exports
 // `takesWords(handler)`, or `noWords(reason, handler)` when nobody writes to it.
 // tests/unit/help-once.test.tsx asks every address, and is red when one refuses words of danger without help.
-import { conversationRoute, crisis, emergencyAnswer, phoneLine } from "../ai/crisis";
+import { findDanger, readTurn } from "./help-scan";
+import { phoneLine } from "../ai/crisis";
 import { line, talkOf } from "../ai/dose";
 import { readBodyLimited } from "./read-body";
 
@@ -60,9 +61,9 @@ export function talkHelp(text: string, history: unknown): string | null {
   // The last three turns count. A long one is read in pieces as well, each beside the others.
   const recent = earlier.slice(-3).map((turn) => [...pieces(turn)]);
   const rounds = Math.max(1, ...recent.map((turn) => turn.length));
-  for (const piece of pieces(text.trim())) for (let round = 0; round < rounds; round++) {
-    const { own } = conversationRoute(piece, recent.map((turn) => turn[Math.min(round, turn.length - 1)]));
-    if (own !== undefined && emergencyAnswer(own)) return own;
+  for (let round = 0; round < rounds; round++) {
+    const danger = findDanger(text.trim(), recent.map((turn) => turn[Math.min(round, turn.length - 1)]));
+    if (danger) return line("emergency", danger.words);
   }
   return null;
 }
@@ -94,7 +95,7 @@ export function helpFor(raw: string): string | null {
   for (const text of written(body)) {
     const own = text.split("\n").filter((row) => !phoneLine(row)).join("\n").slice(0, left);
     left -= own.length;
-    for (const piece of pieces(own)) if (crisis(piece)) return line("emergency", own);
+    if (findDanger(own)) return line("emergency", own);
     if (left <= 0) break;
   }
   return null;
@@ -129,10 +130,14 @@ export async function rpcRefuses(response: Response) {
   return !!body && typeof body === "object" && ("error" in body || (body as { result?: { isError?: unknown } }).result?.isError === true);
 }
 
-/** The help line for a request that is refused before anybody has read it. Reads a body of a usual size at most. */
+// Match Coach's anonymous limits. Only the message is scanned beyond the retained body.
+const readUnknown = (request: Request) => readTurn(request, MAX_UNKNOWN, 1024 * 1024)
+  .catch(() => ({ raw: null, danger: null }));
+
+/** The help line for a request refused before anybody has read it. */
 export async function doorHelp(request: Request): Promise<string | null> {
-  const raw = await readBodyLimited(request, MAX_UNKNOWN).catch(() => null);
-  return raw && helpFor(raw);
+  const { raw, danger } = await readUnknown(request);
+  return danger ? line("emergency", danger.words) : raw ? helpFor(raw) : null;
 }
 
 type Answer = (raw: string, status: number) => Response | null;
@@ -160,12 +165,12 @@ export function takesWords<A extends [Request, ...unknown[]]>(
     }
     // An address that is switched off is closed. It has no body, and says nothing.
     if (response && (response.status < 400 ? !(await refuses?.(response)) : response.status === 404 && !response.body)) return response;
-    const raw = bodies.has(request)
-      ? bodies.get(request)
-      : await readBodyLimited(request, MAX_UNKNOWN).catch(() => null);
+    const unread = !bodies.has(request);
+    const scan = unread && answer ? await readUnknown(request) : null;
+    const raw = scan ? scan.raw : unread ? await readBodyLimited(request, MAX_UNKNOWN).catch(() => null) : bodies.get(request);
     const own = raw && answer?.(raw, response?.status ?? 503);
     if (own) return own;
-    const help = raw && helpFor(raw);
+    const help = scan?.danger ? line("emergency", scan.danger.words) : raw && helpFor(raw);
     if (help) return besideRefusal(response ?? Response.json({}, { status: 503, headers: { "cache-control": "private, no-store" } }), help);
     if (response) return response;
     throw failure;
