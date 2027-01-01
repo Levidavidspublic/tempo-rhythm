@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
+import { AnswerText, Help, HelpLines, useHelpGate } from "@/components/coach-crisis/Help";
 import { MEDICINE_LINES, namesMedicine } from "@/lib/ai/dose";
 import { Area, Button, Field } from "./ui";
 
@@ -172,7 +172,7 @@ function Replies({
   const reply = selected === undefined ? draft : replies[selected];
   return (
     <>
-      {!blocked && (readings.length ? (
+      {(!blocked || readings.length > 0) && (readings.length ? (
         <>
           <h3>Possible readings</h3>
           <div className="tiles">
@@ -196,7 +196,10 @@ function Replies({
           <bdi style={{ whiteSpace: "pre-wrap" }}>{words}</bdi>
         </Button>
       ))}
-      {selected !== undefined && reply && <CopyReply key={reply} reply={reply} selected />}
+      {selected !== undefined && reply && <>
+        <Area label="Your reply" readOnly value={reply} rows={2} />
+        {!blocked && <CopyReply key={reply} reply={reply} />}
+      </>}
       <Area
         ref={editor}
         label={selected === undefined ? "Your reply" : "Your own reply"}
@@ -208,13 +211,13 @@ function Replies({
         }}
       />
       {!blocked && selected === undefined && draft.trim() && (
-        <CopyReply key={draft} reply={draft} selected={false} />
+        <CopyReply key={draft} reply={draft} />
       )}
     </>
   );
 }
 
-function CopyReply({ reply, selected }: { reply: string; selected: boolean }) {
+function CopyReply({ reply }: { reply: string }) {
   const [status, setStatus] = useState("");
 
   async function copy() {
@@ -228,7 +231,6 @@ function CopyReply({ reply, selected }: { reply: string; selected: boolean }) {
 
   return (
     <>
-      {selected && <Area label="Your reply" readOnly value={reply} rows={2} />}
       <Button className="primary" onClick={copy}>
         Copy reply
       </Button>
@@ -254,7 +256,8 @@ function showHelpLinks(container: HTMLDivElement | null) {
     link.target = "_blank";
     link.rel = "noopener noreferrer";
   });
-  container?.querySelector('a[href="tel:1201"]')?.scrollIntoView({
+  const links = container?.querySelectorAll('a[href^="tel:"]');
+  links?.item(links.length - 1)?.scrollIntoView({
     block: "nearest",
     behavior: "instant",
   });
@@ -346,9 +349,21 @@ export function ChoiceCards({
     (talk ? (editingWarning ? editor : input) : heading).current?.focus();
   }
 
+  // Keep the editor and already supplied quotes beside the phone numbers.
+  // Never copy a reply or display a separate warning as a suggestion.
+  const messageHelp = warning === messageWarning && warning?.line && message.trim() &&
+    messageGate.read(message)?.line === warning.line &&
+    supplied.every(line => line.includes(message) && !messageGate.read(line.replaceAll(message, "")))
+    ? warning.line : undefined;
+  const hideOptions = (warning && !messageHelp) || medicine;
   const notice = warning && (
     <div ref={showHelpLinks}>
-      <Help typing hint={warning.hint} close={warning.hint ? close : undefined} />
+      {messageHelp ? (
+        <div role="alert">
+          <h3>Help is available</h3>
+          <HelpLines line={messageHelp} />
+        </div>
+      ) : <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? close : undefined} />}
     </div>
   );
 
@@ -386,13 +401,14 @@ export function ChoiceCards({
           />
           {talk && !editingWarning && notice}
           {medicine && <AnswerText text={MEDICINE_LINES} />}
-          {(message.trim() || draft) && (!warning || editingWarning) && (
+          {messageHelp && !readings.length && <p>There are no readings for this message.</p>}
+          {(message.trim() || draft) && (!warning || editingWarning || messageHelp) && (
             <Replies
               key={message}
               editor={editor}
               blocked={!!warning || medicine}
-              readings={warning || medicine ? [] : readings}
-              replies={warning || medicine ? [] : replies}
+              readings={hideOptions ? [] : readings}
+              replies={hideOptions ? [] : replies}
               draft={draft}
               write={(value) => {
                 draftGate.reset();

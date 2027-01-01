@@ -132,7 +132,8 @@ export async function readTurn(request: Request, keep: number, most: number, fir
 export async function refusedHelp(request: Request): Promise<{ help?: string }> {
   if (!request.headers.has("x-tempo-person")) return {};
   const line = (hebrew: boolean) => ({ help: LINES.emergency[hebrew ? 1 : 0] });
-  const { raw } = await readTurn(request, 512 * 1024, 1024 * 1024);
+  const { raw, danger: scanned } = await readTurn(request, 512 * 1024, 1024 * 1024);
+  if (scanned?.line) return { help: scanned.line };
   if (raw === "") return {};
   const words: string[] = [];
   const collect = (value: unknown) => {
@@ -146,5 +147,6 @@ export async function refusedHelp(request: Request): Promise<{ help?: string }> 
     return line(raw === null ? /^he\b/i.test(request.headers.get("accept-language") ?? "") : /\p{Script=Hebrew}/u.test(raw));
   }
   const danger = findDanger(words.join("\n"));
+  if (danger?.line) return { help: danger.line };
   return danger ? line(/\p{Script=Hebrew}/u.test(danger.words)) : {};
 }

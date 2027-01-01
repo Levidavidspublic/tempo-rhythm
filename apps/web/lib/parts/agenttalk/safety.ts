@@ -1,4 +1,4 @@
-import { conversationRoute, crisis } from "../../ai/crisis";
+import { assess, conversationRoute } from "../../ai/crisis";
 import { doseReply } from "../../ai/dose";
 
 export type Danger = { help: string };
@@ -6,7 +6,8 @@ export type Danger = { help: string };
 /** Reads the whole typed text. Call this before any cut, limit, or other refusal. */
 export function dangerIn(text: string): Danger | null {
   if (typeof text !== "string" || !text) return null;
-  if (crisis(text)) return { help: doseReply("emergency", text) };
+  const { risk, line } = assess(text);
+  if (risk) return { help: line ?? doseReply("emergency", text) };
   const own = conversationRoute(text, []).own;
   return own ? { help: own } : null;
 }

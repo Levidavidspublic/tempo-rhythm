@@ -84,6 +84,7 @@ export function useReviewHelp(rows: ReviewRow[], checkedSource?: string) {
   return {
     blocked: !!warning,
     id: warning && warning.key !== closed ? current?.row.id : undefined,
+    line: warning?.line,
     hint: warning?.hint,
     close() {
       gate.close(warning ?? null);
@@ -102,7 +103,7 @@ function RowHelp({ help }: { help: ReturnType<typeof useReviewHelp> }) {
   useLayoutEffect(() => {
     panel.current?.querySelector("p")?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, []);
-  return <div ref={panel}><Help typing hint={help.hint} close={help.close} /></div>;
+  return <div ref={panel}><Help typing line={help.line} hint={help.hint} close={help.close} /></div>;
 }
 
 export function TaskReview({ rows, help, change, schedule, capture = false }: {

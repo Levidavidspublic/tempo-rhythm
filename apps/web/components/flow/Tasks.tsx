@@ -465,7 +465,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
           }} />
       )}
       {id && <Field label={busy ? "Saving" : "Unconfirmed task"} name="task" disabled value={text.title.value} />}
-      {warning && showHelp && <Help typing={help === "typing"} hint={warning.hint} close={() => {
+      {warning && showHelp && <Help typing={help === "typing"} line={warning.line} hint={warning.hint} close={() => {
         gate.close(warning);
         setHelp("closed");
         (multiline ? listBox : input).current?.focus();
@@ -597,7 +597,7 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
         <Area ref={words} name="description" label="Description" {...text.description} />
         <AtPicker box={words} />
         <AtRow text={text.description.value} />
-        {warning && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
+        {warning && <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
         <div className="tiles">
           <Select
             name="priority"

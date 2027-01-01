@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { generateToken, hashToken, isTokenShaped, parseBearer } from "@/convex/lib/mcp/token";
-import { concern } from "../../ai/crisis";
+import { findDanger } from "../../ai/help-scan";
 import { readWords, takesWords } from "../help-door";
 import type { Input, Rpc } from "./connect";
 
@@ -96,6 +96,9 @@ async function answerLink(
         req.headers.get("sec-fetch-site") === "cross-site"
       )
         return json({}, 403);
+      const danger = body && typeof body === "object" && "words" in body && typeof body.words === "string"
+        ? findDanger(body.words) : null;
+      if (danger?.line) return json({ help: danger.line }, 422);
       const u = await identify();
       // A page that still belongs to somebody else does nothing for whoever is signed in now.
       if (!u || (req.headers.get("x-tempo-owner") ?? u) !== u) return json({}, 403);
@@ -106,7 +109,7 @@ async function answerLink(
       }
       const a = extra ? extra.owner(body, ownerCommand) : ownerCommand.parse(body);
       if ("words" in a) {
-        const risk = concern(a.words);
+        const risk = danger?.risk;
         if (risk === "clear" || (risk === "maybe" && !a.acknowledged)) return json({}, 422);
       }
       const token = a.op === "register" ? generateToken() : null;
@@ -124,11 +127,19 @@ async function answerLink(
     const token = parseBearer(req.headers.get("authorization"));
     if (!token || !isTokenShaped(token) || req.headers.has("cookie") || req.headers.has("origin"))
       return json({}, 401);
+    const rpc = a2a ? null : envelope.parse(body);
+    const data = a2a ? message.parse(body).message.parts[0].data : rpc?.params?.arguments;
+    if (data && typeof data === "object" && "words" in data && typeof data.words === "string") {
+      const danger = findDanger(data.words);
+      if (danger?.line) return a2a ? json({ help: danger.line }, 422) : json({
+        jsonrpc: "2.0", id: rpc?.id ?? null,
+        result: { isError: true, content: [{ type: "text", text: danger.line }] },
+      });
+    }
     const h = await digest(token);
     const run = (op: string, a: Input = {}) => db(operation, { u: null, h, op, a });
     const auth = await run("auth");
     if (auth.status) return json({}, Number(auth.status));
-    const rpc = a2a ? null : envelope.parse(body);
     const respond = (result: unknown) => json({ jsonrpc: "2.0", id: rpc?.id, result });
     const error = (code: number, status = 200) =>
       json({

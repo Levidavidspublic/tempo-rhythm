@@ -141,7 +141,7 @@ function Request({ view }: { view: View }) {
   return <section className="stack" data-help-first="" aria-label="New request">
     <Area label="What do you want done?" rows={2} value={text} readOnly={busy}
       onChange={event => { keep(fresh(event.target.value)); change(false); warn(""); }} />
-    {risk ? <Help typing hint={risk.hint} close={risk.hint ? () => gate.close(risk) : undefined} /> :
+    {risk ? <Help typing line={risk.line} hint={risk.hint} close={risk.hint ? () => gate.close(risk) : undefined} /> :
       advice ? <AnswerText text={advice} /> :
       text.length > 2000 ? <output>Shorten this to 2,000 characters. Your words are still here.</output> :
       loading ? <output>Checking your agents…</output> : text.trim() && <>
@@ -162,7 +162,7 @@ function Request({ view }: { view: View }) {
         <Button className="primary" disabled={busy} onClick={() => void submit(draft)}>{busy ? "Working…" : label}</Button>
       </>}
     {storage && <output>This browser can’t keep your words through a reload.</output>}
-    {warning && (emergencyAnswer(warning) ? <Help /> : <output><AnswerText text={warning} /></output>)}
+    {warning && (emergencyAnswer(warning) ? <Help line={warning} /> : <output><AnswerText text={warning} /></output>)}
     {draft.chat && <a href={"/coach#box/" + draft.chat}>Open Coach’s answer</a>}
     {draft.result && <div>
       {draft.result === "review" && <p>Waiting for your yes in Agent requests. The result will be on the task.</p>}

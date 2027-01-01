@@ -23,7 +23,7 @@ export function MailDraft({ task, title }: { task: Row<"tasks">; title: string }
           report("");
           draft.description.onChange(event);
         }} />
-        {warning ? <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
+        {warning ? <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
           <div className="line">
             <Button disabled={!body.trim()} onClick={() => run(() => create("notes", {
               title, body, pageType: "plain",

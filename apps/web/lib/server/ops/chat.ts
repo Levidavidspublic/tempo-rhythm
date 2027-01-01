@@ -196,15 +196,15 @@ function checkedHistory(input: unknown, current: string): ChatMessage[] | null {
 }
 
 /** Chat and Coach use the same reading for both a refusal and a fixed answer. */
-export function fixedAnswer(text: string, earlier: readonly string[], danger: { risk: string } | null) {
-  if (danger?.risk === "clear") return markedAnswer("help", text);
+export function fixedAnswer(text: string, earlier: readonly string[], danger: { risk: string; line?: string } | null) {
+  if (danger?.risk === "clear") return danger.line ?? markedAnswer("help", text);
   return conversationRoute(text, earlier).own;
 }
 
 /** The fixed help answer beside a request that is refused. Nothing is saved and no model is asked. */
-export function helpReply(a: Record<string, unknown>, words: string) {
+export function helpReply(a: Record<string, unknown>, words: string, line?: string) {
   return {
-    text: markedAnswer("help", words), chatId: null, saved: false, sources: [], artifact: null,
+    text: line ?? markedAnswer("help", words), chatId: null, saved: false, sources: [], artifact: null,
     ...(a.cards === true ? { proposals: [], forget: [] } : {}),
     meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast" as const, byok: false },
     intensityApplied: true,
@@ -226,7 +226,13 @@ export function helpFirst(a: Record<string, unknown>) {
   const recent = words.slice(-3);
   const beside = recent.some(turn => turn.length > 65_536) && !findDanger(text) &&
     !recent.some(turn => emergencyAnswer(turn) || findDanger(turn)?.risk === "clear");
-  return { risk: danger.risk, reply: helpReply(a, danger.words), beside };
+  // A normal turn may still answer on its own. Build the refusal only when used.
+  return {
+    risk: danger.risk,
+    line: danger.line,
+    beside,
+    get reply() { return helpReply(a, danger.words, danger.line); },
+  };
 }
 
 /**
@@ -423,16 +429,16 @@ export async function chatOp(
   deps: ChatDeps
 ): Promise<ChatReply> {
   if (a.op !== "ask") return answerOp(u, a, deps);
+  const help = helpFirst(a);
+  if (help?.line) return help.reply;
   // Help comes before every refusal: length, id, model, an old chat that is gone, a budget or a failure.
   // An answer has read the message itself, so only what would be refused is read here.
   try {
     const out = await answerOp(u, a, deps);
     if (!("code" in out)) return out;
-    const help = helpFirst(a);
     // A provider that fails is no refusal: the screen shows the way to help beside that message.
     return help && (help.risk === "clear" || out.code !== "provider") ? help.reply : out;
   } catch (e) {
-    const help = helpFirst(a);
     if (help?.risk === "clear") return help.reply;
     throw e;
   }

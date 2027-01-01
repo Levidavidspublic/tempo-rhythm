@@ -146,13 +146,13 @@ export function Explore() {
         draft.title.onChange(e);
       }}
     />
-    {warning && closed && <Help folded />}
+    {warning && closed && <Help folded line={warning.line} />}
     </>
   );
   if (warning && !closed) return (
     <>
       {search}
-      <Help typing hint={warning.hint} close={() => {
+      <Help typing line={warning.line} hint={warning.hint} close={() => {
         gate.close(warning);
         dismiss(true);
         input.current?.focus();

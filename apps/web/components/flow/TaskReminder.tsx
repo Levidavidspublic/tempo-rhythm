@@ -80,7 +80,7 @@ export function TaskReminder({ taskId, draftGate, showingHelp }: {
       {status && (!endpoint ? <Button className="link" onClick={() => go("notifications")}>Notifications off or unverified here. Check settings</Button> :
         !warning && !status?.coachOff && <label><input type="checkbox" checked={preview} onChange={e => allow(e.target.checked)} /> Show notes on this lock screen</label>)}
       <p>Quiet hours, pauses and daily limits can delay reminders.</p>
-      {warning ? !showingHelp && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
+      {warning ? !showingHelp && <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
         !status?.coachOff &&
         <Button disabled={!task || !status || !time || !!saved} onClick={() => run(async () => {
           const person = openPerson();

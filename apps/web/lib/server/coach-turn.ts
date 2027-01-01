@@ -161,7 +161,7 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
   const answersOn = process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1";
   // Help comes before every refusal, and then nothing is saved.
   const found = a.op === "ask" ? helpFirst(a) : null;
-  const help = found?.reply ?? (!unread && danger && helpReply(a, danger.words));
+  const help = found?.reply ?? (!unread && danger && helpReply(a, danger.words, danger.line));
   const refuse = (status: number, place: string, code: string, error: string) => {
     if (!help) return fail(status, place, code, error);
     if (!found?.beside) return reply(help);
@@ -169,6 +169,7 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
     holdWords(request, null);
     return reply({ code, error, help: help.text }, status);
   };
+  if (found?.line) return reply(found.reply);
   if (!u) return refuse(403, "access", "session", "Sign in again to send your message.");
   if (!raw || Buffer.byteLength(raw) > MAX_BODY || Number(request.headers.get("content-length")) > MAX_BODY)
     return refuse(413, "input", "bad_input", "Send a shorter message.");

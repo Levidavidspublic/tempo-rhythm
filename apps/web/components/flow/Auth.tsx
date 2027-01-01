@@ -13,7 +13,7 @@ import { discardAll, discardTab, dropOld, enter, enteredUnder, IN_DOUBT, leftSin
 import { look, opens, put, UNREADABLE } from "@/lib/self/look";
 import { adoptTab } from "@/lib/tab-state";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
-import { HelpLines, phoneStyle } from "@/components/coach-crisis/HelpLines";
+import { HelpLines, LinkedLine } from "@/components/coach-crisis/HelpLines";
 import { Button } from "@/components/ui/button";
 import { SoundOwner } from "./glass/SoundOwner";
 import { FirstWords } from "./FirstWords";
@@ -63,7 +63,7 @@ function RefusedHelp() {
   }, []);
   return line && (
     <div role="alert" className="pointer-events-auto sticky top-0 z-[100] border-b bg-background p-4 text-base text-foreground" data-component="RefusedHelp">
-      <p dir="auto">{line.split(/\b(101|1201)\b/).map((part, i) => i % 2 ? <a key={i} href={`tel:${part}`} style={phoneStyle}>{part}</a> : part)}</p>
+      <p dir="auto"><LinkedLine line={line} /></p>
       <Button size="touch" variant="outline" onClick={() => show("")}>Close</Button>
     </div>
   );
