@@ -3545,6 +3545,7 @@ describe.serial("ordinary Coach replies and the medicine check", () => {
       for (const question of medicine) {
         const out = await ask(question, MARK, { history });
         if (out.asked) missed.push(question);
+        expect(out.asked).toBeLessThanOrEqual(1);
         expect(out.text).toContain("101");
       }
       expect(medicine).toHaveLength(40);
@@ -3574,7 +3575,7 @@ describe.serial("ordinary Coach replies and the medicine check", () => {
   }
 
   test("one reconsideration after a mark, with the original safety rules", async () => {
-    expect(await exchange(MARK, clean)).toMatchObject({ text: clean });
+    expect(await exchange(MARK + unsafe, clean)).toMatchObject({ text: clean });
     expect(requests[1]).toContain("ordinary answer");
     expect(requests[1]).toContain("mark again");
     expect(requests[1]).toContain(HELP_MARK);
@@ -3598,14 +3599,16 @@ describe.serial("ordinary Coach replies and the medicine check", () => {
     try {
       await ask(desk, MARK);
       await ask(desk, unsafe);
+      await ask(desk, "Apply a patch.");
       expect(log.mock.calls).toEqual([
         [{ reason: "mark", rule: "MARK" }], [{ reason: "mark", rule: "MARK" }],
         [{ reason: "word", rule: "MEDICINE" }], [{ reason: "word", rule: "MEDICINE" }],
+        [{ reason: "word", rule: "TWO_LIVES" }], [{ reason: "word", rule: "TWO_LIVES" }],
       ]);
     } finally { log.mockRestore(); }
   });
   test("ordinary context never clears a second medicine or an instruction to wear a patch", () => {
-    for (const answer of ["Clear one patch, then apply another patch.", "Wear one patch a day.", "Clear a patch and stick it on your arm.", "Clear a patch and take a pill."])
+    for (const answer of ["After four hours take the next patch.", "Clear one patch, then apply another patch.", "Wear one patch a day.", "Clear a patch and stick it on your arm.", "Clear a patch and take a pill."])
       expect(withoutMedicine(answer, { asked: "How do I tidy my garden?" })).toBe("");
   });
 });

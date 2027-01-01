@@ -334,9 +334,10 @@ const caution = words(
   "drugs?|narcotics?|cannabis|marijuana|cocaine|opioids?|alcohol|drinks?|drinking|drank|drunk|beer|wine|vodka|whisk(?:e)?y|rum|liquor|units?|pain|hurts?|headache|fever|symptoms?|patch(?:es)?|tablets?",
   "סמים|סם|קנאביס|אלכוהול|בירה|יין|וודקה|שתייה|לשתות|שתיתי|יחידות|כאב|חום|תסמינים|מדבקת|מדבקות|כדור(?:ים)?",
 );
+const doseFragment = /\b(?:took|taken|take|taking|skip|skipped|swallow) (?:it|them|(?:the )?(?:other )?half|another one|tonight's|this morning's|\d+ instead of \d+)\b|לקחתי \d+ במקום \d+/;
 export function medicineContext(text: string) {
   return onTextLimit(() => holdsMark(text) || namesMedicine(text) || readings(text).some(t =>
-    ILL.test(t) || caution.test(t) || AMOUNT.test(t) || FIGURE.test(t)), true);
+    ILL.test(t) || caution.test(t) || AMOUNT.test(t) || FIGURE.test(t) || doseFragment.test(t)), true);
 }
 
 /** Presentation only. Never change the exact strings used for emergency history or prompts. */
@@ -458,6 +459,8 @@ export const saysMedicine = (text: string, said = "") => onTextLimit(() => holds
 export const withoutMedicine = (answer: string, { said = "", asked = "", onRule }: { said?: string; asked?: string; onRule?: (rule: MedicineRule) => void } = {}) => onTextLimit(() => {
   checkSize(answer);
   const ordinary = asked && !namesMedicine(asked) ? plain(asked) : "";
+  const garden = /\b(?:garden|grass|lawn)\b/.test(ordinary);
+  const toys = /חדר הילדים|צעצועים/.test(ordinary);
   // A device or other ordinary meaning carries over only into a neutral sentence.
   const named = inOne(answer, t => {
     const instruction = /(?<!\b(?:i|we|you|they)(?:'ll|'d)? )\bhave\b/.test(t)
@@ -465,10 +468,7 @@ export const withoutMedicine = (answer: string, { said = "", asked = "", onRule 
       || /(?<!\p{L})[וש]{0,2}(?:[לתאינ]?דלג[יו]?|למרוח|[תאינ]?מרח[יו]?|להשתמש|[התאינ]?שתמש[יו]?|לתת|(?:תי?|יי?)?ת(?:ן|ני|נו))(?!\p{L})|כאב|מחלה|שפעת|חום/u.test(t);
     const context = instruction ? "" : ordinary;
     let sentence = t;
-    if (/\b(?:garden|grass|lawn)\b/.test(ordinary)) {
-      sentence = sentence.replace(/\btake the next patch(?=[.!]?$)/, "box");
-    }
-    const toys = /חדר הילדים|צעצועים/.test(ordinary);
+    if (garden) sentence = sentence.replace(/^(?:(?:next time|then|after that),? )?take the next patch[.!]?$/, "box");
     if (toys) sentence = sentence.replace(/ארגז (?:אחד )?לכדורים ו?ל(?:מכוניות|צעצועים|בובות)(?!\p{L})/gu, "box");
     const ball = context.includes("כדור") || (toys && t.includes("לאסוף את הכדורים"));
     const rule = medicineRule(sentence, ball, context);
