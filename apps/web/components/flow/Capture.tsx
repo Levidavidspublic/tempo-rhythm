@@ -381,6 +381,8 @@ export function Capture() {
     });
   }, []);
   const { cards, add, change: updateCard, load, failed, notes } = useCards(mock, null, reconcileEdits);
+  // Only the current sort owns the box. Keep its words in memory for immediate Undo.
+  const batch = useRef<{ text: string; ids: Set<string>; pending: Set<string> } | null>(null);
   function change(next: Proposal) {
     // The reply can outlive this screen. Clear only the edit that was actually submitted.
     const draft = drafts?.capture;
@@ -388,6 +390,22 @@ export function Capture() {
       const remaining = { ...draft.edits };
       delete remaining[next.id];
       keepDraft(drafts, { ...draft, edits: remaining });
+    }
+    const current = batch.current;
+    if (current?.ids.has(next.id)) {
+      if (next.status === "accepted") {
+        current.pending.delete(next.id);
+        if (!current.pending.size) {
+          const kept = drafts?.capture;
+          if (drafts && kept?.noteId === noteId && kept.text === current.text) {
+            keepDraft(drafts, { ...kept, text: "" });
+          }
+          set(words => words === current.text ? "" : words);
+        }
+      } else if (next.status === "undone") {
+        if (!current.pending.size) set(words => words || current.text);
+        current.pending.add(next.id);
+      }
     }
     updateCard(next);
   }
@@ -529,6 +547,9 @@ export function Capture() {
       }
       add(out, entryStart);
       const ids = out.proposals.map((p) => p.id);
+      // A partial sort or a separate task review can still contain unsaved words.
+      batch.current = !out.modelFailed && !out.later.length && !rows.length && latest.current === text
+        ? { text, ids: new Set(ids), pending: new Set(ids) } : null;
       setResult(ids);
       setSorted({ ids, later: out.later, answeredBy: out.answeredBy });
     } catch (error) {
@@ -551,6 +572,7 @@ export function Capture() {
     gate.reset();
     setHelp("typing");
     if (next !== text) {
+      batch.current = null;
       setNoteId(uuid());
       setSaved(false);
     }
@@ -691,7 +713,7 @@ export function Capture() {
               )}
             </div>
           )}
-          {!!sorted?.ids.length && !sorted.later.length && (
+          {!!text && !!sorted?.ids.length && !sorted.later.length && (
             <Button onClick={() => edit("")}>Clear the box</Button>
           )}
         </div>
