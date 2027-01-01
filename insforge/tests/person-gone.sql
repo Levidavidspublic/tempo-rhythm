@@ -210,6 +210,7 @@ begin
       values(u,repeat('a',64),'fixture1',2);
     insert into public.zone_seen(user_id,zone,seen_at) values(u,'UTC',1);
     insert into public.first_words(user_id,version) values(u,'v1');
+    insert into public.age_statements(user_id,confirmed_at) values(u,now());
     insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
       values(u,'{"name":"Today","purpose":"Plan","layout":"list","blocks":[{}]}',1,1);
     insert into public.session_handoff(lookup,owner_id,sealed)
