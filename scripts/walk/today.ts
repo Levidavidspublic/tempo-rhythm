@@ -1,4 +1,5 @@
 import { domainSteps } from "./domains";
+import { steps as freshSteps } from "./look-day";
 import assert from "node:assert/strict";
 import { expect, type CDPSession, type Page, type Response } from "@playwright/test";
 import { calendar, clock, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
@@ -130,7 +131,7 @@ async function showMore(page: Page) {
   if (await more.getAttribute("aria-expanded") === "false") await more.click();
 }
 
-export const steps: AreaStep[] = [
+const before: AreaStep[] = [
   {
     // First: a later step puts its own clock in the page, and that hides what was loaded.
     name: "how much Today loads",
@@ -1772,3 +1773,5 @@ export const steps: AreaStep[] = [
   },
   ...domainSteps,
 ];
+// In the new look the buttons of these steps stand elsewhere. It has steps of its own.
+export const steps = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? freshSteps : before;

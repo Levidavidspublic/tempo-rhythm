@@ -1,0 +1,261 @@
+// Today and Tasks in the new look, in the real workspace with invented tasks. And once without the look: all as before.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import type { Browser, Page } from "@playwright/test";
+import { serveFixture } from "../../apps/web/components/look/serve";
+import { launchChrome } from "./launch-chrome";
+
+const fixture = join(import.meta.dir, "../../apps/web/components/look/day.fixture.tsx");
+let browser: Browser;
+let fresh: Awaited<ReturnType<typeof serveFixture>>;
+let before: Awaited<ReturnType<typeof serveFixture>>;
+beforeAll(async () => {
+  [browser, fresh, before] = await Promise.all([
+    launchChrome({}), serveFixture(fixture, ["NEWLOOK", "REPEAT", "MODES"]), serveFixture(fixture, ["REPEAT", "MODES"]),
+  ]);
+}, 60000);
+afterAll(async () => {
+  await browser?.close();
+  fresh?.stop();
+  before?.stop();
+});
+
+/** Runs on a page of its own, and fails with every fault the page reports. */
+async function on(path: string, width: number, work: (page: Page) => Promise<void>, site = fresh, size = 1) {
+  const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+  const faults: string[] = [];
+  page.setDefaultTimeout(8000);
+  page.on("pageerror", (error) => faults.push(error.message));
+  try {
+    await page.goto(site.url.slice(0, -1) + path);
+    await page.locator(".content [data-task], .look-hero, .tasks-empty").first().waitFor();
+    if (size > 1) await page.evaluate((n) => { document.documentElement.style.fontSize = `${16 * n}px`; }, size);
+    await work(page);
+    expect(faults).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}
+const line = (page: Page, name: string) => page.locator(".look-row", { hasText: name });
+const menu = (page: Page, name: string) => line(page, name).locator(".look-more").click();
+const choose = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true }).click();
+const saved = (page: Page, title: string) =>
+  page.evaluate(async (name) => (await window.dayFixture.tasks()).find((t) => t.title === name), title);
+
+describe("Today", () => {
+  test("one next thing on the card, the rest as lines, and no crowd of buttons before the first task", () =>
+    on("/today", 1280, async (page) => {
+      const card = page.locator(".look-hero");
+      expect(await card.count()).toBe(1);
+      await card.getByRole("heading", { name: "Water the basil" }).waitFor();
+      expect(await card.locator(".look-lit").count()).toBe(1);
+      expect(await card.getByRole("button").count()).toBe(4);
+      await line(page, "Call the library").waitFor();
+      expect(await page.locator(".today-plan .look-row", { hasText: "Water the basil" }).count()).toBe(0);
+      const above = await page.evaluate(() => {
+        const row = document.querySelector(".today-plan .look-row") as Element;
+        return [...document.querySelectorAll(".content button")].filter((b) =>
+          b.closest(".today-main") && b.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).length;
+      });
+      expect(above).toBeLessThanOrEqual(5);
+    }), 20000);
+
+  test("Done on the card shows the next thing, and Undo in the line brings it back", () =>
+    on("/today", 390, async (page) => {
+      await page.getByRole("button", { name: "Done: Water the basil" }).click();
+      await page.locator(".look-hero").getByRole("heading", { name: "Call the library" }).waitFor();
+      await page.getByRole("button", { name: "Undo, Water the basil" }).click();
+      await page.locator(".look-hero").getByRole("heading", { name: "Water the basil" }).waitFor();
+      expect((await saved(page, "Water the basil"))?.status).toBe("todo");
+    }), 20000);
+
+  test("says that it is empty only when it is", async () => {
+    await on("/today?tasks=none", 390, async (page) => {
+      await page.getByRole("heading", { name: "A quiet page" }).waitFor();
+    });
+    await on("/today?tasks=later", 390, async (page) => {
+      await page.getByRole("heading", { name: "Nothing planned for today" }).waitFor();
+      expect(await page.locator(".look-hero").innerText()).toContain("1 more thing is in your tasks");
+      await page.getByRole("button", { name: "See your tasks" }).click();
+      await line(page, "Water the basil").waitFor();
+    });
+    await on("/today", 390, async (page) => {
+      for (const name of ["Water the basil", "Call the library", "Book the dentist", "Send the kiln photos to Dana"]) {
+        await page.getByRole("button", { name: "Done: " + name }).click();
+        await page.locator(".look-hero h2", { hasText: name }).waitFor({ state: "detached" });
+      }
+      // What is left over from before, or for tomorrow, still counts.
+      expect(await page.getByText("A quiet page").count()).toBe(0);
+      expect(await page.locator(".look-hero").innerText()).toMatch(/more thing|landlord/);
+    });
+  }, 30000);
+
+  test("what moved into the two menus is there", () =>
+    on("/today", 1280, async (page) => {
+      await page.getByRole("button", { name: "More for your plan" }).click();
+      await page.getByRole("menuitem", { name: "Choose today’s tasks" }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "More for your day" }).click();
+      await page.getByRole("menuitem", { name: "Edit schedule" }).waitFor();
+      await page.getByRole("menuitem", { name: "Calendar" }).click();
+      await page.waitForURL(/calendar/);
+    }), 20000);
+});
+
+describe("Tasks", () => {
+  for (const [width, size] of [[390, 1], [1280, 1], [390, 2]] as const)
+    test(`one line for each task, whole names and nothing wider than the page: ${width}, text ${size * 100} %`, () =>
+      on("/tasks?tasks=many", width, async (page) => {
+        const found = await page.evaluate(() => {
+          const rows = [...document.querySelectorAll<HTMLElement>(".look-row")].filter((row) => row.offsetParent);
+          return {
+            rows: rows.length,
+            buttons: Math.max(...rows.map((row) => row.querySelectorAll("button").length)),
+            cut: rows.filter((row) => [...row.querySelectorAll<HTMLElement>(".look-row-words, .look-row-note")]
+              .some((part) => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1)).length,
+            small: rows.flatMap((row) => [...row.querySelectorAll("button")]).filter((b) => {
+              const box = b.getBoundingClientRect();
+              return box.width < 47.5 || box.height < 47.5;
+            }).length,
+            wide: document.documentElement.scrollWidth - innerWidth,
+          };
+        });
+        expect(found.rows).toBeGreaterThanOrEqual(36);
+        // The circle, the name and the three dots.
+        expect(found.buttons).toBeLessThanOrEqual(3);
+        expect(found).toMatchObject({ cut: 0, small: 0 });
+        expect(found.wide).toBeLessThanOrEqual(0);
+      }, fresh, size), 20000);
+
+  test("a tick by mistake is taken back in its place, with the keyboard alone", () =>
+    on("/tasks", 390, async (page) => {
+      const at = async () => (await line(page, "Call the library").boundingBox())?.y;
+      const first = await at();
+      await page.getByRole("checkbox", { name: /Call the library/ }).focus();
+      await page.keyboard.press("Space");
+      await page.getByRole("button", { name: "Undo, Call the library" }).waitFor();
+      expect(await at()).toBe(first as number);
+      await page.waitForFunction(() => document.activeElement?.textContent === "Undo");
+      await page.keyboard.press("Enter");
+      await line(page, "Call the library").locator(".look-more").waitFor();
+      expect((await saved(page, "Call the library"))?.status).toBe("todo");
+    }), 20000);
+
+  test("after Remove the line says so, and Undo is still there after another screen", () =>
+    on("/tasks", 390, async (page) => {
+      await menu(page, "Call the library");
+      await choose(page, "Remove");
+      await page.locator(".look-gone", { hasText: "Removed." }).getByRole("button", { name: "Undo" }).waitFor();
+      const dock = page.getByRole("navigation").last();
+      await dock.getByRole("button", { name: "Today" }).click();
+      await page.locator(".look-hero").waitFor();
+      await dock.getByRole("button", { name: "Tasks" }).click();
+      await page.locator(".look-gone").getByRole("button", { name: "Undo" }).click();
+      await line(page, "Call the library").locator(".look-more").waitFor();
+      expect(await page.locator(".look-gone").count()).toBe(0);
+    }), 20000);
+
+  test("the three dots move a task, and the move can be taken back", () =>
+    on("/tasks", 390, async (page) => {
+      const first = await saved(page, "Call the library");
+      await menu(page, "Call the library");
+      await choose(page, "Tomorrow");
+      await page.getByText("Moved to tomorrow.", { exact: true }).waitFor();
+      await page.locator(".tasks-group", { hasText: "Later" }).getByText("Call the library").waitFor();
+      await page.locator(".undo").getByRole("button", { name: "Undo", exact: true }).click();
+      await page.locator(".tasks-group", { hasText: "Today" }).getByText("Call the library").waitFor();
+      expect((await saved(page, "Call the library"))?.status).toBe(first?.status as "todo");
+    }), 20000);
+
+  test("the field to add stays near, keeps its words over a reload and adds with Enter", () =>
+    on("/tasks?tasks=many", 390, async (page) => {
+      const field = page.getByLabel("Quick add");
+      await page.locator(".look-row").nth(30).scrollIntoViewIfNeeded();
+      const box = await field.boundingBox();
+      expect(box?.y).toBeGreaterThan(0);
+      expect(box?.y).toBeLessThan(400);
+      await field.fill("Buy stamps for the letter");
+      await page.waitForTimeout(400);
+      await page.reload();
+      await page.locator(".look-row").first().waitFor();
+      expect(await field.inputValue()).toBe("Buy stamps for the letter");
+      await field.press("Enter");
+      await line(page, "Buy stamps for the letter").waitFor();
+      expect(await field.inputValue()).toBe("");
+    }), 20000);
+
+  test("the name opens the task, with our own pickers and nothing to give to an agent", () =>
+    on("/tasks", 390, async (page) => {
+      await page.getByRole("button", { name: "Call the library", exact: true }).click();
+      const sheet = page.getByRole("dialog");
+      await sheet.waitFor();
+      expect(await page.locator('input[type="date"], input[type="time"], input[type="datetime-local"]').count()).toBe(0);
+      expect(await page.getByText(/Give this to an agent|Connect an agent/).count()).toBe(0);
+      // The bar at the bottom does not lie over the last lines.
+      expect(await page.locator(".dock").isVisible()).toBe(false);
+      await sheet.getByRole("button", { name: "Tasks that come back" }).click();
+      await sheet.getByText("How often?").waitFor();
+      expect(await page.locator('input[type="date"], input[type="time"]').count()).toBe(0);
+    }), 20000);
+
+  test("something that loads late above a line does not move it under the finger", () =>
+    on("/tasks?tasks=many", 390, async (page) => {
+      const task = page.locator(".look-row").nth(25);
+      await task.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      const before = (await task.boundingBox())?.y as number;
+      await page.evaluate(() => {
+        const late = document.createElement("p");
+        late.style.height = "180px";
+        document.querySelector(".tasks-head")?.after(late);
+      });
+      await page.waitForTimeout(300);
+      expect(Math.abs(((await task.boundingBox())?.y as number) - before)).toBeLessThan(2);
+    }), 20000);
+
+  test("a menu opened at once stays open when answers come in late", () =>
+    on("/tasks?tasks=full&late", 390, async (page) => {
+      await menu(page, "Call the library");
+      await page.waitForTimeout(1300);
+      await choose(page, "Tomorrow");
+      await page.locator(".undo").getByText("Moved to tomorrow").waitFor();
+    }), 20000);
+
+  test("tasks that come back are one press away", () =>
+    on("/tasks", 390, async (page) => {
+      await page.getByRole("button", { name: "Tasks that come back" }).click();
+      await page.getByText("What comes back?").waitFor();
+      await page.getByRole("button", { name: "Back to tasks" }).click();
+      await line(page, "Call the library").waitFor();
+    }), 20000);
+
+  for (const size of [1, 2])
+    test(`nothing lies over a phone number, text ${size * 100} %`, () =>
+      on("/tasks", 390, async (page) => {
+        await menu(page, "Book the dentist");
+        await choose(page, "Tomorrow");
+        await page.locator(".undo").waitFor();
+        await page.getByLabel("Quick add").fill("I want to kill myself");
+        const calls = page.locator('.look-add a[href^="tel:"]');
+        await calls.first().waitFor();
+        expect(await calls.count()).toBeGreaterThan(0);
+        for (const call of await calls.all()) {
+          await call.scrollIntoViewIfNeeded();
+          expect(await call.evaluate((a) => {
+            const box = a.getBoundingClientRect();
+            return a.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          })).toBe(true);
+        }
+      }, fresh, size), 20000);
+});
+
+test("without the look both pages are as before", async () => {
+  await on("/tasks", 390, async (page) => {
+    expect(await page.locator("[class*=look-], .tasks-sheet").count()).toBe(0);
+    await page.getByRole("button", { name: "Remove" }).first().waitFor();
+  }, before);
+  await on("/today", 1280, async (page) => {
+    expect(await page.locator("[class*=look-], .today-new").count()).toBe(0);
+    await page.getByRole("button", { name: "Edit schedule" }).waitFor();
+  }, before);
+}, 30000);

@@ -237,25 +237,29 @@ function Float({ children, label, ...props }: ComponentProps<typeof PopoverPart.
   );
 }
 /** A day, as "2027-01-03" in and out. Our own picker, never the browser's. */
-export function DateField({ value, onChange, name, disabled, locale = "en-GB", min, max, weekStart = 0, ...named }: Picker & {
+export function DateField({ value, onChange, name, disabled, locale = "en-GB", min, max, weekStart = 0, pill, clear, ...named }: Picker & {
   min?: string;
   max?: string;
   weekStart?: 0 | 1 | 6;
+  /** Short words in a small white pill instead of a field, such as "Today". For a line with other small choices. */
+  pill?: string;
+  /** Words for taking the day away again, such as "No day". Without them a day stays. */
+  clear?: string;
 }) {
   const id = useId();
   const [open, set] = useState(false);
   return (
-    <Frame id={id} {...named}>
+    <Frame id={id} {...named} hideLabel={named.hideLabel || !!pill}>
       <Popover open={open} onOpenChange={set}>
         <PopoverTrigger asChild>
-          <button type="button" id={id} disabled={disabled} className="look-input look-picker" {...noted(id, named)}
+          <button type="button" id={id} disabled={disabled} className={pill ? "look-choice look-pick-pill" : "look-input look-picker"} {...noted(id, named)}
             aria-label={named.label + ": " + (value ? sayDay(value, locale) : "Choose a day")}>
-            <CalendarDays aria-hidden="true" size={19} />
-            <span data-empty={!value || undefined}>{value ? sayDay(value, locale) : "Choose a day"}</span>
+            <CalendarDays aria-hidden="true" size={pill ? 17 : 19} />
+            <span data-empty={!value || undefined}>{pill ?? (value ? sayDay(value, locale) : "Choose a day")}</span>
           </button>
         </PopoverTrigger>
         <Float label={named.label}>
-          <Month value={value} locale={locale} min={min} max={max} weekStart={weekStart} choose={(day) => {
+          <Month value={value} locale={locale} min={min} max={max} weekStart={weekStart} clear={value ? clear : undefined} choose={(day) => {
             set(false);
             onChange(day);
           }} />
@@ -265,8 +269,9 @@ export function DateField({ value, onChange, name, disabled, locale = "en-GB", m
     </Frame>
   );
 }
-function Month({ value, choose, locale, min, max, weekStart }: {
-  value: string; choose: (day: string) => void; locale: string; min?: string; max?: string; weekStart: 0 | 1 | 6;
+/** The days of one month, for a picker or a window of its own. An empty string is "no day". */
+export function Month({ value, choose, locale = "en-GB", min, max, weekStart = 0, clear }: {
+  value: string; choose: (day: string) => void; locale?: string; min?: string; max?: string; weekStart?: 0 | 1 | 6; clear?: string;
 }) {
   const now = today();
   const [at, move] = useState(value || now);
@@ -325,7 +330,7 @@ function Month({ value, choose, locale, min, max, weekStart }: {
           ))}
         </tbody>
       </table>
-      <div className="look-month-foot"><Choice disabled={off(now)} onClick={() => choose(now)}>Today</Choice></div>
+      <div className="look-month-foot"><Choice disabled={off(now)} onClick={() => choose(now)}>Today</Choice>{clear && <Choice onClick={() => choose("")}>{clear}</Choice>}</div>
     </div>
   );
 }
@@ -537,8 +542,10 @@ export function Menu({ label, items, children, off, align = "end" }: {
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const dir = useDirection(button);
+  // Drawn again when it opens, so its place on the page is looked up then. Looked up later, an open menu would be put down anew and close.
+  const [open, set] = useState(false);
   return (
-    <DropdownMenu modal={false} dir={dir}>
+    <DropdownMenu modal={false} dir={dir} open={open} onOpenChange={set}>
       <DropdownMenuTrigger asChild>
         <button ref={button} type="button" className="look-quiet look-more" aria-label={children ? undefined : label} disabled={off}>
           {children ?? <Ellipsis aria-hidden="true" size={20} />}

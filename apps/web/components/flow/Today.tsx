@@ -1,4 +1,4 @@
-import { Play } from "lucide-react";
+import { CalendarDays, CalendarRange, ListChecks, NotebookPen, PencilLine, Play, Timer } from "lucide-react";
 import { workDay } from "@/lib/quiet";
 import { useQuiet } from "@/lib/quiet-store";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -7,7 +7,12 @@ import { emergencyAnswer } from "@/lib/ai/crisis";
 import { coachWord } from "@/components/today/coach-word";
 import { DayRule, useOneColumn, usePhone } from "@/components/today/DayRule";
 import { AboutDay, BesideDate } from "@/components/today/MoodPick";
+import { Hero, Lit, Menu, type MenuItem, Quiet, Rows } from "@/components/look";
 import { useNewLook } from "@/components/look/mark";
+import { PlanRow, undoNext, useSteady } from "@/components/today/PlanRow";
+import { DayPicks } from "./DayPicks";
+import { portraitOf } from "./glass/portraits";
+import { betaScreens, type Screen } from "./routes";
 import type { RuleItem } from "@/components/today/rule";
 import { Safe } from "@/components/today/Safe";
 import { Fold, type Task, TaskLine } from "@/components/today/TaskLine";
@@ -150,13 +155,16 @@ export async function askForStep(taskId: string, send = fetch): Promise<Step> {
 }
 
 /** The one open thing: its small step, Start and "I'm stuck". */
-function FirstStep({ taskId, title, saved, remember }: {
+function FirstStep({ taskId, title, saved, remember, finish }: {
+  /** Ticks the task. The new look has it on the card. */
+  finish?: () => void;
   title: string;
   taskId: string;
   saved?: string | null;
   remember: (text: string) => void;
 }) {
-  const { focus, setFocus, go, run, mock } = useFlow();
+  const { focus, setFocus, go, run, mock, uid } = useFlow();
+  const look = useNewLook();
   const [step, show] = useState<Step>();
   const gate = useHelpGate();
   const warning = gate.read(title);
@@ -203,6 +211,23 @@ function FirstStep({ taskId, title, saved, remember }: {
       </Card>
     );
   }
+  function begin() {
+    if (!focus) setFocus({ taskId, label: firstStep, startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
+    go("tracking");
+  }
+  if (look) return (
+    <Hero className="today-hero" aria-label="Your next thing" data-long={title.length > 34 || undefined} face={portraitOf(uid, mock)}
+      note={focus ? "Your timer is running" : minutes === 1 ? "One small thing, one minute" : "One small thing, two minutes"}
+      title={<button type="button" onClick={() => go("tasks", taskId)}><bdi>{title}</bdi></button>}
+      say={<span aria-live="polite"><AnswerText text={firstStep} /></span>}>
+      <Lit onClick={begin}>
+        {!focus && <Play aria-hidden="true" size={17} fill="currentColor" />}
+        {focus ? "Open current timer" : "Start"}
+      </Lit>
+      {!mock && <Quiet ref={stuck} busy={asking} onClick={ask}>{asking ? "Finding a step…" : "I'm stuck"}</Quiet>}
+      {finish && <Quiet onClick={finish} aria-label={"Done: " + title}>Done</Quiet>}
+    </Hero>
+  );
   return (
     <Card className="day-start gap-3 px-4 py-3.5" aria-live="polite">
       <div className="grow">
@@ -257,7 +282,7 @@ export function Today() {
 }
 
 function TodayContent() {
-  const { rows, day, cal, run, mock, focus, uid, go, client } = useFlow();
+  const { rows, day, cal, run, mock, focus, uid, go, client, tick } = useFlow();
   const dates = words(cal.timeZone);
   const [opened] = useState(Date.now);
   const [hint, remember] = useState<{ day: string; taskId: string; text: string }>();
@@ -271,17 +296,28 @@ function TodayContent() {
   const [extra, showExtra] = useState(false);
   const [change, setChange] = useState<{ id: string; day: string; message: string; bring: boolean }>();
   const [gone, letGo] = useState(false);
+  const look = useNewLook();
+  const steady = useSteady(rows.tasks);
+  const [choosing, choose] = useState(false);
   const column = useOneColumn();
   const phone = usePhone();
 
   const plan = rows.day_plans.find((r) => r.localDate === day);
   const top = plan?.topTaskIds ?? [];
   const kept = useRef<{ day: string; ids: string[] }>({ day, ids: [] });
-  const { active, current, earlier, finished, working, three, fresh, rest } = todayLists({
-    tasks: rows.tasks, top, day, cal, opened,
+  const lists = todayLists({
+    tasks: look ? steady.seen : rows.tasks, top, day, cal, opened,
     focus: focus && !focus.stopped ? focus.taskId : null,
     kept: kept.current.day === day ? kept.current.ids : [],
   });
+  const { active, current, earlier, finished, working, three, fresh, rest } = !look ? lists : {
+    active: lists.active.filter((task) => steady.real([task]).every(open)),
+    current: lists.current,
+    earlier: steady.real(lists.earlier),
+    finished: rows.tasks.filter((t) => t.status === "done" && t.completedAt != null && cal.date(t.completedAt) === day),
+    working: lists.working && steady.real([lists.working]).find(open),
+    three: steady.real(lists.three), fresh: steady.real(lists.fresh), rest: steady.real(lists.rest),
+  };
   const moved = change?.day === day && active.find((t) => t._id === change.id);
   function schedule(task: Task, doOn: string | null) {
     // Even a matching day needs the version check. Another tab may have moved it.
@@ -302,7 +338,8 @@ function TodayContent() {
     // The first look at the day also waits for the server, so the places are kept from the first full page.
     kept.current = { day, ids: ids ? ids.split(",") : [] };
   }, [day, ids]);
-  const next = working ?? three.find(open);
+  // In the new look the card goes on to the next one when the three are done.
+  const next = working ?? three.find(open) ?? (look ? [...fresh, ...rest].find(open) : undefined);
 
   const asked = isSmall && shownFull === uid + day;
   const full = !isSmall || asked;
@@ -322,8 +359,15 @@ function TodayContent() {
 
   const first = state?.tasks[0];
   const target = first && rows.tasks.find((t) => t._id === first.id);
-  const step = (task: Pick<Task, "_id" | "title" | "checklist">) => (
+  const step = (task: Pick<Task, "_id" | "title" | "checklist">, small = false) => (
     <FirstStep key={day + task._id} taskId={task._id} title={task.title}
+      finish={!small && rows.tasks.some((t) => t._id === task._id) ? () => {
+        const saved = rows.tasks.find((t) => t._id === task._id);
+        if (!saved) return;
+        steady.onTick(task._id);
+        undoNext(task._id);
+        run(() => tick(saved));
+      } : undefined}
       remember={(text) => remember({ day, taskId: task._id, text })}
       saved={(hint?.day === day && hint.taskId === task._id && hint.text) || savedStep(state?.blocks, task._id) ||
         task.checklist?.find((s) => !s.completed)?.text} />
@@ -346,6 +390,8 @@ function TodayContent() {
     } }),
   });
   const known = [
+    // The card says what to do. Why this comes first stands with the rest that is known about the day.
+    look && isNext && word,
     plan?.intention && <>Intention: <bdi>{plan.intention}</bdi></>,
     plan?.energy && `Energy today: ${levels[plan.energy].toLowerCase()}`,
     isNext && (isNext.energy || isNext.projectName) && (
@@ -392,7 +438,7 @@ function TodayContent() {
       <div className="today-main today-small">
         {StartDoor ? <>{mood}<Greeting /></> : mood}
         <CoachSays resting={!first}>{word}</CoachSays>
-        {steps(first && step(target ?? { _id: first.id, title: first.title }))}
+        {steps(first && step(target ?? { _id: first.id, title: first.title }, true))}
         {AgentNext && <Safe what="your agents"><Suspense fallback={null}><AgentNext place="today" small /></Suspense></Safe>}
         {(opens || arrived.length > 0) && (
           <div className="line today-waiting">
@@ -419,6 +465,132 @@ function TodayContent() {
         </p>
       </div>
     );
+  const others = (
+    <>
+      <Safe what="the messages"><Reminders /></Safe>
+      {!mock && <Safe what="planning with you"><PlanWithMe day={day} cards={undecided} /></Safe>}
+      {proposals}
+      <section>
+        <h2>Habits</h2>
+        <Safe what="your habits"><HabitStrip /></Safe>
+        <To screen="habits" className="link" />
+      </section>
+      {StartDoor && !mock && (
+        <Safe what="your questions" key={uid}>
+          <Suspense fallback={null}><StartDoor /></Suspense>
+        </Safe>
+      )}
+      {HobbyCard && !mock && (
+        <Safe what="your new hobby" key={"hobby" + uid}><Suspense fallback={null}><HobbyCard /></Suspense></Safe>
+      )}
+      {PlayEvents && !mock && state?.plan.date === day && !isSmall && (state.plan.mood ?? 3) > 2 && (
+        <Safe what="your journey" key={uid + day}>
+          <Suspense fallback={null}><PlayEvents /></Suspense>
+        </Safe>
+      )}
+    </>
+  );
+  if (look) {
+    const to = (screen: Screen, label: string, icon: React.ReactNode): MenuItem[] =>
+      mock || betaScreens.has(screen) ? [{ label, icon, onSelect: () => go(screen) }] : [];
+    const row = (task: Task, more: { note?: string; letGo?: boolean } = {}) =>
+      <PlanRow key={task._id} task={task} onTick={steady.onTick} letGo {...more} />;
+    const plan = [...three, ...fresh].filter((t) => t !== next);
+    const folded = rest.filter((t) => t !== next);
+    const later = rows.tasks.filter(open).length - active.filter((t) => current.some((c) => c._id === t._id) || earlier.includes(t)).length;
+    const clock = (ms: number) => (ms % 3600000 ? dates.time(ms) : dates.hour(ms));
+    const ahead = items.filter((i) => i.status !== "done" && i.status !== "skipped" && i.end > Date.now()).sort((a, b) => a.start - b.start)[0];
+    return (
+      <>
+        <div className="today-main today-new">
+          {mood}
+          {asked && (
+            <p className="quiet">
+              This is your full day.{" "}
+              <Quiet onClick={() => {
+                shownFull = "";
+                redraw((n) => n + 1);
+              }}>Back to the small day</Quiet>
+            </p>
+          )}
+          {next ? <>
+            {step(next)}
+            {next.description && !emergencyAnswer(next.description) && <p dir="auto" className="today-facts">{next.description}</p>}
+          </> : (
+            <Hero className="today-hero" small aria-label="Your next thing" face={portraitOf(uid, mock)}
+              note={finished.length ? finished.length === 1 ? "One thing done today" : `${finished.length} things done today` : "Nothing is waiting for you now"}
+              title={finished.length ? "That is enough for today" : active.length ? "Nothing planned for today" : "A quiet page"}
+              say={later + earlier.length > 0 ? later + earlier.length === 1 ? "1 more thing is in your tasks. It can stay there."
+                : `${later + earlier.length} more things are in your tasks. They can stay there.` : "If something comes up, write it down below."}>
+              {active.length > 0 && <Lit onClick={() => go("tasks")}>See your tasks</Lit>}
+            </Hero>
+          )}
+          <section className="today-plan" aria-label="Your plan">
+            {active.length + plan.length > 0 && (
+              <div className="today-plan-head">
+                <h2 className="look-title">{plan.length ? next ? "Later, if you like" : "Today" : "Your plan"}</h2>
+                <Menu label="More for your plan" items={[
+                  ...(mock ? [] : [{ label: "Choose today’s tasks", icon: <ListChecks />, onSelect: () => choose(true) }]),
+                  ...to("plan", "Edit schedule", <PencilLine />),
+                  ...to("tasks", "All tasks", <CalendarRange />),
+                ]} />
+              </div>
+            )}
+            {plan.length > 0 && <Rows>{plan.map((task) => row(task, { note: fresh.includes(task) && open(task) ? "just added" : undefined }))}</Rows>}
+            {(folded.length > 0 || earlier.length > 0) && (
+              <div className="today-folds">
+                {folded.length > 0 && <Fold label={`${folded.length} more`}><Rows>{folded.map((task) => row(task))}</Rows></Fold>}
+                {earlier.length > 0 && (
+                  <Fold label="Left over from before" className="day-later">
+                    <Rows>{earlier.map((task) => row(task))}</Rows>
+                    {!mock && !undo && earlier.some((task) => task.doOn) && (
+                      <div className="today-start-fresh">
+                        <p>Start fresh clears past planned days{process.env.NEXT_PUBLIC_DOMAINS === "on" ? " for the tasks shown here" : ""}. Deadlines stay. You can undo for five minutes.</p>
+                        <Quiet onClick={() => run(() => todayApi().startFresh(day, process.env.NEXT_PUBLIC_DOMAINS === "on" ? earlier.map((task) => task._id) : undefined), () => setSkipped(0))}>Start fresh</Quiet>
+                      </div>
+                    )}
+                  </Fold>
+                )}
+              </div>
+            )}
+            {skipped > 0 && <output>{skipped === 1 ? "Couldn’t restore 1 task because it changed." : `Couldn’t restore ${skipped} tasks because they changed.`}</output>}
+            {undo && <Quiet onClick={() => run(async () => {
+              const result = await todayApi().undoFresh(day, undo);
+              setSkipped(result.skipped);
+            })}>Undo start fresh</Quiet>}
+          </section>
+          <QuickAdd primary={false} />
+          {choosing && <DayPicks hold={{ shown: true, show: choose }} />}
+        </div>
+        <section className="today-day" aria-label="Your day">
+          <div className="today-day-head">
+            <h2 className="look-title">Your day</h2>
+            <span>{!ahead ? items.length ? "Free now" : "" : ahead.start > Date.now() ? `Free until ${clock(ahead.start)}` : `Until ${clock(ahead.end)}`}</span>
+            <Menu label="More for your day" items={[
+              ...to("plan", "Edit schedule", <PencilLine />), ...to("calendar", "Calendar", <CalendarDays />), ...to("tracking", "Timer", <Timer />),
+              ...to("daily", "Daily note", <NotebookPen />), ...to("weekly", "Weekly page", <CalendarRange />), ...to("dump", "Brain dump", <ListChecks />),
+            ]} />
+          </div>
+          {allDay.map((e) => (
+            <Button key={e._id} className="text today-allday" onClick={() => go("calendar")}>
+              <small>All day</small> <bdi>{e.title}</bdi>
+            </Button>
+          ))}
+          {!items.length && !allDay.length && <p className="quiet">No plans yet.</p>}
+          <DayRule key={day} day={day} cal={cal} items={items}
+            open={(item) => item.kind === "event" ? go("calendar") : edit(rows.time_blocks.find((b) => b._id === item.id) ?? null)}
+            move={mock ? undefined : (item, startsAtMs) =>
+              moveTodayItem({ move: input => callToday("move", { ...input }) }, [...rows.time_blocks, ...rows.calendar_events], item, startsAtMs)} />
+        </section>
+        <div className="today-rest">
+          {AgentNext && <Safe what="your agents"><Suspense fallback={null}><AgentNext place="today" /></Suspense></Safe>}
+          {GoalCard && <Suspense><GoalCard small={!!small} /></Suspense>}
+          {others}
+        </div>
+        {block && <BlockEditor day={day} block={block} close={() => edit(null)} />}
+      </>
+    );
+  }
   return (
     <>
       <div className="today-main">
@@ -532,27 +704,7 @@ function TodayContent() {
         <Links to={column ? ["dump", "tracking", "calendar", "daily", "weekly"] : ["calendar", "daily", "weekly"]} />
       </section>
       <div className="today-rest">
-        <Safe what="the messages"><Reminders /></Safe>
-        {!mock && <Safe what="planning with you"><PlanWithMe day={day} cards={undecided} /></Safe>}
-        {proposals}
-        <section>
-          <h2>Habits</h2>
-          <Safe what="your habits"><HabitStrip /></Safe>
-          <To screen="habits" className="link" />
-        </section>
-        {StartDoor && !mock && (
-          <Safe what="your questions" key={uid}>
-            <Suspense fallback={null}><StartDoor /></Suspense>
-          </Safe>
-        )}
-        {HobbyCard && !mock && (
-          <Safe what="your new hobby" key={"hobby" + uid}><Suspense fallback={null}><HobbyCard /></Suspense></Safe>
-        )}
-        {PlayEvents && !mock && state?.plan.date === day && !isSmall && (state.plan.mood ?? 3) > 2 && (
-          <Safe what="your journey" key={uid + day}>
-            <Suspense fallback={null}><PlayEvents /></Suspense>
-          </Safe>
-        )}
+        {others}
       </div>
       {block && <BlockEditor day={day} block={block} close={() => edit(null)} />}
     </>

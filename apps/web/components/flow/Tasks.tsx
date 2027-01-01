@@ -1,3 +1,10 @@
+import { AddBox } from "./AddBox";
+import { repeats, TaskList } from "./TaskList";
+import { useRemovalRows } from "./Removal";
+import { Choice, Quiet } from "@/components/look";
+import { useNewLook } from "@/components/look/mark";
+import { PickField } from "@/components/look/PickField";
+import RepeatDoor from "../parts/repeat/Door";
 import { TaskReview, useReviewHelp } from "./TaskReview";
 import { invalidPlan, planItems, readRows, replan } from "./task-review";
 import { MailDraft } from "./MailDraft";
@@ -6,6 +13,7 @@ import { DayBrief } from "./DayBrief";
 import { TaskReminder } from "./TaskReminder";
 import { DayPicks } from "./DayPicks";
 import { DumpReview } from "./DumpReview";
+import { Repeat2, Trash2 } from "lucide-react";
 import { flushSync } from "react-dom";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
@@ -39,9 +47,9 @@ import {
   Empty,
   Field,
   Form,
+  type Held,
   Links,
   levels,
-  Remove,
   Select,
   Sheet,
   statuses,
@@ -73,6 +81,8 @@ export function registerTaskStyle(load: Loader<StyleProps>) {
 export { open };
 export function Tasks() {
   const { screen, rows, id, remove } = useFlow();
+  const draw = useRemovalRows("tasks");
+  const look = useNewLook();
   const dropped = useRef("");
   async function drop(id: string) {
     await remove("tasks", id);
@@ -114,6 +124,7 @@ export function Tasks() {
       {screen === "tasks" ? (
         <>
           <RemovedDrafts kind="task" />
+          {look ? <TaskList tasks={tasks} select={setSelected} /> : <>
           <QuickAdd />
           <DayBrief select={setSelected} />
           {(["open", "completed", "cancelled"] as const).map((group) => {
@@ -124,7 +135,10 @@ export function Tasks() {
                   ? r.status === "done"
                   : r.status === "cancelled"
             );
-            if (group === "cancelled" && !list.length) return null;
+            const entries = draw(list, (task, remove) => (
+              <TaskRow task={task} select={setSelected} removable={remove} />
+            ), group);
+            if (group === "cancelled" && !entries.length) return null;
             return (
               <section key={group}>
                 <h2>
@@ -135,13 +149,11 @@ export function Tasks() {
                       : "Cancelled"}{" "}
                   · {list.length}
                 </h2>
-                {!list.length && <Empty />}
-                {list.map((task) => (
-                  <TaskRow key={task._id} task={task} select={setSelected} removable={drop} />
-                ))}
+                {entries.length ? entries : <Empty />}
               </section>
             );
           })}
+          </>}
           {task && <TaskSheet key={task._id} task={task} drop={drop} close={() => setSelected("")} />}
         </>
       ) : screen === "checklists" ? (
@@ -163,11 +175,11 @@ export function TaskRow({
   bring,
 }: {
   task: Task;
-  removable?: boolean | ((id: string) => Promise<void>);
+  removable?: React.ReactNode;
   select?: (id: string) => void;
   bring?: boolean;
 }) {
-  const { run, tick, remove, go, day, uid, mock, cal, screen } = useFlow();
+  const { run, tick, go, day, uid, mock, cal, screen } = useFlow();
   return (
     <div className="row" data-task={task._id}>
       <label className="check">
@@ -204,18 +216,21 @@ export function TaskRow({
           Bring to today
         </Button>
       )}
-      {removable && <Remove onClick={() => typeof removable === "function" ? removable(task._id) : remove("tasks", task._id)} />}
+      {removable}
     </div>
   );
 }
 export const TaskDomains = createContext<ReturnType<typeof useDomains> | undefined>(undefined);
 
-export function QuickAdd({ project, primary = !project, reload }: {
+export function QuickAdd({ project, primary = !project, reload, list: asked = 0 }: {
+  /** Each new number starts a list. */
+  list?: number;
   project?: Note;
   primary?: boolean;
   reload?: () => Promise<void>;
 }) {
-  const { create, day, cal, uid, mock: preview, client, screen, run, reload: refresh, taskSaved, refreshAccount } = useFlow();
+  const { create, day, cal, uid, mock: preview, client, screen, run, reload: refresh, taskSaved, refreshAccount, prefs } = useFlow();
+  const look = useNewLook();
   const mock = preview || isPractice(client);
   const domains = useContext(TaskDomains);
   const projectId = project?._id ?? null;
@@ -292,7 +307,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
       waitingDays: waiting ? (days || waiting.split("\n").map(() => "").join("\n")) + "\n" + today : today,
     });
     else start(draft, title, doOn, waiting, days, expired);
-    input.current?.focus();
+    (look ? listBox : input).current?.focus();
   }
 
   function advance() {
@@ -384,6 +399,13 @@ export function QuickAdd({ project, primary = !project, reload }: {
 
   const [listMode, setListMode] = useState(false);
   const inserted = useRef<number | null>(null);
+  const [tool, use] = useState<"dump" | "calm">();
+  const held = (name: "dump" | "calm") => ({ shown: tool === name, show: (on: boolean) => use(on ? name : undefined) });
+  useEffect(() => {
+    if (!asked) return;
+    setListMode(true);
+    listBox.current?.focus();
+  }, [asked]);
   const multiline = listMode || plan.length > 0 || /[\r\n]/.test(draft);
   useLayoutEffect(() => {
     const caret = inserted.current;
@@ -429,6 +451,53 @@ export function QuickAdd({ project, primary = !project, reload }: {
     const updated = plan.map(row => !row.earlier && row.day === planned ? { ...row, day: next } : row);
     text.change({ doOn: next, picked: "yes", plan: JSON.stringify(updated) });
   };
+  const shortDay = planned === day ? "Today" : planned === shift(day, 1) ? "Tomorrow"
+    : new Date(planned).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  if (look) {
+    const line = screen !== "today";
+    return <>
+      <form className="look-message look-add" data-line={line || undefined} data-help={warning && showHelp ? "" : undefined} aria-busy={busy || undefined}
+        onSubmit={event => {
+          event.preventDefault();
+          submit();
+        }}>
+        <AddBox box={listBox} line={line} value={draft} onChange={value => {
+          if (/[\r\n]/.test(value)) setListMode(true);
+          updateText(value);
+        }} list={multiline} busy={busy} off={!draft.trim() || !!id && multiline} name={id ? "nextTask" : "task"}
+          send={multiline ? "Review tasks" : id && draft ? "Queue task" : "Add task"} hint={line ? "Add a task" : "What’s on your mind?"}
+          day={{ value: planned, words: shortDay, locale: prefs.locale === "he" ? "he-IL" : "en-GB", off: locked, onChange: changeDay }}
+          notes={<>
+            {warning && showHelp && <Help typing={help === "typing"} line={warning.line} hint={warning.hint} close={() => {
+              gate.close(warning);
+              setHelp("closed");
+              listBox.current?.focus();
+            }} />}
+            {busy && <output className="sr-only">Saving {text.title.value}</output>}
+            {(multiline || expired || !locked && (waiting || nextLine || text.notice) || !busy && (id || message) || waiting) && <div className="look-add-notes">
+              {multiline && <p>One task on each line.{listMode && !draft.includes("\n") && <Quiet onClick={() => setListMode(false)}>Just one task</Quiet>}</p>}
+              {expired && <output>We could not confirm that {text.title.value} was saved. Look in your list before you add it again.</output>}
+              {!locked && (expired || waiting || nextLine ? <Quiet onClick={advance}>Discard draft</Quiet> : text.notice)}
+              {!id && nextLine && <output dir="auto">Unfinished line: {nextLine}</output>}
+              {!busy && (id || message) && <output dir="auto">{id ? <><bdi>{text.title.value}</bdi>. </> : null}{message || unconfirmedMessage}</output>}
+              {waiting && <output dir="auto">Waiting to save: {waiting.split("\n").join(", ")}</output>}
+              {id && !busy && <p>
+                <Quiet onClick={() => void deliver()}>Check</Quiet>
+                <Quiet onClick={advance}>Discard</Quiet>
+                <span>The task may have been saved.{waiting && " Check or discard this task to continue saving the others."}</span>
+              </p>}
+            </div>}
+          </>}>
+          {!line && !mock && <>
+            <Choice onClick={() => use("dump")}>Empty my head</Choice>
+            <Choice onClick={() => use("calm")}>I’m overwhelmed</Choice>
+          </>}
+        </AddBox>
+      </form>
+      {!line && !mock && <><DumpReview hold={held("dump")} /><OneStep hold={held("calm")} /></>}
+      {!taskSaved && saved && !id && !draft && <output className="sr-only">Saved</output>}
+    </>;
+  }
   return (
     <>
     {!project && !mock && <div className="line text-lg">
@@ -547,12 +616,96 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
   const titleField = useRef<HTMLInputElement>(null);
   const words = useRef<HTMLTextAreaElement>(null);
   const gate = useHelpGate();
+  const look = useNewLook();
+  const [rhythm, showRhythm] = useState(false);
   const warning = gate.read(text.description.value, [], text.title.value);
+  const project = (
+    <Select
+      name="project"
+      label="Project"
+      items={{
+        "": "None",
+        ...(task.projectId && !current
+          ? { [task.projectId]: task.projectName || "Previous project" }
+          : {}),
+        ...Object.fromEntries(projects.map((n) => [n._id, n.title])),
+      }}
+      {...text.field("project")}
+    />
+  );
+  const priority = (
+    <Select
+      name="priority"
+      label="Priority"
+      items={levels}
+      {...text.field("priority")}
+    />
+  );
+  const energy = (
+    <Select
+      name="energy"
+      label="Energy"
+      items={{ "": "—", ...levels }}
+      {...text.field("energy")}
+    />
+  );
+  const due = (
+    <PickField
+      clear="No day"
+      name="due"
+      type="date"
+      label="Must be done by"
+      {...text.field("due")}
+    />
+  );
+  const minutes = (
+    <Field
+      name="duration"
+      type="number"
+      min={1}
+      label="Minutes"
+      {...text.field("duration")}
+    />
+  );
+  const flexibility = (
+    <Select
+      name="flex"
+      label="Flexibility"
+      {...text.field("flex")}
+      items={{ "": "—", fixed: "Fixed", elastic: "Flexible" }}
+    />
+  );
+  const status = (
+    <Select
+      name="status"
+      label="Status"
+      items={statuses}
+      {...text.field("status")}
+    />
+  );
+  const rest = <>
+    {look && !mock && open(task) && <TaskReminder taskId={task._id} draftGate={gate} showingHelp={!!warning} />}
+    {look && repeats && <Quiet onClick={() => showRhythm(true)}><Repeat2 aria-hidden="true" size={18} /><span>Tasks that come back</span></Quiet>}
+    <CallPage task={task} title={workPageTitle("Call", task)} />
+    <WorkPage task={task} kind="Call" />
+    <MailDraft task={task} title={workPageTitle("Email", task)} />
+    <WorkPage task={task} kind="Email" />
+    {!look && <Button className="link" onClick={() => run(() => drop(task._id), close)}>Drop task</Button>}
+    {!mock && <Agents task={task._id} />}
+    <TaskOwner task={task} edited={text.title.value !== task.title || text.description.value !== (task.description ?? "")} />
+    <Mentioned kind="task" id={task._id} />
+    {(!look || connecting) && <SendTask kind="task" id={task._id} />}
+    {!mock && <BreakDown task={task} />}
+    {look && <Quiet danger onClick={() => run(() => drop(task._id), close)}><Trash2 aria-hidden="true" size={18} /><span>Remove this task</span></Quiet>}
+  </>;
+  if (look && rhythm) return <Sheet close={close} label="Tasks that come back">
+    <div className="look-repeat"><RepeatDoor only={task._id} hold={{ shown: true, show: showRhythm }} /></div>
+  </Sheet>;
   if (text.review) return <Sheet close={close} label="Task details">{text.review}</Sheet>;
   return (
     <Sheet close={close} label="Task details">
       {Repeat && <Suspense fallback={null}><Repeat task={task} /></Suspense>}
-      {!mock && open(task) && <TaskReminder taskId={task._id} draftGate={gate} showingHelp={!!warning} />}
+      {!look && !mock && open(task) && <TaskReminder taskId={task._id} draftGate={gate} showingHelp={!!warning} />}
       <Form
         after={() => { text.clear(); close(); }}
         submit={(d) => {
@@ -582,75 +735,25 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
         {Style && <Suspense fallback={null}>
           <Style field={titleField} {...text.title} />
         </Suspense>}
-        <Select
-          name="project"
-          label="Project"
-          items={{
-            "": "None",
-            ...(task.projectId && !current
-              ? { [task.projectId]: task.projectName || "Previous project" }
-              : {}),
-            ...Object.fromEntries(projects.map((n) => [n._id, n.title])),
-          }}
-          {...text.field("project")}
-        />
+        {!look && project}
         <Area ref={words} name="description" label="Description" {...text.description} />
         <AtPicker box={words} />
         <AtRow text={text.description.value} />
         {warning && <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
-        <div className="tiles">
-          <Select
-            name="priority"
-            label="Priority"
-            items={levels}
-            {...text.field("priority")}
-          />
-          <Select
-            name="energy"
-            label="Energy"
-            items={{ "": "—", ...levels }}
-            {...text.field("energy")}
-          />
-          <Field
-            name="due"
-            type="date"
-            label="Must be done by"
-            {...text.field("due")}
-          />
-          <Field
-            name="duration"
-            type="number"
-            min={1}
-            label="Minutes"
-            {...text.field("duration")}
-          />
-          <Select
-            name="flex"
-            label="Flexibility"
-            {...text.field("flex")}
-            items={{ "": "—", fixed: "Fixed", elastic: "Flexible" }}
-          />
-          <Select
-            name="status"
-            label="Status"
-            items={statuses}
-            {...text.field("status")}
-          />
-        </div>
+        {look ? <>
+          <div className="tiles">{due}{minutes}</div>
+          <details className="task-more">
+            <summary>Project, energy and more</summary>
+            <div className="tiles">{project}{priority}{energy}{flexibility}{status}</div>
+          </details>
+        </> : <div className="tiles">{priority}{energy}{due}{minutes}{flexibility}{status}</div>}
       </Form>
-      <CallPage task={task} title={workPageTitle("Call", task)} />
-      <WorkPage task={task} kind="Call" />
-      <MailDraft task={task} title={workPageTitle("Email", task)} />
-      <WorkPage task={task} kind="Email" />
-      <Button className="link" onClick={() => run(() => drop(task._id), close)}>Drop task</Button>
-      {!mock && <Agents task={task._id} />}
-      <TaskOwner task={task} edited={text.title.value !== task.title || text.description.value !== (task.description ?? "")} />
-      <Mentioned kind="task" id={task._id} />
-      <SendTask kind="task" id={task._id} />
-      {!mock && <BreakDown task={task} />}
+      {look ? <div className="task-rest">{rest}</div> : rest}
     </Sheet>
   );
 }
+/** Outside agents can be connected. Until then nothing can be given to one, so nothing offers it. */
+const connecting = process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT === "1";
 const sizes = { 1: "A few big steps", 2: "Big steps", 3: "Medium steps", 4: "Small steps", 5: "Tiny steps" };
 type Broken = {
   steps: { text: string; minutesLow: number; minutesHigh: number }[];
@@ -890,16 +993,17 @@ function Steps({ task, primary }: { task: Task; primary: boolean }) {
   );
 }
 
-function OneStep() {
+export function OneStep({ hold }: { hold?: Held }) {
   const { rows, day, focus } = useFlow();
-  const [shown, show] = useState(false);
+  const own = useState(false);
+  const [shown, show] = hold ? [hold.shown, hold.show] : own;
   const preferred = rows.day_plans?.find(p => p.localDate === day)?.topTaskIds ?? [];
   const active = rows.tasks.filter(t => open(t) && (!t.doOn || t.doOn <= day)).sort(ordered);
   const task = active.find(t => t._id === focus?.taskId) ??
     preferred.flatMap(id => active.filter(t => t._id === id))[0] ?? active[0];
   const next = task?.checklist?.find(s => !s.completed)?.text;
   return <>
-    <Button className="link" onClick={() => show(true)}>I’m overwhelmed</Button>
+    {!hold && <Button className="link" onClick={() => show(true)}>I’m overwhelmed</Button>}
     {shown && <Sheet label="Just one step" close={() => show(false)}>
       <style>{`[data-slot="dialog-overlay"]:has(+ [role="dialog"] [data-one-step]) { background: var(--tp-ground); }`}</style>
       <p data-one-step="" className="text-xl" dir="auto"><AnswerText text={next || (task

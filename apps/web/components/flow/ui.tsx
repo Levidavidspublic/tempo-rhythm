@@ -44,7 +44,7 @@ import type {
   Tables,
 } from "@/lib/insforge/flow/contract";
 import type { calendar } from "@/lib/insforge/flow/dates";
-import type { operations } from "@/lib/insforge/flow/operations";
+import type { operations, Undo } from "@/lib/insforge/flow/operations";
 import type { Timer } from "./Life";
 import type { candidates } from "./Memory";
 import { betaScreens, screenName, type Screen } from "./routes";
@@ -65,6 +65,11 @@ export type View = ReturnType<typeof operations> & {
   /** The same as the Reload button beside the failure at the top of the page. */
   reload?: () => void;
   taskSaved?: () => void;
+  /** Offers Undo for something a screen wrote by itself. */
+  keepUndo?: (item: Undo) => void;
+  /** Undo beside the thing itself. The same five minutes as the notice. */
+  canUndo?: (id: string) => boolean;
+  undoOne?: (id: string) => void;
   screen: Screen;
   id: string;
   rows: Tables;
@@ -94,6 +99,8 @@ export type View = ReturnType<typeof operations> & {
   queue: Approval[];
   connection: Connection;
 };
+/** A part that opens a window can be opened from elsewhere, such as a menu. Then it draws no button of its own. */
+export type Held = { shown: boolean; show: (on: boolean) => void };
 export const Context = createContext<View | null>(null);
 export function useFlow() {
   const view = useContext(Context);
@@ -669,11 +676,3 @@ export const statuses = {
   done: "Done",
   cancelled: "Cancelled",
 };
-export function Remove({ onClick }: { onClick: () => Promise<unknown> }) {
-  const { run } = useFlow();
-  return (
-    <Button className="remove" onClick={() => run(onClick)}>
-      Remove
-    </Button>
-  );
-}

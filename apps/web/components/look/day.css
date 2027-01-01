@@ -1,0 +1,344 @@
+/* Today and Tasks: one next thing, a plan on paper, a day beside it. Only under the mark of the new look. */
+html[data-newlook][data-look="glass"]:not(#_#_) {
+  /* ---- A small white pill that opens the month ---- */
+  .look-pick-pill {
+    width: auto;
+    white-space: nowrap;
+    svg { width: 17px; height: 17px; color: var(--look-mute); }
+    &[aria-expanded="true"] { color: var(--look-accent); background: var(--look-wash-strong); }
+  }
+
+  /* ---- Add a task ---- */
+  .look-add {
+    min-width: 0;
+    textarea { min-height: 48px; }
+    .look-add-notes {
+      display: grid;
+      gap: 4px;
+      padding: 2px 14px 6px;
+      font-size: 1rem;
+      color: var(--look-mute);
+      overflow-wrap: anywhere;
+      p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: 0; }
+      &:empty { display: none; }
+    }
+    &[data-line] {
+      position: sticky;
+      z-index: 5;
+      top: 0;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: end;
+      gap: 0 4px;
+      padding: 6px;
+      border-radius: 32px;
+      textarea { min-height: 52px; padding: 12px 16px; }
+      > :not(textarea, .look-message-foot) { grid-column: 1 / -1; grid-row: 2; }
+      .look-message-foot { min-height: 52px; > .look-choices { flex: none; padding: 0; } }
+    }
+    /* Help is never under something that stays in its place. */
+    &:has([role="alert"]) { position: static; }
+  }
+
+  /* ---- Rows that stay in their place ---- */
+  .look-row > .look-quiet:not(.look-more) { flex: none; }
+  .look-gone { justify-content: space-between; padding-inline-start: 0; color: var(--look-mute); :is(p, output) { margin: 0; flex: 1; } }
+  .look-more { width: 48px; margin-inline-end: -10px; }
+  .today-fold {
+    min-width: 0;
+    .tf & button.today-more[data-variant] {
+      min-height: 48px;
+      margin-inline-start: -14px;
+      padding: 8px 14px;
+      gap: 6px;
+      font: 600 var(--look-body)/1.3 var(--look-text);
+      color: var(--look-mute);
+      unicode-bidi: plaintext;
+      background: none;
+      border: 0;
+      border-radius: 24px;
+      box-shadow: none;
+      svg { transition: transform var(--look-move); }
+      &[data-state="open"] svg { transform: rotate(180deg); }
+      &:hover { color: var(--look-ink); background: var(--look-wash); }
+      &:active { background: var(--look-wash-strong); }
+      &:focus-visible { outline: 3px solid var(--look-accent); outline-offset: -3px; }
+    }
+  }
+
+  /* ---- The views of one list ---- */
+  .tf[data-tempo-flow]:not(.auth) .content .segmented:not(#_) {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    width: fit-content;
+    max-width: 100%;
+    gap: 2px;
+    margin: 0 0 14px;
+    padding: 4px;
+    overflow: auto hidden;
+    scrollbar-width: none;
+    background: var(--look-wash);
+    border: 0;
+    border-radius: 26px;
+    box-shadow: inset 0 0 0 1px var(--look-edge);
+    button[data-variant][data-variant] {
+      flex: none;
+      min-height: 44px;
+      margin: 0;
+      padding: 4px 18px;
+      font: 500 1rem/1.2 var(--look-text);
+      color: var(--look-soft);
+      background: none;
+      border: 0;
+      border-radius: 22px !important;
+      box-shadow: none;
+      &:hover { color: var(--look-ink); background: var(--look-glass-light); }
+      &[aria-current="page"] { font-weight: 600; color: var(--look-ink); background: light-dark(#fff, var(--look-wash-strong)); box-shadow: var(--look-pill-shadow); }
+      &:focus-visible { outline: 3px solid var(--look-accent); outline-offset: -3px; }
+    }
+  }
+
+  /* ---- Today ---- */
+  .tf[data-tempo-flow][data-screen="today"] .content .today-main.today-new { padding: 16px 16px 30px !important; @media (max-width: 920px) { padding: 0 !important; } }
+  .tf[data-tempo-flow][data-screen="today"] .content > fieldset { @media (max-width: 920px) { padding: 12px 12px 40px; } }
+  .today-hero:not([data-small]) {
+    container: today-hero / inline-size;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 190px);
+    min-height: 316px;
+    padding: 28px 30px 26px;
+    .look-title { font-size: 2.875rem; }
+    .look-hero-face { align-self: start; }
+    .look-hero-go { grid-column: 1 / -1; grid-row: 2; }
+  }
+  .tf[data-tempo-flow] .today-main.today-new { gap: 26px; }
+  .today-hero {
+    .look-title button {
+      display: inline;
+      margin: 0;
+      padding: 0;
+      font: inherit;
+      letter-spacing: inherit;
+      text-align: start;
+      color: inherit;
+      background: none;
+      border: 0;
+      border-radius: 8px;
+      cursor: pointer;
+      text-decoration: underline transparent 2px;
+      text-underline-offset: 0.14em;
+      transition: text-decoration-color var(--look-move);
+      &:hover { text-decoration-color: rgb(255 255 255 / 0.6); }
+      &:active { opacity: 0.86; }
+      &:focus-visible { outline: 3px solid var(--look-hero-ink); outline-offset: 4px; }
+    }
+    &[data-long] .look-title { font-size: clamp(1.75rem, 1.3rem + 1.5vw, 2.375rem); line-height: 1.12; }
+  }
+  /* A day with little strength: the card first, its tick for today under it. */
+  .small-day:has(.today-hero) {
+    > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .small-steps { margin: 0; padding: 0; list-style: none; > li:has(.today-hero) { display: flex; flex-direction: column; gap: 10px; padding: 0; > .today-hero { order: -1; } } }
+  }
+  .today-facts { margin: -8px 4px 0; color: var(--look-mute); overflow-wrap: anywhere; }
+  .today-plan { display: grid; gap: 2px; min-width: 0; padding-inline: 8px !important; }
+  .today-plan:empty { display: none; }
+  .today-plan-head, .today-day-head { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+  .today-plan-head h2.look-title { flex: 1; font-size: 1.4375rem; }
+  .today-folds { display: flex; flex-wrap: wrap; gap: 0 28px; > .today-fold:has([data-state="open"]) { flex: 1 1 100%; } }
+  .today-start-fresh { display: grid; justify-items: start; gap: 4px; padding-block: 12px; color: var(--look-mute); p { margin: 0; font-size: 1rem; } .look-quiet { margin-inline-start: -14px; } }
+  .tf[data-tempo-flow] .today-rest { color: var(--look-ink); gap: 20px; }
+
+  /* ---- Your day ---- */
+  .tf[data-tempo-flow] .today-day {
+    gap: 8px;
+    .today-day-head {
+      flex-wrap: nowrap;
+      justify-content: start;
+      h2.look-title { flex: 1; padding: 0; font: 440 1.75rem/1.1 var(--look-title); white-space: nowrap; }
+      > span { font-size: 1rem; color: var(--look-sub); }
+    }
+    > .quiet { margin: 0; color: var(--look-mute); }
+  }
+  .tf[data-tempo-flow] .rule-day {
+    font-family: var(--look-text);
+    .rule-hint, .rule-told { font-size: var(--look-note) !important; color: var(--look-sub); }
+    .rule-wood { width: 0; background: none; box-shadow: none; }
+    .rule-inlay { display: none; }
+    /* Hours are thin lines over the whole width. Their words stand on the paper. */
+    .rule > div[aria-hidden="true"] { position: absolute; inset: 0; pointer-events: none; }
+    .rule-mark {
+      inset-inline: 0;
+      width: auto;
+      &::before { display: none; }
+      &[data-hour="true"]::before { display: block; inset-inline: calc(var(--gutter) + 8px) 0; height: 1px; background: var(--look-edge); }
+      b { inset-inline: 0 auto; font: 500 var(--look-note)/1 var(--look-text); color: var(--look-sub); }
+    }
+    /* "4 PM" and "6:00 PM – 7:00 PM" read the same way in a Hebrew page. */
+    .rule-mark b { unicode-bidi: plaintext; }
+    .rule-open:dir(rtl) > small { direction: ltr; unicode-bidi: isolate; text-align: right; }
+    .rule-part:has(.rule) > h3 { margin-block-end: 12px; }
+    .rule-part h3 { font: 600 1rem/1.4 var(--look-text); color: var(--look-soft); }
+    .rule-item {
+      color: var(--look-health-ink);
+      background: linear-gradient(170deg, color-mix(in srgb, var(--look-health) 72%, var(--look-card)), var(--look-health));
+      border: 0;
+      border-radius: 14px;
+      box-shadow: none;
+      transition: box-shadow var(--look-move);
+      &[data-kind="event"] { color: var(--look-work-ink); background: linear-gradient(170deg, color-mix(in srgb, var(--look-work) 72%, var(--look-card)), var(--look-work)); }
+      &:is([data-kind="rest"], [data-state="Skipped"]) { color: var(--look-mute); background: var(--look-wash); }
+      &:hover { box-shadow: 0 0 0 1px var(--look-edge-strong); }
+      &[data-state="now"] { box-shadow: inset 0 0 0 1.5px var(--look-accent); }
+      &[data-lifted="true"] { box-shadow: var(--look-menu-shadow); }
+      &[data-cut="true"] { border-start-start-radius: 4px; border-start-end-radius: 4px; }
+      .rule-open { background: none !important; box-shadow: none !important; color: inherit !important; font-family: var(--look-text); &:focus-visible { outline: 3px solid var(--look-accent); outline-offset: -3px; } small { color: inherit; opacity: 1; font-size: var(--look-note) !important; } }
+      .rule-handle { color: inherit; opacity: 0.72; border-radius: 14px; &:is(:hover, :focus-visible) { opacity: 1; } &:focus-visible { outline: 3px solid var(--look-accent); outline-offset: -3px; } }
+    }
+    .rule-empty { font-size: var(--look-note); color: var(--look-sub); border: 0; }
+    /* Empty lines already show what is free. In words it stays for a screen reader. */
+    .rule .rule-free { clip-path: inset(50%); }
+    > .rule-say { order: 1; }
+    .rule-more { color: var(--look-accent); }
+    .rule-now {
+      inset-inline: calc(var(--gutter) + 2px) 0;
+      width: auto;
+      border-block-start: 2px solid var(--look-now);
+      opacity: 0.9;
+      i { inset: -6px auto auto 0; width: 10px; height: 10px; border-radius: 50%; background: var(--look-now); box-shadow: 0 0 0 3px var(--look-paper); &:dir(rtl) { inset: -6px 0 auto auto; } }
+    }
+  }
+
+  /* ---- Tasks ---- */
+  .tasks-sheet { display: grid; gap: 8px; min-width: 0; }
+  .tasks-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 4px;
+    min-height: 48px;
+    margin-block-start: 10px;
+    padding-inline: 8px;
+    > p { flex: 1 0 auto; margin: 0; unicode-bidi: plaintext; color: var(--look-mute); &:dir(rtl) { text-align: right; } }
+  }
+  .tasks-group { padding: 10px 8px 0 !important; margin: 0; background: none !important; border: 0 !important; box-shadow: none !important; > h2.look-title { margin-block-end: 2px; font: 440 1.4375rem/1.2 var(--look-title); } }
+  .tasks-empty { margin: 28px 8px; font: 440 1.4375rem/1.3 var(--look-title); color: var(--look-soft); text-wrap: balance; }
+  .tasks-folds { display: grid; justify-items: stretch; padding: 14px 8px 0; }
+  .tasks-missed { padding-inline: 8px; &:not(:has(*)) { display: none; } }
+
+  /* ---- A window with one task ---- */
+  /* It has the whole phone. The dock would lie over its last lines. */
+  .tf:has([data-slot="dialog-content"]) .dock { visibility: hidden; }
+  .tf :is([data-slot="dialog-content"]) {
+    color: var(--look-ink);
+    background: linear-gradient(180deg, var(--look-paper), var(--look-paper-foot));
+    border: 0;
+    box-shadow: var(--look-menu-shadow);
+    font-family: var(--look-text);
+    @media (min-width: 640px) { border-radius: var(--look-r-sheet); padding: 26px 28px; }
+    @media (max-width: 639px) { border-start-start-radius: 28px; border-start-end-radius: 28px; }
+    [data-slot="dialog-title"] { font: 440 1.75rem/1.15 var(--look-title); letter-spacing: -0.01em; color: var(--look-ink); }
+  }
+  .tf [data-slot="dialog-content"] {
+    :is(label, .look-field > label) { font-size: 1rem !important; font-weight: 600; color: var(--look-soft); }
+    textarea:not(.look-message *) { min-height: 104px; max-height: 40dvh; field-sizing: content; }
+    input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 52px; }
+  }
+  .task-rest details > summary, .task-more > summary { font-size: var(--look-body); }
+  :is(.task-more, .task-rest details) {
+    border: 0;
+    > summary {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 48px;
+      font-weight: 600;
+      color: var(--look-accent);
+      list-style: none;
+      cursor: pointer;
+      border-radius: 14px;
+      &::-webkit-details-marker { display: none; }
+      &::after { content: ""; width: 8px; height: 8px; margin-block-end: 4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+      &:hover { color: var(--look-ink); }
+      &:focus-visible { outline: 3px solid var(--look-accent); outline-offset: 2px; }
+    }
+    &[open] > summary::after { transform: translateY(4px) rotate(225deg); }
+  }
+  .task-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; min-width: 0; padding-block-start: 14px; > .look-quiet, > .line > .look-quiet { padding-inline: 0; } > :is(a, button)[data-variant] { padding-inline: 0 !important; } box-shadow: 0 -1px 0 var(--look-edge); > :is(form, section, div, p, ul, fieldset) { flex: 1 1 100%; min-width: 0; } }
+
+  /* ---- Tasks that come back ---- */
+  .look-repeat .repeat-part {
+    max-inline-size: none;
+    padding: 0;
+    font: 400 var(--look-body)/1.5 var(--look-text);
+    color: var(--look-ink);
+    background: none;
+    h2 { padding: 0; font: 440 1.75rem/1.15 var(--look-title); color: var(--look-ink); background: none; border: 0; }
+    [data-slot="dialog-content"] & > h2 { display: none; }
+    :is(h3, strong) { font: 600 1.125rem/1.4 var(--look-text); }
+    .repeat-board h3 { border: 0; padding: 0; font: 440 1.4375rem/1.2 var(--look-title); }
+    :is(form, article) { border: 0; }
+    article + article { box-shadow: 0 -1px 0 var(--look-edge); }
+    button:not(.look-input, .look-choice, .look-quiet, .look-lit) { min-block-size: 48px; padding: 8px 18px; font-size: var(--look-body); font-weight: 500; color: var(--look-soft); background: var(--look-card); border: 0; border-radius: 24px; box-shadow: var(--look-pill-shadow); &:hover:enabled { color: var(--look-ink); background: var(--look-wash); } &[aria-pressed="true"] { color: var(--look-accent); background: var(--look-wash-strong); box-shadow: 0 0 0 1.5px var(--look-accent); } }
+    button.primary { font-weight: 650; color: var(--look-on-accent); background: linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2) 55%, var(--look-lit-3)); box-shadow: inset 0 1px 0 var(--look-lit-light), 0 10px 22px -8px var(--look-blue-fall); }
+    :is(input:not([type="checkbox"]), select) { min-block-size: 52px; padding: 12px 16px; color: var(--look-ink); background: var(--look-card); border: 0; border-radius: var(--look-r-field); box-shadow: inset 0 0 0 1px var(--look-ring); }
+    summary { min-block-size: 48px; padding-block: 10px; font-weight: 600; color: var(--look-accent); }
+    fieldset.repeat-views {
+      display: flex !important;
+      flex-direction: row !important;
+      flex-wrap: nowrap;
+      justify-self: start;
+      width: fit-content;
+      max-width: 100%;
+      gap: 2px;
+      margin: 4px 0;
+      padding: 4px;
+      background: var(--look-wash);
+      border-radius: 26px;
+      button[data-variant][data-variant] { width: auto; min-block-size: 44px; padding: 4px 18px; font-size: 1rem; background: none; box-shadow: none; &[aria-pressed="true"] { color: var(--look-ink); background: light-dark(#fff, var(--look-wash-strong)); box-shadow: var(--look-pill-shadow); } }
+    }
+    label:has(> input[type="checkbox"]) { display: flex !important; align-items: center; gap: 12px; min-block-size: 48px; > input { flex: none; margin: 0; } }
+    button[data-variant]:not(.primary, .look-input) { justify-self: start; width: auto; }
+    button.look-input { font: 400 max(16px, var(--look-body))/1.5 var(--look-text); text-align: start; }
+  }
+
+  /* ---- What just happened, with Undo. It lies over nothing that helps. ---- */
+  .tf[data-tempo-flow] main > .undo[data-undo] {
+    position: absolute;
+    z-index: 7;
+    inset: auto auto 24px 50%;
+    translate: -50% 0;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    width: max-content;
+    max-width: min(560px, calc(100% - 24px));
+    min-height: 56px;
+    margin: 0;
+    padding: 4px 6px 4px 20px;
+    font: 400 var(--look-body)/1.4 var(--look-text);
+    color: var(--look-ink);
+    background: var(--look-card);
+    border: 0;
+    border-radius: 28px;
+    box-shadow: var(--look-menu-shadow);
+    &:dir(rtl) { padding: 4px 20px 4px 6px; }
+    button[data-variant] { min-height: 48px; padding: 8px 14px; font: 600 var(--look-body)/1.3 var(--look-text); color: var(--look-accent); background: none; border: 0; border-radius: 24px; box-shadow: none; &:hover { background: var(--look-wash); } &:focus-visible { outline: 3px solid var(--look-accent); outline-offset: -3px; } }
+    @media (max-width: 920px) { bottom: calc(86px + env(safe-area-inset-bottom)); }
+  }
+  /* The row itself has the Undo of a tick. */
+  &:has([data-undo-here]) .tf[data-tempo-flow] main > .undo[data-undo="tick"] { display: none; }
+  &:has(:is(section[role="alert"], a[href^="tel:"])) .tf[data-tempo-flow] main > .undo[data-undo] { position: static; translate: none; margin: 8px auto; }
+  .tf:has(main > .undo[data-undo]):is([data-screen="today"], [data-screen="tasks"]) .content > fieldset::after { content: ""; display: block; height: 76px; grid-column: 1; }
+
+  @media (max-width: 720px) {
+    .today-hero:not([data-small]) { grid-template-columns: minmax(0, 1fr); min-height: 0; padding: 24px 22px 20px; .look-title { font-size: clamp(2.125rem, 1.4rem + 2.4vw, 2.75rem); } .look-hero-go { grid-row: auto; } }
+    .tf[data-tempo-flow] .today-main.today-new { gap: 20px; }
+    .today-plan { padding-inline: 4px !important; }
+    .tf[data-tempo-flow][data-screen="today"] .today-rest { padding-inline: 16px; background: none; border-radius: 0; box-shadow: none; }
+    :is(.tasks-group, .tasks-head, .tasks-folds) { padding-inline: 4px !important; }
+    .look-add .look-choices { gap: 8px; .look-choice { padding-inline: 12px; } }
+    /* The name has the line. The note goes under it, so a long name is not pressed into a narrow column. */
+    .look-row { .look-row-note { max-width: 34%; } }
+  }
+  @media (prefers-reduced-motion: reduce) { .today-hero .look-title button, .today-fold svg, .rule-item { transition: none !important; } }
+  @media (forced-colors: active) { .undo, .rule-item { border: 1px solid CanvasText !important; } }
+}

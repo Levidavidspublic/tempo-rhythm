@@ -291,3 +291,121 @@ for (const width of [390, 1280]) {
     expect(await tick.isChecked()).toBe(false);
   });
 }
+
+for (const path of ["/notes", "/tasks"]) {
+  scenario("one slow removal keeps its place on " + path, path, async page => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (path === "/notes") {
+      await page.evaluate(async () => {
+        await window.reviewFixture.addNote();
+        window.reviewFixture.open("/command");
+      });
+      await page.locator('[data-screen="command"]').waitFor();
+      await page.evaluate(() => window.reviewFixture.open("/notes"));
+    }
+    const rows = page.locator(path === "/notes" ? ".note-row" : "[data-task]");
+    await rows.nth(1).waitFor();
+    const next = await rows.nth(1).innerText();
+    const remove = rows.first().getByRole("button", { name: "Remove", exact: true });
+    const point = await remove.boundingBox();
+    if (!point) throw Error("Missing Remove");
+    const tap = () => page.mouse.click(point.x + 5, point.y + 5);
+    await tap();
+    await tap();
+    expect(await rows.first().innerText()).toContain("Removing");
+    expect(await remove.count()).toBe(0);
+    await page.evaluate(() => window.reviewFixture.release());
+    const undo = rows.first().getByRole("button", { name: /Undo/ });
+    await undo.waitFor();
+    await tap();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    expect(await rows.nth(1).innerText()).toBe(next);
+    expect(await page.evaluate(() => window.reviewFixture.removals.length)).toBe(1);
+    await undo.click();
+    await rows.nth(1).getByRole("button", { name: "Remove", exact: true }).waitFor();
+    expect(await rows.count()).toBe(path === "/notes" ? 2 : 3);
+    expect(await rows.getByText("Removed.", { exact: true }).count()).toBe(0);
+  });
+}
+
+scenario("a refused removal returns the row and explains it", "/notes", async page => {
+  await page.evaluate(() => window.reviewFixture.refuseRemoval());
+  const row = page.locator(".note-row");
+  await row.getByText("Remove", { exact: true }).click();
+  await page.locator("#flow-error").waitFor();
+  expect(await row.innerText()).toContain("Couldn’t remove");
+  expect(await row.getByText("Remove", { exact: true }).isEnabled()).toBe(true);
+});
+
+scenario("a removed page can be restored after leaving Pages", "/notes", async page => {
+  await page.locator(".note-row").getByText("Remove", { exact: true }).click();
+  await page.evaluate(() => window.reviewFixture.release());
+  await page.waitForFunction(async () => !(await window.reviewFixture.notes()).length);
+  await page.evaluate(() => window.reviewFixture.open("/command"));
+  await page.locator('[data-screen="command"]').waitFor();
+  await page.evaluate(() => window.reviewFixture.open("/notes"));
+  await page.getByText("Recently removed", { exact: true }).click();
+  await page.getByRole("button", { name: "Restore Inline" }).click();
+  await page.locator(".note-row").getByText("Inline").waitFor();
+  expect((await page.evaluate(() => window.reviewFixture.notes()))[0].body).toContain("Before");
+});
+
+scenario("a search is not an unsaved page on Today", "/search", async page => {
+  const clean = () => page.evaluate(() => EventTarget.prototype.dispatchEvent.call(window, new Event("beforeunload", { cancelable: true })));
+  await page.getByPlaceholder("Find a task or page").fill("Inline");
+  await page.evaluate(() => window.reviewFixture.open("/today"));
+  await page.locator('[data-screen="today"]').waitFor();
+  expect(await clean()).toBe(true);
+  await page.evaluate(() => window.reviewFixture.open("/note"));
+  await page.getByLabel("Title", { exact: true }).fill("Changed");
+  expect(await clean()).toBe(false);
+  await page.evaluate(() => window.reviewFixture.release());
+  await page.getByText("Save page", { exact: true }).click();
+  await page.locator("output.saved").waitFor();
+  expect(await clean()).toBe(true);
+});
+
+scenario("a held Enter removes one task and Undo still works after 31 seconds", "/tasks", async page => {
+  await page.clock.install();
+  const first = page.locator("[data-task]").first();
+  await first.getByText("Remove", { exact: true }).focus();
+  await page.keyboard.down("Enter");
+  await page.evaluate(() => window.reviewFixture.release());
+  await page.waitForFunction(() => !!document.activeElement?.id.startsWith("restore-"));
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.clock.fastForward(31000);
+  expect(await page.evaluate(() => window.reviewFixture.removals.length)).toBe(1);
+  expect(await first.innerText()).toContain("Removed.");
+  await page.keyboard.press("Enter");
+  await first.getByText("Remove", { exact: true }).waitFor();
+  expect(await page.locator("[data-task] input[type=checkbox]").count()).toBe(3);
+});
+
+scenario("a late removal reply cannot repeat on the next page after remount", "/notes", async page => {
+  await page.evaluate(async () => {
+    await window.reviewFixture.addNote();
+    window.reviewFixture.open("/command");
+  });
+  const reopen = async () => {
+    await page.locator('[data-screen="command"]').waitFor();
+    await page.evaluate(() => window.reviewFixture.open("/notes"));
+    await page.locator(".note-row").first().waitFor();
+  };
+  await reopen();
+  const remove = page.locator(".note-row").first().getByText("Remove", { exact: true });
+  const press = () => remove.evaluate(node => node.dispatchEvent(new MouseEvent("click", {
+    bubbles: true, detail: 1, clientX: 310, clientY: 400,
+  })));
+  await press();
+  await page.evaluate(() => window.reviewFixture.open("/command"));
+  await page.locator('[data-screen="command"]').waitFor();
+  await page.evaluate(() => window.reviewFixture.release());
+  await page.waitForFunction(async () => (await window.reviewFixture.notes()).length === 1);
+  await reopen();
+  await press();
+  expect(await page.evaluate(() => window.reviewFixture.removals.length)).toBe(1);
+  expect((await page.evaluate(() => window.reviewFixture.notes()))[0].title).toBe("Inline");
+});

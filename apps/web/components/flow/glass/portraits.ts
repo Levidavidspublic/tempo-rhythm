@@ -12,3 +12,14 @@ export function portrait(name: string) {
   const sheet = Array.from(document.styleSheets).find(s => s.href?.includes("/_next/static/chunks/"));
   return new URL(src, sheet?.href ?? document.baseURI).href;
 }
+
+/** The figure this person chose for the Coach. Only its name is kept, on this device. */
+export function portraitOf(uid: string, mock: boolean) {
+  let name = "";
+  try {
+    name = localStorage.getItem(`tempo:coach:${mock ? "practice" : "live"}:${uid}.portrait`) ?? "";
+  } catch {
+    // No store on this device. The first figure is as good.
+  }
+  return companions.includes(name) ? name : companions[0];
+}

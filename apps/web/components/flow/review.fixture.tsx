@@ -50,6 +50,17 @@ async function mount() {
     client.addPlan = addPlan;
     return fail("rate-limit");
   };
+  const removals: string[] = [];
+  const archive = client.archive;
+  let refuseRemoval = false;
+  client.archive = async (...args) => {
+    if (!args[3]) {
+      removals.push(args[2]);
+      if (refuseRemoval) return fail("rate-limit");
+      await pending;
+    }
+    return archive(...args);
+  };
   const attempts: string[] = [];
   let loseReply = false;
   let rejectFocus = false;
@@ -94,10 +105,13 @@ async function mount() {
     open,
     release,
     attempts,
+    removals,
+    refuseRemoval: () => { refuseRemoval = true; },
+    addNote: () => create(uid, "notes", { id: uuid(), title: "Later", body: "Second" }),
     loseReply: () => {
       loseReply = true;
     },
-    deleteOne: () => client.archive(uid, "tasks", ids[1], false),
+    deleteOne: () => archive(uid, "tasks", ids[1], false),
     rejectNextFocus: () => {
       rejectFocus = true;
     },

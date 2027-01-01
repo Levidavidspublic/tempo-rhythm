@@ -1,3 +1,4 @@
+import { useRemovalRows } from "../flow/Removal";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -230,6 +231,16 @@ function OneProject({
     requestAnimationFrame(focus);
   }, [wantAdd, view]);
   const next = nextStep(tasks, hold.extras);
+  const draw = useRemovalRows("tasks");
+  const taskRow = (task: Task, remove: React.ReactNode) => <TaskRow task={task} removable={remove} />;
+  const steps = draw([...(next ? [next] : []), ...tasks.filter(task => open(task) && task._id !== next?._id)], taskRow, "next");
+  const cancelled = draw(tasks.filter(task => task.status === "cancelled"), taskRow, "cancelled");
+  const list = draw(tasks, (task, remove) => (
+    <div>
+      {taskRow(task, remove)}
+      <small>{dateWords({ compact: "list", doOn: task.doOn, dueAt: task.dueAt, dueOn: task.dueOn, today: day, cal, open: open(task) })}</small>
+    </div>
+  ), "list");
   const done = tasks.filter((t) => t.status === "done").length;
   const resting = !!hold.resting[project._id];
   const versionOf = (task: Task) => shownVersion(task.updatedAt, hold.versions[task._id]);
@@ -345,30 +356,20 @@ function OneProject({
           ))}
         </TabsList>
         <TabsContent value="next">
-          {!next && (
+          {!steps.length && (
             <Empty action={{ label: "Add a task", onClick: addTask }}>
               Add one small task, and it will sit here as the next step.
             </Empty>
           )}
-          {next && <TaskRow task={next} removable />}
-          {tasks
-            .filter((task) => open(task) && task._id !== next?._id)
-            .map((task) => (
-              <TaskRow key={task._id} task={task} removable />
-            ))}
+          {steps}
         </TabsContent>
         <TabsContent value="list">
-          {!tasks.length && (
+          {!list.length && (
             <Empty action={{ label: "Add a task", onClick: () => document.querySelector<HTMLInputElement>("[name=task]")?.focus() }}>
               Add the first small step for this project.
             </Empty>
           )}
-          {tasks.map((task) => (
-            <div key={task._id}>
-              <TaskRow task={task} removable />
-              <small>{dateWords({ compact: "list", doOn: task.doOn, dueAt: task.dueAt, dueOn: task.dueOn, today: day, cal, open: open(task) })}</small>
-            </div>
-          ))}
+          {list}
           <QuickAdd project={project} reload={hold.reload} />
           <MarkdownEditor key={project._id} note={project} />
         </TabsContent>
@@ -384,14 +385,10 @@ function OneProject({
           <Dates tasks={tasks} hold={hold} onAdd={addTask} />
         </TabsContent>
       </Tabs>
-      {tasks.some((task) => task.status === "cancelled") && (
+      {!!cancelled.length && (
         <section>
           <h2>Cancelled</h2>
-          {tasks
-            .filter((task) => task.status === "cancelled")
-            .map((task) => (
-              <TaskRow key={task._id} task={task} removable />
-            ))}
+          {cancelled}
         </section>
       )}
     </>

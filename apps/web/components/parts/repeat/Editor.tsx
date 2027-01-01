@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { PickField } from "../../look/PickField";
 import { Button, Field } from "../../flow/ui";
 
 import { Help, type useHelpGate, type Warning } from "../../coach-crisis/Help";
@@ -110,6 +111,7 @@ export function Editor({
   save,
   cancel,
   move,
+  rhythm,
 }: {
   gate: Gate;
   initial?: Fields;
@@ -119,8 +121,10 @@ export function Editor({
   save: (t: Task) => void;
   cancel: () => void;
   move: boolean;
+  /** Opened to give this task a rhythm, so the form begins with it. */
+  rhythm?: boolean;
 }) {
-  const [oneOff, only] = useState(initial?.oneOff ?? (!!task.version && !task.series));
+  const [oneOff, only] = useState(initial?.oneOff ?? (!!task.version && !task.series && !rhythm));
   const [title, setTitle] = useState(initial?.title ?? task.title);
   const [steps, setSteps] = useState(initial?.steps ?? task.steps);
   const [rule, set] = useState(() => initial?.rule ?? task.series?.rule ?? defaultRule(zone));
@@ -165,7 +169,7 @@ export function Editor({
         <h3>Move just this one</h3>
         {inline}
         <p dir="auto">{title}</p>
-        <Field
+        <PickField
           label="Day"
           type="date"
           min={today}
@@ -173,7 +177,7 @@ export function Editor({
           value={once.day}
           onChange={(e) => setOnce({ ...once, day: e.target.value })}
         />
-        <Field
+        <PickField
           label="Time"
           type="time"
           required
@@ -211,7 +215,7 @@ export function Editor({
       }}
     >
       <h3>
-        {task.version ? (oneOff ? "Edit task" : "Change this and later tasks") : "Choose a rhythm"}
+        {task.version ? (oneOff ? "Edit task" : rhythm && !task.series ? "Choose a rhythm" : "Change this and later tasks") : "Choose a rhythm"}
       </h3>
       <Field
         label="Task"
@@ -280,14 +284,14 @@ export function Editor({
             />
           )}
           <div>
-            <Field
+            <PickField
               type="date"
               label="Start on"
               required
               value={rule.start}
               onChange={(e) => update({ start: e.target.value })}
             />
-            <Field
+            <PickField
               type="time"
               label="Time"
               required

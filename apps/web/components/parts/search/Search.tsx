@@ -132,14 +132,16 @@ export function Desk({ store = request }: { store?: Store }) {
   const drafts = useContext(Drafts);
   const draftKey = "tempo:search";
   const draft = drafts?.pages.get(draftKey);
-  const [query, setQuery] = useState(draft?.title ?? "");
+  const [query, setQuery] = useState(drafts?.searches?.get(draftKey) ?? draft?.title ?? "");
   const [searched, setSearch] = useState("");
   const [words, setWords] = useState(draft?.body ?? "");
   function edit(title: string, body: string) {
     setQuery(title);
     setWords(body);
     if (!drafts) return;
-    if (title || body) drafts.pages.set(draftKey, { title, body, inline: "", base: { title: "", body: "" } });
+    if (title) drafts.searches?.set(draftKey, title);
+    else drafts.searches?.delete(draftKey);
+    if (body) drafts.pages.set(draftKey, { title, body, inline: "", base: { title: "", body: "" } });
     else drafts.pages.delete(draftKey);
     drafts.flush();
   }

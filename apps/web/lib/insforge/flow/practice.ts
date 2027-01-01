@@ -182,6 +182,13 @@ export function practice() {
       table(key).set(id, next);
       return id;
     },
+    async recentlyRemovedPages(owner) {
+      guard(owner);
+      return [...table("notes").values()].flatMap(({ _id: id, title }) => {
+        const at = deleted.get("notes" + id);
+        return at && at + undoWindow > Date.now() ? [{ id, title, at }] : [];
+      }).sort((a, b) => b.at - a.at);
+    },
     async archive(owner, key, id, restore, archivedAt) {
       guard(owner);
       const at = now(),

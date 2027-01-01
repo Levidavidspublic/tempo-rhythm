@@ -28,6 +28,10 @@ export type ChatInput = {
   intensity: Intensity;
   messages: ChatMessage[];
   json?: boolean;
+  /** A short, fixed-format answer on a model that supports disabling thinking. */
+  directAnswer?: boolean;
+  /** The caller owns the retry budget. No extra sends, including failover. */
+  singleAttempt?: boolean;
   tool?: { name: string; description: string; parameters: object };
   /** Pin the provider and intensity. Only a tool follow-up allows a transient retry. */
   once?: Pick<ChatOutput, "provider" | "intensityApplied">;
@@ -151,11 +155,15 @@ export function builtinEndpoints(env: Record<string, string | undefined>): Endpo
   return out;
 }
 
+const directFlash = (input: ChatInput, model: string, provider: string) =>
+  input.directAnswer === true && provider === "deepinfra" && model === "deepseek-ai/DeepSeek-V4.1-Flash-1214";
+
 /** The request body for one chat call. Exported for tests. */
 export function buildChatBody(
   input: ChatInput,
   model: string,
   withReasoning: boolean,
+  provider = "deepinfra",
 ): Record<string, unknown> {
   const s = INTENSITY_SETTINGS[input.intensity];
   const body: Record<string, unknown> = {
@@ -172,7 +180,7 @@ export function buildChatBody(
     max_tokens: input.maxTokens ?? s.maxTokens,
   };
   if (input.tool && !input.once) body.tools = [{ type: "function", function: input.tool }];
-  if (withReasoning) body.reasoning_effort = s.reasoningEffort;
+  if (withReasoning) body.reasoning_effort = directFlash(input, model, provider) ? "none" : s.reasoningEffort;
   if (input.json) body.response_format = { type: "json_object" };
   return body;
 }
@@ -325,18 +333,20 @@ function readCompletion(json: unknown, tool?: string) {
 async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model: string): Promise<ChatOutput> {
   const price = priceFor(model);
   const timeoutMs = Math.min(INTENSITY_SETTINGS[input.intensity].timeoutMs, ep.provider === "custom" ? 12_000 : Infinity);
-  let withReasoning = !ep.byok && price.reasoning && input.once?.intensityApplied !== false;
+  const direct = directFlash(input, model, ep.provider);
+  let withReasoning = (!ep.byok || direct) && price.reasoning && input.once?.intensityApplied !== false;
   const picture = hasPicture(input);
-  const body = buildChatBody(input, model, withReasoning);
+  const body = buildChatBody(input, model, withReasoning, ep.provider);
   if (ep.provider === "openai") {
     body.max_completion_tokens = body.max_tokens;
     delete body.max_tokens;
   }
-  let sent = picture || (input.once && !input.tool)
+  let sent = picture || input.singleAttempt || (input.once && !input.tool)
     ? await postOnce(deps, ep, "/chat/completions", body, timeoutMs, input.signal, picture)
     : await postWithRetry(deps, ep, "/chat/completions", body, timeoutMs, input.signal);
   if (picture && (!sent.ok || input.signal?.aborted))
     throw sent.ok ? new ProviderError("unavailable") : sent.error;
+  if (input.singleAttempt && !sent.ok) throw sent.error;
   // The endpoint refused the intensity field: drop it once and say so on the answer.
   if (!input.once && !sent.ok && withReasoning && sent.error.code === "bad_request" && /reasoning/i.test(sent.detail)) {
     withReasoning = false;
@@ -380,6 +390,7 @@ export async function chat(input: ChatInput, deps: ProviderDeps = liveDeps): Pro
   if (own) return chatOn(deps, own, input, model);
   const endpoints = builtinEndpoints(deps.env).filter((ep) => !wrongPlace(ep));
   if (endpoints.length === 0) throw new ProviderError("no_provider");
+  if (input.singleAttempt) return chatOn(deps, endpoints[0], input, model);
   let last: unknown = null;
   for (const ep of endpoints) {
     try {

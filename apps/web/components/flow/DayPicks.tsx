@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { shift } from "@/lib/insforge/flow/dates";
 import { open, ordered } from "@/lib/today/order";
-import { Button, Sheet, useFlow } from "./ui";
+import { Button, type Held, Sheet, useFlow } from "./ui";
 
-export function DayPicks() {
+export function DayPicks({ hold }: { hold?: Held }) {
   const { rows, cal, day, run, create, update } = useFlow();
-  const [shown, show] = useState(false);
+  const own = useState(false);
+  const [shown, show] = hold ? [hold.shown, hold.show] : own;
   const plan = rows.day_plans.find(p => p.localDate === day);
   const top = plan?.topTaskIds ?? [];
   const active = rows.tasks.filter(open).sort(ordered);
@@ -33,7 +34,7 @@ export function DayPicks() {
   }).slice(0, 3);
   const parked = active.filter(t => !picks.includes(t));
   return <>
-    <Button className="link" onClick={() => show(true)}>Choose today’s tasks</Button>
+    {!hold && <Button className="link" onClick={() => show(true)}>Choose today’s tasks</Button>}
     {shown && <Sheet label="Today’s plan" close={() => show(false)}>
       <div className="stack text-lg">
         <p>{available} minutes free until midnight. I allowed 25 minutes for tasks without an estimate.</p>

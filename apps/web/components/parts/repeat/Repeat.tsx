@@ -16,7 +16,7 @@ import { useHelpGate } from "../../coach-crisis/Help";
 import { Quick, Editor, type Fields } from "./Editor";
 import "./repeat.css";
 
-export default function Repeat({ close }: { close: () => void }) {
+export default function Repeat({ close, only }: { close: () => void; only?: string }) {
   const { uid, cal, mock } = useFlow();
   const [store] = useState(() => remote(uid));
   if (mock)
@@ -25,7 +25,7 @@ export default function Repeat({ close }: { close: () => void }) {
         Sign in to save repeating tasks. <Button onClick={close}>Back</Button>
       </p>
     );
-  return <Workspace store={store} zone={cal.timeZone} close={close} />;
+  return <Workspace store={store} zone={cal.timeZone} close={close} only={only} />;
 }
 
 type Edit = { task: Task; move: boolean; initial?: Fields; source?: string };
@@ -70,10 +70,13 @@ export function Workspace({
   store,
   zone,
   close,
+  only,
 }: {
   store: Store;
   zone: string;
   close: () => void;
+  /** Opens this task at once. Leaving its form closes the part. */
+  only?: string;
 }) {
   const [rows, set] = useState<Task[]>();
   const [now, time] = useState(Date.now);
@@ -117,6 +120,7 @@ export function Workspace({
         ?.querySelector("p[role=alert]")
         ?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [error]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the list is read once for each try, not for each draw
   useEffect(() => {
     let live = true;
     if (retry) tell("Reloading…");
@@ -134,6 +138,8 @@ export function Workspace({
           }
           set(data);
           warn("");
+          const one = only && !retry && data.find((task) => task.id === only);
+          if (one) editor({ task: visible(one, Date.now()), move: false });
         }
       },
       (e) => {
@@ -147,7 +153,7 @@ export function Workspace({
       live = false;
       clearInterval(timer);
     };
-  }, [store, retry, pending]);
+  }, [store, retry, pending, only]);
   const tasks = rows?.map((row) => visible(row, now)) ?? [];
   function editor(next?: Edit) {
     pending.active = next && keyFor(next);
@@ -178,6 +184,7 @@ export function Workspace({
       if (edit) {
         delete pending.edits[keyFor(edit)];
         if (change.op === "create" && edit.source === draft) writeDraft("");
+        if (only) return close();
         editor();
       }
     } catch (e) {
@@ -327,6 +334,7 @@ export function Workspace({
             <Editor
               key={edit.task.version}
               {...edit}
+              rhythm={!!only}
               gate={gate}
               zone={zone}
               save={save}
@@ -342,6 +350,7 @@ export function Workspace({
                 )
                   delete pending.edits[keyFor(edit)];
                 editor();
+                if (only) close();
               }}
               keep={(initial) => {
                 pending.edits[keyFor(edit)] = { ...edit, initial };

@@ -23,25 +23,26 @@ export const noAsk: Ask = { subject: "", can: "", minutes: null, have: "", sylla
 const words = (max: number) => z.string().trim().min(1).max(max).refine((s) => !s.includes("\0"));
 const minutes = (max: number) => z.number().int().min(1).max(max);
 const day = z.string().refine((s) => /^\d{4}-\d\d-\d\d$/.test(s) && validDay(s));
-const practice = z.object({ text: words(200), minutes: minutes(60), small: words(200) });
-const small = z.object({ text: words(240), minutes: minutes(60) });
+// Allow a little room beyond the requested length. Keep complete sentences, including their endings.
+const practice = z.object({ text: words(250), minutes: minutes(60), small: words(250) });
+const small = z.object({ text: words(300), minutes: minutes(60) });
 const stage = z.object({
-  title: words(100),
-  make: words(200),
-  moveOn: words(160),
+  title: words(140),
+  make: words(240),
+  moveOn: words(200),
   /** Words of the person's own syllabus. Null: Tempo added it, or there is no syllabus. */
-  from: words(200).nullable(),
+  from: words(MAX_SYLLABUS).nullable(),
 });
 export const planData = z.object({
   /** One sentence when the subject was too wide and the path starts with one small part of it. */
-  narrowed: words(240).nullable(),
-  goal: words(160),
-  today: z.object({ text: words(240), minutes: minutes(15) }),
+  narrowed: words(300).nullable(),
+  goal: words(200),
+  today: z.object({ text: words(300), minutes: minutes(15) }),
   practice,
   week: z.array(small).min(3).max(5),
   stages: z.array(stage).min(3).max(5),
-  later: z.array(words(160)).max(5),
-  buy: z.array(z.object({ item: words(100), first: words(160) })).max(5),
+  later: z.array(words(200)).max(5),
+  buy: z.array(z.object({ item: words(140), first: words(200) })).max(5),
 });
 export type Plan = z.infer<typeof planData>;
 export type Small = z.infer<typeof small>;
@@ -54,6 +55,8 @@ export const hobbyData = z.object({
   v: z.literal(1),
   subject: words(MAX_SUBJECT),
   sourced: z.boolean(),
+  // A roadmap step has room for 500 characters. Longer quotations stay beside the step.
+  sources: z.array(words(MAX_SYLLABUS).nullable()).max(5).optional(),
   general: z.boolean(),
   narrowed: planData.shape.narrowed,
   practice,
@@ -88,7 +91,8 @@ export const dayLimit = (ask: Pick<Ask, "minutes">) => ask.minutes ?? 30;
 const object = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const tidy = (v: unknown) =>
   typeof v === "string" ? v.replace(/\0|[\uD800-\uDFFF]/gu, " ").replace(/\s+/g, " ").trim() : v;
-const whole = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.ceil(v) : v);
+const whole = (v: unknown, limit = Infinity) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(limit, Math.ceil(v)) : v;
 const maybe = (v: unknown) => tidy(v) || null;
 const list = (v: unknown) => (Array.isArray(v) ? v : []);
 const PRICE = /\s*\(?(?:about|around|roughly|approx\.?|~|כ-?)?\s*(?:(?:[$€£₪]|(?:USD|EUR|GBP|NIS|ILS)\b)\s?\d[\d.,]*(?:\s?[-–]\s?[$€£₪]?\d[\d.,]*)?|\d[\d.,]*(?:\s?[-–]\s?\d[\d.,]*)?\s?(?:[$€£₪]|(?:USD|EUR|GBP|NIS|ILS|dollars?|euros?|pounds sterling|shekels?)\b|ש["״]ח|שקל(?:ים)?))\)?/giu;
@@ -107,35 +111,57 @@ export function unsafeStep(text: string) {
   return [...text.matchAll(UNSAFE)].some((hit) => !DENIED.test(text.slice(0, hit.index)));
 }
 
+const syllabusLines = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+
+/** The model quotes the first line of each group. Take the rest from the original list, never from a guess. */
+function includeSources(stages: Plan["stages"], syllabus: string) {
+  const lines = syllabusLines(syllabus);
+  const keys = lines.map(plain);
+  const starts: { index: number; at: number }[] = [];
+  for (const [index, stage] of stages.entries()) {
+    const quote = plain(stage.from?.split("\n")[0] ?? "");
+    stage.from = null;
+    if (!quote) continue;
+    const previous = starts.at(-1)?.at ?? -1;
+    const matches = (key: string) => ` ${key} `.includes(` ${quote} `);
+    const at = keys.findIndex((key, i) => i > previous && matches(key));
+    if (at < 0) {
+      if (keys.some(matches)) return false;
+      continue;
+    }
+    starts.push({ index, at });
+  }
+  if (lines.length && !starts.length) return false;
+  for (const [i, start] of starts.entries()) {
+    stages[start.index].from = lines.slice(i ? start.at : 0, starts[i + 1]?.at).join("\n");
+  }
+  return true;
+}
+
 /** Null when the answer cannot be shown. Nothing is repaired that would change what a step means. */
 export function readPlan(answer: unknown, ask: Ask): Plan | null {
   const raw = object(answer);
   const today = object(raw.today);
   const daily = object(raw.practice);
-  const source = plain(ask.syllabus);
-  const places: number[] = [];
+  const limit = dayLimit(ask);
   const parsed = planData.safeParse({
     narrowed: maybe(raw.narrowed),
     goal: tidy(raw.goal),
-    today: { text: tidy(today.text), minutes: whole(today.minutes) },
-    practice: { text: tidy(daily.text), minutes: whole(daily.minutes), small: tidy(daily.small) },
-    week: list(raw.week).map(object).map((s) => ({ text: tidy(s.text), minutes: whole(s.minutes) })),
-    stages: list(raw.stages).map(object).map((s) => {
-      const quote = plain(String(tidy(s.from) ?? ""));
-      const at = quote && source ? ` ${source} `.indexOf(` ${quote} `) : -1;
-      if (at >= 0) places.push(at);
-      return { title: tidy(s.title), make: tidy(s.make), moveOn: tidy(s.moveOn), from: at >= 0 ? tidy(s.from) : null };
-    }),
+    today: { text: tidy(today.text), minutes: whole(today.minutes, 15) },
+    practice: { text: tidy(daily.text), minutes: whole(daily.minutes, limit), small: tidy(daily.small) },
+    week: list(raw.week).slice(0, 5).map(object).map((s) => ({ text: tidy(s.text), minutes: whole(s.minutes, Math.max(30, limit)) })),
+    stages: list(raw.stages).slice(0, 5).map(object).map((s) => ({
+      title: tidy(s.title), make: tidy(s.make), moveOn: tidy(s.moveOn),
+      from: typeof s.from === "string" ? s.from.trim() || null : null,
+    })),
     later: list(raw.later).map(noPrice).filter(Boolean),
     buy: list(raw.buy).map(object).map((b) => ({ item: noPrice(b.item), first: noPrice(b.first) })),
   });
   if (!parsed.success) return null;
   const plan = parsed.data;
-  const limit = dayLimit(ask);
-  if (plan.practice.minutes > limit || plan.week.some((s) => s.minutes > Math.max(30, limit))) return null;
-  // With a syllabus the stages come from it, in its order.
-  if (source && (!places.length || places.some((at, i) => i > 0 && at < places[i - 1]))) return null;
-  if ([plan.today, plan.practice, ...plan.week].some((s) => unsafeStep(s.text)) || plan.stages.some((s) => unsafeStep(s.make))) return null;
+  if (!includeSources(plan.stages, ask.syllabus)) return null;
+  if ([plan.today.text, plan.practice.text, plan.practice.small, ...plan.week.map(s => s.text),
+    ...plan.stages.flatMap(s => [s.make, s.moveOn])].some(unsafeStep)) return null;
   return plan;
 }
 
@@ -153,26 +179,32 @@ const cut = (text: string, max: number) => {
   return text.slice(0, at > max / 2 ? at : max - 1).trim() + "…";
 };
 
-/** The headings of a syllabus, or its lines when there are none, in at most five groups and in its order. */
+/** Partition the whole list, including any lines under a heading. */
 function groups(syllabus: string) {
-  const lines = syllabus.split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => /\p{L}/u.test(l));
-  const heads = lines.filter((l) => /^(?:#+ |(?:week|unit|module|chapter|part|lesson|stage|level|grade|שבוע|פרק|יחידה|שיעור|דרגה)\b|\d+(?:st|nd|rd|th)?[.):\s])/iu.test(l));
-  const rows = heads.length >= 3 ? heads : lines;
-  if (rows.length < 3) return null;
-  const n = Math.min(5, rows.length);
-  return Array.from({ length: n }, (_, i) => rows[Math.floor((i * rows.length) / n)]);
+  const lines = syllabusLines(syllabus);
+  const n = Math.min(5, lines.length);
+  return Array.from({ length: n }, (_, i) =>
+    lines.slice(Math.floor(i * lines.length / n), Math.floor((i + 1) * lines.length / n)));
 }
 
 export function generalPlan(ask: Ask): Plan {
   const name = cut(ask.subject.trim() || "this", 80);
-  const limit = dayLimit(ask);
-  const source = ask.syllabus.trim() ? groups(ask.syllabus) : null;
+  const limit = ask.minutes ?? amounts[0];
+  const source = groups(ask.syllabus);
+  const hebrew = /[א-ת]/.test(ask.subject.trim() || ask.syllabus);
+  const first = hebrew ? "הראו את החלק הקטן שחיקיתם" : "Show the one small part you copied";
+  const finish = [
+    { title: "Do it again, a little better", make: "A second and a third one, each with one change", moveOn: "You know what you would change next time", from: null },
+    { title: "Show it", make: "One thing you show to a friend, a teacher or a club", moveOn: "You heard one tip and tried it", from: null },
+  ];
   return {
     narrowed: null,
     goal: cut(ask.can.trim() || `I have made or done one small real thing with ${name}`, 160),
     today: {
-      text: `Set a timer for 10 minutes. Write down the smallest thing you would like to make or do with ${name}, and what you already have for it.`,
-      minutes: 10,
+      text: hebrew
+        ? "נסו לחקות חלק קטן מדוגמה אמיתית בעזרת מה שיש בבית. העתיקו צורה אחת, צליל אחד או תנועה אחת שאפשר לעשות בבטחה. עצרו אחרי ניסיון אחד."
+        : "Try copying one small part of a real example with what you have at home. Match one shape, sound or safe movement. Stop after one try.",
+      minutes: Math.min(10, limit),
     },
     practice: {
       text: `Spend a little time with ${name}: do, copy or repeat one small part`,
@@ -180,23 +212,22 @@ export function generalPlan(ask: Ask): Plan {
       small: "Look at your last try and name one thing you see",
     },
     week: [
-      { text: "Watch or read one short beginner’s lesson. Write down the first thing it asks you to do", minutes: Math.min(15, limit) },
-      { text: "Do only that first thing, with what you have at home", minutes: limit },
+      { text: "Repeat the part you copied today. Notice one detail you missed", minutes: Math.min(15, limit) },
+      { text: "Try that part again with the detail you noticed", minutes: limit },
       { text: "Do it once more and change one small thing", minutes: limit },
       { text: "Find one person, club, class or library book for this", minutes: Math.min(10, limit) },
     ],
-    stages: source
-      ? source.map((line, i) => ({
-          title: cut(line.replace(/^#+\s*/, ""), 100),
-          make: i ? "Show one page, photo or try from this part" : "Write in your own words what this part is about",
+    stages: source.length
+      ? [...source.map((lines, i) => ({
+          title: cut(lines[0].replace(/^#+\s*/, "") || lines[0], 100),
+          make: i ? "Show one page, photo or try from this part" : first,
           moveOn: "You can explain the main idea of this part to somebody, without looking",
-          from: cut(line.replace(/^#+\s*/, ""), 200),
-        }))
+          from: lines.join("\n"),
+        })), ...finish.slice(Math.max(0, source.length - 1))]
       : [
-          { title: "See it up close", make: "A short list: what people do first, and what you already have", moveOn: "You can say in one sentence what a beginner does first", from: null },
+          { title: "Copy one part", make: first, moveOn: "You can repeat it once without looking", from: null },
           { title: "The smallest real try", make: "One small finished thing. It may be bad", moveOn: "You have done it once from start to end", from: null },
-          { title: "Do it again, a little better", make: "A second and a third one, each with one change", moveOn: "You know what you would change next time", from: null },
-          { title: "Show it", make: "One thing you show to a friend, a teacher or a club", moveOn: "You heard one tip and tried it", from: null },
+          ...finish,
         ],
     later: ["You don’t need special gear, a full course or the best method to begin", "Theory, tools and style can wait until you have tried it a few times"],
     buy: [],
@@ -262,16 +293,24 @@ export const GENERAL = "A general path. Check it with a teacher or a club.";
 // ---- From a path on the screen to what is saved ----
 
 export const stepText = (s: Plan["stages"][number], sourced: boolean) =>
-  [`Make or show: ${s.make}`, `You can move on when: ${s.moveOn}`, ...(sourced ? [s.from ? `From your list: ${cut(s.from, 90)}` : "Added by Tempo"] : [])].join("\n");
+  [`Make or show: ${s.make}`, `You can move on when: ${s.moveOn}`, ...(sourced ? [s.from ? `From your list: ${s.from}` : "Added by Tempo"] : [])].join("\n");
 
 export function toSaved(ask: Ask, plan: Plan, general: boolean, ids: Saved["hobby"]["made"], today: string): Saved {
   const sourced = !!ask.syllabus.trim();
   const subject = cut(ask.subject.trim() || plan.goal, MAX_SUBJECT);
+  const sources: (string | null)[] = [];
+  const stations = plan.stages.map(s => {
+    const full = stepText(s, sourced);
+    const overflow = full.length > 500 && s.from;
+    sources.push(overflow || null);
+    return { title: s.title, step: overflow ? stepText(s, false) : full, done: false, day: "" };
+  });
   return {
     start: cut(ask.have.trim() || "Just starting", 500),
     goal: plan.goal,
-    stations: plan.stages.map((s) => ({ title: s.title, step: stepText(s, sourced), done: false, day: "" })),
+    stations,
     hobby: {
+      ...(sources.some(Boolean) && { sources }),
       v: 1, subject, sourced, general, narrowed: plan.narrowed, practice: plan.practice, later: plan.later, buy: plan.buy,
       today: plan.today, made: ids, began: today,
       week: { n: 1, start: today, items: plan.week.map((s) => ({ ...s, done: false })) },

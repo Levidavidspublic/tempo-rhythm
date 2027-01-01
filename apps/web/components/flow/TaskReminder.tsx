@@ -5,7 +5,8 @@ import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow, openPerson } from "@/lib/insforge/flow/operations";
 import { findPush } from "@/lib/reach/browser";
 import type { ReachSettings } from "@/lib/reach/types";
-import { Button, Field, useFlow } from "./ui";
+import { PickField } from "@/components/look/PickField";
+import { Button, useFlow } from "./ui";
 
 type Status = { reminderTimes?: number[]; reminderAt?: number | null; coachOff: boolean; settings: ReachSettings; here?: boolean; timer?: boolean; missed?: string };
 
@@ -67,7 +68,7 @@ export function TaskReminder({ taskId, draftGate, showingHelp }: {
       {!!times.length && !saved && <p>Set for {times.map((at, i) =>
         i && cal.date(times[i - 1]) === cal.date(at) ? cal.time(at) : cal.date(at) + " at " + cal.time(at)
       ).join(", ")}.</p>}
-      <Field type="time" label="Reminder time" value={time} onChange={event => {
+      <PickField type="time" label="Reminder time" value={time} onChange={event => {
         setDraft(event.target.value);
         show(undefined);
       }} />

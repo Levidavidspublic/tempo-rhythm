@@ -10,7 +10,8 @@ import { ChooseTime } from "@/lib/calendar/overlap";
 import { reason } from "@/lib/insforge/flow/contract";
 import { type calendar, minutes } from "@/lib/insforge/flow/dates";
 import { words } from "@/lib/time/words";
-import { Button, Field, Form, useFlow, value } from "../flow/ui";
+import { PickField } from "@/components/look/PickField";
+import { Button, Form, useFlow, value } from "../flow/ui";
 import { Fold, Struck } from "./TaskLine";
 import { type Part, ruleDay, type RuleItem, type Timed } from "./rule";
 
@@ -548,7 +549,7 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
           after={finish}
           submit={(data) => sendTyped(value(data, "start"))}
         >
-          <Field type="time" name="start" required label="New start" defaultValue={cal.time(item.start)} />
+          <PickField type="time" name="start" required label="New start" defaultValue={cal.time(item.start)} />
           {problem && <Refusal problem={problem} inForm />}
         </Form>
       </PopoverContent>

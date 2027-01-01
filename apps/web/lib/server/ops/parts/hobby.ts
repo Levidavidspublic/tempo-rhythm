@@ -4,7 +4,7 @@
 //   list, save, remove: the saved paths of this person.
 import "../../../parts/hobby/fixture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
-import { markedAnswer } from "../../../ai/dose";
+import { markedAnswer, namesMedicine } from "../../../ai/dose";
 import { MarkError } from "../../../ai/dose-lines";
 import { findDanger } from "../../../ai/help-scan";
 import { KeyFailure } from "../../../ai/job-provider";
@@ -21,28 +21,35 @@ import { NoticeRequired } from "../../first-words";
 import { liveProvider } from "../chat";
 import type { Input, Rpc } from "../connect";
 import { readJson } from "../flow/capture";
-import type { AreaHandler } from "../flow/proposals";
+import type { AreaCall } from "../flow/proposals";
 
-/** A second question only when the first answer came fast, so nobody waits in front of a screen that the host gave up on. */
-const QUICK_MS = 40_000;
+const ATTEMPT_MS = 22_000;
 
-/** Counted as the coach: the same daily limit, the same provider and the same rules in front of every model. */
-async function think(db: Rpc, u: string, tag: string, system: string, user: string, intensity: "fast" | "think", again = "") {
+/** Only an unusable answer (null) warrants a second question. A failed send (undefined) ends the wait. */
+async function think(db: Rpc, u: string, tag: "hobby-path" | "hobby-week", system: string, user: string,
+  signal: AbortSignal, again = "") {
+  if (signal.aborted) return undefined;
+  // Bound the entire call, including the ledger. A safety mark wins as soon as it arrives.
+  let marked: (error: MarkError) => void = () => {};
+  const stop = new Promise<never>((_, reject) => {
+    marked = reject;
+    signal.addEventListener("abort", () => reject(new ProviderError("timeout")), { once: true });
+  });
   try {
-    const { text } = await chatWithBudget(
+    const call = chatWithBudget(
       {
-        userId: u, intensity, json: true, maxTokens: 6000,
+        userId: u, intensity: "fast", directAnswer: true, singleAttempt: true, json: true, maxTokens: 6000, signal,
         messages: [{ role: "system", content: [`[[tool:${tag}]]`, system, again].filter(Boolean).join("\n\n") }, { role: "user", content: user }],
       },
-      { feature: "coach", ledger: rpcLedger(db), deps: liveProvider(db, process.env) }
+      { feature: "coach", tag, ledger: rpcLedger(db), deps: liveProvider(db, process.env), marked }
     );
-    return readJson(text);
+    return readJson((await Promise.race([stop, call])).text);
   } catch (error) {
     if (error instanceof MarkError || error instanceof KeyFailure || stopOf(error)) throw error;
     if (error instanceof NoticeRequired) return fail("approval");
     if (error instanceof BudgetError) return fail("rate-limit");
-    if (error instanceof ProviderError && error.code === "rate_limited") return fail("rate-limit");
-    return null;
+    if (error instanceof ProviderError && error.code === "bad_response") return null;
+    return undefined;
   }
 }
 
@@ -57,7 +64,9 @@ function help({ subject, can, have, syllabus, content, dismissed }: Input) {
   return danger && (danger.risk === "clear" || dismissed !== true) ? { help: true as const, sure: danger.risk === "clear" } : null;
 }
 
-async function path(db: Rpc, u: string, input: Input) {
+async function path(db: Rpc, u: string, input: Input, until: number, disconnected?: AbortSignal) {
+  const words = strings([input.subject, input.can, input.have, input.syllabus]).join("\n");
+  if (namesMedicine(words)) return { say: markedAnswer("medicine", words) };
   const ask: Ask = {
     subject: text(input.subject, MAX_SUBJECT),
     can: text(input.can, MAX_ANSWER),
@@ -66,12 +75,17 @@ async function path(db: Rpc, u: string, input: Input) {
     minutes: amounts.find((n) => n === input.minutes) ?? null,
   };
   if (!ask.subject && !ask.syllabus) return fail("validation");
-  const began = Date.now();
+  const user = pathInput(ask);
   try {
     for (const again of ["", AGAIN]) {
-      const plan = readPlan(await think(db, u, "hobby-path", PATH, pathInput(ask), "think", again), ask);
+      const left = until - Date.now();
+      if (left <= 0 || disconnected?.aborted) break;
+      const timer = AbortSignal.timeout(Math.min(ATTEMPT_MS, left));
+      const signal = disconnected ? AbortSignal.any([timer, disconnected]) : timer;
+      const answer = await think(db, u, "hobby-path", PATH, user, signal, again);
+      if (answer === undefined || signal.aborted) break;
+      const plan = readPlan(answer, ask);
       if (plan) return { plan, general: false };
-      if (Date.now() - began > QUICK_MS) break;
     }
   } catch (error) {
     if (!(error instanceof MarkError)) throw error;
@@ -88,13 +102,13 @@ async function store(db: Rpc, u: string, op: "mine" | "save" | "remove", a: Inpu
   return { items: hobbies(out.items) };
 }
 
-export const hobby: AreaHandler = async ({ u, op, input, db }) => {
+export const hobby = async ({ u, op, input, db, request }: AreaCall, started = Date.now()) => {
   const first = help(input);
   if (first) return first;
   // A tab can outlive its sign-in. Only the session names the owner.
   if (input.account !== u) return fail("session");
   if (op === "list") return store(db, u, "mine");
-  if (op === "path") return path(db, u, input);
+  if (op === "path") return path(db, u, input, started + 2 * ATTEMPT_MS, request?.signal);
 
   const { id, revision } = input;
   if (typeof id !== "string" || !validId(id) || (revision !== undefined && (typeof revision !== "string" || !validId(revision))))
@@ -117,7 +131,7 @@ export const hobby: AreaHandler = async ({ u, op, input, db }) => {
   const limit = content.hobby.practice.minutes;
   const own = nextSmall(content.hobby.week.items, answer as WeekAnswer, limit);
   // The plain week stands in for any answer that cannot be shown, and the question is never lost.
-  const week = await think(db, u, "hobby-week", WEEK, weekInput(content, answer as WeekAnswer, limit), "fast")
+  const week = await think(db, u, "hobby-week", WEEK, weekInput(content, answer as WeekAnswer, limit), AbortSignal.timeout(ATTEMPT_MS))
     .then((out) => readWeek(out, limit), (error) => { if (error instanceof MarkError) return null; throw error; }) ?? own;
   return store(db, u, "save", {
     id, revision, kind: "path",

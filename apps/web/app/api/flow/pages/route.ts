@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
     const result = await chatWithBudget(
       {
         userId: u,
-        intensity: "think",
+        intensity: "fast", directAnswer: true, maxTokens: 2000,
         messages: [
           {
             role: "system",

@@ -43,6 +43,7 @@ import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
 import { type Answer, Button, Context, type Device, Missing, type View } from "./ui";
 
 import { nameOf } from "../look/days";
+import { useNewLook } from "../look/mark";
 import { Dock, Mascot, PageTitle, Rail, TopBar, useZenTheme } from "./Zen";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -461,8 +462,9 @@ function AccountWorkspace({ appearance, session, path: pathname, mock, exit, inv
   const theme = useZenTheme(display.theme);
   const hebrew = (hasSettingsParts || Modes || Style) && pref?.locale === "he";
   const { largeText, readingMode, reducedMotion } = display;
+  const fresh = useNewLook();
   const device: Device = { largeText, readingMode, reducedMotion, plainMode };
-  const ops = operations(client, uid, (item) => {
+  const keepUndo = (item: Undo) => {
     // Removing a detail record closes its editor. Its list owns the undo.
     const lists: Partial<Record<Screen, Screen>> = {
       page: "notes", daily: "notes", weekly: "notes", editor: "templates",
@@ -476,7 +478,16 @@ function AccountWorkspace({ appearance, session, path: pathname, mock, exit, inv
         { ...item, path: undoPath },
         ...prev.filter((u) => u.id !== item.id && u.expiresAt > Date.now()),
       ]);
-  });
+  };
+  const ops = operations(client, uid, keepUndo);
+  const undoable = (id: string) => undo.find((item) => item.id === id && item.expiresAt > now);
+  const takeBack = (item: (typeof undo)[number]) => run(
+    async () => {
+      if (Date.now() >= item.expiresAt) fail("expired");
+      await item.restore();
+    },
+    () => setUndo((prev) => prev.filter((u) => u !== item))
+  );
   const reloadNeeded =
     failure && ["stale", "conflict", "missing", "expired", "unconfirmed"].includes(failure);
   // A Coach action belongs to this account even if its starting page goes away.
@@ -550,6 +561,12 @@ function AccountWorkspace({ appearance, session, path: pathname, mock, exit, inv
     failure,
     reload,
     taskSaved: () => setSaved(path),
+    keepUndo,
+    canUndo: (id) => !failure && !!undoable(id),
+    undoOne: (id) => {
+      const item = undoable(id);
+      if (item) void takeBack(item);
+    },
     ...ops,
     ...snapshot,
     go,
@@ -643,22 +660,14 @@ function AccountWorkspace({ appearance, session, path: pathname, mock, exit, inv
     <>
       {receipt && data && <output>{receipt}</output>}
       {data && last && (
-        <div className="undo sticky top-0 z-10 shrink-0">
-          <output aria-hidden="true"><span>{last.message}</span>. Undo available.</output>
+        <div className="undo sticky top-0 z-10 shrink-0" data-undo={last.removed ? "removed" : last.message.startsWith("Task ") ? "tick" : "move"}>
+          <output aria-hidden="true">{fresh ? last.removed ? "Removed." : last.message + "." : <><span>{last.message}</span>. Undo available.</>}</output>
           <Button
             ref={undoButton}
             aria-keyshortcuts="Control+z Meta+z"
             disabled={busy}
             disabledReason="Saving changes…"
-            onClick={() =>
-              run(
-                async () => {
-                  if (Date.now() >= last.expiresAt) fail("expired");
-                  await last.restore();
-                },
-                () => setUndo((prev) => prev.filter((u) => u !== last))
-              )
-            }
+            onClick={() => takeBack(last)}
           >
             Undo
           </Button>
