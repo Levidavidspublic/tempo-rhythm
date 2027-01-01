@@ -1,3 +1,4 @@
+import { Spoken } from "@/components/ear/Ear";
 import { bands } from "@/lib/quiet";
 import { useQuiet } from "@/lib/quiet-store";
 import { QuietTimes } from "../flow/Quiet";
@@ -1125,7 +1126,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
                   <p>{summary || clock.range(draft.at, draft.at + draft.length * minute)}</p>
                 </>
               ) : (
-                <Field name="title" label="Title" required defaultValue={draft.restored?.title} />
+                <Spoken><Field name="title" label="Title" required defaultValue={draft.restored?.title} /></Spoken>
               )}
               <Field
                 name="date"

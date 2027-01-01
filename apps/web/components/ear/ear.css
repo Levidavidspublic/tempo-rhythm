@@ -5,9 +5,9 @@
   --ear-ink: var(--look-ink, var(--tp-ink));
   --ear-soft: var(--look-mute, var(--tp-ink-muted));
   --ear-accent: var(--look-accent, var(--tp-accent));
-  --ear-on-accent: var(--look-on-accent, var(--tp-surface, white));
+  --ear-on-accent: var(--look-on-accent, var(--tp-on-accent));
   --ear-wash: var(--look-wash, var(--tp-accent-wash));
-  --ear-card: var(--look-card, var(--tp-surface, white));
+  --ear-card: var(--look-card, var(--tp-paper));
   --ear-edge: var(--look-edge-strong, color-mix(in srgb, var(--tp-ink) 22%, transparent));
 }
 .ear-button:not(#_) {

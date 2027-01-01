@@ -1,3 +1,5 @@
+import { EarPacks } from "@/components/ear/EarPacks";
+import { dictation } from "@/lib/ear/on";
 import { WorkHours } from "./WorkHours";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { deviceZone, presentZone, type SavedZone } from "@/lib/ai/now";
@@ -477,6 +479,13 @@ export function PersonalSettings() {
               <To screen="aiKeys" />
             </div>
           ),
+        ],
+      ])}
+      {group("Speaking", [
+        [
+          "Microphone dictation speak language download delete",
+          "Your words are written on this device. The sound never leaves it and is not kept.",
+          dictation && <EarPacks key="speaking" />,
         ],
       ])}
       {group("My data", [
