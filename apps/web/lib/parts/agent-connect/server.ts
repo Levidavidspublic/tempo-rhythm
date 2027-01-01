@@ -83,7 +83,7 @@ export async function connectKey(req: Request, protocol: string, db: Rpc, identi
       if (helpFor(raw)) return json(422);
       const a = commands.parse(JSON.parse(raw));
       const store = (op: string, args: Input = a) => db("agent_connect", { u, h: null, op, a: args });
-      if (a.op === "notify") return notify(store, a.event, local);
+      if (a.op === "notify") return await notify(store, a.event, local);
       if (a.op === "make" && a.address) await target(a.address, local);
       const token = a.op === "make" ? "ak_" + generateToken() : null;
       const result = await store(a.op, token ? { ...a, digest: digest(token) } : a);
