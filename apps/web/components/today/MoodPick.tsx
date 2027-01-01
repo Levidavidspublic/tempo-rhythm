@@ -1,21 +1,28 @@
 import { ChevronDown } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "../flow/ui";
+import { useLookSlot } from "../look/PersonMenu";
 import { feelings } from "./coach-word";
 
 const useSlot = typeof window === "undefined" ? () => {} : useLayoutEffect;
+
+/** In the menu behind the person there is no second window: the choices stand there at once. */
+const InMenu = createContext(false);
 
 /** Beside the date at the top of the page, or under it when there is no room. */
 export function BesideDate({ children }: { children: ReactNode }) {
   const [slot, set] = useState<Element | null>(null);
   useSlot(() => set(document.querySelector(".page-head .day-slot")), []);
+  const menu = useLookSlot("feeling");
+  if (menu) return createPortal(<InMenu.Provider value>{children}</InMenu.Provider>, menu);
   return slot ? createPortal(children, slot) : children;
 }
 
 /** What is known about the day, out of the way: behind the feeling. Practice has no feelings, only this. */
 export function AboutDay({ children }: { children: ReactNode }) {
+  if (useContext(InMenu)) return <section className="day-mood" aria-label="About today"><h2>About today</h2>{children}</section>;
   return (
     <section className="day-mood">
       <Popover>
@@ -44,6 +51,31 @@ export function MoodPick({ mood, note, warn, editing, choose, about }: {
   about?: ReactNode;
 }) {
   const [open, set] = useState(false);
+  const menu = useContext(InMenu);
+  const head = typeof document === "undefined" ? null : document.querySelector(".page-head .day-slot");
+  const scale = feelings.map((feeling, i) => (
+    <Button
+      key={feeling}
+      className="quiet-button"
+      disabled={i < 2 && editing}
+      aria-pressed={mood === i + 1}
+      onClick={() => {
+        set(false);
+        choose(i + 1);
+      }}
+    >
+      {feeling}
+    </Button>
+  ));
+  if (menu) return (
+    <section className="day-mood" aria-label="How are you feeling?">
+      <h2>How are you feeling?</h2>
+      <div className="look-feelings">{scale}</div>
+      <small>{note}</small>
+      {about}
+      {warn && head && createPortal(<small>{note}</small>, head)}
+    </section>
+  );
   return (
     <section className="day-mood">
       <Popover open={open} onOpenChange={set}>
@@ -55,20 +87,7 @@ export function MoodPick({ mood, note, warn, editing, choose, about }: {
         </PopoverTrigger>
         <PopoverContent align="end" aria-label="How are you feeling?" className="day-scale">
           <h2>How are you feeling?</h2>
-          {feelings.map((feeling, i) => (
-            <Button
-              key={feeling}
-              className="quiet-button"
-              disabled={i < 2 && editing}
-              aria-pressed={mood === i + 1}
-              onClick={() => {
-                set(false);
-                choose(i + 1);
-              }}
-            >
-              {feeling}
-            </Button>
-          ))}
+          {scale}
           <small>{note}</small>
           {about}
         </PopoverContent>

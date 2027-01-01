@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNewLook } from "../../look/mark";
 
 // The drawing assumes a temperate latitude. No coordinates or network involved.
 export function skyAt(date: Date) {
@@ -24,6 +25,7 @@ export function skyAt(date: Date) {
 }
 
 export function Sky() {
+  const fresh = useNewLook();
   const [now, setNow] = useState<Date>();
   const [preview, show] = useState<Date>();
   const disc = useRef<SVGSVGElement>(null);
@@ -72,6 +74,18 @@ export function Sky() {
   const date = preview ?? now;
   if (!date) return null;
   const sky = skyAt(date);
+  // In the new look the sun belongs to the day colours and the moon to the night ones, in a fixed place beside the
+  // title. Dragging them still turns the hours.
+  if (fresh && !preview) return <svg ref={disc} viewBox="0 0 200 200" className="sky-disc look-disc">
+    <defs><linearGradient id="print-sun" x2="0" y2="1">
+      <stop offset=".45" stopColor="var(--look-sun)" /><stop offset="1" stopColor="var(--look-sun-foot)" />
+    </linearGradient></defs>
+    <circle className="look-sun" cx="100" cy="100" r="98" fill="url(#print-sun)" />
+    <g className="look-moon">
+      <circle cx="100" cy="100" r="98" fill="var(--look-moon)" />
+      <path d="M58 70c10-12 26-10 30 2s-14 20-26 16-10-10-4-18zM116 116c12-6 26 2 24 14s-20 16-28 8-6-18 4-22zM120 52c6-4 14-2 14 5s-10 9-15 5-3-8 1-10z" fill="var(--look-moon-sea)" />
+    </g>
+  </svg>;
   return <>
     <i className="print-dusk" style={{opacity:sky.dusk}} />
     <svg ref={disc} viewBox="0 0 200 200" className="sky-disc" data-drag={!!preview}

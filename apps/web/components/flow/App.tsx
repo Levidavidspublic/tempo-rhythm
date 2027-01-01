@@ -42,6 +42,7 @@ import { Content } from "./registry";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
 import { type Answer, Button, Context, type Device, Missing, type View } from "./ui";
 
+import { nameOf } from "../look/days";
 import { Dock, Mascot, PageTitle, Rail, TopBar, useZenTheme } from "./Zen";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -455,6 +456,7 @@ function AccountWorkspace({ appearance, session, path: pathname, mock, exit, inv
   }, [focusDraft, full, data, busy]);
   const pref = snapshot.rows.user_preferences?.[0];
   const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const called = nameOf(profile?.name, uid);
   const display = displayChoices(appearance?.value ?? pref ?? {}, displayPreferences(choices, pref));
   const theme = useZenTheme(display.theme);
   const hebrew = (hasSettingsParts || Modes || Style) && pref?.locale === "he";
@@ -719,6 +721,7 @@ function AccountWorkspace({ appearance, session, path: pathname, mock, exit, inv
           <main>
             <TopBar
               name={profile?.name ?? ""}
+              counts={counts}
               intro={needsIntro}
               waiting={!!(counts.notifications || counts.needsYou)}
               more={needsIntro ? undefined : more}
@@ -741,7 +744,7 @@ function AccountWorkspace({ appearance, session, path: pathname, mock, exit, inv
               aria-describedby={failure ? "flow-error" : undefined}
             >
               {needsIntro && <Mascot />}
-              <PageTitle screen={screen} day={cal.date(now)} />
+              <PageTitle screen={screen} day={cal.date(now)} hebrew={!!hebrew} hour={Number(cal.time(now).slice(0, 2))} name={called} />
               <output className="sr-only" aria-live="polite" aria-atomic="true">
                 {last && !busy && !failure && <span key={last.expiresAt}>{last.message}. Undo available.</span>}
               </output>

@@ -249,7 +249,7 @@ html[data-look="glass"] {
         inset 0 -3px 6px var(--print-recess);
     }
   }
-  &
+  &:where(:not([data-newlook]))
     :is(
       .water-glass,
       .focus-orb,
@@ -311,7 +311,7 @@ html[data-look="glass"] {
   /* These two carry the windows. While they come in, a window is placed by them and not by the screen,
      and lies under the bars: it jumps under a press. So they stand at once. */
   & .tf :is(#flow-content, .today-main) { animation: none; }
-  &
+  &:where(:not([data-newlook]))
     :is(
       .water-quiet,
       .water-lit,
@@ -351,7 +351,7 @@ html[data-look="glass"] {
       cursor: default;
     }
   }
-  &
+  &:where(:not([data-newlook]))
     :is(
       .water-lit,
       .tf .content button.primary,
@@ -1341,7 +1341,7 @@ html[data-look="glass"]
 }
 /* A dialog takes precedence over the page action. Sibling groups follow
    the same priority order as the workspace's native primary buttons. */
-html[data-look="glass"] .tf {
+html[data-look="glass"]:where(:not([data-newlook])) .tf {
   &
     fieldset
     :has(.primary:enabled)
@@ -1751,7 +1751,7 @@ html[data-look=glass] .tf[data-tempo-flow] :is(.eyebrow,.tp-eyebrow) {
   letter-spacing:normal;
   font-size:max(17px, .94em);
 }
-html[data-look=glass] .tf[data-tempo-flow] :is(textarea,input:not([type=hidden],[type=checkbox],[type=range],[type=file]),select) {
+html[data-look=glass]:where(:not([data-newlook])) .tf[data-tempo-flow] :is(textarea,input:not([type=hidden],[type=checkbox],[type=range],[type=file]),select) {
   border:1px solid var(--water-soft) !important;
   color:var(--water-ink);
   background:var(--water-reading);
@@ -2247,12 +2247,12 @@ html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar dialog button
   background:var(--water-solid);
 }
 /* Soft ink already marks a button that cannot be pressed. A part's own fading would make its words unreadable. */
-html[data-look=glass] .tf :is(.content,[data-feedback]) button:disabled:not([data-variant]) {
+html[data-look=glass]:where(:not([data-newlook])) .tf :is(.content,[data-feedback]) button:disabled:not([data-variant]) {
   opacity:1 !important;
   color:var(--water-soft) !important;
   background:var(--water-solid) !important;
 }
-html[data-look=glass] .tf .content button[data-variant]:disabled { opacity:1 !important; }
+html[data-look=glass]:where(:not([data-newlook])) .tf .content button[data-variant]:disabled { opacity:1 !important; }
 
 /* Pages outside the workspace bring no surface of their own. Without one their words lie on the waves. */
 html[data-look=glass] :is(.plain-sheet,.offline[data-offline-shell]) {
@@ -2266,7 +2266,8 @@ html[data-look=glass] .tf .content [data-slot=calendar] button[data-variant] {
 }
 /* What a display mode puts away stays away. The layouts above would bring it back.
    The conditions are those of parts/modes/modes.css, so a field, an alert or help is never hidden. */
-html[data-look=glass] .tf:has(.mode-bar[data-focus="step"]) :is(.topbar, .content .page-head),
+html[data-look=glass]:where(:not([data-newlook])) .tf:has(.mode-bar[data-focus="step"]) .topbar,
+html[data-look=glass] .tf:has(.mode-bar[data-focus="step"]) .content .page-head,
 html[data-look=glass] .tf:has(.mode-bar[data-focus="list"]):not(:has([role="alert"])) .content :is(.segmented, .stats, .count),
 html[data-look=glass] .tf:has(.mode-bar:is([data-focus="list"], [data-focus="settings"], [data-focus="practice"])):not(:has([role="alert"]))
 .content :is(

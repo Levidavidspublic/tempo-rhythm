@@ -1,6 +1,9 @@
 import { CoachTools } from "./glass/CoachTools";
 import { Controls, PrintSettings, usePrintTheme } from "./glass/Controls";
 import { Drop } from "./glass/Dock";
+import { greeting } from "../look/days";
+import { useNewLook } from "../look/mark";
+import { PersonMenu } from "../look/PersonMenu";
 import { Sidebar, SidebarProvider } from "@/components/ui/sidebar";
 import {
   BookOpen,
@@ -104,8 +107,16 @@ export function parent(screen: Screen) {
   );
 }
 
-export function PageTitle({ screen, day }: { screen: Screen; day: string }) {
+export function PageTitle({ screen, day, name, hour = 12, hebrew }: {
+  screen: Screen;
+  day: string;
+  /** What the person is called, only when it is a name. */
+  name?: string;
+  hour?: number;
+  hebrew?: boolean;
+}) {
   const glass = useGlass();
+  const fresh = useNewLook();
   const area = parent(screen);
   const crumb = area && area !== screen ? screenName(area) : "Pages";
   if (screen === "today") {
@@ -115,6 +126,18 @@ export function PageTitle({ screen, day }: { screen: Screen; day: string }) {
       day: "numeric",
       month: "long",
     }).format(new Date(day));
+    if (fresh) return (
+      <div className="page-head">
+        <time className="display" dateTime={day}>{date}</time>
+        <h1 className="look-title">
+          <span className="sr-only">{routes.today.en}. </span>
+          <span lang={hebrew ? "he" : "en"}>{greeting(hour, hebrew)}{name && <>{hebrew ? " " : ", "}<bdi>{name}</bdi></>}</span>
+        </h1>
+        {/* A note about the feeling that matters now. The choice itself is behind the person. */}
+        <div className="day-slot" />
+        {isHelpScreen(screen) && <HelpLink name={GUIDE_FILE[screen]} />}
+      </div>
+    );
     return (
       <div className="page-head">
         <h1 className="eyebrow">{routes.today.en}</h1>
@@ -323,7 +346,9 @@ export function TopBar({
   mock,
   go,
   exit,
+  counts,
 }: {
+  counts?: Partial<Record<Screen, number>>;
   find?: () => void;
   more?: () => void;
   waiting: boolean;
@@ -375,6 +400,29 @@ export function TopBar({
     };
   }, [showMenu]);
   const leave = mock ? "Exit practice" : "Sign out";
+  const fresh = useNewLook();
+  if (fresh) return (
+    <header className="topbar">
+      <Brand />
+      <div className="look-pill look-glass">
+        <Controls mock={mock} />
+        <CoachTools />
+        {find && (
+          <Button className="quiet-button phone-find" aria-label="Find" onClick={find}>
+            <Search aria-hidden="true" size={20} />
+          </Button>
+        )}
+        {intro ? (
+          <Button aria-label={leave} className="quiet-button exit" onClick={exit}>
+            <LogOut aria-hidden="true" size={18} />
+            <span>{leave}</span>
+          </Button>
+        ) : (
+          <PersonMenu name={name} initials={initials} leave={leave} exit={exit} go={go} more={more} waiting={waiting} counts={counts} />
+        )}
+      </div>
+    </header>
+  );
   return (
     <header className="topbar">
       {glass && <><Controls mock={mock} /><CoachTools /></>}

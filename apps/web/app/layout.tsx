@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import Script from "next/script";
 import "./globals.css";
 import "@/components/flow/glass/glass.css";
+import "@/components/look/look.css";
 import { PageLook } from "@/components/flow/glass/PageLook";
 import { LookDocument } from "@/lib/front-look";
 import { ComingSoonOnly } from "@/components/coming-soon/ComingSoonOnly";

@@ -43,7 +43,7 @@ export default function Launcher({ uid, page, requested, onOpen }: {
 
   useEffect(() => {
     if (active) return;
-    mount(document.querySelector("[data-tempo-flow] .topbar") ?? document.body);
+    mount(document.querySelector('[data-look-slot="feedback"]') ?? document.querySelector("[data-tempo-flow] .topbar") ?? document.body);
     const check = () => {
       try {
         if (Object.keys(localStorage).some(k => k.startsWith("feedback:" + uid + ":"))) activate(true);

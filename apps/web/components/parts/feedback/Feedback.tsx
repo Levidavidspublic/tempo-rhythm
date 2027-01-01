@@ -574,6 +574,6 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
         )}
       </dialog>
     </div>,
-    document.querySelector("[data-tempo-flow] .topbar") ?? document.body
+    document.querySelector('[data-look-slot="feedback"]') ?? document.querySelector("[data-tempo-flow] .topbar") ?? document.body
   );
 }

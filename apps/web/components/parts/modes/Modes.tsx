@@ -6,6 +6,7 @@ import { Button, type View } from "../../flow/ui";
 import { callFlow } from "../../../lib/insforge/flow/operations";
 import { reason } from "../../../lib/insforge/flow/contract";
 import { exampleJobs, type Job, type Jobs, type Mode, modes, readMode, screensByMode } from "../../../lib/parts/modes/display";
+import { useLookSlot } from "../../look/PersonMenu";
 import "./modes.css";
 
 const jobs: Jobs = () => callFlow("jobs", "list");
@@ -127,21 +128,28 @@ export default function Modes(props: Props) {
   useReadingDetails(mode === "advanced");
   const compact = mode === "simple" && !expanded;
   const showBand = screen === "today";
-  const hasControls = showBand || expanded || compact || (mode === "advanced" && narrow);
+  // In the new look the view is chosen in the menu behind the person, on every page.
+  const menu = useLookSlot("modes");
+  const hasControls = (showBand && !menu) || expanded || compact || (mode === "advanced" && narrow);
+  const views = <>
+    <fieldset className="mode-switch water-glass" aria-label="View">
+      {modes.map(key => <button key={key} type="button" aria-pressed={key === mode}
+        aria-disabled={locked} onClick={() => change(key)}>{names[key]}</button>)}
+    </fieldset>
+    {previous?.to === mode && <button type="button" className="mode-undo" aria-label="Undo view" disabled={locked}
+      onClick={() => change(previous.from, true)}>↶</button>}
+  </>;
+  const hardDay = mode === "standard" &&
+    <Button className="link mode-suggest" disabled={locked} onClick={() => change("simple")}>Hard day? Try Simple</Button>;
   return <div ref={bar} className="mode-bar" data-mode={mode}
     data-focus={expanded ? "workspace" : screensByMode[screen][mode]}
     data-bar={hasControls ? undefined : "hidden"}>
-    {(showBand || expanded) && <div className="mode-line">
-      {showBand && <fieldset className="mode-switch water-glass" aria-label="View">
-        {modes.map(key => <button key={key} type="button" aria-pressed={key === mode}
-          aria-disabled={locked} onClick={() => change(key)}>{names[key]}</button>)}
-      </fieldset>}
-      {showBand && previous?.to === mode && <button type="button" className="mode-undo" aria-label="Undo view" disabled={locked}
-        onClick={() => change(previous.from, true)}>↶</button>}
+    {((showBand && !menu) || expanded) && <div className="mode-line">
+      {showBand && !menu && views}
       {expanded && <Button onClick={() => expand("")}>Show less</Button>}
-      {mode === "standard" && showBand &&
-        <Button className="link mode-suggest" disabled={locked} onClick={() => change("simple")}>Hard day? Try Simple</Button>}
+      {showBand && !menu && hardDay}
     </div>}
+    {menu && createPortal(<><h2>View</h2><div className="mode-line">{views}</div>{hardDay}</>, menu)}
     {compact && <nav className="water-glass" aria-label="Main">
       <Button onClick={() => go("today")}>Now</Button>
       <Button onClick={coach}>Coach</Button>

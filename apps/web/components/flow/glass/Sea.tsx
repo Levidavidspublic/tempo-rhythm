@@ -2,22 +2,25 @@ import { Sky } from "./Sky";
 import { memo, useEffect, useRef } from "react";
 import { movement } from "./movement";
 
-const Swell = memo(function Swell({
+export const Swell = memo(function Swell({
   level: c,
   amp: a,
   count: n,
   height,
   seconds,
+  place = "wave",
 }: {
   level: number;
   amp: number;
   count: number;
   height: number;
   seconds: number;
+  /** Two drawings on one page need patterns with names of their own. */
+  place?: string;
 }) {
   const y = 150 + a * 1.2;
   const length = 1200 / n;
-  const id = "print-wave-" + c;
+  const id = "print-" + place + "-" + c;
   function point(t: number, amp: number, dy: number) {
     const h = amp * Math.cos(t);
     return [
@@ -111,6 +114,30 @@ const Swell = memo(function Swell({
     </div>
   );
 });
+export function Boat() {
+  return (
+    <svg className="boat" viewBox="0 0 150 70">
+      <path
+        d="M4 34c30 16 100 18 142-8-8 26-26 36-60 37C50 64 16 58 4 34z"
+        fill="var(--foam)"
+        stroke="var(--key)"
+        strokeWidth="1.25"
+      />
+      <path
+        d="M30 44c30 7 64 6 94-4"
+        fill="none"
+        stroke="var(--w3)"
+        strokeWidth="5"
+      />
+      <path
+        d="M50 41l6-14 6 15M72 43l6-15 6 14M94 40l6-14 6 11"
+        fill="var(--w4)"
+        stroke="var(--key)"
+        strokeWidth="1.25"
+      />
+    </svg>
+  );
+}
 export function Sea({ still }: { still: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -219,26 +246,7 @@ export function Sea({ still }: { still: boolean }) {
       ))}
       <Swell level={1} amp={30} count={6} height={50} seconds={64} />
       <Swell level={2} amp={46} count={4} height={39} seconds={46} />
-      <svg className="boat" viewBox="0 0 150 70">
-        <path
-          d="M4 34c30 16 100 18 142-8-8 26-26 36-60 37C50 64 16 58 4 34z"
-          fill="var(--foam)"
-          stroke="var(--key)"
-          strokeWidth="1.25"
-        />
-        <path
-          d="M30 44c30 7 64 6 94-4"
-          fill="none"
-          stroke="var(--w3)"
-          strokeWidth="5"
-        />
-        <path
-          d="M50 41l6-14 6 15M72 43l6-15 6 14M94 40l6-14 6 11"
-          fill="var(--w4)"
-          stroke="var(--key)"
-          strokeWidth="1.25"
-        />
-      </svg>
+      <Boat />
       <Swell level={3} amp={64} count={3} height={27} seconds={32} />
       <Swell level={4} amp={54} count={2} height={12} seconds={22} />
       <svg className="grain">

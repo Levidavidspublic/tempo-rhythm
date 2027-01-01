@@ -1,0 +1,107 @@
+/* The one list of values for the paper and glass parts in apps/web/components/look.
+   Day stands first in every pair, night second. Night has its own values, it is not day turned round.
+   Contrast: every ink below is at least 4.5 to 1 on the surface it is named for. */
+html[data-newlook] {
+  /* Ink. Sub is for short notes on paper only. */
+  --look-ink: light-dark(#10233f, #edf3fa);
+  --look-soft: light-dark(#2b4565, #ccd9e7);
+  --look-mute: light-dark(#4b6380, #b1c2d5);
+  --look-sub: light-dark(#566d89, #a2b5cb);
+  --look-accent: light-dark(#1f4e8c, #a3caee);
+  --look-on-accent: light-dark(#ffffff, #0d1f39);
+  --look-danger: light-dark(#a33a33, #f2a79c);
+  --look-now: light-dark(#b2433b, #ee8c7c);
+
+  /* Paper: what is read. Nothing shines through. */
+  --look-paper: light-dark(#ffffff, #17273f);
+  --look-paper-foot: light-dark(#f6fafd, #122036);
+  --look-card: light-dark(#ffffff, #1c2e49);
+  --look-wash: light-dark(#eef4f9, #21354f);
+  --look-wash-strong: light-dark(#dceaf5, #2b4463);
+  --look-edge: light-dark(rgb(16 35 63 / 0.06), rgb(214 230 248 / 0.09));
+  --look-edge-strong: light-dark(rgb(16 35 63 / 0.14), rgb(214 230 248 / 0.2));
+  --look-top-light: light-dark(rgb(255 255 255 / 1), rgb(214 230 248 / 0.1));
+  /* The ring of a tick, a switch or a knob has to be found: 3 to 1. */
+  --look-ring: light-dark(#7189a4, #8ba2bb);
+
+  /* Glass: only what floats. */
+  --look-glass-top: light-dark(rgb(255 255 255 / 0.76), rgb(36 58 89 / 0.74));
+  --look-glass-foot: light-dark(rgb(246 250 253 / 0.68), rgb(20 36 60 / 0.72));
+  --look-glass-light: light-dark(rgb(255 255 255 / 0.85), rgb(214 230 248 / 0.2));
+  --look-glass-edge: light-dark(rgb(255 255 255 / 0.28), rgb(214 230 248 / 0.07));
+  --look-glass-solid: light-dark(#eef4f9, #1b2f4b);
+  --look-glass-blur: blur(30px) saturate(1.5);
+  --look-glass-on: light-dark(rgb(255 255 255 / 0.88), rgb(214 230 248 / 0.15));
+
+  /* The print gradient of the hero card: dark above, light below. */
+  --look-hero-1: light-dark(#15396b, #1c4a86);
+  --look-hero-2: light-dark(#1f4e8c, #255c9f);
+  --look-hero-3: light-dark(#36699f, #356fab);
+  --look-hero-ink: #ffffff;
+
+  /* The lit button. White on the hero, indigo on paper by day, pale indigo on paper by night. */
+  --look-lit-1: light-dark(#3b79b8, #c4def5);
+  --look-lit-2: light-dark(#1f4e8c, #9cc5ea);
+  --look-lit-3: light-dark(#173f74, #84b2de);
+  --look-lit-light: light-dark(rgb(255 255 255 / 0.42), rgb(255 255 255 / 0.7));
+  --look-snow-1: #ffffff;
+  --look-snow-2: #f2f7fb;
+  --look-snow-3: #dce9f4;
+  --look-snow-ink: #12305a;
+
+  /* Shadows: one close, one wide. */
+  --look-shade: light-dark(16 35 63, 2 9 22);
+  --look-near: light-dark(rgb(16 35 63 / 0.06), rgb(2 9 22 / 0.3));
+  --look-far: light-dark(rgb(16 35 63 / 0.34), rgb(2 9 22 / 0.72));
+  --look-blue-fall: light-dark(rgb(31 78 140 / 0.42), rgb(2 9 22 / 0.6));
+  --look-on-hero: rgb(6 20 44 / 0.5);
+
+  --look-paper-shadow: inset 0 1px 0 var(--look-top-light), 0 0 0 1px var(--look-edge), 0 2px 4px var(--look-near), 0 30px 70px -24px var(--look-far);
+  --look-float-shadow: inset 0 1px 0 var(--look-glass-light), inset 0 0 0 1px var(--look-glass-edge), 0 1px 2px var(--look-near), 0 18px 44px -12px var(--look-far);
+  --look-card-shadow: 0 0 0 1px var(--look-edge), 0 1px 2px var(--look-near), 0 18px 40px -26px var(--look-far);
+  --look-pill-shadow: 0 0 0 1px var(--look-edge-strong), 0 1px 2px var(--look-near);
+  --look-menu-shadow: inset 0 1px 0 var(--look-top-light), 0 0 0 1px var(--look-edge), 0 4px 10px var(--look-near), 0 28px 60px -18px var(--look-far);
+
+  /* The only glow there is: round the message box. */
+  --look-glow: 0 0 0 1px light-dark(rgb(47 108 171 / 0.3), rgb(130 180 228 / 0.42)), 0 0 0 7px light-dark(rgb(92 151 204 / 0.11), rgb(110 168 222 / 0.13)), 0 20px 50px -14px var(--look-blue-fall);
+  --look-glow-near: 0 0 0 1.5px light-dark(rgb(31 78 140 / 0.72), rgb(163 202 238 / 0.8)), 0 0 0 8px light-dark(rgb(92 151 204 / 0.2), rgb(110 168 222 / 0.2)), 0 20px 50px -14px var(--look-blue-fall);
+
+  /* Kinds of things in a day. Always with a word, never colour alone. */
+  --look-work: light-dark(#d9e8f4, #24476f);
+  --look-work-ink: light-dark(#163a6b, #d6e8f9);
+  --look-health: light-dark(#dcede4, #1f4c42);
+  --look-health-ink: light-dark(#1f5542, #cdeee0);
+  --look-home: light-dark(#f8edcd, #514222);
+  --look-home-ink: light-dark(#624700, #f7e3b0);
+  --look-learn: light-dark(#e6e0f3, #41386b);
+  --look-learn-ink: light-dark(#43347a, #e2dafa);
+
+  /* The sky holds white titles, so it stays deep behind them and grows light below. */
+  --look-sky-1: light-dark(#194378, #0a1628);
+  --look-sky-2: light-dark(#366a9f, #14294a);
+  --look-sky-3: light-dark(#8cabcb, #24446b);
+  --look-sky-4: light-dark(#f0e0b6, #3c5c80);
+  --look-sky-5: light-dark(#eec4a4, #55789b);
+  --look-sun: #b2433b;
+  --look-sun-foot: #c04f40;
+  --look-moon: #f4ecd2;
+  --look-moon-sea: #ded3b0;
+  --look-title-shadow: 0 1px 14px rgb(10 26 52 / 0.45);
+
+  --look-title: "Newsreader Title", var(--font-newsreader, "Newsreader"), "Frank Ruhl Libre", Georgia, serif;
+  --look-text: "Source Sans 3", "Assistant", system-ui, sans-serif;
+
+  --look-r-sheet: 32px;
+  --look-r-card: 24px;
+  --look-r-field: 16px;
+  --look-press: 48px;
+  --look-body: 1.0625rem;
+  --look-note: 0.9375rem;
+  --look-move: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* See-through glass is a choice of the device. Without it the same shapes are solid. */
+html[data-newlook][data-solid] {
+  --look-glass-top: var(--look-glass-solid);
+  --look-glass-foot: var(--look-glass-solid);
+  --look-glass-blur: none;
+}

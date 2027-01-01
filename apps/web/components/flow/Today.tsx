@@ -7,6 +7,7 @@ import { emergencyAnswer } from "@/lib/ai/crisis";
 import { coachWord } from "@/components/today/coach-word";
 import { DayRule, useOneColumn, usePhone } from "@/components/today/DayRule";
 import { AboutDay, BesideDate } from "@/components/today/MoodPick";
+import { useNewLook } from "@/components/look/mark";
 import type { RuleItem } from "@/components/today/rule";
 import { Safe } from "@/components/today/Safe";
 import { Fold, type Task, TaskLine } from "@/components/today/TaskLine";
@@ -110,6 +111,8 @@ function Greeting() {
   const name = account.profile?.name?.trim();
   const personal = name && name !== uid && !name.includes("@") && !validId(name.toLowerCase());
   const he = prefs.locale === "he";
+  // The title of the page already says it in the new look.
+  if (useNewLook()) return null;
   return (
     <p className="quiet" dir={he ? "rtl" : "ltr"} style={{ overflowWrap: "anywhere" }}>
       {he ? "שלום" : "Hello"}{personal && <>{he ? " " : ", "}<bdi>{name}</bdi></>}.
