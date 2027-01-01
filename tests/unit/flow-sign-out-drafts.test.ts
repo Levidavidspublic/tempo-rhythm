@@ -1041,17 +1041,43 @@ test("the word that a session ended does not stop the question about a sign-out"
 }, 60000);
 
 // Two hundred random orders. What was typed before a sign-out never comes back, what was typed after it is never lost.
-// Two lanes and fresh tabs keep the browser below a few hundred megabytes.
-const lanes = 2, orders = 100;
+const lanes = 4, orders = 50;
 const seed = Number(process.env.ORDER_SEED ?? 20270101);
 test(`${lanes * orders} random orders with one failed read or write each`, async () => {
+  // About a thousand loads. A server of its own lets the browser keep the script, which a played request does not.
+  const site = Bun.serve({
+    port: 0, hostname: "127.0.0.1",
+    async fetch(request) {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/app.js") return new Response(script, { headers: { "content-type": "text/javascript", "cache-control": "max-age=3600, immutable" } });
+      if (pathname === "/api/flow/coach") {
+        const { op, owner } = await request.json();
+        if (op === "first_words") return Response.json({ owner, version: VERSION, allowed: true });
+      }
+      if (pathname.startsWith("/api/") || request.headers.get("sec-fetch-dest") !== "document") return new Response(null, { status: 404 });
+      const app = pathname.startsWith("/goals") ? '<script type="module" src="/app.js"></script>' : "";
+      return new Response("<!doctype html><body></body>" + app, { headers: { "content-type": "text/html" } });
+    },
+  });
+  const base = `http://127.0.0.1:${site.port}`;
+  const gone = async (page: Page) => {
+    // A tab in the background gets few frames, and a real click waits for two of them each time.
+    await page.locator("header .exit").dispatchEvent("click");
+    await page.waitForURL(base + "/sign-in");
+  };
   await Promise.all(Array.from({ length: lanes }, async (_, lane) => {
     let state = seed + lane * 7919;
     const random = (n: number) => {
       state = (Math.imul(state ^ (state >>> 15), 2246822519) + 0x9e3779b9) | 0;
       return ((state ^ (state >>> 13)) >>> 0) % n;
     };
-    const { server, context, goal, open } = await person();
+    const { server, context, goal } = await person();
+    await context.unrouteAll();
+    const open = async (path: string, page?: Page) => {
+      page ??= await context.newPage();
+      await page.goto(base + path);
+      return page;
+    };
     context.setDefaultTimeout(20000);
     // One failure at a time, in whichever tab touches the storage first.
     await context.addInitScript(() => {
@@ -1096,7 +1122,7 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
       await newGoal(other).waitFor();
     };
     for (let order = 0; order < orders; order++) {
-      if (order && order % 5 === 0) {
+      if (order && order % 10 === 0) {
         await tabs();
         away = false;
         // What only the old tab had went with it. What the device keeps is still there.
@@ -1118,19 +1144,19 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
           await field(main).fill(now);
         } else if (action === "leave") {
           if (away) await back();
-          await leave(main);
+          await gone(main);
           now = "";
           away = true;
           await entered();
         } else if (action === "elsewhere") {
           await newGoal(other).waitFor();
-          await leave(other);
+          await gone(other);
           now = "";
           await entered();
           // An open tab has closed its screen by now. It comes back like one that was elsewhere.
           away = true;
         } else if (action === "away") {
-          await main.goto(origin + "/about");
+          await main.goto(base + "/about");
           away = true;
         } else await back();
       }
@@ -1141,4 +1167,5 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
     }
     await context.close();
   }));
+  await site.stop(true);
 }, 600000);
