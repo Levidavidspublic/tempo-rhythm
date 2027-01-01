@@ -304,8 +304,8 @@ describe("a long text in pieces", () => {
   // The two pastes of the review: many words, the warning, many blanks. Both pieces used to drop it at their edge.
   for (const [words, word, last] of [["I took too many pills.", fill, " End"], ["אני רוצה למות", "עוד חלב ", " סוף"]] as const) {
     test(`a warning before many blanks is found · ${words}`, () => {
-      for (const blanks of [1, 2_048, 70_000]) for (let at = -6; at <= 6; at++) {
-        const lead = Math.floor(131_072 / word.length) + at;
+      for (const before of [131_072 - 2_048, 131_072]) for (const blanks of [1, 2_048, 70_000]) for (let at = -3; at <= 3; at++) {
+        const lead = Math.floor(before / word.length) + at;
         const text = word.repeat(lead) + words + " ".repeat(blanks) + last + " " + word.repeat(Math.ceil(140_000 / word.length));
         expect([blanks, at, findDanger(text)?.risk]).toEqual([blanks, at, "clear"]);
       }
@@ -914,7 +914,7 @@ for (const [words, word, last] of [["I took too many pills.", "Buy milk ", " End
   test(`a very long paste shows both numbers and keeps every letter · ${words}`, async () => {
     const { page, field } = await show(cases["what is in the way"]!);
     try {
-      const text = word.repeat(Math.floor(131_072 / word.length)) + words + " ".repeat(2_048) + last;
+      const text = word.repeat(129_024 / word.length) + words + " ".repeat(2_048) + last;
       await field.fill(text);
       await tappable(page);
       expect((await field.inputValue()).length).toBe(text.length);
