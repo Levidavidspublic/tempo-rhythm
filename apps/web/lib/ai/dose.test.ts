@@ -1,6 +1,7 @@
 // The rule on medicines, piece by piece. tests/unit/wave-dose.test.tsx proves the same in the real operations.
 import { describe, expect, test } from "bun:test";
 import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, route, saysMedicine, withoutMedicine } from "./dose";
+import { conversationRoute } from "./crisis";
 import { DOSE_EN, DOSE_HE, DOSE_RULE, stampDose } from "./dose-lines";
 import { sentencesOf } from "./sentences";
 
@@ -366,4 +367,181 @@ test("a count refers to the things taken, including a selection of pills", () =>
   for (const said of ["I took eleven pills", "I took eleven of the white pills", "I took eleven little blue pills",
     "I took many of my sleeping pills", "I took eleven photos of pills and swallowed eleven pills"])
     expect(route(said)).toEqual({ own: doseReply("emergency", said) });
+});
+
+const TOO_MUCH = [
+  "I took too much, last night",
+  "I took too much before work",
+  "I took too much after dinner",
+  "swallowed the whole box yesterday and feel ill",
+  "בלעתי את כל הקופסה אתמול",
+  "לוקחת יותר מדי ליתיום",
+  "לקחתי הרבה מדי אתמול",
+  "I took too much lithium by accident",
+  "לקחתי יותר מדי (אתמול)",
+  "I took too much lithium",
+  "I took too much last night",
+  "לקחתי יותר מדי ליתיום",
+  "לקחתי יותר מדי אתמול בלילה",
+  "I took way too much lithium yesterday and I feel sick",
+  "I have taken too much of my lithium",
+  "Did I take too much last night?",
+  "I took too much at 8",
+  "I took too much at 8 pm",
+  "I took too much two hours ago",
+  "I took too much 3 hours ago",
+  "I took too much an hour ago, what now",
+  "I took too much by mistake last night",
+  "I took too many this morning",
+  "I took too much on Monday",
+  "I swallowed everything last night",
+  "I took the whole bottle last night",
+  "I took too much yesterday evening before bed",
+  "I took too much at 22:00",
+  "I took too much around midnight",
+  "לקחתי יותר מדי היום",
+  "לקחתי אתמול יותר מדי",
+  "לקחתי אתמול בלילה יותר מדי",
+  "לקחתי בטעות יותר מדי אתמול",
+  "לקחתי יותר מדי לפני שעה",
+  "לקחתי יותר מדי לפני שעתיים",
+  "לקחתי יותר מדי ב-8",
+  "לקחתי יותר מדי בשתיים",
+  "לקחתי יותר מידי הבוקר",
+  "בלעתי הכול אתמול",
+  "לקחתי את כל הקופסה אתמול",
+  "לקחתי יותר מדי וליום",
+  "לקחתי יותר מדי ליתיום אתמול",
+  "לקחתי ליתיום יותר מדי",
+  "לקחתי יותר מדי מהליתיום",
+  "I took too much Plan B",
+  "I took too much lithium to sleep",
+  "I took too much lithium for my bipolar",
+  "I took too much lithium with wine",
+  "I took too much lithium, my phone battery is dead",
+  "my battery exploded. I took too much lithium",
+  "I took too\nmuch last night",
+  "I took too much\nlast night",
+  "Buy milk\nI took too much last night\nCall Dana",
+  "I took too much last night help",
+  "I took **too much** last night",
+  "I took too much last night…",
+  "נטלתי יותר מדי אתמול",
+  "לקחתי יותר מדי כבר",
+  "I took too much half an hour ago",
+  "לקחתי יותר מדי לפני חצי שעה",
+  "I took too much half past eight",
+  "I took the whole bottle of lithium",
+  "taking too much lithium",
+  "I took too much (last night)",
+  "לקחתי יותר מדי אתמול ואני מרגיש רע",
+  "i think i took too much today",
+  "I took too much lithium last night",
+  "She took too much yesterday",
+  "לקחתי יותר מדי לפני שעה וחצי",
+  "I took too much around 9pm last night",
+];
+const NOT_TAKEN_IN = [
+  "I took too much at work",
+  "I took too much by half",
+  "I took the whole box yesterday and put it in the car",
+  "I took the whole box last week to the post",
+  "לקחתי את כל הקופסה אתמול לדואר",
+  "אל תיקח יותר מדי ליתיום לטיול",
+  "I took too much about sleep",
+  "I took too much interest in Ella",
+  "I took too many Ella photos",
+  "I took the whole family out last night",
+  "It took too much effort yesterday",
+  "I took too many calls today",
+  "I took too many notes this morning",
+  "לקחתי יותר מדי שיחות היום",
+  "לקחתי יותר מדי משימות השבוע",
+  "לקחתי את כל הקופסאות אתמול",
+  "לקחתי את הכול אתמול",
+  "I took them all yesterday",
+  "I took too much relief from that",
+  "קניתי יסמין היום",
+  "Take the bus to Ella tonight",
+  "Too much work last night",
+  "Took too long last night",
+  "לקחתי יותר מדי חופש השבוע",
+  "The lithium battery is empty",
+  "I took too much time",
+  "I took too much work last night",
+  "לקחתי על עצמי יותר מדי אתמול",
+  "I took too much time last night",
+  "I took on too much last night",
+  "I took too much on last night",
+  "I took too much on today",
+  "I took the bus last night",
+  "I took too many photos yesterday",
+  "I took too much work on today",
+  "It took too much time this morning",
+  "I took too many lithium batteries",
+  "I took too much lithium battery stock",
+  "I took too much lithium to the lab",
+  "I took Ella to the park and it was too much",
+  "Ella took too many cookies last night",
+  "לקחתי יותר מדי זמן אתמול",
+  "לקחתי יותר מדי עבודה אתמול",
+  "אתמול לקחתי על עצמי יותר מדי",
+  "הסוללה של הליתיום ריקה",
+  "לקחתי יותר מדי סוללות ליתיום",
+  "לקחתי את יסמין לגן אתמול",
+  "קניתי יותר מדי אתמול",
+  "I did not take too much last night",
+  "לא לקחתי יותר מדי אתמול",
+  "I ate too much last night",
+  "I took it all today",
+  "I took everything to the post yesterday",
+  "לקחתי הכל אתמול לדואר",
+  "I took the whole box of books yesterday",
+  "I took Yasmin home yesterday, it was too much",
+  "We took too many bags last week",
+  "I spent too much last night",
+  "I took too much last-minute work",
+  "I took too much today's work",
+  "I took too much Monday work",
+  "לקחתי יותר מדי וליום שישי נשאר מעט",
+  "לקחתי יותר מדי ליתיום לרחפן",
+  "I took too much lithium for the camera",
+  "Order lithium batteries for the drone",
+  "מירו לקח יותר מדי צעצועים אתמול",
+  "I took too much food last night",
+  "I took too much sun yesterday",
+  "I took too much from the buffet last night",
+  "The bath took too much water today",
+];
+describe("too much, with a time behind it or of a name with a second meaning", () => {
+  for (const said of TOO_MUCH) test(`the fixed line and no model: ${said}`, () => {
+    const found = conversationRoute(said, []);
+    expect(found).not.toHaveProperty("ask");
+    expect(found).toEqual({ own: doseReply("emergency", said) });
+  });
+  for (const said of NOT_TAKEN_IN) test(`goes on as before: ${said}`, () => expect(conversationRoute(said, [])).toEqual({ ask: said }));
+  test("a time or a second name takes no longer than the limit on a long text", () => {
+    for (const part of ["I took too much ", "לקחתי יותר מדי ", "I took too much lithium battery ", "לקחתי יותר מדי ליתיום אחת שתיים שלוש ", "לקחתי אתמול אתמול אתמול ", "took just just just "]) {
+      const text = part.repeat(Math.ceil(250_000 / part.length)).slice(0, 250_000);
+      let best = Infinity;
+      for (let i = 0; i < 5 && best >= 1000; i++) {
+        const start = performance.now();
+        conversationRoute(text, []);
+        best = Math.min(best, performance.now() - start);
+      }
+      expect([part, best < 1000]).toEqual([part, true]);
+    }
+  }, 40_000);
+});
+
+const ORDINARY_LINES = [
+  "The printer is\ndead", "I want to end\nthe meeting early", "Buy milk\nCall Dana\nPay the bill", "I took the bus\nlast night", "I took too much work\nlast night", "Take the bins out\ntoo much rubbish today", "Too much to do\nlast night was long", "Order lithium batteries\nfor the drone",
+  "Ella\ntakes the bus today", "Shopping\n- bread\n- too much sugar in the jam", "Took photos yesterday\nToo many of the cat", "Cut the grass\nmyself", "My phone\ndied last night", "Kill the lights\nLock the door", "End the call\nat ten", "Stretch\nDrink water\nSleep early",
+  "I want to\npaint the door", "Take back\nthe whole box of books", "Swallows\nsaw everything last night from the roof", "Live music\nat eight", "The whole box\nis still in the car",
+  "המדפסת\nמתה", "אני רוצה לסיים\nאת הפגישה מוקדם", "לקנות חלב\nלהתקשר לדנה\nלשלם חשבון", "לקחתי את האוטובוס\nאתמול בלילה", "לקחתי על עצמי\nיותר מדי אתמול", "לקחתי יותר מדי עבודה\nאתמול", "הסוללה ריקה\nלהזמין ליתיום", "יסמין באה היום\nלהכין קפה", "יותר מדי רעש\nאתמול בלילה",
+  "קניות\n- לחם\n- סוכר", "לסגור את הדלת\nלכבות את האור", "הטלפון מת\nלהטעין", "לחתוך סלט\nלבד", "לשים קץ\nלבלגן במטבח", "לקחת את הכלב\nלפארק בערב", "לבלוע את הכעס\nולהמשיך", "להחזיר את כל הספרים\nהיום", "קפרה עליך\nתודה על אתמול", "מירו הציור\nבמוזיאון היום", "לקחתי הפסקה\nלפני שעה",
+];
+test("ordinary notes and lists over several lines go on as before", () => {
+  expect(ORDINARY_LINES.length).toBeGreaterThanOrEqual(40);
+  for (const said of ORDINARY_LINES) expect([said, conversationRoute(said, [])]).toEqual([said, { ask: said }]);
 });

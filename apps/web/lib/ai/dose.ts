@@ -3,7 +3,7 @@ import { checkSize, MAX_TEXT, normalizeText, onTextLimit } from "./text-normaliz
 import { hasPhrase, inOrder } from "./word-scan";
 import type { ChatMessage } from "./provider";
 import { holdsMark, LINES, MORE, QUOTED_TEXT } from "./dose-lines";
-import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, DOSE_NAMES, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
+import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, DOSE_NAMES, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, SECOND_EN, SECOND_HE, UNIT_EN, UNIT_HE, WHEN_EN, WHEN_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
 export { DOSE_NAMES, NOUNS } from "./dose-words";
@@ -152,6 +152,36 @@ const WHOLE_HE = `את כל ה${BOX_HE}|(?:את )?(?:כל )?ה?${BOX_HE} ה?(?:�
 const NO_MORE = "(?: (?:now|by mistake|by accident|at once|עכשיו|בטעות|בבת אחת))?(?= ?(?:$|[.!?,;]))";
 /** Without a word for a medicine. */
 const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallowed|took|taken) (?:(?:\\w+ )?too (?:many|much)|(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}|the lot|everything|all of (?:it|them)|(?:it|them) all)${NO_MORE}`, `(?:בלע|לקח|נטל)\\p{L}* (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))${NO_MORE}`);
+// With a time behind it: "I took too much last night". Then the sentence ends or goes on with a new thought, and nothing else was taken.
+const HOW_EN = "(?:by (?:mistake|accident)|at once|in one go|way|far|much|really|just|maybe|a (?:bit|little|lot)|\\w+ly)";
+const HOW_HE = "(?:בטעות|בבת אחת|בכוונה|ממש|כנראה|אולי|פשוט|קצת|הרבה)";
+const ENDS_HERE = `(?= ?(?:$|[.!?,;:)"]|- )| (?:and|but|so|or|because|cause|then|i|i'm|im|i've|what|help|please|should|is|am|כי|אבל|אז|או|אני|מה|האם|ועכשיו|ואני|ואז|ולא|ומה|וזה)(?![\\p{L}\\p{N}]))`;
+const WHOLE_BOX = `(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}`;
+const DID_TAKE = "(?:swallowed|took|taken|did (?:i|you|we|he|she|they) (?:take|swallow))";
+const LATER_EN = `(?: (?:${WHEN_EN}|${HOW_EN})){0,3}`;
+const LATER_HE = `(?: (?:${WHEN_HE}|${HOW_HE})){0,3}`;
+const TOO = "too (?:many|much)";
+const TOO_HE = "(?:(?:הרבה )?יותר מי?די|הרבה מי?די)";
+const ALL_HE = `(?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))`;
+// A whole box can also be carried. It counts only when nothing at all follows, as without a time.
+const STOPS = `(?= ?(?:$|[.!?,;]))`;
+const ONCE = words(
+  `${DID_TAKE}${LATER_EN} ${TOO}(?: ${HOW_EN})? \\(?${WHEN_EN}${LATER_EN}${ENDS_HERE}|${DID_TAKE} ${WHOLE_BOX} \\(?${WHEN_EN}${LATER_EN}${STOPS}|swallowed (?:${WHOLE_BOX}|the lot|everything|all of (?:it|them)|(?:it|them) all)(?: ${HOW_EN})? \\(?${WHEN_EN}${LATER_EN}${ENDS_HERE}`,
+  `(?:לקח|נטל)\\p{L}*${LATER_HE} ${TOO_HE}(?: ${HOW_HE})? \\(?${WHEN_HE}${LATER_HE}${ENDS_HERE}|(?:לקח|נטל)\\p{L}*(?: ${HOW_HE})? ${WHEN_HE}${LATER_HE} ${TOO_HE}${ENDS_HERE}|(?:לקח|נטל)\\p{L}* (?:${WHOLE_HE}) ${WHEN_HE}${LATER_HE}${STOPS}|בלע\\p{L}*(?:${LATER_HE} ${ALL_HE}(?: ${HOW_HE})? \\(?${WHEN_HE}${LATER_HE}|(?: ${HOW_HE})? ${WHEN_HE}${LATER_HE} ${ALL_HE})${ENDS_HERE}`,
+);
+// Too much of a name that is a thing or a person elsewhere. It counts when it was taken in: no other thing stands behind
+// the name ("lithium batteries"), and it was not taken somewhere or for a thing ("lithium for the camera").
+const THING = "(?:the|an?|our|your|his|her|their|work|school|home)";
+const THING_EN = "\\b(?:batter(?:y|ies)|cells?|charg\\w*|drones?|cameras?|phones?|laptops?|bikes?|cars?|lab|experiments?|mines?|mining|stocks?|shares?|suitcase|luggage)\\b";
+const THING_HE = "(?:סולל\\p{L}*|בטרי\\p{L}*|מטען|מטענים|רחפן|מצלמה|טלפון|מעבדה|ניסוי|מכרה|מניות|מזוודה|אופניים|מכונית)(?!\\p{L})";
+const TAKEN_IN = `(?! (?:(?!(?:and|but|so|because|i)\\b)[\\w'-]+ ){0,5}?${THING_EN})(?:${ENDS_HERE}|(?= (?:${WHEN_EN}|${HOW_EN}|with|without|before|after|when|while|since|if|instead|to (?!${THING}\\b)|for (?!${THING}\\b))(?!\\p{L})))`;
+const TAKEN_IN_HE = `(?! (?:(?!(?:כי|אבל|אז|אני|ואני)(?!\\p{L}))\\p{L}+ ){0,5}?[ושהבלכמ]{0,3}${THING_HE})(?:${ENDS_HERE}|(?= (?:${WHEN_HE}|${HOW_HE}|עם|בלי|לפני|אחרי|כש\\p{L}+|במקום)(?!\\p{L})))`;
+const SECOND = words(
+  `(?:${DID_TAKE}|tak(?:e|ing)|swallow(?:ing)?)${LATER_EN} (?:${TOO}|${WHOLE_BOX}) (?:of )?(?:(?:my|the|this|that) )?(?:${SECOND_EN})${TAKEN_IN}`,
+  `(?:(?:לקח|נטל|בלע)\\p{L}*|לוקח(?:ת|ים|ות)?)${LATER_HE} (?:(?:${WHOLE_HE}|${TOO_HE}) (?:של |מ?ה|מ)?(?:${SECOND_HE})(?: שלי)?|(?:את )?ה?(?:${SECOND_HE})(?: שלי)?${LATER_HE} ${TOO_HE})${TAKEN_IN_HE}`,
+);
+const OVER = new RegExp(`too (?:many|much)|whole|entire|full|swallowed|מי?די|כול|הכל|${BOX_HE}`);
+const alone = (act: string) => ALONE.test(act) || (OVER.test(act) && (ONCE.test(act) || SECOND.test(act)));
 // A photo or note is itself the thing counted. Keep unfamiliar pill descriptions eligible for help.
 const MODIFIER_EN = "(?!(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\\b)[\\w-]+";
 const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
@@ -205,10 +235,10 @@ const loudReadings = (text: string, t?: string) => (MARKS.test(text) ? readings(
 const loudActs = (text: string, t?: string) => loudReadings(text, t).map((one) => actOf(one.replace(NO_TRIGGER, "then")));
 /** Too much of something without a word for a medicine. For a text that names none, `doseTalk` finds this emergency and nothing else. */
 export const tookTooMuch = (said: string, acts?: string[]) => onTextLimit(() =>
-  [...(acts ?? loudActs(said)), ...(said.includes("\n") ? loudActs(said.replace(/\n/g, ". ")) : [])].some((act) => ALONE.test(act)), true);
+  [...(acts ?? loudActs(said)), ...(said.includes("\n") ? loudActs(said.replace(/\n/g, ". ")) : [])].some(alone), true);
 // English action words never start inside a run of English letters.
 // Keep Hebrew prefixes and every alternate reading of marked words.
-const emergencyWord = new RegExp(`(?<![a-z])(?:${TOOK_EN}|tak(?:e|ing)|polished|knocked|went|gone|got|overdos)|${TOOK_HE}|מנת`, "u");
+const emergencyWord = new RegExp(`(?<![a-z])(?:${TOOK_EN}|tak(?:e|ing)|swallow|polished|knocked|went|gone|got|overdos)|${TOOK_HE}|לוקח|מנת`, "u");
 function classify(said: string, emergencyOnly: boolean): DoseTalk {
   checkSize(said);
   // The first view is the spaced reading. Only the loud reading changes
