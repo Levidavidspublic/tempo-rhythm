@@ -51,12 +51,16 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.at-link {
+/* The screens give every button a box of its own. A link in a sentence has none. */
+.at-link,
+.tf[data-tempo-flow] button.at-link.at-link {
   display: inline;
   min-block-size: 0;
   padding: 0;
   border: 0;
+  border-radius: 0;
   background: none;
+  box-shadow: none;
   text-align: start;
 }
 .at-row {
@@ -65,16 +69,14 @@
   align-items: center;
   gap: 4px 14px;
 }
-.at-row .at-link,
-.at-places .at-link {
+.tf[data-tempo-flow] .at-row button.at-link.at-link,
+.tf[data-tempo-flow] .at-places button.at-link.at-link {
   display: inline-flex;
   align-items: center;
   min-block-size: 44px;
 }
 .at-places > summary {
-  display: flex;
-  align-items: center;
-  min-block-size: 44px;
+  padding-block: 10px;
   cursor: pointer;
 }
 .at-places ul {

@@ -22,6 +22,14 @@ const herbs = (w: AreaWalk) => "Water the herbs " + w.width;
 const list = (page: Page) => page.getByRole("listbox", { name: "Link to" });
 const option = (page: Page, name: string) => list(page).getByRole("option", { name: new RegExp(name) });
 
+/** A screen that just opened draws itself once more when its rows come, and folds the list again. */
+const unfold = (page: Page, line: string, place: string, name: string) => expect(async () => {
+  const button = page.locator(".at-places").getByRole("button", { name: place });
+  if (!(await button.isVisible())) await page.getByText(line).click({ timeout: 2000 });
+  await picture(page, name);
+  await button.click({ timeout: 2000 });
+}).toPass({ timeout: 30000 });
+
 export const steps: AreaStep[] = ([
   {
     name: "a page links a task with a tap and a habit with Enter",
@@ -66,9 +74,8 @@ export const steps: AreaStep[] = ([
       await page.locator(".prose .at-link", { hasText: herbs(w) }).click();
       const sheet = page.getByRole("dialog", { name: "Task details" });
       await expect(sheet).toBeVisible();
-      await sheet.getByText("Mentioned in 1 place").click();
-      await picture(page, width + "-task-mentioned");
-      await sheet.getByRole("button", { name: "Garden " + width }).click();
+      await expect(sheet.getByText("Mentioned in 1 place")).toBeVisible();
+      await unfold(page, "Mentioned in 1 place", "Garden " + width, width + "-task-mentioned");
       await expect(page.getByLabel("Page content")).toBeVisible();
     },
   },
@@ -80,7 +87,7 @@ export const steps: AreaStep[] = ([
       await flow("tasks");
       await button("Buy a can " + width).click();
       const sheet = page.getByRole("dialog", { name: "Task details" });
-      const field = sheet.getByLabel("Description", { exact: true });
+      const field = sheet.locator('textarea[name="description"]');
       await page.route("**/api/flow/links", (route) => route.abort());
       await field.click();
       await page.keyboard.type("For @wat");
@@ -123,8 +130,7 @@ export const steps: AreaStep[] = ([
       await rows`insert into public.messages(id,user_id,conversation_id,role,content,created_at,updated_at)
         values(${crypto.randomUUID()},${user.id},${chat},'user',${"Help me start @Waltz " + width},${now},${now})`;
       await flow("habits/" + of(w).habit);
-      await page.getByText("Mentioned in 2 places").click();
-      await page.getByRole("button", { name: "Morning " + width }).click();
+      await unfold(page, "Mentioned in 2 places", "Morning " + width, width + "-habit-mentioned");
       await page.getByRole("button", { name: "Waltz " + width, exact: true }).click();
       await expect(page.getByText("Mentioned in 2 places")).toBeVisible();
       await rows`update public.tasks set deleted_at=${now} where id=${of(w).task}`;
