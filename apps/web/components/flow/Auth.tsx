@@ -433,11 +433,18 @@ export function LiveFlow({ path }: { path: string }) {
       check();
     }
     function drop(event: Event) {
+      // A click from the keyboard has no touch behind it.
+      if (event.type === "click" && (event as PointerEvent).detail === 0 && !(event as PointerEvent).pointerType) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.type === "click") letThrough();
+      // The finger can stay down for long. The click comes soon after it is lifted, or never.
+      if (event.type === "pointerup" || event.type === "pointercancel") {
+        window.clearTimeout(restTimer);
+        restTimer = window.setTimeout(letThrough, 1000);
+      }
     }
-    const rest = ["touchstart", "touchend", "pointerup", "mousedown", "mouseup", "click"];
+    const rest = ["touchstart", "touchend", "pointerup", "pointercancel", "mousedown", "mouseup", "click"];
     let restTimer: number | undefined;
     function letThrough() {
       window.clearTimeout(restTimer);
@@ -456,7 +463,6 @@ export function LiveFlow({ path }: { path: string }) {
       if (event.type !== "pointerdown") return;
       // The browser still makes a click from this touch, and it would land on the cover.
       for (const type of rest) window.addEventListener(type, drop, { capture: true, passive: false });
-      restTimer = window.setTimeout(letThrough, 1000);
     }
     const clock = window.setInterval(wake, 1000);
     const off = live.subscribe(foreground);
