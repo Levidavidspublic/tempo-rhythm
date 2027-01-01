@@ -11,7 +11,10 @@ export async function roomsApi(input: Record<string, unknown>, person = openPers
     headers: { "content-type": "application/json", "x-tempo-session": "1", ...personHeader(person) },
     body: JSON.stringify(input),
   });
-  const data = (await res.json().catch(() => ({}))) as RoomsResult;
+  const data = await res.json().catch(() => {
+    checkRefusal(res.status, person);
+    throw new Error(String(res.status));
+  }) as RoomsResult;
   checkRefusal(res.status, person, data.help);
   if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : String(res.status));
   return data;

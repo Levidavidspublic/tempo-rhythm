@@ -24,6 +24,9 @@ export type NeedsYouViewProps = {
   items: readonly NeedsYouItem[];
   state: "loading" | "ready" | "error";
   jobsError?: boolean;
+  refreshFailed?: boolean;
+  layoutsFailed?: boolean;
+  checkingLayouts?: boolean;
   layouts?: Pending[];
   busyOf?: (item: NeedsYouItem) => Decision | null;
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
@@ -61,12 +64,17 @@ export function NeedsYouView(props: NeedsYouViewProps) {
         </Problem>
       ) : (
         <>
+          {(props.refreshFailed || props.layoutsFailed) && (
+            <Problem action={{ label: t("needs.retry"), onClick: props.onRetry }}>
+              {props.refreshFailed ? "Couldn’t refresh requests." : "Couldn’t check dashboard approvals."}
+            </Problem>
+          )}
           {props.jobsError ? (
             <output className="tp-small" style={{ display: "block", margin: 0 }}>
               {t("needs.jobsError")}
             </output>
           ) : null}
-          {items.length === 0 && !props.layouts?.length ? (
+          {items.length === 0 && !props.layouts?.length && !props.refreshFailed && !props.layoutsFailed && !props.checkingLayouts ? (
             <Empty>
               {t("needs.empty")} <Link href="/rooms">All rooms</Link>
             </Empty>
@@ -99,6 +107,8 @@ export function NeedsYouScreen() {
   const [layouts,setLayouts]=useState<Pending[]>([]);
   const [items, setItems] = useState<NeedsYouItem[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [layoutState, setLayoutState] = useState<"loading" | "ready" | "error">("loading");
   const [jobsError, setJobsError] = useState(false);
   const decided = useRef(new Set<string>());
   // Brief cards that hold typed words. They stay, also when they are answered on another device.
@@ -120,28 +130,43 @@ export function NeedsYouScreen() {
           (a.created_at ?? "").localeCompare(b.created_at ?? "")
         );
       });
+      setRefreshFailed(false);
       setJobsError(out.jobsError === true);
       setState("ready");
     } catch {
-      if (alive.current) setState((s) => (s === "ready" ? s : "error"));
+      if (!alive.current) return;
+      setRefreshFailed(true);
+      setState((s) => (s === "ready" ? s : "error"));
     }
   }, []);
 
   const { decide, busyOf, outcomeOf } = useDecisions(() => void load());
 
+  const reload = useCallback(() => {
+    setLayoutState("loading");
+    void callFlow<Pick<Library, "pending">>("dashboards", "pending").then(({ pending }) => {
+      if (!alive.current) return;
+      setLayouts(pending.filter(p => checked(p.definition)));
+      setLayoutState("ready");
+    }).catch(() => {
+      if (alive.current) setLayoutState("error");
+    });
+    void load();
+  }, [load]);
+
   useEffect(() => {
     alive.current = true;
-    void callFlow<Pick<Library,"pending">>("dashboards","pending").then(({pending})=>{
-      if(alive.current)setLayouts(pending.filter(p=>checked(p.definition)));
-    }).catch(()=>{});
-    void load();
+    reload();
     return () => {
       alive.current = false;
     };
-  }, [load]);
+  }, [reload]);
 
   return (
     <NeedsYouView
+      refreshFailed={refreshFailed}
+      layoutsFailed={layoutState === "error"}
+      checkingLayouts={layoutState === "loading"}
       items={items}
       layouts={layouts}
       state={state}
@@ -154,8 +179,8 @@ export function NeedsYouScreen() {
       }}
       onKeep={(id, keep) => void (keep ? words.current.add(id) : words.current.delete(id))}
       onRetry={() => {
-        setState("loading");
-        void load();
+        if (state === "error") setState("loading");
+        reload();
       }}
     />
   );

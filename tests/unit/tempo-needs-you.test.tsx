@@ -663,3 +663,14 @@ describe("P15 cards on screen", () => {
     );
   });
 });
+
+test("a failed refresh or dashboard read offers retry instead of an empty inbox", () => {
+  for (const issue of [{ refreshFailed: true }, { layoutsFailed: true }]) {
+    const out = html(createElement(NeedsYouView, {
+      state: "ready", items: [], onDecide() {}, onRetry() {}, ...issue,
+    }));
+    expect(out).toContain('role="alert"');
+    expect(out).toContain("Try again");
+    expect(out).not.toContain("Nothing needs you right now.");
+  }
+});
