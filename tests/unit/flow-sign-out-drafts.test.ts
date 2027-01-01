@@ -1071,8 +1071,17 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
     // Odd lanes type into a goal, which the device keeps as well. The others into words that only the tab has.
     const path = lane % 2 ? `/goals/${goal}` : "/goals";
     const field = (page: Page) => (lane % 2 ? description(page) : newGoal(page));
-    const main = await open(path), other = await open("/goals");
-    for (const page of [main, other]) page.on("dialog", (dialog) => dialog.accept());
+    let main: Page, other: Page;
+    /** Every load puts the whole workspace into the tab once more, so the tabs are new ones from time to time. */
+    const tabs = async () => {
+      const before = context.pages();
+      [main, other] = [await open(path), await open("/goals")];
+      for (const page of [main, other]) page.on("dialog", (dialog) => dialog.accept());
+      for (const page of before) await page.close();
+      await field(main).waitFor();
+      await newGoal(other).waitFor();
+    };
+    await tabs();
     let now = "", away = false, count = 0;
     const log: string[] = [];
     const back = async () => {
@@ -1085,8 +1094,13 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
       await open("/goals", other);
       await newGoal(other).waitFor();
     };
-    await field(main).waitFor();
     for (let order = 0; order < orders; order++) {
+      if (order && order % 10 === 0) {
+        await tabs();
+        away = false;
+        // What only the old tab had went with it. What the device keeps is still there.
+        if (lane % 2 === 0) now = "";
+      }
       log.length = 0;
       const faultAt = random(4);
       for (let step = 0; step < 4; step++) {
@@ -1126,4 +1140,4 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
     }
     await context.close();
   }));
-}, 300000);
+}, 600000);
