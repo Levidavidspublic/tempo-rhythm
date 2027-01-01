@@ -1,8 +1,12 @@
 // Reads a request for words of danger without keeping one that is too large.
 import { type Danger, dangerScan } from "../ai/help-scan";
 
-/** Takes the message, the top "text" of a JSON object, out of a body that is too large to keep. */
+/**
+ * Takes the message, the top "text" of a JSON object, out of a body that is too large to keep.
+ * True when its closing quote was read: then the message is complete, whatever is missing behind it.
+ */
 function messageOf(take: (words: string) => void) {
+  let complete = false;
   let depth = 0;
   let quoted = false;
   let naming = false;
@@ -11,7 +15,7 @@ function messageOf(take: (words: string) => void) {
   let escaped = "";
   const plain = /[^"\\]+/y;
   return (part: string) => {
-    for (let i = 0; i < part.length;) {
+    for (let i = 0; i < part.length && !complete;) {
       const c = part[i];
       if (!quoted) {
         i++;
@@ -36,6 +40,7 @@ function messageOf(take: (words: string) => void) {
         }
         escaped = "";
       } else if (c === '"') {
+        complete = !isKey && depth === 1 && key === "text";
         quoted = false;
         i++;
         continue;
@@ -47,6 +52,7 @@ function messageOf(take: (words: string) => void) {
       if (isKey) key = (key + words).slice(0, 8);
       else if (depth === 1 && key === "text") take(words);
     }
+    return complete;
   };
 }
 
@@ -63,8 +69,9 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
   let raw: string | null = "";
   let bytes = 0;
   let broken = false;
+  let complete = false;
   const drop = () => {
-    if (raw !== null) feed(raw);
+    if (raw !== null) complete = feed(raw);
     raw = null;
   };
   try {
@@ -76,9 +83,9 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
       // The last bytes before the end of what may be read count too.
       broken = bytes > most;
       const part = decoder.decode(broken ? value.subarray(0, value.length - (bytes - most)) : value, { stream: true });
-      if (raw === null) feed(part);
+      if (raw === null) complete = feed(part);
       else raw += part;
-      if (broken || scan.found()?.risk === "clear") break;
+      if (broken || complete || scan.found()?.risk === "clear") break;
     }
   } catch {
     // The body broke off before its end, for example the caller went away.
@@ -88,5 +95,5 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
     void reader.cancel().catch(() => {});
   }
   if (raw !== null) return { raw: raw + decoder.decode(), danger: null };
-  return { raw, danger: scan.found(true, broken) };
+  return { raw, danger: scan.found(true, broken && !complete) };
 }

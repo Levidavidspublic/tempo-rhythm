@@ -1,79 +1,126 @@
-// Reads a text of any length for words of danger, one piece at a time, so memory stays bounded.
-// A piece that is only long is not a match. A screen may import this file.
+// Reads a text of any length for words of danger. A screen may import this file.
+// A text that fits the reader is read whole. Only a longer one is read in pieces, and a cut decides nothing:
+// it stands behind a finished sentence or beside quiet words, and two neighbours share 60 whole words.
 import { concern } from "./crisis";
 import { markedAnswer } from "./dose";
+import { MAX_TEXT } from "./text-normalization";
 
-const PIECE = 131_072;
-/** Each piece begins with the end of the one before it, so words across a seam are read whole. */
-const SEAM = 2_048;
-/** So many words beside a cut decide nothing: "a dead" is no danger when "battery" comes next. */
-const EDGE = 3;
+const PIECE = MAX_TEXT / 2;
+const SHARED = 60;
+/** So many words beside a cut are looked at, and so many places are tried. */
+const NEAR = 30;
+const TRIES = 100;
+/** A word without an end must not fill the room of 30 words. */
+const NEAR_LETTERS = 1_000;
+const SHARED_LETTERS = 16_384;
+/** So near its missing end a sentence can still turn into something else: "a dead" and then "battery". */
+const OPEN_END = 10;
 
 export type Danger = { risk: "clear" | "maybe"; words: string };
-type Risk = Danger["risk"] | null;
 
-const isSpace = (text: string, i: number) => /\s/.test(text.charAt(i));
-/** Where the last word before `end` begins. */
-function wordBefore(text: string, end: number) {
-  let i = end;
-  while (i > 0 && isSpace(text, i - 1)) i--;
-  while (i > 0 && !isSpace(text, i - 1)) i--;
+/** The reader counts letters after it has unfolded them: "…" is three. */
+function fits(text: string) {
+  if (text.length > MAX_TEXT) return false;
+  let size = 0;
+  for (let at = 0; at < text.length && size <= MAX_TEXT; at += 4_096) size += text.slice(at, at + 4_096).normalize("NFKC").length;
+  return size <= MAX_TEXT;
+}
+
+const gap = /[\s\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/g;
+const invisible = /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+/**
+ * For the reading only: any run of blanks is one blank. The reader knows lines and paragraphs, so a line break stays one
+ * and a blank line stays one. An invisible sign inside a word is dropped, as the reader does.
+ */
+const squeeze = (text: string) => text.replace(gap, (run) => {
+  const blanks = run.replace(invisible, "");
+  const lines = blanks.match(/\r\n|[\r\n]/g)?.length ?? 0;
+  return lines > 1 ? "\n\n" : lines ? "\n" : blanks ? " " : "";
+});
+
+const isGap = (sign: string | undefined) => sign === " " || sign === "\n";
+const ends = /[.!?…;\n]/;
+/** Where the word before `at` begins. */
+function back(text: string, at: number, words = 1) {
+  let i = at;
+  for (let n = 0; n < words && i > 0; n++) {
+    while (i > 0 && isGap(text[i - 1])) i--;
+    while (i > 0 && !isGap(text[i - 1])) i--;
+  }
   return i;
 }
-/** Where the second word after `start` begins. */
-function wordAfter(text: string, start: number) {
-  let i = start;
-  while (i < text.length && !isSpace(text, i)) i++;
-  while (i < text.length && isSpace(text, i)) i++;
-  return i;
+/** Up to `words` words of the same sentence before (`step` -1) or behind (1) `at`. */
+function near(text: string, at: number, step: -1 | 1, words: number) {
+  let i = at;
+  for (let n = 0; Math.abs(i - at) < NEAR_LETTERS; i += step) {
+    const sign = text[step < 0 ? i - 1 : i];
+    if (sign === undefined || ends.test(sign)) break;
+    if (sign === " " && i !== at && ++n >= words) break;
+  }
+  return step < 0 ? text.slice(i, at) : text.slice(at, i);
 }
-/** A place between two words near `end`, or `end` itself in a word that never stops. */
-function cutAt(text: string, end: number) {
-  for (let i = end; i > 0 && i > end - SEAM; i--) if (isSpace(text, i - 1)) return i;
-  return end;
+/** Nothing beside this place could be read as danger only because the sentence is cut here. */
+function quiet(text: string, at: number, step: -1 | 1) {
+  if (step > 0 && (at === 0 || ends.test(text.slice(Math.max(0, at - 3), at).trimEnd().slice(-1)) || text[at - 1] === "\n")) return true;
+  // The other end of these words is a cut as well, so a few lengths are tried.
+  for (let words = NEAR; words > NEAR - 7; words--) if (!concern(near(text, at, step, words))) return true;
+  return false;
 }
-const weaker = (a: Risk, b: Risk): Risk => (!a || !b ? null : a === "clear" && b === "clear" ? "clear" : "maybe");
+/** The nearest such place from `at` backwards. When there is none, danger stands all around, and `at` is as good as any. */
+function quietPlace(text: string, at: number, step: -1 | 1, tries = TRIES) {
+  for (let i = at, n = 0; i > 0 && n < tries; i = back(text, i), n++) if (quiet(text, i, step)) return i;
+  return at;
+}
 
 /** An older turn that is too long to read at once: its danger, or else its end. */
-const shortTurn = (turn: string) =>
-  turn.length <= PIECE ? turn : findDanger(turn)?.risk === "clear" ? markedAnswer("help", turn) : turn.slice(-PIECE);
+function shortTurn(turn: string) {
+  if (fits(turn)) return turn;
+  if (findDanger(turn)?.risk === "clear") return markedAnswer("help", turn);
+  const words = squeeze(turn);
+  let size = PIECE;
+  while (!fits(words.slice(-size))) size /= 2;
+  return words.slice(-size);
+}
 
 export function dangerScan(earlier: readonly string[] = [], piece = PIECE) {
   const turns = earlier.slice(-3).map(shortTurn);
   let rest = "";
-  /** `rest` begins in the middle of the text. */
-  let inside = false;
+  let whole = true;
   let found: Danger | null = null;
   const sure = () => found?.risk === "clear";
-  function look(words: string, cutEnd: boolean) {
-    let risk: Risk = concern(words, turns);
-    // What stands beside a cut is read whole in the piece next to it. It counts here only without those last words.
-    for (let i = 0, from = 0, to = words.length; risk && i < EDGE && (inside || cutEnd); i++) {
-      if (cutEnd) {
-        to = wordBefore(words, to);
-        risk = weaker(risk, concern(words.slice(0, to), turns));
-      }
-      if (inside && risk) {
-        from = wordAfter(words, from);
-        risk = weaker(risk, concern(words.slice(from), turns));
-      }
-    }
+  function look(words: string) {
+    const risk = concern(words, turns);
     if (risk && (!found || risk === "clear")) found = { risk, words };
+  }
+  function pieces() {
+    whole = false;
+    rest = squeeze(rest);
+    while (!sure() && (rest.length > piece || !fits(rest))) {
+      let size = Math.min(piece, rest.length);
+      while (!fits(rest.slice(0, size))) size >>= 1;
+      const word = isGap(rest[size - 1]) ? size : back(rest, size);
+      // A word that fills half a piece has to be cut itself.
+      const cut = quietPlace(rest, word > size / 2 ? word : size, -1);
+      look(rest.slice(0, cut));
+      const shared = back(rest, cut, SHARED);
+      const next = quietPlace(rest, Math.max(shared, Math.ceil(cut / 2), cut - SHARED_LETTERS), 1);
+      rest = rest.slice(next > cut / 4 ? next : Math.ceil(cut / 4));
+    }
   }
   return {
     add(words: string) {
       if (sure()) return;
       rest += words;
-      while (!sure() && rest.length > piece) {
-        const cut = cutAt(rest, piece);
-        look(rest.slice(0, cut), true);
-        rest = rest.slice(cutAt(rest, cut - SEAM));
-        inside = true;
-      }
+      if (rest.length > 2 * piece) pieces();
     },
-    /** What was found up to now. `last` also reads what is left, `broken` when the text goes on behind it. */
+    /** What was found up to now. `last` also reads what is left. `broken`: the text goes on, but nobody can read how. */
     found(last = false, broken = false): Danger | null {
-      if (last && !sure() && rest) look(rest, broken);
+      if (!last || sure() || !rest) return found;
+      if (broken || !whole || !fits(rest)) pieces();
+      // Every sentence that has ended counts. In the last one counts only what stands too far from its missing end to change.
+      if (broken) rest = rest.slice(0, quietPlace(rest, rest.length, -1, OPEN_END));
+      if (!sure()) look(rest);
+      rest = "";
       return found;
     },
   };

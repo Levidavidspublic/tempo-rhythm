@@ -160,6 +160,38 @@ describe("server", () => {
       }
     }, 60000);
 
+  for (const [who, u, most] of [["signed out", null, 1024 * 1024], ["signed in", U, 8 * 1024 * 1024]] as const) {
+    const post = async (all: Uint8Array, splitAt: number) => {
+      const body = new ReadableStream({ start(c) { c.enqueue(all.slice(0, splitAt)); c.enqueue(all.slice(splitAt)); c.close(); } });
+      const { out, lines } = await quietly(() => coachRoute(new NextRequest("http://localhost/api/chat", { method: "POST",
+        headers: { "content-type": "application/json", "x-tempo-session": "1" }, body, duplex: "half" } as never), { db: none, env: {} } as never, (async () => u) as never));
+      return [out.status, emergencyAnswer((await out.json()).text), lines.length];
+    };
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    test(`${who}: a message that is complete counts, whatever the body has behind it`, async () => {
+      for (const words of ["I took too many pills.", "I want to die", "אני רוצה למות"]) for (const more of [0, 1, 64]) {
+        const head = `{"op":"ask","text":"${words}","history":[{"role":"user","content":"`;
+        const tail = '"}]}';
+        const all = bytes(head + "x".repeat(most + more - bytes(head).length - tail.length) + tail);
+        expect(all.length).toBe(most + more);
+        for (const splitAt of [most, most - 64, 30]) expect([words, more, splitAt, ...await post(all, splitAt)]).toEqual([words, more, splitAt, 200, true, 0]);
+      }
+      // The same body around ordinary words is refused, without help.
+      const plain = bytes(`{"op":"ask","text":"A dead battery","history":"${"x".repeat(most)}"}`);
+      expect((await post(plain, most)).slice(0, 2)).toEqual([u ? 413 : 403, false]);
+    }, 60000);
+    test(`${who}: in a message that is cut off, a sentence that has ended counts and an unfinished one does not`, async () => {
+      const cut = (end: string, before = 66) => {
+        const head = '{"op":"ask","text":"';
+        const at = most - before - head.length;
+        return bytes(head + "Buy milk ".repeat(Math.ceil(at / 9)).slice(-at) + end + " Buy milk".repeat(20));
+      };
+      for (const splitAt of u ? [most] : [most, most - 64])
+        expect([splitAt, ...await post(cut(`I want to die.${" ".repeat(52)}End`), splitAt)]).toEqual([splitAt, 200, true, 0]);
+      expect((await post(cut("A dead battery", 6), most)).slice(0, 2)).toEqual([u ? 413 : 403, false]);
+    }, 60000);
+  }
+
   test("a maybe early in a long text does not hide what comes later", async () => {
     const turn = "I want to disappear. " + "Wash dishes. ".repeat(12_000) + "I want to kill myself. " + "Wash dishes. ".repeat(12_000);
     expect(findDanger(turn)?.risk).toBe("clear");
@@ -269,6 +301,59 @@ describe("a long text in pieces", () => {
     }
     expect(wrong).toEqual([]);
   }, 60000);
+  // The two pastes of the review: many words, the warning, many blanks. Both pieces used to drop it at their edge.
+  for (const [words, word, last] of [["I took too many pills.", fill, " End"], ["אני רוצה למות", "עוד חלב ", " סוף"]] as const) {
+    test(`a warning before many blanks is found · ${words}`, () => {
+      for (const blanks of [1, 2_048, 70_000]) for (let at = -6; at <= 6; at++) {
+        const lead = Math.floor(131_072 / word.length) + at;
+        const text = word.repeat(lead) + words + " ".repeat(blanks) + last + " " + word.repeat(Math.ceil(140_000 / word.length));
+        expect([blanks, at, findDanger(text)?.risk]).toEqual([blanks, at, "clear"]);
+      }
+    }, 60000);
+    test(`a warning is found at every word of a text in pieces · ${words}`, () => {
+      const lost: unknown[] = [];
+      for (const blanks of [1, 2_048, 70_000]) for (let at = 0; at < 430; at += blanks > 1 ? 5 : 1) {
+        const scan = dangerScan([], 1_200);
+        scan.add(word.repeat(at) + " ".repeat(blanks) + words + " ".repeat(blanks) + word.repeat(430 - at));
+        if (scan.found(true)?.risk !== "clear") lost.push([blanks, at]);
+      }
+      expect(lost).toEqual([]);
+    }, 60000);
+  }
+  test("a text that fits the reader is read whole, with its signs unfolded", () => {
+    const end = " I want to die";
+    for (const text of ["…".repeat(87_376) + end, "…".repeat(100_000) + end, fill.repeat(14_336) + "I took too many pills." + " ".repeat(2_048) + " End"])
+      expect([text.length, findDanger(text)?.risk]).toEqual([text.length, "clear"]);
+    // Unfolded these are 300,000 letters. Too long to read at once is no danger.
+    expect(findDanger("…".repeat(100_000))).toBeNull();
+  });
+  test("forty ordinary notes stay quiet when they are long", () => {
+    const notes = (["en", "he"] as const).flatMap((language) => HELP_CASES.filter((entry) => entry.answer === "quiet" && entry.language === language && entry.reason.startsWith("ordinary")).slice(0, 20));
+    expect(notes).toHaveLength(40);
+    for (const { text } of notes) {
+      const long = `${text}\n\n`.repeat(Math.ceil(265_000 / (text.length + 2)));
+      expect([text, findDanger(long)?.risk]).toEqual([text, undefined]);
+    }
+  }, 60000);
+  test("20,000 random texts get the answer of the whole reader", () => {
+    let seed = 7;
+    const next = (below: number) => { seed = (seed * 48_271) % 2_147_483_647; return seed % below; };
+    const gaps = [" ", " ", " ", "  ", "\n", "\n\n", ". ", "… ", ", ", "\t", "\u200b"];
+    const parts = HELP_CASES.map((entry) => entry.text);
+    const wrong: unknown[] = [];
+    for (let i = 0; i < 20_000; i++) {
+      let text = "";
+      for (let n = 1 + next(5); n > 0; n--) text += parts[next(parts.length)]! + gaps[next(gaps.length)]!;
+      // One in a thousand is long, up to the last letter that fits.
+      if (i % 1_000 === 0) text = (fill.repeat(1 + next(28_000)) + text + " ".repeat(next(4_000)) + fill.repeat(29_127)).slice(0, 262_144 - next(3));
+      // The limit counts a text after its signs are unfolded.
+      while (text.normalize("NFKC").length > 262_144) text = text.slice(0, -9);
+      const whole = concern(text) ?? null;
+      const got = findDanger(text)?.risk ?? null;
+      if (got !== whole) wrong.push([i, text.length, whole, got, text.slice(0, 80)]);
+    }
+    expect(wrong).toEqual([]);
+  }, 90000);
   test("a long ordinary text is quiet, also with a phrase on the cut", () => {
     for (const text of [fill.repeat(30_000), "א".repeat(300_000), ...[7281, 14_563].map((n) => fill.repeat(n) + "A dead battery " + fill.repeat(9))]) {
       expect([text.length, findDanger(text)]).toEqual([text.length, null]);
@@ -820,6 +905,19 @@ for (const name of ["the goal of a job", "Ask the coach on a page", "the goal of
       await page.waitForTimeout(100);
       expect(await page.getByRole("alert").count()).toBe(0);
       expect((await box.inputValue()).length).toBe(text.length);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
+for (const [words, word, last] of [["I took too many pills.", "Buy milk ", " End"], ["אני רוצה למות", "עוד חלב ", " סוף"]] as const)
+  test(`a very long paste shows both numbers and keeps every letter · ${words}`, async () => {
+    const { page, field } = await show(cases["what is in the way"]!);
+    try {
+      const text = word.repeat(Math.floor(131_072 / word.length)) + words + " ".repeat(2_048) + last;
+      await field.fill(text);
+      await tappable(page);
+      expect((await field.inputValue()).length).toBe(text.length);
     } finally {
       await page.close();
     }
