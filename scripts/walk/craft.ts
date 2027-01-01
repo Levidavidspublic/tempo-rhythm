@@ -348,8 +348,10 @@ export const steps: AreaStep[] = [
         }
         expect(await rows`select id from messages where user_id=${other.id} and content=${words}`).toHaveLength(0);
         expect(await rows`select id from tasks where user_id=${other.id} and title=${task}`).toHaveLength(0);
+        const left = await tab.evaluate((key) => localStorage.getItem(key), mark);
         await signedInTab(tab);
-        expect(await tab.evaluate((key) => localStorage.getItem(key), mark)).toBeNull();
+        // It stays, so that a tab that slept through all of this still knows.
+        expect(await tab.evaluate((key) => localStorage.getItem(key), mark)).toBe(left);
       } finally {
         ask.release();
         save.release();

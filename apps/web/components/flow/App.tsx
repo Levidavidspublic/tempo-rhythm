@@ -74,7 +74,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     stopRef.current?.();
     // Keep the first account’s theme for the next sign-in if this device had no choice.
     if (!mock && !readDisplay().theme) saveDisplay({ theme: display.theme });
-    drafts.clear();
+    // The live shell clears them once the sign-out is confirmed, so a failed one keeps them.
+    if (mock) drafts.clear();
     letGo();
     exit();
   };

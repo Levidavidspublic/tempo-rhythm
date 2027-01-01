@@ -89,21 +89,50 @@ function hide() {
   draft.value = "";
   statusLine.textContent = "Reconnect to open Tempo.";
 }
-try {
-  const tab = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1"));
-  const pointer = JSON.parse(sessionStorage.getItem("tempo:open-draft"));
-  const signOut = "tempo:flow:sign-out:" + tab.owner;
-  if (pointer.path === location.pathname && pointer.owner === tab.owner && !localStorage.getItem(signOut)) {
-    const page = new Map(JSON.parse(tab.data).pages).get(pointer.scope);
-    if (page) {
-      draft.value = [page.title, page.body, pointer.scope.startsWith("form:") ? "" : page.inline].filter(Boolean).join("\\n\\n");
-      statusLine.textContent = "Your words are safe on this device. You can read and copy them here.";
-      section.hidden = false;
-      addEventListener("storage", event => { if (!event.key || event.key === signOut) hide(); });
-      addEventListener("pageshow", () => { if (localStorage.getItem(signOut)) hide(); });
+// A value, empty, or null when the browser does not let us read. Null is never taken for empty.
+function look(area, key) {
+  for (let tries = 0; tries < 2; tries++) try { return window[area].getItem(key) ?? ""; } catch { /* Once more. */ }
+  return null;
+}
+const TAB = "tempo:flow:tab:v1";
+let signOut, again = 0;
+// Nothing is shown that could not be judged. Then it is hidden, kept, and looked at again each second.
+function read() {
+  clearTimeout(again);
+  again = 0;
+  hide();
+  const raw = look("sessionStorage", TAB);
+  const open = look("sessionStorage", "tempo:open-draft");
+  const later = () => { again = setTimeout(read, 1000); };
+  if (raw === null || open === null) return later();
+  try {
+    const tab = JSON.parse(raw);
+    const pointer = JSON.parse(open || "null");
+    signOut = "tempo:flow:sign-out:" + tab.owner;
+    const note = look("localStorage", signOut);
+    if (note === null) return later();
+    // Written while the note could not be read. The first look that works counts, as in the app.
+    if (tab.session === "?") {
+      tab.session = note;
+      try { sessionStorage.setItem(TAB, JSON.stringify(tab)); } catch { /* It still counts here. */ }
     }
-  }
-} catch { /* No readable tab copy. Never search another account's drafts. */ }
+    // The note stays after the next sign-in. A draft from before it is over, one that carries it is not.
+    if (note && note !== tab.session) {
+      try { sessionStorage.removeItem(TAB); } catch { later(); }
+      return;
+    }
+    if (pointer?.path !== location.pathname || pointer.owner !== tab.owner) return;
+    const page = new Map(JSON.parse(tab.data).pages).get(pointer.scope);
+    if (!page) return;
+    draft.value = [page.title, page.body, pointer.scope.startsWith("form:") ? "" : page.inline].filter(Boolean).join("\\n\\n");
+    statusLine.textContent = "Your words are safe on this device. You can read and copy them here.";
+    section.hidden = false;
+  } catch { /* No readable tab copy. Never search another account's drafts. */ }
+}
+addEventListener("storage", event => { if (event.key === signOut) read(); else if (!event.key) hide(); });
+addEventListener("pageshow", read);
+addEventListener("focus", () => { if (again) read(); });
+read();
 document.getElementById("copy").onclick = async () => {
   const output = document.querySelector("output");
   try {
