@@ -1,7 +1,7 @@
 // Additional signed-in steps for the local tempo-walk fixture. No external model or provider.
 // From the root with the usual local walk ports, run through ../heavy:
 // TEMPO_WALK_AREAS=craft bun -e 'const {steps}=await import("./apps/web/components/flow/glass/repair.walk"); (await import("./scripts/walk/craft")).steps.unshift(...steps); await import("./scripts/tempo-walk")'
-import { expect, type Page, type Route } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import { LINES } from "../../../lib/ai/dose-lines";
 
 type Walk = { page: Page; width: number; flow: (path: string) => Promise<void> };
@@ -16,6 +16,15 @@ async function dismissSheet(page: Page, via: "Escape" | "Close" = "Escape") {
   await expect(sheet).toHaveCount(0);
   // Check after the portal parent has resumed its normal layout.
   await page.waitForTimeout(500);
+}
+
+/** Takes words of danger back: the card first, it can stand in front of the field. */
+async function clearHelp(page: Page, box: Locator) {
+  const close = page.getByRole("alert").getByRole("button", { name: "Close", exact: true });
+  if (await close.count()) await close.first().click();
+  await box.fill("");
+  // Next announces routes in an alert of its own, outside the workspace.
+  await expect(page.locator(".tf [role=alert]")).toHaveCount(0);
 }
 
 export const steps: Step[] = [
@@ -425,7 +434,7 @@ export const steps: Step[] = [
       await expect(box).toHaveValue(words);
       const help = page.getByRole("alert").filter({ has: page.locator('a[href="tel:101"]') });
       await expect(help.first()).toBeVisible();
-      await box.fill("");
+      await clearHelp(page, box);
     },
   },
   {
@@ -438,13 +447,15 @@ export const steps: Step[] = [
           await flow(path);
           const box = path === "coach" ? page.locator("[data-component=Composer] textarea") : page.getByLabel("Quick add", { exact: true });
           await page.evaluate(() => {
-            const hits: string[] = [];
-            Object.assign(window, { hits });
-            // Count the press and stay on the page.
+            const presses = { on: true, hits: [] as string[] };
+            Object.assign(window, { presses });
+            // Count each press, and let none of them lead away.
             document.addEventListener("click", event => {
-              const link = (event.target as Element).closest('a[href^="tel:"]');
-              hits.push(link?.getAttribute("href") ?? "missed");
-              if (link) event.preventDefault();
+              if (!presses.on) return;
+              const target = event.target as Element;
+              presses.hits.push(target.closest('a[href^="tel:"]')?.getAttribute("href") ?? "missed: " + target.closest("button,a,input,textarea,section")?.textContent?.slice(0, 20));
+              event.preventDefault();
+              event.stopPropagation();
             }, true);
           });
           for (const words of ["Buy bread", "I took too many pills"]) {
@@ -458,33 +469,43 @@ export const steps: Step[] = [
                 document.documentElement.style.fontSize = text + "%";
               }, { theme, text });
               const label = [path, words, height, theme, text].join(" / ");
-              // The card takes the focus with its links. The small row belongs to the field.
-              if (await box.isVisible() && await box.isEditable()) await box.focus();
-              await page.waitForTimeout(500);
-              for (const number of ["101", "1201"]) {
-                const spots = await page.locator(`a[href="tel:${number}"]:visible`).evaluateAll(links => links.map(link => {
-                  const { left, top, right, bottom } = link.getBoundingClientRect();
-                  return { left, top, right, bottom };
-                }).filter(r => r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight));
-                if (!spots.length) { faults.push(label + " / " + number + " not in sight"); continue; }
-                const { left, top, right, bottom } = spots[0];
-                for (const [x, y] of [[.5, .5], [.12, .2], [.88, .8]]) {
-                  await page.evaluate(() => { (window as unknown as { hits: string[] }).hits.length = 0; });
-                  await page.mouse.click(left + (right - left) * x, top + (bottom - top) * y);
-                  const hits = await page.evaluate(() => (window as unknown as { hits: string[] }).hits);
-                  if (hits.join() !== "tel:" + number) faults.push(`${label} / ${number} at ${x},${y}: ${hits.join() || "nothing"}`);
-                }
+              for (const number of ["101", "1201"]) for (const [x, y] of [[.5, .5], [.12, .2], [.88, .8]]) {
+                // The card takes the focus with its links. The small row belongs to the field, and steps aside after a press.
+                if (await box.isVisible() && await box.isEditable()) await box.focus();
+                const spot = await page.evaluate(async number => {
+                  const find = () => [...document.querySelectorAll(`a[href="tel:${number}"]`)].map(link => ({ link, r: link.getBoundingClientRect() })).find(({ link, r }) =>
+                    // The card can stand half under a bar while the small row shows both numbers.
+                    link.checkVisibility() && r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight &&
+                    link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)))?.r;
+                  let last = "";
+                  for (let i = 0; i < 20; i++) {
+                    await new Promise(done => setTimeout(done, 60));
+                    const now = find(), place = now ? [now.left, now.top].join() : "";
+                    if (now && place === last) return { left: now.left, top: now.top, width: now.width, height: now.height };
+                    last = place;
+                  }
+                  return null;
+                }, number);
+                if (!spot) { faults.push(`${label} / ${number} is nowhere on top`); continue; }
+                await page.evaluate(() => { (window as unknown as { presses: { hits: string[] } }).presses.hits.length = 0; });
+                await page.mouse.click(spot.left + spot.width * x, spot.top + spot.height * y);
+                const hits = await page.evaluate(() => (window as unknown as { presses: { hits: string[] } }).presses.hits);
+                if (hits.join() !== "tel:" + number) faults.push(`${label} / ${number} at ${x},${y}: ${hits.join() || "nothing"}`);
               }
             }
           }
-          await page.evaluate(() => { document.documentElement.style.fontSize = ""; document.documentElement.removeAttribute("data-theme"); });
+          await page.evaluate(() => {
+            (window as unknown as { presses: { on: boolean } }).presses.on = false;
+            document.documentElement.style.fontSize = "";
+            document.documentElement.removeAttribute("data-theme");
+          });
           await page.setViewportSize(original);
-          await flow(path);
-          if (await box.isVisible()) await box.fill("");
+          await clearHelp(page, box);
         }
       } finally {
         await page.setViewportSize(original);
       }
+      if (faults.length) console.log(faults.join("\n"));
       expect(faults).toEqual([]);
     },
   },

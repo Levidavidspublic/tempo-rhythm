@@ -352,6 +352,30 @@ for (const size of [100, 200]) test(`the two numbers never read as one · text $
   });
   expect(gap).toBeGreaterThanOrEqual(0.25);
 });
+// A press takes the focus from the field. The row must still be there when the finger or the button comes up.
+for (const kind of ["mouse", "touch"]) for (const number of ["101", "1201"]) test.describe(`a ${kind} on ${number}`, () => {
+  test.use({ hasTouch: kind === "touch" });
+  test("calls it from the small row, and the field keeps its words", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, "tasks");
+    const field = page.getByLabel("Quick add", { exact: true });
+    await field.fill("Buy bread");
+    const box = (await page.locator(`[data-writing-contacts] a[href="tel:${number}"]`).boundingBox())!;
+    const called = page.evaluate(() => new Promise<string | null>(done => {
+      document.addEventListener("click", event => {
+        event.preventDefault();
+        done((event.target as Element).closest("a")?.getAttribute("href") ?? null);
+      }, { capture: true, once: true });
+      setTimeout(done, 3000, "no click");
+    }));
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    if (kind === "touch") await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    expect(await called).toBe("tel:" + number);
+    await expect(field).toHaveValue("Buy bread");
+    await expect(field).toBeFocused();
+  });
+});
 const numbersInSight = (page: Page) => page.evaluate(() => {
   const view = visualViewport!;
   return ["101", "1201"].map(number => Array.from(document.querySelectorAll(`a[href="tel:${number}"]`)).filter(a => {

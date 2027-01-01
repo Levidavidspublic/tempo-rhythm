@@ -366,6 +366,8 @@ export function WritingContacts() {
   };
   return createPortal(
     <div ref={bar} popover="manual" data-writing-contacts="" dir="ltr" lang="en"
+      // The press would take the focus from the field, and the numbers would go before the release could call one.
+      onMouseDown={event => event.preventDefault()}
       style={{ position: "fixed", inset: "auto", width: "max-content", margin: 0, padding: 2, zIndex: 1000,
         background: "Canvas", color: "CanvasText", border: "1px solid", borderRadius: 8, pointerEvents: "auto" }}>
       {needed && ["101", "1201"].map((number, i) => <a key={number} href={"tel:" + number}
