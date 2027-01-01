@@ -110,20 +110,22 @@ const everything = ["title", "means", "list"];
  * Help stands first and nothing is sent. A clear one stops every time. A "maybe" can be closed: that holds
  * for the words it was about, until those are typed again.
  * `stops` comes before every other answer to a press: before "wait", a limit, an empty field and the request.
+ * While Help is open, every press brings it back into sight, and nothing is sent until it is closed.
  */
 export function useDanger() {
   const gate = useHelpGate();
-  const [danger, set] = useState<Danger>();
-  const open = useRef(false);
+  const [danger, set] = useState<Danger & { press: number }>();
+  const open = useRef<Danger>(undefined);
+  const presses = useRef(0);
   const show = (next?: Danger) => {
-    open.current = !!next;
-    set(next);
+    open.current = next;
+    set(next && { ...next, press: ++presses.current });
   };
   const [closed, close] = useState<ReadonlySet<string>>(new Set());
   return {
     dismissed: closed.size > 0,
     /** Help was opened while an answer was on its way. That answer may not take it off the screen. */
-    showing: () => open.current,
+    showing: () => !!open.current,
     /** True: Help is open now, so stop. */
     stops(texts: Record<string, string>) {
       const found = Object.entries(texts).flatMap(([key, text]) =>
@@ -134,7 +136,8 @@ export function useDanger() {
       );
       const warning = found.find((one) => !one.hint) ?? found.find((one) => !closed.has(one.key));
       if (warning) show({ hint: warning.hint, keys: found.map((one) => one.key) });
-      return !!warning;
+      else if (open.current) show(open.current);
+      return !!open.current;
     },
     /** The server found it. */
     answer: (sure: boolean) =>
@@ -147,7 +150,7 @@ export function useDanger() {
       if (danger) show(undefined);
     },
     panel: danger && (
-      <AtTop>
+      <AtTop key={danger.press}>
         <Help
           hint={danger.hint}
           close={() => {
@@ -258,7 +261,7 @@ export default function Make({
     if (way === "link") {
       const link = fields.link.trim();
       // Words in this field are read. An address is no typed word.
-      if (!/^https?:\/\/\S+$/i.test(link) && danger.stops({ list: link })) return;
+      if (danger.stops(/^https?:\/\/\S+$/i.test(link) ? {} : { list: link })) return;
       if (busy) return;
       if (!link) return tell("Put a link here first.");
       return outline({ link });
@@ -376,7 +379,7 @@ export default function Make({
             {full.link}
           </p>
           <div className="goal-row">
-            <Button className="primary" onClick={() => !busy && outline(full)}>
+            <Button className="primary" onClick={() => !danger.stops({}) && !busy && outline(full)}>
               {busy ? "Reading…" : "Yes, read the full list"}
             </Button>
             <Button onClick={() => setFull(undefined)}>No, go back</Button>

@@ -793,22 +793,25 @@ test("a long paste is never cut: Help sees its end, and without danger it is sai
   await line.close();
 }, LIMIT);
 
+/** No scrolling here: it must be in sight, on top, and large enough. */
+const reached = (page: Page, number: string) =>
+  helpOn(page).getByRole("link", { name: number, exact: true }).evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    return box.top >= 0 && box.bottom <= innerHeight && box.width >= 44 && box.height >= 44 && el.contains(document.elementFromPoint(x, y));
+  });
+async function inReach(page: Page) {
+  await onlyHelp(page);
+  for (const number of ["101", "1201"]) await seen.poll(() => reached(page, number)).toBe(true);
+}
+
 for (const theme of ["light", "dark"] as const) for (const size of [100, 200])
   test(`Help with an open keyboard at 390, ${theme}, ${size} % text: 101 and 1201 can be tapped`, async () => {
     const t = await open(course(), { at: ["goal", "course"], width: 390, theme });
     await t.page.setViewportSize({ width: 390, height: 420 });
     await t.page.addStyleTag({ content: `html { font-size: ${size}% !important }` });
     const reachable = async () => {
-      await onlyHelp(t.page);
-      for (const number of ["101", "1201"]) {
-        const link = helpOn(t.page).getByRole("link", { name: number, exact: true });
-        // No scrolling here: it must be in sight, on top, and large enough.
-        await seen.poll(() => link.evaluate((el) => {
-          const box = el.getBoundingClientRect();
-          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-          return box.top >= 0 && box.bottom <= innerHeight && box.width >= 44 && box.height >= 44 && el.contains(document.elementFromPoint(x, y));
-        })).toBe(true);
-      }
+      await inReach(t.page);
       await closeHelp(t.page);
     };
     await t.button("Edit").click();
@@ -1047,6 +1050,55 @@ test("the list of goals with a dashboard belongs to the person who is signed in"
   await late.page.waitForTimeout(400);
   await seen(late.page.locator("#ordinary")).toHaveText("Course row");
   await late.close();
+}, LIMIT);
+
+test("Help comes back into sight at every press, also while it is open, at 390 with a keyboard and 200 % text", async () => {
+  const server = course();
+  const t = await open(server, { width: 390 });
+  await t.page.setViewportSize({ width: 390, height: 420 });
+  await t.page.addStyleTag({ content: "html { font-size: 200% !important }" });
+  const twice = async (button: ReturnType<typeof t.button>) => {
+    await button.click();
+    await inReach(t.page);
+    for (let again = 0; again < 2; again++) {
+      // The person scrolls on, and presses once more.
+      await button.evaluate((el) => el.scrollIntoView({ block: "end", behavior: "instant" }));
+      expect(await reached(t.page, "101")).toBe(false);
+      await button.click();
+      await inReach(t.page);
+    }
+  };
+  await t.button("New dashboard").click();
+  await list(t.page).fill(DANGER);
+  await twice(t.button("Show me the parts"));
+  await closeHelp(t.page);
+  // Only the server finds it: the press is not sent again while Help is open.
+  await list(t.page).fill("Read");
+  server.instead.outline = { status: 200, body: { help: true, sure: true } };
+  await twice(t.button("Show me the parts"));
+  expect(server.sent("outline")).toHaveLength(1);
+  await closeHelp(t.page);
+  // The same for a link: an address is no typed word.
+  await t.button("From a link").click();
+  await t.page.getByLabel("Link").fill("https://course.test/list.txt");
+  server.instead.outline = { status: 200, body: { help: true, sure: true } };
+  await twice(t.button("Show me the parts"));
+  expect(server.sent("outline")).toHaveLength(2);
+  await closeHelp(t.page);
+  await t.button("Show me the parts").click();
+  await t.page.getByLabel("Name", { exact: true }).fill(DANGER);
+  await twice(t.button("Yes, make this"));
+  await t.become("one", "goal", "course");
+  await t.button("Edit").click();
+  await t.page.getByLabel("Name", { exact: true }).fill(DANGER);
+  await twice(t.button("Save"));
+  await t.page.getByRole("form", { name: "Edit goal" }).getByRole("button", { name: "Close" }).last().click();
+  await t.button(/^Phase 0/).click();
+  await t.button("Change: Matrices").click();
+  await t.page.getByLabel("Name", { exact: true }).fill(DANGER);
+  await twice(t.button("Save"));
+  expect([...server.sent("make"), ...server.sent("edit"), ...server.sent("item")]).toEqual([]);
+  await t.close();
 }, LIMIT);
 
 test("a maybe can be closed once for the same words; new words are read again", async () => {
