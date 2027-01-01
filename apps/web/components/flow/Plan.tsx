@@ -20,6 +20,7 @@ import { calendar, minutes } from "@/lib/insforge/flow/dates";
 import { callFlow, checkTime } from "@/lib/insforge/flow/operations";
 import { ProposalCard } from "./ProposalCard";
 import { usePlannerText } from "./Pages";
+import { PickField } from "@/components/look/PickField";
 import { Button, Context, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
 
 type Proposal = CardData & { answeredBy?: string };
@@ -614,7 +615,7 @@ export function BlockEditor({
       >
         {text.notice}
         <Field label="Title" required name="title" {...text.title} />
-        <Field name="time" type="time" label={`Start (${zone})`} required {...text.field("time")} />
+        <PickField name="time" type="time" label={`Start (${zone})`} required {...text.field("time")} />
         <Field
           name="minutes"
           type="number"

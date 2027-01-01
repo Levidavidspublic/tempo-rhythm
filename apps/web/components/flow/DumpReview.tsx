@@ -4,15 +4,16 @@ import { ReadAloudButton } from "@/components/chat/ReadAloudButton";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { usePlannerText } from "./Pages";
-import { Area, Button, Sheet, useFlow } from "./ui";
+import { Area, Button, type Held, Sheet, useFlow } from "./ui";
 
 type Review = { proposals: Proposal[]; later: string[]; help?: string };
 
-export function DumpReview() {
+export function DumpReview({ hold }: { hold?: Held }) {
   const { cal, create, go, run } = useFlow();
   const draft = usePlannerText("dump-review");
   const text = draft.description.value;
-  const [shown, show] = useState(false);
+  const own = useState(false);
+  const [shown, show] = hold ? [hold.shown, hold.show] : own;
   const [review, set] = useState<Review>();
   const [saved, remember] = useState("");
   const gate = useHelpGate();
@@ -20,7 +21,7 @@ export function DumpReview() {
   const lines = text.split(/\r?\n|;\s*/).filter(line => line.trim());
   const question = "What would you like to change?";
   return <>
-    <Button className="link" onClick={() => show(true)}>Empty my head</Button>
+    {!hold && <Button className="link" onClick={() => show(true)}>Empty my head</Button>}
     {shown && <Sheet label="Brain dump" close={() => show(false)}>
       <div className="stack text-lg">
         <Area label="Type or dictate your thoughts" {...draft.description} onChange={event => {

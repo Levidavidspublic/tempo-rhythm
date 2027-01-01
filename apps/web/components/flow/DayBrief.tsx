@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { open } from "@/lib/today/order";
-import { Button, Sheet, useFlow } from "./ui";
+import { Button, type Held, Sheet, useFlow } from "./ui";
 
-export function DayBrief({ select }: { select: (id: string) => void }) {
+export function DayBrief({ select, hold }: { select: (id: string) => void; hold?: Held }) {
   const { rows, cal, day } = useFlow();
-  const [shown, show] = useState(false);
+  const own = useState(false);
+  const [shown, show] = hold ? [hold.shown, hold.show] : own;
   const completed = rows.tasks.filter(t => t.status === "done" && t.completedAt && cal.date(t.completedAt) === day)
     .sort((a, b) => (a.completedAt ?? 0) - (b.completedAt ?? 0));
   const pending = rows.tasks.filter(t => open(t) && (!t.doOn || t.doOn <= day))
@@ -22,7 +23,7 @@ export function DayBrief({ select }: { select: (id: string) => void }) {
     </li>;
   });
   return <>
-    <Button className="link" onClick={() => show(true)}>Catch me up</Button>
+    {!hold && <Button className="link" onClick={() => show(true)}>Catch me up</Button>}
     {shown && <Sheet label="Task update" close={() => show(false)}>
       <div className="stack text-lg">
         <p>{completed.length} done today. {pending.length} still need attention.</p>

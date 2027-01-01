@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { medicineWords } from "@/lib/ai/dose";
 import { useVoice } from "@/lib/guide/voice";
+import { PickField } from "@/components/look/PickField";
 import { Area, Button, Field } from "./ui";
 import { joinRow, readParts, type ReviewRow, splitRow } from "./task-review";
 
@@ -174,7 +175,7 @@ export function TaskReview({ rows, help, change, schedule, capture = false }: {
             onChange={e => { help.typing(r.id); update({ title: e.target.value }); }} />}
           {help.id === r.id && <RowHelp help={help} />}
           <div className="line">
-            <Field label="Day" type="date" value={r.day} onChange={e => update({ day: e.target.value, ...(schedule && { dayChosen: true }) })} />
+            <PickField label="Day" type="date" value={r.day} onChange={e => update({ day: e.target.value, ...(schedule && { dayChosen: true }) })} />
             {schedule && <small>{schedule(r)}</small>}
             <Field label="Minutes" type="number" min={1} max={1440} value={r.minutes}
               onChange={e => update({ minutes: e.target.value })} />
