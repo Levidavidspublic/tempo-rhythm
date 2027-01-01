@@ -39,7 +39,10 @@ function Contacts({ children }: { children: ReactNode }) {
       const padding = pane ? parseFloat(getComputedStyle(pane).paddingBottom) : 0;
       space.style.height = Math.max(0, end - top - padding) + "px";
       const line = contacts.querySelector('a[href^="tel:"]')?.closest("p");
-      contacts.style.setProperty("--phone-height", Math.ceil(line?.getBoundingClientRect().height ?? 0) + "px");
+      const high = Math.ceil(line?.getBoundingClientRect().height ?? 0);
+      contacts.style.setProperty("--phone-height", high + "px");
+      // Where no button fits below the sentence, it scrolls with the card. The bar beside the field then has the numbers.
+      contacts.toggleAttribute("data-tight", contacts.clientHeight < high + 48);
     }
     if (pane) pane.scrollTop = 0;
     fit();

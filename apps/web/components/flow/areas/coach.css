@@ -497,6 +497,7 @@
   line-height: 1.25;
   padding-block: 4px;
 }
+.tf[data-tempo-flow] .coach-contacts[data-tight] p:has(> a[href^="tel:"]) { position: static; }
 /* At double text size adjacent glyph boxes can extend into a link. */
 .tf[data-tempo-flow] [data-quick-help] > .writing-phones a[href^="tel:"],
 .tf[data-tempo-flow] .coach-contacts a[href^="tel:"] {
