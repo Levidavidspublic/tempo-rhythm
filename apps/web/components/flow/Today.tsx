@@ -95,7 +95,7 @@ function FirstStep({ taskId, title, saved, remember }: {
     return (
       <Card className="day-start gap-3 px-4 py-3.5">
         {!help && <p dir="auto"><AnswerText text={answer} /></p>}
-        <Help hint={help ? warning?.hint : undefined} close={() => {
+        <Help line={help ? warning?.line : answer} hint={help ? warning?.hint : undefined} close={() => {
           if (help) gate.close(warning);
           if (!help) {
             dismiss(saved ?? undefined);
