@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import ts from "typescript";
 import { parts } from "./catalog";
 import { admissions } from "../admission";
+import { testSiteParts } from "../test-site";
 
 const prefix = "NEXT_PUBLIC_TEMPO_PART_";
 // Injected by next.config.ts and the switchboard plug, never set by the owner.
@@ -19,6 +20,8 @@ export function audit(path: string, source: string): string[] {
   const part = parts.find(row => row.flag === flag);
   if (path === "apps/web/lib/parts/admission.ts") {
     for (const row of admissions) if (!switches.has(row.flag)) issues.add(row.flag);
+  } else if (path === "apps/web/lib/parts/test-site.ts") {
+    for (const name of testSiteParts) if (!switches.has(name)) issues.add(name);
   } else if (slug && !part) issues.add(flag!);
   if (!part || !source.includes("env")) return [...issues];
   const known = new Set([part.flag, ...part.settings, ...part.optional, ...buildMetadata]);
