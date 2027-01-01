@@ -80,8 +80,8 @@ function Sheet({ kind, id }: { kind: Kind; id: string }) {
     writeDraft(kind, id, { sentence, agent, tap }, typeof localStorage === "undefined" ? null : localStorage);
   }, [kind, id, sentence, agent, tap]);
 
-  const refresh = useCallback(async () => {
-    const next = await post({ op: "open", kind, id, tap: tap || undefined });
+  const refresh = useCallback(async (now = tap) => {
+    const next = await post({ op: "open", kind, id, tap: now || undefined });
     if (next.hidden) return;
     setView(next);
     if (next.proposal?.payload) {
@@ -123,7 +123,8 @@ function Sheet({ kind, id }: { kind: Kind; id: string }) {
       const next = await post({ op: "send", kind, id, agent, sentence, tap: once });
       if (next.help) setHelp(next.help);
       else setView((old) => ({ ...old, ...next }));
-      await refresh();
+      // The tap of this send. The one drawn before it knows no job yet.
+      await refresh(once);
     } catch {
       setView((old) => ({ ...old, message: "The send did not finish. Your words are still here." }));
     } finally {
