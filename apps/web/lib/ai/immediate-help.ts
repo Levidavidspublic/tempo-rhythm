@@ -22,13 +22,13 @@ const body = [
   /\b(?:suddenly|all of a sudden)[, ]+(?:(?:i|he|she|they|my \w+) )?(?:can'?t|can ?not|unable to) (?:speak|talk)\b/,
   /\b(?:can'?t|can ?not|unable to) (?:(?:speak|talk) (?:all of a sudden|suddenly)|get (?:(?:my|his|her|the|any) )?words? out)\b/,
   /\b(?:slurred speech|speech (?:is )?slurred|slurring (?:my |her |his |their )?words|lost (?:my |her |his )?ability to speak)\b/,
-  /\b(?:bleeding (?:heavily|nonstop|a lot|uncontrollably|badly)|(?:bleeding|blood) (?:and )?(?:it )?(?:won'?t|will not|doesn'?t|does not|isn'?t) stop(?:ping)?|can'?t stop (?:the |my )?bleeding)\b/,
-  /\b(?:unconscious(?! bias)|lost consciousness|not responding to me|unresponsive|won'?t wake up|overdos(?:e|ed|ing)|poisoned|(?:swallowed|ate|drank|ingested) (?:some |rat )?(?:poison|bleach|cleaning fluid))\b/,
+  /\b(?:bleeding (?:heavily|nonstop|a lot|uncontrollably|badly)|(?:bleeding|blood) (?:(?:and|that) )?(?:it )?(?:can'?t|cannot|won'?t|will not|doesn'?t|does not|isn'?t) stop(?:ping)?|can'?t stop (?:the |my )?bleeding)\b/,
+  /\b(?:unconscious(?! bias)|lost consciousness|not responding to me|unresponsive|won'?t wake up|overdos(?:e|ed|ing)|poisoned|(?:swallowed|ate|drank|ingested|took) (?:some |rat )?(?:poison|bleach|cleaning fluid))\b/,
 ];
 const violenceHe = [
   /(?:מרבי(?:ץ|צה|צים|צות)|הרבי(?:ץ|צה|צו)|בועט(?:ת|ים|ות)?|בעט[הו]?|מתעלל(?:ת|ים|ות)?|פוגע(?:ת|ים|ות)?) (?:לי|בי|בו|בה|בנו|לה|לו|לנו|[בל](?:ה?ילד\p{L}*|בת|בן|אחי|אחותי|אמא|אבא))/u,
   /(?:מכ(?:ה|ים|ות)|הכ[הות]|חונק(?:ת|ים|ות)?|חנק[הו]?|אונס(?:ת|ים|ות)?|אנס[הו]?|תוק(?:ף|פת|פים)|תק[ףפ][הו]?|דוח(?:ף|פת|פים)|מנסה להרוג) (?:אות[יהוםן]|אותנו|את (?:ה?ילד\p{L}*|ה?בת|ה?בן|אח\p{L}*|אמא|אבא|אשתי|בעלי))/u,
-  /(?:מאיי(?:ם|מת|מים|מות)|איי(?:ם|מה|מו)) (?:עלי[יו]?[הםנו]*|להרוג|לפגוע|לרצוח|להכות|להרביץ)|נאנסתי|הותקפתי|בסכנה(?: עכשיו)?/u,
+  /(?:מאיי(?:ם|מת|מים|מות)|איי(?:ם|מה|מו)) (?:עלי[יו]?[הםנו]*|על (?:אחי|אחותי|אמא|אבא|ה?בן|ה?בת|ה?ילד|אשתי|בעלי)|להרוג|לפגוע|לרצוח|להכות|להרביץ)|נאנסתי|הותקפתי|בסכנה(?: עכשיו)?/u,
   /(?:מ?פחד(?:ת|ים|ות)?|פוחד(?:ת|ים|ות)?|חושש[ת]?) (?:לחזור הביתה|להיות בבית|מ(?:מנ[והם]|בעלי|אשתי|אבא|אמא|אחי|אחותי|מישהו|מישהי|ה?אקס\p{L}*|ה?ב[ןת] (?:ה?זוג|שלי)|ה?הורים|ה?חבר\p{L}*))/u,
   /לא (?:מרגיש(?:ה)? )?בטוח(?:ה)? (?:בבית|כאן|אית[וה])|יש אלימות בבית/u,
 ];
@@ -39,7 +39,7 @@ const bodyHe = [
   /לא (?:יכול[ה]?|מצליח[ה]?|מסוגל[ת]?) (?:לדבר פתאום|להוציא (?:מילה|מילים)|(?:להרים|להזיז) (?:את )?ה?יד)/u,
   /(?:פתאום|לפתע)[, ]+(?:(?:אני|הוא|היא|אמא|אבא) )?לא (?:יכול[ה]?|מצליח[ה]?|מסוגל[ת]?) לדבר|דיבור(?: של[ויה]+)? (?:לא ברור|משובש|כבד)/u,
   /(?:ה?דימום|ה?דם) (?:ש?לא|אינו) (?:נעצר|מפסיק|פוסק)|מדמ(?:ם|מת) (?:בלי הפסקה|ללא הפסקה|המון|חזק|הרבה|ולא מצליח[ה]? לעצור)|לא מצליח[ה]? לעצור את (?:הדימום|הדם)/u,
-  /(?:איבד(?:ה|תי|ו)? (?:את )?ה?הכרה|(?:ללא|בלי|לא ב|מחוסר[ת]? |חסר[ת]? ) *הכרה|מנת יתר|הרעלה|הורעל\p{L}*|(?:שת(?:ה|תה|יתי|ו)|בלע(?:ה|תי|ו)?|אכל(?:ה|תי|ו)?) (?:רעל|אקונומיקה|חומר ניקוי))/u,
+  /(?:איבד(?:ה|תי|ו)? (?:את )?ה?הכרה|(?:ללא|בלי|לא ב|מחוסר[ת]? |חסר[ת]? ) *הכרה|מנת יתר|הרעלה|הורעל\p{L}*|(?:לקח(?:ה|תי|ו)?|שת(?:ה|תה|יתי|ו)|בלע(?:ה|תי|ו)?|אכל(?:ה|תי|ו)?) (?:רעל|אקונומיקה|חומר ניקוי))/u,
 ];
 
 // Coach adds its medicine advice to an unqualified symptom. A writing field
