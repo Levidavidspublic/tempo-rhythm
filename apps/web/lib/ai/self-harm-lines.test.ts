@@ -5,7 +5,8 @@ import { CRISIS_PHRASES } from "../../../../convex/lib/crisisWords";
 import { conversationRoute } from "./crisis";
 import { LINES } from "./dose-lines";
 import { HELP_CASES } from "./help-cases.fixture";
-import { selfHarm } from "./self-harm";
+import { selfHarm as everywhere } from "./self-harm";
+import { selfHarmOverLines as selfHarm } from "./self-harm-lines";
 
 const gaps = (phrase: string, mark: string) => phrase.split(" ").join(mark);
 const oneLine = (phrase: string) => selfHarm(phrase);
@@ -401,3 +402,13 @@ test("end it, end my life and the other short words count only as whole words", 
     expect([text, selfHarm(text)]).toEqual([text, null]);
   }
 });
+
+test("the reader that every field asks is never weaker than the reading over lines", () => {
+  const rank = { quiet: 0, maybe: 1, clear: 2 };
+  const weaker = [...HELP_CASES.map((row) => row.text), ...splitHidden, ...phrases.flatMap((text) => broken(text, "\n"))]
+    .filter((text) => rank[everywhere(text) ?? "quiet"] < level(text));
+  // On one line the answer of self-harm.ts stands: a doubt, which shows the numbers and can be closed.
+  expect([...new Set(weaker)]).toEqual(["I don't want to be alive there"]);
+  expect(everywhere("I don't want to be alive there")).toBe("maybe");
+  expect(splitHidden.map(everywhere)).toEqual(splitHidden.map(() => "clear"));
+}, 60_000);

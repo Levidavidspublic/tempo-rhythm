@@ -50,6 +50,7 @@ const BUNDLE_SUITES = [
   "apps/web/components/motion/InkStudy-browser.test.ts",
   "apps/web/lib/insforge/e2e-row-store.test.ts",
   "apps/web/lib/sources/fetch-link.test.ts",
+  "apps/web/lib/start-page-header.test.ts",
   "packages/utils/src/blocks.test.ts",
   "tests/unit/artifact-access.test.tsx",
   "tests/unit/artifacts.test.tsx",

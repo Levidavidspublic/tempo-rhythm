@@ -28,7 +28,7 @@ for (const width of [390, 1280]) {
       if (route.request().resourceType() === "script") await scripts;
       await route.continue();
     });
-    const button = page.locator("summary").filter({ hasText: "Is there a trial timer?" });
+    const button = page.locator("summary").filter({ hasText: "Who can sign in?" });
     const answer = button.locator("..").locator(".tp-a");
     try {
       await page.goto("/pricing", { waitUntil: "commit" });

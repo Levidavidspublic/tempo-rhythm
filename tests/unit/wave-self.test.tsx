@@ -1778,7 +1778,9 @@ describe("Plan my day with me keeps the words", () => {
       await set(page, { down: true });
       await checkAgain(page);
       await page.getByText("Connecting again...").waitFor();
-      await screen(field).toHaveValue(said);
+      // The page waits behind its cover. Closing the tab still asks.
+      await screen(field).toHaveCount(0);
+      expect(await page.locator("body").innerText()).not.toContain("Mara");
       expect(await asks(page)).toBe(true);
       await set(page, { down: false });
       await press(page, "Retry");

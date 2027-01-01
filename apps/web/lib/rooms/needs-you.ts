@@ -11,6 +11,8 @@ export type NeedsYouItem = {
   change?: Change;
   /** A change to the room brief that waits for a yes. */
   brief?: BriefSuggestion;
+  /** Which version of a brief card this is. It grows when a part was saved. A yes counts for this one only. */
+  revision?: number;
   /** The approval id (room) or the connect_jobs id (job). */
   id: string;
   /** instruct, send, buy, post, delete, hop_limit, plan; jobs use "send". */
@@ -56,7 +58,7 @@ export function itemFromApproval(ap: ApprovalRow, roomTitle?: string | null): Ne
   return {
     kind: "room",
     ...(p.change ? { change: p.change as Change } : {}),
-    ...(brief ? { brief } : {}),
+    ...(brief ? { brief, revision: typeof p.revision === "number" ? p.revision : 1 } : {}),
     id: ap.id,
     reason: ap.reason,
     text: cut(str(p.text) ?? str(p.message) ?? "", 2000),

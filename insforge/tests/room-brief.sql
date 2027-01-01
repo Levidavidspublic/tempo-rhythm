@@ -62,7 +62,16 @@ begin
   answer := public.room(person,'decide',jsonb_build_object('id',card,'decision','approved',
     'brief','{"version":1,"open_questions":[{"text":"Water?","by":"auto"}]}'::jsonb,
     'rest','{"text":"Rest","briefSuggestion":{"decisions_add":["TEA first"]}}'::jsonb));
-  assert answer#>>'{approval,status}'='pending' and answer#>>'{approval,payload,text}'='Rest';
+  assert answer#>>'{approval,status}'='pending' and answer#>>'{approval,payload,text}'='Rest'
+    and answer#>>'{approval,payload,revision}'='2';
+  -- The card is another one now. A yes or a no to the first one does not count, and nothing is written.
+  foreach put in array array[yes||'{"brief":{"version":2,"decisions":["No"]}}',yes||'{"brief":{"version":2,"decisions":["No"]},"revision":1}',
+    yes||'{"brief":{"version":2,"decisions":["No"]},"revision":3}',jsonb_build_object('id',card,'decision','declined'),
+    jsonb_build_object('id',card,'decision','declined','revision',1),jsonb_build_object('id',card,'decision','approved')] loop
+    assert public.room(person,'decide',put)='{"ok":false,"error":"changed"}';
+  end loop;
+  assert (select status='pending' from public.room_approvals where id=card);
+  yes := yes||'{"revision":2}';
   assert (select purpose=E'North\nSouth' and decisions='["Tea  first"]' and version=2 from public.room_briefs where room_id=rid);
   update public.room_briefs set purpose=null,version=1 where room_id=rid;
   -- Every waiting brief card counts, also past the first hundred cards.

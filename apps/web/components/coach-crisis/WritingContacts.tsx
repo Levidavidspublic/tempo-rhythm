@@ -26,6 +26,8 @@ function closeFor(field: HTMLElement) {
   if (alive(asked) === field) asked = undefined;
 }
 export function dismissWriting(warned: readonly (string | undefined)[]) {
+  // Drawn on the server there is no field yet.
+  if (typeof document === "undefined") return;
   const holds = (field: HTMLElement) => {
     const text = words(field).trim();
     // A warning can be about a title or several lines. It closes a field only

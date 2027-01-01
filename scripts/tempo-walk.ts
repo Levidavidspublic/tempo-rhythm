@@ -131,6 +131,7 @@ const env = {
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
 	TEMPO_SURFACE: "invite-beta",
+	TEMPO_BETA_OPEN_PAGES: "1",
 	BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 	NEXT_PUBLIC_DATA_BACKEND: "insforge",
 	...(process.env.NEXT_PUBLIC_DOMAINS ? { NEXT_PUBLIC_DOMAINS: process.env.NEXT_PUBLIC_DOMAINS } : {}),

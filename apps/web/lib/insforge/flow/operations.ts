@@ -19,6 +19,22 @@ import { undoWindow } from "./practice";
 
 // Callers without a persistent draft ID can retry with the same definition object.
 const dashboardCreates = new WeakMap<object, string>();
+/** The person whose workspace this page shows. It stays after a sign-out, until the next person is let in. */
+let shown: string | undefined;
+export function showPerson(id: string) {
+  shown = id;
+}
+export const openPerson = () => shown;
+/** Names the person an action belongs to. The server refuses it for anybody else. Read it when the action starts. */
+export const personHeader = (person?: string): Record<string, string> => (person ? { "x-tempo-person": person } : {});
+let asked: { person: string; at: number } | undefined;
+/** A refusal can mean that somebody else is signed in now. Auth.tsx hears this and asks, for one person at most every 30 seconds. */
+export function checkRefusal(status: number, person?: string) {
+  if (status !== 403 || !person || typeof window === "undefined") return;
+  if (asked?.person === person && Math.abs(Date.now() - asked.at) < 30_000) return;
+  asked = { person, at: Date.now() };
+  window.dispatchEvent?.(new Event("tempo:insforge-session-changed"));
+}
 
 /** One call to POST /api/flow/<area>. Throws a FailureCode, so `run` in ui.tsx can show it. */
 export async function callFlow<T = Record<string, unknown>>(
@@ -27,6 +43,7 @@ export async function callFlow<T = Record<string, unknown>>(
   input: Record<string, unknown> = {},
   send: typeof fetch = fetch,
   onTimeChoice?: (at: number) => void,
+  person = openPerson(),
   tempoOnce = false
 ): Promise<T> {
   const draft = input.definition;
@@ -37,7 +54,10 @@ export async function callFlow<T = Record<string, unknown>>(
   }
   const response = await send(`/api/flow/${area}`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-tempo-session": "1", ...(tempoOnce && { "x-tempo-once": "1" }) },
+    headers: {
+      "content-type": "application/json", "x-tempo-session": "1", ...personHeader(person),
+      ...(tempoOnce && { "x-tempo-once": "1" }),
+    },
     body: JSON.stringify({ ...input, op }),
   }).catch(() => fail("unavailable"));
   const data: unknown = await response.json().catch(() => null);
@@ -51,10 +71,10 @@ export async function callFlow<T = Record<string, unknown>>(
         (op === "proposals.accept" || (area === "today" &&
           ["move", "block_from_task", "accept_repaired_block", "repeat_events"].includes(op)))) {
       const result = data as Check;
-      const next = await resolveTime(result, reviewTime);
+      const next = await resolveTime(result, reviewTime(person));
       if (next !== null) onTimeChoice?.(next);
       const action = next !== null && op === "accept_repaired_block" ? "proposals.accept" : op;
-      return callFlow<T>(area, action, retryTime(op, input, result, next), send, onTimeChoice, tempoOnce);
+      return callFlow<T>(area, action, retryTime(op, input, result, next), send, onTimeChoice, person, tempoOnce);
     }
     return data as T;
   }
@@ -68,23 +88,27 @@ export async function callFlow<T = Record<string, unknown>>(
       const event = new CustomEvent("tempo-key-failure", { cancelable: true, detail: { message, stop: readStop(stop), done } });
       if (window.dispatchEvent(event)) done(false);
     });
-    if (retry) return callFlow<T>(area, op, input, send, onTimeChoice, true);
+    if (retry) return callFlow<T>(area, op, input, send, onTimeChoice, person, true);
   }
   const stop = data && typeof data === "object" && "stop" in data ? readStop(data.stop) : undefined;
   if (stop && code !== "own_key" && typeof window !== "undefined")
     window.dispatchEvent(new CustomEvent("tempo-stopped", { detail: { message: String((data as { message?: unknown }).message ?? ""), stop } }));
+  if (code === "session") checkRefusal(response.status, person);
   return fail(failureCodes.find((known) => known === (code as FailureCode)) ?? "unavailable");
 }
 
-const reviewTime = (input: Record<string, unknown>) => callFlow<Check>("today", "check_time", input);
+const reviewTime = (person = openPerson()) => (input: Record<string, unknown>) =>
+  callFlow<Check>("today", "check_time", input, undefined, undefined, person);
 
 // Direct SDK writes need a preview. The database checks again in the write transaction.
 export async function checkTime(key: string, start: number, end: number) {
-  return (await resolveTime(await reviewTime({ key, start, end }), reviewTime)) ?? start;
+  const review = reviewTime();
+  return (await resolveTime(await review({ key, start, end }), review)) ?? start;
 }
 
 export async function checkDays(key: string, firstDay: string, lastDay: string) {
-  return resolveTime(await reviewTime({ key, firstDay, lastDay }), reviewTime);
+  const review = reviewTime();
+  return resolveTime(await review({ key, firstDay, lastDay }), review);
 }
 
 export type Undo = { id: string; removed?: Archivable; message: string; expiresAt: number; restore: () => Promise<unknown> };

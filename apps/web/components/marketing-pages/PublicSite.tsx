@@ -21,7 +21,7 @@ function Navigation({ home }: { home: boolean }) {
     <Link href="/features">Features</Link>
     <Link href="/about">About</Link>
     <Link href="/about/amit">Meet Amit</Link>
-    <Link href={home ? "#pricing" : "/#pricing"}>Pricing</Link>
+    <Link href={home ? "#pricing" : "/pricing"}>Pricing</Link>
     <Link href="/download">Download</Link>
     <Link href="/contact">Contact</Link>
   </>;

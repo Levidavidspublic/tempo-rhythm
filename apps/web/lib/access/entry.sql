@@ -12,6 +12,7 @@ begin
     (boss,'list-admin@example.invalid',true,original),
     (waiting,'waiting@example.invalid',false,original);
   update auth.users set email_verified=true where id in (boss,waiting);
+  insert into public.age_statements(user_id,confirmed_at) values(waiting,now());
   assert (select password is null from auth.users where id=waiting);
   assert (select password=original from auth.users where id=boss);
   update public.account_gate set approval_status='approved',role='admin' where user_id=boss;

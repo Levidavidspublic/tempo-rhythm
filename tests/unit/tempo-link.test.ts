@@ -12,6 +12,7 @@ import { aiEnv, DAILY_USD, FAKE_MODEL, hasRealModel, KEY_NAME, proveBudget, REAL
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { POST as accessPost } from "../../apps/web/app/sign-in/access/route";
 import { signInAgentAccount } from "../../apps/web/lib/access/agent";
+import { arrive, keepStatement } from "../../apps/web/lib/access/age";
 import { ownAccount } from "../../apps/web/lib/access/gone";
 import { makeInsforgeOtpActions } from "../../apps/web/lib/insforge/otp";
 import { betaProxy } from "../../apps/web/proxy";
@@ -649,9 +650,17 @@ describe("people who are new, on a real database", () => {
     expect(await admin.door("/admin/approvals")).toBe("open");
     const { data } = await admin.access("admin_list");
     const line = data.people.find(({ email }: { email: string }) => email === someone);
-    expect(line).toMatchObject({ state: "waiting", verified: true, from: "account" });
+    expect(line).toMatchObject({ state: "waiting", verified: false, from: "account" });
     expect((await newcomer.access("approve", { id: line.id })).status).toBe(403);
-    expect((await admin.access("approve", { id: line.id })).data.person.state).toBe("approved");
+    // This account was made past the sign-up page, so nobody said that they are 13. A yes alone does not open it.
+    expect((await admin.access("approve", { id: line.id })).data.person).toMatchObject({ state: "approved", verified: false });
+    expect(await gate(link, someone)).toBe("pending");
+    // The same person signs up with the statement: kept before the code, and found again after it.
+    expect(await arrive(line.id, someone, true)).toBe(false);
+    await keepStatement(someone);
+    expect(await newcomer.code(link, someone)).toEqual({ status: "verified" });
+    expect(await arrive(line.id, someone, true)).toBe(true);
+    expect((await admin.access("approve", { id: line.id })).data.person).toMatchObject({ state: "approved", verified: true });
     expect(await gate(link, someone)).toBe("approved");
     expect(await newcomer.door("/today")).toBe("open");
     expect(await newcomer.door("/admin/approvals")).toBe("404");

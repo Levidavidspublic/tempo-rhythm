@@ -633,14 +633,40 @@ test("nothing of a person stays in the browser's storage, only how the device lo
       map,
       get length() { return map.size; },
       key: (i: number) => [...map.keys()][i] ?? null,
+      getItem: (key: string) => map.get(key) ?? null,
       removeItem: (key: string) => void map.delete(key),
     };
   };
   const tab = store({ "tempo:flow:tab:v1": "draft", "tempo:tasks:draft": "x", "tempo:brain-dump:session": "y" });
   const browser = store({ "tempo-theme": "dark", "chat-name:1": "Private", "tempo-text-size": "l", later: "new key", [`tempo:flow:sign-out:${id}`]: "1", [`tempo:flow:sign-out:${other}`]: "2" });
-  const broken = { get length(): number { throw Error("off"); }, key: () => null, removeItem: () => {} };
+  const broken = { get length(): number { throw Error("off"); }, key: () => null, getItem: () => null, removeItem: () => {} };
   forgetPerson(id, () => [broken, tab, browser]);
   expect([...tab.map.keys(), ...browser.map.keys()]).toEqual(["tempo-theme", "tempo-text-size", `tempo:flow:sign-out:${other}`]);
+
+  // What a second person in the same browser has not saved yet stays theirs.
+  const kept = (who: string) => [
+    `tempo:page:${who}:page:1`, `tempo:planner:${who}:form:task:1`, `tempo:removed-event:${who}:2027-01-02:1`,
+    `tempo:coach:live:${who}:name:1`, `tempo:welcome:1:${who}`, `tempo:age-answer:${who}`, `tempo:manual:${who}:1`,
+    `tempo-calendar-view:${who}`, `tempo.tracking.logs:v1:${who}`,
+  ];
+  const all = (...keys: string[]) => store(Object.fromEntries(keys.map((key) => [key, "Words"])));
+  const tabOf = (who: unknown) => store({
+    "tempo:flow:tab:v1": JSON.stringify({ owner: who, data: "{}" }),
+    "tempo:open-draft": JSON.stringify({ owner: who, path: "/notes/1" }),
+  });
+  // Nobody's id: one that only begins like this one or goes on after it, and the keys of an early version without any.
+  const nobodys = [...kept(id + "2"), ...kept(id.slice(0, -1)), "tempo:page:page:1", "tempo:page:", "tempo-new-key", `new:${other}:1`];
+  const device = all(...kept(id), ...nobodys, ...kept(other));
+  const own = tabOf(id), theirs = tabOf(other), unclear = [tabOf(null), tabOf(7), store({ "tempo:flow:tab:v1": "{", "tempo:open-draft": "null" })];
+  const unread = Object.assign(tabOf(other), { getItem: () => { throw Error("off"); } });
+  const stuck = all(...kept(id), ...kept(other));
+  const remove = stuck.removeItem;
+  stuck.removeItem = (key) => { if (key === kept(id)[0]) throw Error("stuck"); remove(key); };
+  forgetPerson(id, () => [broken, stuck, unread, own, theirs, ...unclear, device]);
+  expect([...device.map.keys()]).toEqual(kept(other));
+  expect([...theirs.map.keys()]).toEqual(["tempo:flow:tab:v1", "tempo:open-draft"]);
+  expect([...stuck.map.keys()]).toEqual([kept(id)[0], ...kept(other)]);
+  for (const one of [own, unread, ...unclear]) expect([...one.map.keys()]).toEqual([]);
 });
 
 describe("a job whose person goes in the middle", () => {
@@ -675,7 +701,7 @@ test("the button is where the privacy page says it is, and practice has none", (
   const file = readFileSync(join(import.meta.dir, "../../apps/web/components/flow/DeleteAccount.tsx"), "utf8");
   expect(file).toContain("Your email address can stay on the list of people who asked to join. Write to us to remove it.");
   const page = readFileSync(join(import.meta.dir, "../../apps/web/app/privacy/page.tsx"), "utf8");
-  const notice = "If you had connected Executor, a locked key to end that connection can stay up to 24 hours. Then it is gone too.";
+  const notice = "If you had connected Executor, a locked key to end that connection can stay until that is done. A key older than 24 hours is erased when the next cleanup runs.";
   expect(draw(false)).toContain(notice);
   expect(page).toContain(notice);
   expect(page).toContain(`${routes.settings.en} → ${routes.privacy.en} → Delete my account. Tempo asks you once.`);

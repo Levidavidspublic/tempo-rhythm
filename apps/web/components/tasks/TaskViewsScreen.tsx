@@ -30,6 +30,7 @@ import {
   type TaskDraftRepeat,
   tabSessionStore,
 } from "@/lib/task-draft-session";
+import { stillFor, tabPerson } from "@/lib/tab-state";
 import {
   filterTasksForView,
   groupTasksByEnergy,
@@ -1135,6 +1136,7 @@ type PendingDraft = { current: DraftToKeep | null };
  */
 function useKeptTaskDraft(scope: string, draft: Draft, restore: (kept: KeptTaskDraft) => void) {
   const [ready, setReady] = useState(false);
+  const [mine] = useState(tabPerson);
   const shown = useRef<Draft | null>(null);
   const pending = useRef<DraftToKeep | null>(null);
 
@@ -1152,27 +1154,27 @@ function useKeptTaskDraft(scope: string, draft: Draft, restore: (kept: KeptTaskD
     // keeping it again would restart the 2-hour expiry.
     if (prev !== null && prev !== draft) pending.current = { scope, draft };
     if (!pending.current) return;
-    const timer = window.setTimeout(() => keepPending(pending), KEEP_TYPING_MS);
+    const timer = window.setTimeout(() => keepPending(pending, mine), KEEP_TYPING_MS);
     return () => window.clearTimeout(timer);
-  }, [ready, scope, draft]);
+  }, [ready, scope, draft, mine]);
 
   useEffect(() => {
-    const flush = () => keepPending(pending);
+    const flush = () => keepPending(pending, mine);
     window.addEventListener("pagehide", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, []);
+  }, [mine]);
 
   return useCallback(() => {
     pending.current = null;
-    clearTaskDraft(tabSessionStore(), scope);
-  }, [scope]);
+    if (stillFor(mine)) clearTaskDraft(tabSessionStore(), scope);
+  }, [scope, mine]);
 }
 
-function keepPending(pending: PendingDraft) {
+function keepPending(pending: PendingDraft, mine: string) {
   const next = pending.current;
   pending.current = null;
-  if (next) saveTaskDraft(tabSessionStore(), next.scope, next.draft, Date.now());
+  if (next && stillFor(mine)) saveTaskDraft(tabSessionStore(), next.scope, next.draft, Date.now());
 }

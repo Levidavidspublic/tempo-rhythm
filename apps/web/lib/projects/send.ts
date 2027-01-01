@@ -1,5 +1,6 @@
 import { reason, validId } from "@/lib/insforge/flow/contract";
 import { validDay } from "@/lib/insforge/flow/dates";
+import { lookIn } from "@/lib/self/look";
 import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
 
 export type OpenSend = Readonly<{
@@ -43,7 +44,7 @@ function recoverExpiredQuickAdds() {
   const store = tabSessionStore();
   const key = "tempo:flow:tab:v1";
   try {
-    const raw = store?.getItem(key);
+    const raw = store && lookIn(store, key);
     if (!store || !raw) return;
     const { owner, session, savedAt, data } = JSON.parse(raw);
     const now = Date.now();

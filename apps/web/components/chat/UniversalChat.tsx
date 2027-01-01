@@ -9,6 +9,7 @@
 import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
+import { coachField } from "@/lib/ai/self-harm";
 import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
 import { createContext, lazy, type ComponentProps, type ReactNode, Suspense, useCallback, useImperativeHandle, useLayoutEffect, type Ref, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ThreadDrafts } from "./JoinedTools";
@@ -34,6 +35,7 @@ import {
   splitArchived,
 } from "@/lib/conversationHistory";
 import type { Proposal } from "@/lib/insforge/flow/contract";
+import { checkRefusal, openPerson, personHeader } from "@/lib/insforge/flow/operations";
 import { type ChatArtifact, parseArtifact } from "@/lib/openui/chat-artifact";
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
 import { answerWords, parseChips, type SourceChip } from "@/lib/sources/search";
@@ -540,7 +542,8 @@ export function UniversalChatView(props: UniversalChatViewProps) {
   );
 }
 
-async function call(
+async function post(
+  person: string | undefined,
   input: Record<string, unknown>,
   signal?: AbortSignal,
   answering?: () => void,
@@ -551,11 +554,13 @@ async function call(
     headers: {
       "content-type": "application/json",
       "x-tempo-session": "1",
+      ...personHeader(person),
       ...(progress ? { accept: "application/x-ndjson" } : {}),
     },
     body: JSON.stringify(input),
     signal,
   });
+  checkRefusal(res.status, person);
   if (res.ok) answering?.();
   if (progress && res.body && res.headers.get("content-type")?.includes("application/x-ndjson")) {
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -668,6 +673,9 @@ export function UniversalChat(props: UniversalChatProps = {}) {
 
 function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatProps & { drafts?: ThreadDrafts }) {
   const { t } = useLocale();
+  // Everything this chat sends stays with the person it was opened for.
+  const [person] = useState(openPerson);
+  const call = useMemo(() => post.bind(null, person), [person]);
   const [opened, setOpened] = useState<string | null>(null);
   const [made, setMade] = useState<MadeCards[]>([]);
   const wantsCards = !!cards;
@@ -716,7 +724,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
   const [typing, setTyping] = useState(false);
   const [dismissed, dismiss] = useState<string>();
   const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
-  const gate = useHelpGate();
+  const gate = useHelpGate(coachField);
   const first = useRef(true);
   useLayoutEffect(() => {
     if (!drafts) return;
@@ -780,9 +788,10 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
         if (chatId) form.append("chatId", chatId);
         const res = await fetch("/api/sources/upload", {
           method: "POST",
-          headers: { "x-tempo-session": "1" },
+          headers: { "x-tempo-session": "1", ...personHeader(person) },
           body: form,
         });
+        checkRefusal(res.status, person);
         const out = (await res.json().catch(() => ({}))) as Record<string, unknown>;
         const source = out.source as Record<string, unknown> | undefined;
         if (res.ok && source && typeof source.id === "string") {
@@ -802,7 +811,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
         setUploading(false);
       }
     },
-    [chatId, t]
+    [chatId, person, t]
   );
 
   useEffect(() => {
@@ -823,7 +832,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     return () => {
       live = false;
     };
-  }, [practice]);
+  }, [practice, call]);
 
   const loadChats = useCallback(
     async (q: string) => {
@@ -860,7 +869,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
         if (run === listRun.current) setListLoading(false);
       }
     },
-    [t]
+    [call, t]
   );
 
   useEffect(() => {
@@ -908,7 +917,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
         setBusy(false);
       }
     },
-    [busy, loadChats, query, t, reset, restore]
+    [busy, call, loadChats, query, t, reset, restore]
   );
 
   const setArchivedState = useCallback(
@@ -921,7 +930,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
       }
       void loadChats(query);
     },
-    [loadChats, query, t]
+    [call, loadChats, query, t]
   );
 
   const newChat = useCallback(() => {

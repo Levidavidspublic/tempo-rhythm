@@ -47,6 +47,17 @@ test("rejects malformed, unsafe, undated and out-of-week entries before writing"
   ]) await reject({ preview: { ...preview, ...change } }, "validation");
 });
 
+test("an ordinary title keeps the plan, a title of danger or too much of a medicine refuses it", async () => {
+  for (const title of ["Kill meeting notes", "Reskill me for the new role", "I want to diet", "Lithium battery for the drone"]) {
+    const { run, writes, draft } = setup();
+    draft.allocations[1].title = title;
+    await run();
+    expect([title, writes]).toEqual([title, ["create", "create"]]);
+  }
+  for (const title of ["I want to die", "אני רוצה למות", "I want to kill myself", "I took too many pills"])
+    await reject({ preview: { ...preview, allocations: [{ ...item, title }] } }, "validation");
+});
+
 test("an overlap or a missing planner buffer rejects the entire preview", async () => {
   for (const startMinute of [540, 569, 572])
     await reject({ preview: { ...preview, allocations: [item, { ...item, startMinute }] } }, "conflict", 409);

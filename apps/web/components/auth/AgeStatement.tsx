@@ -4,12 +4,14 @@ export const AGE_STATEMENT = "I am at least 13 years old.";
 
 /** Never ticked beforehand. A plain checkbox, so that the keyboard and a screen reader use it as any other. */
 export function AgeStatement({
+  goal = "create an account",
   stated,
   missing,
   disabled,
   onChange,
   onMissing,
 }: {
+  goal?: string;
   stated: boolean;
   missing: boolean;
   disabled: boolean;
@@ -42,27 +44,9 @@ export function AgeStatement({
       </label>
       {missing && (
         <p id="age-statement-error" role="alert">
-          Tick this box to create an account. Tempo is for people who are 13 or older.
+          Tick this box to {goal}. Tempo is for people who are 13 or older.
         </p>
       )}
     </div>
-  );
-}
-
-/** Help needs no account and no statement. It stands beside every form that can turn someone away. */
-export function HelpNow() {
-  const phone = "inline-flex min-h-12 min-w-12 items-center justify-center underline";
-  return (
-    <p data-help-now="">
-      Need help now? In Israel, call{" "}
-      <a href="tel:101" className={phone}>
-        101
-      </a>{" "}
-      for an emergency or{" "}
-      <a href="tel:1201" className={phone}>
-        1201
-      </a>{" "}
-      for emotional support.
-    </p>
   );
 }

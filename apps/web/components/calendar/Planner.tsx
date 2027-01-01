@@ -23,6 +23,7 @@ import { callToday } from "../flow/Plan";
 import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
 import { leftSince } from "@/lib/self/discard";
+import { opens } from "@/lib/self/look";
 import { words } from "@/lib/time/words";
 import {
   datesFor,
@@ -197,7 +198,7 @@ function recoveredEvent(uid: string, day: string) {
       const raw = localStorage.getItem(key);
       if (!raw) continue;
       const edit: ReturnType<SessionDrafts["pages"]["get"]> = JSON.parse(raw);
-      if (!leftSince(uid, edit?.session) && edit?.fields?.start === day && typeof edit.title === "string" &&
+      if (opens(uid, edit?.session) && edit?.fields?.start === day && typeof edit.title === "string" &&
           typeof edit.base?.title === "string" && typeof edit.inline === "string" &&
           typeof edit.body === "string" && typeof edit.base.body === "string" &&
           Object.values(edit.fields).every(value => typeof value === "string")) {

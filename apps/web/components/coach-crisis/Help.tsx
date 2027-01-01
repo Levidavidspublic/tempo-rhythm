@@ -34,7 +34,7 @@ export function AnswerText({ text, sources }: { text?: string | null; sources?: 
 export type Warning = { key: string; hint?: string };
 
 /** A dismissal belongs to one draft. An emergency always blocks another send. */
-export function useHelpGate() {
+export function useHelpGate(also?: (text: string) => boolean) {
   const [allowed, allow] = useState<string>();
   // A screen draws more often than its words change, and a long text takes time to read.
   const last = useRef<{ of: string; risks: (string | undefined)[] }>(undefined);
@@ -45,7 +45,7 @@ export function useHelpGate() {
       ...(other ? [findDanger(other), findDanger(other + "\n" + text)] : [])].map((danger) => danger?.risk) };
     const parts = last.current.risks;
     if (parts.includes("clear")) return { key };
-    if (!parts.includes("maybe") || allowed === key) return null;
+    if (!(parts.includes("maybe") || also?.(text)) || allowed === key) return null;
     const hint = /[א-ת]/.test(key)
       ? "אם מדובר במשהו אחר, אפשר לסגור וללחוץ שוב."
       : "If this is about something else, close this and press again.";
@@ -117,8 +117,9 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
         pane.scrollTop += Math.min(box.top - top - 2, Math.max(0, box.bottom - edge + 2));
       }
     };
-    // Moving the alert into the grid changes the available editor height.
-    // So does the row that the numbers beside a field can take from the page.
+    // Moving the alert into the grid changes the available editor height. So does the row that the numbers beside a
+    // field can take from the page. A page that was away and is attached again had no height meanwhile, so it is
+    // measured anew, also where there is no pane.
     const observer = new ResizeObserver(() => fit());
     observer.observe(parent);
     pane?.addEventListener("touchstart", touch, { passive: true });

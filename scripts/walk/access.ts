@@ -303,6 +303,7 @@ async function main() {
 		HOME: root,
 		NEXT_TELEMETRY_DISABLED: "1",
 		TEMPO_SURFACE: "invite-beta",
+		TEMPO_BETA_OPEN_PAGES: "1",
 		BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 		NEXT_PUBLIC_DATA_BACKEND: "insforge",
 		NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,
@@ -639,6 +640,11 @@ async function main() {
 			});
 			await young.keyboard.press("Space");
 			await expect(statement(young)).toBeChecked();
+			// Another address takes the statement away. It is given again for this one.
+			await field.fill(mail("somebody-else"));
+			await expect(statement(young)).not.toBeChecked();
+			await field.fill(email);
+			await statement(young).press("Space");
 			await field.press("Enter");
 			await young.locator("#otp-code").waitFor();
 			assert(!sent(email));
@@ -655,10 +661,21 @@ async function main() {
 			assert(!sent(email));
 			await phones(young);
 			await look(young, "no-code");
+			await young.reload();
+			await young.getByRole("heading", { name: "Request a new code" }).waitFor();
+			await phones(young);
+			await look(young, "after-reload");
+			await young.goto(beta + "/sign-in");
+			await types(young, young.locator("input[type=email]"), email);
+			await button(young, "Request sign-in code").click();
+			await young.locator("#otp-code").waitFor();
 			await young.getByRole("link", { name: "create your account" }).click();
 			await young.getByRole("heading", { name: "Create your account" }).waitFor();
 			await code(young, email);
 			await waiting(young).waitFor();
+			await phones(young);
+			const open = createHmac("sha256", service).update(`tempo:age-signup:${email}`).digest("hex");
+			assert.equal((await db`select 1 from age_signups where key=${open}`).length, 0);
 			const row = await statementOf(email);
 			assert(row?.confirmed_at && Math.abs(Date.now() - row.confirmed_at.getTime()) < 60_000);
 			assert.equal(await statementOf(mail("young")), undefined);
@@ -715,10 +732,11 @@ async function main() {
 			assert.equal(await statementOf(user.email), undefined);
 			await before.reload();
 			await ask.waitFor();
+			// Any first screen asks, not only Today.
 			await before.goto(beta + "/tasks");
 			await before.locator(".tf[data-screen=tasks]").waitFor();
-			await expect(ask).toHaveCount(0);
-			await before.goto(beta + "/today");
+			await ask.waitFor();
+			await clear();
 			const close = ask.getByRole("button", { name: "Close this question" });
 			await close.focus();
 			await before.keyboard.press("Enter");
@@ -746,10 +764,11 @@ async function main() {
 				route.request().postDataJSON()?.op === "age_confirm" ? route.fulfill({ status: 503, json: { error: "unavailable" } }) : route.fallback());
 			await yes.click();
 			await expect(ask.getByRole("alert")).toContainText("We couldn’t save that.");
+			const again = ask.getByRole("button", { name: "Try again", exact: true });
+			await expect(again).toBeFocused();
 			await look(adult, "question-dark");
 			await adult.unroute("**/api/flow/access");
-			await yes.focus();
-			await adult.keyboard.press("Enter");
+			await again.press("Enter");
 			await expect(ask).toHaveCount(0);
 			assert((await statementOf(user.email))?.confirmed_at);
 			// Another account's screen cannot answer for this one.

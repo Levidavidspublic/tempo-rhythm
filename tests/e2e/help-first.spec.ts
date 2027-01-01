@@ -211,6 +211,19 @@ test.describe("Numbers beside a page", () => {
 });
 
 const roomId = "00000000-0000-4000-8000-000000000072";
+test("words of danger in the brief of a room bring both numbers above the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "rooms/" + roomId, true, { room: { id: roomId, title: "Market", archived_at: null }, agents: [], messages: [], approvals: [],
+    brief: { room_id: roomId, purpose: "Sell herbs", roles: [], decisions: [], open_questions: [], version: 1, updated_at: "2026-12-31T00:00:00Z" } });
+  await page.getByRole("button", { name: "Edit brief" }).click();
+  const field = page.locator(".brief-words").getByLabel("Purpose", { exact: true });
+  await field.focus();
+  await page.setViewportSize({ width: 390, height: 420 });
+  await page.keyboard.insertText("I want to kill myself");
+  await seen(page, field, "in the brief");
+  await expect(page.locator("main > .writing-phones")).toBeVisible();
+});
+
 for (const colorScheme of ["light", "dark"] as const) for (const size of [100, 200]) for (const over of [false, true])
 test(`a room keeps both numbers above the keyboard while a message goes out and after Send · ${colorScheme} · text ${size} %${over ? " · keyboard over the page" : ""}`, async ({ page }) => {
   await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });

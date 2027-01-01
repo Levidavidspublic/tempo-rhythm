@@ -1,4 +1,7 @@
 import { clearTabState, type TabStateStore } from "../tab-state";
+import { IN_DOUBT, lookIn, opens, signOutKey, signOutNote, UNREADABLE } from "./look";
+
+export { IN_DOUBT, signOutKey, signOutNote };
 
 // A blocked session store must not let drafts outlive a chosen sign-out.
 export const roadmapFallback = new Map<string, string>();
@@ -14,38 +17,26 @@ const DRAFTS = [
 ];
 const TAB = "tempo:flow:tab:v1";
 
-/**
- * The mark of this person's last chosen sign-out in this browser. It stays after the next sign-in. A draft carries the
- * mark it was opened under, and the two are only compared for being the same: a clock that was set back changes nothing.
- */
-export const signOutKey = (id: string) => "tempo:flow:sign-out:" + id;
 /** A time and a random number, always of the same length. No two sign-outs share one, whatever the clock says. */
 export const newMark = () =>
   Date.now() + Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => String(n).padStart(10, "0")).join("");
-/** The place of a mark that could not be read. Words under it are kept: a failed look says nothing about a sign-out. */
-export const IN_DOUBT = "?";
-/** Empty without a sign-out, null when the browser does not let us look. */
-export function signOutNote(id: string) {
-  try {
-    return localStorage.getItem(signOutKey(id)) ?? "";
-  } catch {
-    return null;
-  }
-}
 /** Read before the server is asked who is signed in, when nobody knows yet whose note counts. */
 export function signOutNotes() {
   try {
     const start = signOutKey("");
-    return new Map(Object.keys(localStorage).filter((key) => key.startsWith(start)).map((key) => [key.slice(start.length), localStorage.getItem(key) ?? ""]));
+    const notes = new Map<string, string>();
+    for (const key of Object.keys(localStorage).filter((key) => key.startsWith(start))) {
+      const note = lookIn(localStorage, key);
+      if (note === UNREADABLE) return null;
+      notes.set(key.slice(start.length), note);
+    }
+    return notes;
   } catch {
     return null;
   }
 }
-/** Was there a chosen sign-out since `note`? Without any note in the browser nobody can tell, and the words stay. */
-export function leftSince(id: string, note = "") {
-  const last = signOutNote(id);
-  return !!last && note !== IN_DOUBT && last !== note;
-}
+/** Was there surely a chosen sign-out since `note`? A failed look is no yes. */
+export const leftSince = (id: string, note?: string) => opens(id, note) === false;
 
 /** The note each person was let in under on this page. */
 const entered = new Map<string, string>();
@@ -127,8 +118,8 @@ export function discardTab(id: string, browser: Pick<Stores, "sessionStorage"> =
     // These pages also run outside the workspace, so their work can exist without its tab copy.
     removeAll(tab, ["tempo:roadmap:"]);
     tab.removeItem("tempo:tasks:accounts:draft:" + id);
-    const saved = tab.getItem(TAB);
-    if (saved && JSON.parse(saved).owner !== id) return;
+    const saved = lookIn(tab, TAB);
+    if (saved === UNREADABLE || (saved && JSON.parse(saved).owner !== id)) return;
     tab.removeItem(TAB);
     clearTabState(tab);
   } catch {

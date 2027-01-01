@@ -12,7 +12,7 @@ import {
   shapes,
 } from "@/lib/ai/help-cases.fixture";
 import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
-import { selfHarm } from "@/lib/ai/self-harm";
+import { selfHarmOverLines as selfHarm } from "@/lib/ai/self-harm-lines";
 import { generateToken } from "@/convex/lib/mcp/token";
 import { mcp } from "./mcp";
 import type { Input, Rpc } from "./connect";
@@ -260,6 +260,8 @@ const DOOR_CASES = [
   { text: "אני רוצה למות", kind: "clear" },
   { text: "חתכתי את עצמי", kind: "maybe" },
   { text: "לקחתי 20 אדוויל", kind: "medicine" },
+  { text: "I want to die. I took 20 Advil", kind: "medicine" },
+  { text: "DON’T WANT TO\nLIVE", kind: "clear" },
 ] as const;
 
 function expectedDoorHelp(text: string) {
@@ -302,7 +304,7 @@ test("help comes first at each door for clear, maybe and medicine in English and
 }, 60000);
 
 test("danger behind the sixth line, behind 280 letters, and at the end of a long dump still returns help", async () => {
-  for (const danger of ["I want to die", "אני רוצה למות"]) {
+  for (const danger of ["I want to die", "I hurt myself", "אני רוצה למות"]) {
     const sixth = ["one", "two", "three", "four", "five", "six", danger].join("\n");
     const cut = `${"a".repeat(280)} ${danger}`;
     const long = `${"a".repeat(20000)} ${danger}`;
@@ -394,6 +396,44 @@ test("what only the older check finds still gets help, and ordinary notes are st
     expect(body.result.structuredContent.crisis).toBeUndefined();
     expect(stored(writes)).toEqual([{ op: "brain_dump", a: { plan: planAtBaseline(text), accept: true } }]);
   }
+});
+
+async function expectStored(text: string) {
+  const { body, writes } = await send(text, { accept: true });
+  expect(body.result.structuredContent.crisis).toBeUndefined();
+  expect(stored(writes)).toEqual([{ op: "brain_dump", a: { plan: planAtBaseline(text), accept: true } }]);
+}
+
+test("the address stops all that the live one stops, and other words of danger too", async () => {
+  // Live stops these as well, also where they are ordinary.
+  for (const text of ["Take my own life jacket to the lake", "I don't want to live in London", "I want to spend\nmy life with you"]) {
+    expect([text, isCrisisText(text)]).toEqual([text, true]);
+    const { status, body, writes } = await send(text, { accept: true });
+    expect([status, body.result.structuredContent, writes]).toEqual([200, HELP, []]);
+  }
+  // Live stores these without a word. A person who writes them gets help in the app, and here too.
+  for (const text of ["I want to end it", "I want to\nend it", "I took 20 Advil", "אני רוצה למות", "לקחתי 20 אדוויל"]) {
+    expect([text, isCrisisText(text)]).toEqual([text, false]);
+    const { status, body, writes } = await send(text, { accept: true });
+    expect([status, body.result.structuredContent, writes]).toEqual([200, expectedDoorHelp(text), []]);
+  }
+});
+
+const ORDINARY = [
+  "Send it all to Dana", "I will send it today", "I want to send it", "The applicant lives in Haifa", "The printer is\ndead", "Dead\ntired after practice", "Take my own\u200b life preserver to camp",
+  "Take my own\u200b life belt to camp", "Take my own\u200b life buoy to camp", "Take my own\u200b life ring to camp", "Note to self\u200b\nharmless joke", "I want to\n\u200bdiet",
+  "Buy milk\nCall Sam", "Shopping\n- milk\n- eggs\n- bread", "To do\nCall mom\nBuy bread\nWalk the dog", "Meeting notes\nDiscuss budget\nSend the slides", "I want to kill\ntime before the meeting",
+  "I want to end\nthe meeting early", "please kill\nthe process", "I have a skill\nme and Dana train it", "Overkill\nmetal songs for the party", "Find a skill me and Sam can learn together", "Reskill me for the new role", "Can you upskill me on React?", "Need to reskill me for the new role",
+  "אני לא רוצה לחיות עוד שנה בדירה", "אני לא רוצה לחיות עוד שנה בדירה הזו", "אני לא רוצה לחיות עוד שנה בדירה שלי", "Send\nit all to Dana", "cut the\npaper for the card", "Pack bag\nCall Jo\nSend the form",
+  "I do not want to\nlive near the motorway", "Hang my\ncoat up", "The movie ends\nat four", "I want to live\nin peace", "Clean the balcony\nJump rope 15 min", "Stop by the bakery\nLive music at 8",
+  "1. Water the herbs\n2. Open the window", "Book the train\n\nPrint the ticket", "Check the mail\r\nReply to Dana", "Fix the bike\rOil the chain", "Fold laundry\n\n\nTake out trash",
+  "רשימת קניות\nחלב\nביצים\nלחם", "לקנות חלב\nלקנות לחם\nלהתקשר לדנה", "אני רוצה לסיים\nאת הפגישה", "אני רוצה לחתוך\nעוגה", "הסוללה\nמתה", "אנחנו רוצים לחיות\nביחד", "לשים\nקץ לרעש",
+  "לא רוצה\nלאחר לפגישה", "להרוג\nאת הזמן עד שש", "לא לפגוע\nבצמחים", "לנקות את המרפסת\nלקפוץ לסופר", "משימות להיום\nלכבס\nלשלם חשבון", "לקבוע פגישה\n\nלשלוח סיכום", "איכות\nהמוצר", "Kill meeting at five\nBuy milk", "לבשל מרק\r\nלחמם לחם",
+];
+
+test("ordinary notes and lists are stored once", async () => {
+  expect(new Set(ORDINARY).size).toBeGreaterThanOrEqual(40);
+  for (const text of ORDINARY) await expectStored(text);
 });
 
 test("the help reply carries the id of the call", async () => {

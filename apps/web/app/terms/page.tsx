@@ -1,6 +1,7 @@
+import type { Metadata } from "next";
 import { CONTACT_EMAIL as EMAIL } from "@/lib/contact";
 import { DATA_BACKEND } from "@/lib/backend-flag";
-import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/public-metadata";
 import { type LegalDoc, LegalDraft } from "../privacy/LegalDraft";
 
 /**
@@ -10,11 +11,12 @@ import { type LegalDoc, LegalDraft } from "../privacy/LegalDraft";
  * pricing. The limits section is marked for legal review. Amit reviews before release.
  */
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: "Terms (draft) — Tempo Flow",
   description:
     "A plain first draft of the rules for using Tempo Flow during the beta. To be reviewed.",
-};
+  path: "/terms",
+});
 
 /**
  * What happens when someone turns out to be younger. On InsForge an admin can delete one person for good
@@ -33,7 +35,7 @@ const en: LegalDoc = {
     {
       id: "who",
       heading: "Who you're dealing with",
-      blocks: [EMAIL ? `Tempo Flow is built and run by one person, Amit. Contact: ${EMAIL}.` : "Tempo Flow is built and run by one person, Amit."],
+      blocks: [`Tempo Flow is built and run by one person, Amit. Contact: ${EMAIL}.`],
     },
     {
       id: "age",
@@ -41,7 +43,7 @@ const en: LegalDoc = {
       blocks: [
         "Tempo is made for adults. You must be at least 13 years old to use it.",
         younger,
-        ...(EMAIL ? [`If you know of an account like that, write to ${EMAIL}.`] : []),
+        `If you know of an account like that, write to ${EMAIL}.`,
       ],
     },
     {
@@ -73,7 +75,7 @@ const en: LegalDoc = {
       heading: "Not therapy, not an emergency service",
       blocks: [
         "Tempo is a coach, not a therapist or counselor. It doesn't diagnose or treat any condition, and it is not an emergency service.",
-        "When a message to the coach or a brain dump contains clear words of danger, in English or in Hebrew, Tempo doesn't answer with AI. It shows these help lines instead:",
+        "When a message to the coach or a brain dump contains clear words of danger, in English or in Hebrew, Tempo doesn't answer with AI. It shows these help lines instead. The check can miss words.",
         [
           "In Israel, call 101 for an emergency.",
           "In Israel, call 1201 for emotional support.",
@@ -107,8 +109,9 @@ const en: LegalDoc = {
       heading: "Your account",
       blocks: [
         [
-          "You sign in with a six-digit code sent to your email. Anyone who can read that email can sign in as you, so keep it safe.",
-          "You can delete your account at any time in Settings → Privacy. The privacy page says what happens then.",
+          (DATA_BACKEND === "insforge" ? "You sign in with a six-digit code sent to your email." : "You sign in with a link sent to your email.") +
+            " Anyone who can read that email can sign in as you, so keep it safe.",
+          "Once your account is approved, you can delete it in Settings → Privacy. The only admin account can’t be deleted this way. While you wait for approval, you have no settings screen yet. The privacy page says what you can do then, and what deleting does.",
         ],
       ],
     },
@@ -116,7 +119,7 @@ const en: LegalDoc = {
       id: "price",
       heading: "Price",
       blocks: [
-        "Tempo is free during the beta. Signing up asks for no card and charges nothing. If paid plans come later, these terms will change first.",
+        "Tempo is free during the beta. Signing up asks for no card and charges nothing. When it opens to everyone, there are three plans. These terms will change first.",
       ],
     },
     {
@@ -145,7 +148,7 @@ const en: LegalDoc = {
     {
       id: "contact",
       heading: "Contact",
-      blocks: [EMAIL ? `Questions about these terms: ${EMAIL}.` : "Email contact is currently unavailable."],
+      blocks: [`Questions about these terms: ${EMAIL}.`],
     },
   ],
 };

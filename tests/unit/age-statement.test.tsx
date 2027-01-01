@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { arrive, hasAccount } from "../../apps/web/lib/access/age";
+import { arrive, hasAccount, keepStatement } from "../../apps/web/lib/access/age";
 import { SERVER } from "../../apps/web/lib/access/db";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { makeAccess } from "../../apps/web/lib/server/ops/flow/access";
@@ -33,15 +33,27 @@ describe("before and after a code", () => {
       await expect(hasAccount(email, database(answer).db)).rejects.toThrow();
   });
 
-  test("the yes is kept, and without one a new account does not go on", async () => {
+  test("the yes is kept under a fingerprint before the code, or nothing goes on", async () => {
+    const key = (given: string) => "key of " + given;
+    const { db, calls } = database({ saved: true });
+    await keepStatement(email, db, key);
+    expect(calls).toEqual([["age_statement", { u: SERVER, op: "state", a: { key: "key of " + email } }]]);
+    for (const answer of [{}, { saved: "true" }, Error("down")])
+      await expect(keepStatement(email, database(answer).db, key)).rejects.toThrow();
+  });
+
+  test("after the code only a clear yes from the database lets an account go on", async () => {
+    const key = (given: string) => "key of " + given;
     const { db, calls } = database({ settled: true });
-    expect(await arrive(id, true, db)).toBe(true);
-    expect(calls).toEqual([["age_statement", { u: SERVER, op: "arrive", a: { id, stated: true } }]]);
-    expect(await arrive(id, false, database({ settled: false }).db)).toBe(false);
+    expect(await arrive(id, email, true, db, key)).toBe(true);
+    expect(calls).toEqual([["age_statement", { u: SERVER, op: "arrive", a: { id, key: "key of " + email, stated: true } }]]);
+    expect(await arrive(id, email, true, database({ settled: false }).db, key)).toBe(false);
     const log = spyOn(console, "warn").mockImplementation(() => {});
-    expect(await arrive(id, true, database(Error(email)).db)).toBe(true);
-    expect(await arrive(id, false, database(Error(email)).db)).toBe(false);
-    expect(log.mock.calls).toEqual([["age_statement failed"], ["age_statement failed"]]);
+    // A failed save is no yes, also when the person said one. It is tried twice and the log names nobody.
+    const down = database(Error(email));
+    expect(await arrive(id, email, true, down.db, key)).toBe(false);
+    expect(down.calls).toHaveLength(2);
+    expect(log.mock.calls).toEqual([["age_statement failed"]]);
   });
 });
 
@@ -62,8 +74,10 @@ test("the question is answered for the person on the screen only", async () => {
 
 test("no birth date and no age has a column", () => {
   const sql = readFileSync(join(import.meta.dir, "../../insforge/migrations/20261231211500_age-statement.sql"), "utf8");
-  const [, columns] = /create table public\.age_statements \(([\s\S]*?)\n\);/.exec(sql)!;
+  const [, columns] = /create table if not exists public\.age_statements \(([\s\S]*?)\n\);/.exec(sql)!;
   expect([...columns.matchAll(/^\s+(\w+) /gm)].map((m) => m[1])).toEqual(["user_id", "confirmed_at"]);
+  const [, signups] = /create table if not exists public\.age_signups \(([\s\S]*?)\n\);/.exec(sql)!;
+  expect([...signups.matchAll(/^\s+(\w+) /gm)].map((m) => m[1])).toEqual(["key", "stated_at"]);
 });
 
 // The actions need Next's own request, so they run in their own process with a stand-in for it.
@@ -122,8 +136,14 @@ test("no code goes to an email without an account unless the statement came with
   known = () => Response.json({}, { status: 500 });
   expect(await requestInsforgeOtp(email)).toEqual({ status: "unavailable" });
   expect(sent()).toBe(0);
-  // With the statement nobody asks whether the email is known.
-  known = () => { throw Error("not asked"); };
+  // With the statement: first it is kept, then the code goes out. Not kept means no code.
+  known = () => Response.json({ saved: true });
   expect(await requestInsforgeOtp(email, true)).toEqual({ status: "requested" });
+  expect(seen.slice(-2)).toEqual([expect.stringContaining("/rpc/age_statement"), expect.stringMatching(/^\/api\/auth\//)]);
   expect(sent()).toBe(1);
+  for (const answer of [() => Response.json({}, { status: 500 }), () => Response.json({}), () => { throw Error("down"); }]) {
+    known = answer;
+    expect(await requestInsforgeOtp(email, true)).toEqual({ status: "unavailable" });
+    expect(sent()).toBe(0);
+  }
 }, 30_000);

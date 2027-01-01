@@ -5,6 +5,7 @@ import { leftHere, meet, newMark, signOutKey, signOutNotes, whoLeft } from "../.
 // The note of a chosen sign-out stays after the next sign-in. The pages outside the workspace must read it the same way.
 const names = ["localStorage", "sessionStorage"] as const;
 const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+const noWindow = !("window" in globalThis);
 beforeEach(() => {
   for (const name of names) {
     const kept: Record<string, string> = {};
@@ -15,11 +16,16 @@ beforeEach(() => {
     });
     Object.defineProperty(globalThis, name, { configurable: true, value: store });
   }
+  // A page looks for its storage there.
+  if (noWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: globalThis });
 });
-afterEach(() => names.forEach((name, i) => {
-  if (before[i]) Object.defineProperty(globalThis, name, before[i]);
-  else Reflect.deleteProperty(globalThis, name);
-}));
+afterEach(() => {
+  if (noWindow) Reflect.deleteProperty(globalThis, "window");
+  names.forEach((name, i) => {
+    if (before[i]) Object.defineProperty(globalThis, name, before[i]);
+    else Reflect.deleteProperty(globalThis, name);
+  });
+});
 const leave = (id: string) => {
   const mark = newMark();
   localStorage.setItem(signOutKey(id), mark);
