@@ -1,5 +1,6 @@
 // The practice workspace on the calendar with a filled week. For pictures and browser tests; invented content only.
-// ?empty ?theme=dark ?size=200 ?zone=… ?week=0 ?range=fail|slow ?shared
+// ?empty ?theme=dark ?size=200 ?zone=… ?week=0 ?range=fail|slow
+// ?live answers the addresses of the server here in the page, with two calendars from elsewhere. ?shared: others can read it.
 import { createRoot } from "react-dom/client";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
@@ -44,17 +45,46 @@ async function start() {
     for (const title of ["Water the basil", "Answer Ronnie", "Buy flour"]) await client.create(uid, "tasks", { id: uuid(), title, status: "todo", priority: "medium", timeEstimate: 15 });
   }
   const { list } = client;
-  const state = { range: ask.get("range") ?? "" };
+  const state = { range: ask.get("range") ?? "", write: "", others: ask.get("others") ?? "", sent: [] as string[] };
   client.list = async (owner, key) => {
     // Only the calendar reads tasks here, so the page around it still opens.
     if (key === "tasks" && state.range === "fail") throw Error("unavailable");
     if (key === "tasks" && state.range === "slow") await new Promise((done) => setTimeout(done, 60_000));
     return list(owner, key);
   };
+  const { create } = client;
+  client.create = async (owner, key, input) => {
+    if (key === "calendar_events" && state.write === "fail") throw Error("unavailable");
+    return create(owner, key, input);
+  };
+  const live = ask.has("live");
+  const day = (by: number, time: string) => cal.at(shift(today, by), time);
+  const calendars = {
+    revision: 1, rest: [], travel: 0, pause: 0, sharing: ask.has("shared"),
+    feeds: [{ id: "f1", name: "Work calendar", colour: "Indigo", refreshed: Date.now(), broken: false, zone, entries: [{ title: "Board meeting", start: day(0, "18:00"), end: day(0, "19:00"), allDay: false }] }],
+  };
+  if (live) window.fetch = async (url, init) => {
+    const at = String(url), body = init?.body ? JSON.parse(String(init.body)) : {}, answer = (value: unknown, status = 200) => Response.json(value, { status });
+    state.sent.push(at + " " + (body.op ?? body.change?.op ?? ""));
+    if (at.endsWith("/api/parts/calendars")) return state.others === "fail" ? answer({}, 503) : answer(calendars);
+    if (at.endsWith("/today") && body.op === "range") {
+      if (state.range === "fail") return answer({ error: "unavailable" }, 503);
+      const row = <T extends { _id: string; updatedAt: number }>(one: T) => ({ ...one, id: one._id, version: one.updatedAt });
+      return answer({ blocks: (await list(uid, "time_blocks")).map(row), events: (await list(uid, "calendar_events")).map(row) });
+    }
+    if (at.endsWith("/today") && body.op === "move") {
+      const key = body.kind === "block" ? "time_blocks" : "calendar_events";
+      await client.update(uid, key as "calendar_events", body.id, { startsAtMs: body.startsAtMs, endsAtMs: body.endsAtMs });
+      const one = (await list(uid, key as "calendar_events")).find((row) => row._id === body.id);
+      return answer({ item: { ...one, id: body.id, version: one?.updatedAt } });
+    }
+    if (at.endsWith("/reach")) return answer({ error: "unavailable" }, 503);
+    return answer({});
+  };
   const root = createRoot(document.body);
   const open = (path: string) => root.render(
     <LocaleProvider><ThemeProvider>
-      <Workspace session={{ status: "approved", client, account }} mock path={path} exit={signOut} invalidate={signOut} />
+      <Workspace session={{ status: "approved", client, account }} mock={!live} path={path} exit={signOut} invalidate={signOut} />
     </ThemeProvider></LocaleProvider>
   );
   open("/calendar");

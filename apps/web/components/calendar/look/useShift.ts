@@ -124,8 +124,8 @@ export function useShift({ cal, scale, root, move, place }: {
         const top = column && "item" in source ? column.getBoundingClientRect().top + ((source.item.startsAtMs! - Number(column.dataset.column)) / minute) * scale : piece.getBoundingClientRect().top;
         held.current = { source, x: event.clientX, y: event.clientY, grab: event.clientY - top, day: piece.closest<HTMLElement>("[data-drop]")?.dataset.drop, on: false };
         const { pointerId, pointerType, clientX, clientY } = event;
-        if (pointerType === "mouse") return;
-        const now = "item" in source && source.stretch;
+        // The lower edge is narrow: without this the first quick move already belongs to what lies below it.
+        if (pointerType === "mouse" || ("item" in source && source.stretch)) { element.setPointerCapture(pointerId); return; }
         const begin = () => {
           if (!held.current) return;
           held.current.on = true;
@@ -133,7 +133,6 @@ export function useShift({ cal, scale, root, move, place }: {
           try { element.setPointerCapture(pointerId); } catch { /* The finger has gone. */ }
           follow({ clientX, clientY });
         };
-        if (now) return;
         held.current.timer = setTimeout(begin, 320);
       },
       onPointerMove: (event: Press) => {
@@ -147,7 +146,6 @@ export function useShift({ cal, scale, root, move, place }: {
           if (event.pointerType !== "mouse" && !edge) return stop();
           from.on = true;
           skip.current = true;
-          event.currentTarget.setPointerCapture(event.pointerId);
         }
         follow(event);
       },
