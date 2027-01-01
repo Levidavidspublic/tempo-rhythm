@@ -5,12 +5,13 @@ export const steps: AreaStep[] = [{
   name: "shared lines, private draft, suggestion and withdrawal",
   async run({ rows, page, flow, button, user, other, width }) {
     const h = crypto.randomUUID();
+    const suggestion = "Short lists " + width;
     await rows`insert into public.account_preferences(user_id,tier) values(${user.id},50) on conflict(user_id) do update set tier=50`;
     await rows`insert into public.agent_links(user_id,digest,program,rights,expires)
       values(${user.id},${h},'River',array['propose'],now()+interval '1 day')`;
     const read = async () => (await rows`select public.agent_knows(null,${h},'read_memory','{}') as data`)[0].data;
     expect((await read()).status).toBe(403);
-    await rows`select public.agent_knows(null,${h},'suggest_memory','{"words":"Short lists","private":false}')`;
+    await rows`select public.agent_knows(null,${h},'suggest_memory',jsonb_build_object('words',${suggestion}::text,'private',false))`;
     const open = async () => {
       await flow("agents");
       await button("What my agents know").click();
@@ -38,13 +39,14 @@ export const steps: AreaStep[] = [{
     expect((await read()).lines).toEqual([]);
     await button("Keep").click();
     await expect(page.getByText("From River · Allowed agents")).toBeVisible();
-    expect((await read()).lines.map((l: { content: string }) => l.content)).toEqual(["Short lists"]);
-    expect((await rows`select count(*)::int as n from public.memories where user_id=${other.id} and content='Short lists'`)[0].n).toBe(0);
-    const item = page.locator("article").filter({ hasText: "Short lists" });
+    expect((await read()).lines.map((l: { content: string }) => l.content)).toEqual([suggestion]);
+    expect((await rows`select count(*)::int as n from public.memories where user_id=${other.id} and content=${suggestion}`)[0].n).toBe(0);
+    const item = page.locator("article").filter({ hasText: suggestion });
     await item.getByRole("button", { name: "Change" }).click();
     await page.getByLabel("Change your line").fill("Three at a time");
     await button("Save line").click();
-    await expect(page.getByText("Three at a time", { exact: true })).toBeVisible();
+    await expect(page.locator("article").getByText("Three at a time", { exact: true })).toBeVisible();
+    expect((await read()).lines.map((l: { content: string }) => l.content)).toEqual(["Three at a time"]);
     await rows.begin(async tx => {
       await tx`select set_config('request.jwt.claim.sub',${user.id},true)`;
       const [saved] = await tx`select my_things(${user.id},'read','Memories','{"personal":true,"offset":0}') as exported`;
