@@ -10,15 +10,15 @@ begin
   for edit in
     select * from (values
       ('public.chat_thread_history(uuid,text,jsonb)'::regprocedure,
-       $old$ cid uuid;
- answer_id uuid;$old$,
-       $new$ cid uuid;$new$),
-      ('public.chat_thread_history(uuid,text,jsonb)'::regprocedure,
        $old$now_ms+1,now_ms+1) returning id into answer_id;$old$,
        $new$now_ms+1,now_ms+1);$new$),
       ('public.chat_thread_history(uuid,text,jsonb)'::regprocedure,
        $old$return jsonb_build_object('id',cid,'message_id',answer_id);$old$,
        $new$return jsonb_build_object('id',cid);$new$),
+      ('public.chat_thread_history(uuid,text,jsonb)'::regprocedure,
+       $old$ cid uuid;
+ answer_id uuid;$old$,
+       $new$ cid uuid;$new$),
       ('public.chat_thread(uuid,text,jsonb)'::regprocedure,
        $old$'question',question.id,'answer',answer.content,'message_id',answer.id$old$,
        $new$'question',question.id,'answer',answer.content$new$),
