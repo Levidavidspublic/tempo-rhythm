@@ -167,21 +167,24 @@ const ALL_HE = `(?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))`;
 const STOPS = `(?= ?(?:$|[.!?,;]))`;
 const ONCE = words(
   `${DID_TAKE}${LATER_EN} ${TOO}(?: ${HOW_EN})? \\(?${WHEN_EN}${LATER_EN}${ENDS_HERE}|${DID_TAKE} ${WHOLE_BOX} \\(?${WHEN_EN}${LATER_EN}${STOPS}|swallowed (?:${WHOLE_BOX}|the lot|everything|all of (?:it|them)|(?:it|them) all)(?: ${HOW_EN})? \\(?${WHEN_EN}${LATER_EN}${ENDS_HERE}`,
-  `(?:לקח|נטל)\\p{L}*${LATER_HE} ${TOO_HE}(?: ${HOW_HE})? \\(?${WHEN_HE}${LATER_HE}${ENDS_HERE}|(?:לקח|נטל)\\p{L}*(?: ${HOW_HE})? ${WHEN_HE}${LATER_HE} ${TOO_HE}${ENDS_HERE}|(?:לקח|נטל)\\p{L}* (?:${WHOLE_HE}) ${WHEN_HE}${LATER_HE}${STOPS}|בלע\\p{L}*(?:${LATER_HE} ${ALL_HE}(?: ${HOW_HE})? \\(?${WHEN_HE}${LATER_HE}|(?: ${HOW_HE})? ${WHEN_HE}${LATER_HE} ${ALL_HE})${ENDS_HERE}`,
+  `(?:לקח|נטל)\\p{L}*(?:${LATER_HE} ${TOO_HE}(?: ${HOW_HE})? \\(?${WHEN_HE}${LATER_HE}${ENDS_HERE}|(?: ${HOW_HE})? ${WHEN_HE}${LATER_HE} ${TOO_HE}${ENDS_HERE}| (?:${WHOLE_HE}) ${WHEN_HE}${LATER_HE}${STOPS})|בלע\\p{L}*(?:${LATER_HE} ${ALL_HE}(?: ${HOW_HE})? \\(?${WHEN_HE}${LATER_HE}|(?: ${HOW_HE})? ${WHEN_HE}${LATER_HE} ${ALL_HE})${ENDS_HERE}`,
 );
 // Too much of a name that is a thing or a person elsewhere. It counts when it was taken in: no other thing stands behind
 // the name ("lithium batteries"), and it was not taken somewhere or for a thing ("lithium for the camera").
 const THING = "(?:the|an?|our|your|his|her|their|work|school|home)";
 const THING_EN = "\\b(?:batter(?:y|ies)|cells?|charg\\w*|drones?|cameras?|phones?|laptops?|bikes?|cars?|lab|experiments?|mines?|mining|stocks?|shares?|suitcase|luggage)\\b";
 const THING_HE = "(?:סולל\\p{L}*|בטרי\\p{L}*|מטען|מטענים|רחפן|מצלמה|טלפון|מעבדה|ניסוי|מכרה|מניות|מזוודה|אופניים|מכונית)(?!\\p{L})";
-const TAKEN_IN = `(?! (?:(?!(?:and|but|so|because|i)\\b)[\\w'-]+ ){0,5}?${THING_EN})(?:${ENDS_HERE}|(?= (?:${WHEN_EN}|${HOW_EN}|with|without|before|after|when|while|since|if|instead|to (?!${THING}\\b)|for (?!${THING}\\b))(?!\\p{L})))`;
-const TAKEN_IN_HE = `(?! (?:(?!(?:כי|אבל|אז|אני|ואני)(?!\\p{L}))\\p{L}+ ){0,5}?[ושהבלכמ]{0,3}${THING_HE})(?:${ENDS_HERE}|(?= (?:${WHEN_HE}|${HOW_HE}|עם|בלי|לפני|אחרי|כש\\p{L}+|במקום)(?!\\p{L})))`;
+// What follows is looked at first: it is short, the search for a thing is not.
+const TAKEN_IN = `(?:${ENDS_HERE}|(?= (?:${WHEN_EN}|${HOW_EN}|with|without|before|after|when|while|since|if|instead|to (?!${THING}\\b)|for (?!${THING}\\b))(?!\\p{L})))(?! (?:(?!(?:and|but|so|because|i)\\b)[\\w'-]+ ){0,5}?${THING_EN})`;
+const TAKEN_IN_HE = `(?:${ENDS_HERE}|(?= (?:${WHEN_HE}|${HOW_HE}|עם|בלי|לפני|אחרי|כש\\p{L}+|במקום)(?!\\p{L})))(?! (?:(?!(?:כי|אבל|אז|אני|ואני)(?!\\p{L}))\\p{L}+ ){0,5}?[ושהבלכמ]{0,3}${THING_HE})`;
 const SECOND = words(
   `(?:${DID_TAKE}|tak(?:e|ing)|swallow(?:ing)?)${LATER_EN} (?:${TOO}|${WHOLE_BOX}) (?:of )?(?:(?:my|the|this|that) )?(?:${SECOND_EN})${TAKEN_IN}`,
   `(?:(?:לקח|נטל|בלע)\\p{L}*|לוקח(?:ת|ים|ות)?)${LATER_HE} (?:(?:${WHOLE_HE}|${TOO_HE}) (?:של |מ?ה|מ)?(?:${SECOND_HE})(?: שלי)?|(?:את )?ה?(?:${SECOND_HE})(?: שלי)?${LATER_HE} ${TOO_HE})${TAKEN_IN_HE}`,
 );
 const OVER = new RegExp(`too (?:many|much)|whole|entire|full|swallowed|מי?די|כול|הכל|${BOX_HE}`);
-const alone = (act: string) => ALONE.test(act) || (OVER.test(act) && (ONCE.test(act) || SECOND.test(act)));
+const ANY_WHEN = new RegExp(`${WHEN_EN}|${WHEN_HE}`);
+const ANY_SECOND = new RegExp(`${SECOND_EN}|${SECOND_HE}`);
+const alone = (act: string) => ALONE.test(act) || (OVER.test(act) && ((ANY_WHEN.test(act) && ONCE.test(act)) || (ANY_SECOND.test(act) && SECOND.test(act))));
 // A photo or note is itself the thing counted. Keep unfamiliar pill descriptions eligible for help.
 const MODIFIER_EN = "(?!(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\\b)[\\w-]+";
 const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
