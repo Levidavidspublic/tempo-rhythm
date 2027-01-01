@@ -14,20 +14,24 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
    `scope-guard`. CodeRabbit does not review these PRs.
    CodeRabbit reviews only PRs into `release`: the integration → release PR and recovery PRs ("Recover the live site").
    Nobody (agent or script) asks it to review any other PR.
+   **Changed by Amit, 26 December, 22:14:** CodeRabbit reviews twice. First every branch, before it counts for the preview, and
+   the parts that bring the December build into `integration`. Then the release PR. Amit still adds `release-approved` on the
+   exact head. After that the lead may do the merge of step 4. See `docs/contracts/week-28-dec.md`, section 2b.
+   **Changed by Amit, 27 December, 11:37:** the build lead may add `release-approved` itself and release, every five hours at most,
+   only when all six conditions in `docs/contracts/crews-27-dec.md`, section 5, are true. The comment says that the lead added it. Automatic re-review is off, so after every push to a PR
+   into `release`, comment `@coderabbitai review` on it once to get a review of the new head commit.
 2. **Release PR.** When a batch is ready, Amit opens one PR from `integration` into `release`.
 3. **Preview + CodeRabbit.** Hostinger builds a preview of the release PR. `release-pr-label.yml`
    adds the `release-review` label, and CodeRabbit reviews the PR (it reviews labelled PRs only;
    see `.coderabbit.yaml`). The same five checks run, plus the `CodeRabbit` check. On a release PR
    `e2e-preview` must test the real Hostinger preview: it has no local fallback, and it fails closed when
    no preview is configured (`FACTORY_HAS_PREVIEW` is not `true`).
-   Automatic re-review is off. After each push to a PR into `release`, comment
-   `@coderabbitai review` once to request a review of the new head commit.
    **Owner label.** `config-guard` and `scope-guard` waive their ticket, scope and guarded-file rules for a
    release PR only while it carries the `release-approved` label, added by Division6066 on the current head
    commit. Amit adds it once he has checked that head. The label approves the head the PR has at the moment it is
    added, so right before adding it, check that the head commit shown on the PR is still the one he checked.
-   Any later push to `integration` makes the label stale. Amit checks the new head, then removes
-   and reapplies `release-approved` as Division6066. The `release` label marks the older flow's
+   Any later push to `integration` changes the head and
+   makes the label stale: remove it and add it again. Not `release`: that label marks the older flow's
    automated Release PR. CI and Security also re-run when a PR's base is changed to `release` (`edited`).
 4. **Merge = deploy.** Amit merges the release PR. Hostinger's Git auto-deploy builds `release`
    and the live site serves it. Nobody pushes to `release` directly.
