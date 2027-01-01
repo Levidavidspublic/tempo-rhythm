@@ -43,7 +43,7 @@ begin
     if not person or new.ai_generated is true or new.deleted_at is not null then return new; end if;
   elsif kind='task' then
     if not person or new.status not in ('todo','in_progress') or new.deleted_at is not null
-      or (new.do_on>old.do_on or new.due_at>old.due_at) is not true then return new; end if;
+      or (new.do_on>old.do_on or new.due_at>old.due_at or new.due_on>old.due_on) is not true then return new; end if;
   elsif tg_op='UPDATE' then
     if (new.progress_percent,new.status,new.deleted_at) is not distinct from
        (old.progress_percent,old.status,old.deleted_at) then return new; end if;
@@ -67,7 +67,7 @@ begin
   return new;
 end $$;
 create trigger workflow_observe after insert on public.notes for each row execute function public.workflow_observe('page');
-create trigger workflow_observe after update of do_on,due_at on public.tasks for each row execute function public.workflow_observe('task');
+create trigger workflow_observe after update of do_on,due_at,due_on on public.tasks for each row execute function public.workflow_observe('task');
 create trigger workflow_observe after insert or update on public.goals for each row execute function public.workflow_observe('goal');
 revoke all on function public.workflow_observe(),public.workflow_clear_events() from public,anon,authenticated;
 

@@ -36,6 +36,7 @@ const NOT_RUN_BROWSER_FILES: Record<string, string> = {
   "apps/web/components/flow/phone.browser.ts": "to be repaired: cannot load the css imports",
   "apps/web/components/flow/practice.browser.ts": "a script for a running dev server, no test file",
   "apps/web/components/flow/review.browser.ts": "run by apps/web/components/flow/Flow.test.tsx",
+  "apps/web/components/parts/agent-box/box.browser.ts": "a script without tests, run by hand with bun",
   "apps/web/components/parts/agent-give/give.browser.ts": "a script without tests, run by hand with bun",
   "apps/web/english.browser.ts": "a script for a running dev server, no test file",
 };

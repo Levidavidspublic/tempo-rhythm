@@ -266,6 +266,7 @@ begin
         values(u,gen_random_uuid(),'Plan','[{}]',gen_random_uuid()) returning id),
       started as (insert into public.workflow_runs(user_id,id,workflow,name) select u,gen_random_uuid(),id,'Plan' from saved returning id)
       insert into public.workflow_steps(user_id,run,n,words,agent_name,cents,ask) select u,id,1,'Read','Reader',0,false from started;
+    insert into public.workflow_events(user_id,workflow,item) select u,id,gen_random_uuid() from public.workflows where user_id=u;
     insert into public.first_words(user_id,version) values(u,'v1');
     insert into public.age_statements(user_id,confirmed_at) values(u,now());
     insert into public.saved_dashboards(user_id,definition,created_at,updated_at)

@@ -34,8 +34,8 @@ begin
     'steps',jsonb_build_array(jsonb_build_object('words','Send the plan','agent',g,'ask',true,'cents',30))));
   assert v->'events'->k::text->>'on'='false',v::text;
   perform set_config('request.jwt.claim.sub',u::text,true);
-  insert into public.tasks(user_id,title,status,priority,do_on,created_at,updated_at)
-    values(u,'Call the bank','todo','medium',current_date,1,1);
+  insert into public.tasks(user_id,title,status,priority,do_on,due_on,created_at,updated_at)
+    values(u,'Call the bank','todo','medium',current_date,current_date,1,1);
   update public.tasks set do_on=do_on+1;
   a:=jsonb_build_object('id',k,'version',1,'revision',0,'event','task');
   assert public.workflow_when('$other','event',a)->>'error'='missing';
@@ -44,7 +44,8 @@ begin
   update public.tasks set do_on=do_on+1;
   update public.tasks set do_on=do_on+1;
   assert public.workflow_when(null,'due','{}')->'people'='[]'::jsonb;
-  update public.tasks set do_on=do_on+1;
+  -- Putting off the due day counts like putting off the planned day.
+  update public.tasks set due_on=due_on+1;
 end \$\$;
 SQL
 tick="set role project_admin; select public.workflow_when('$owner','tick','{}')"

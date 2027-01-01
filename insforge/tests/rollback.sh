@@ -84,6 +84,8 @@ sql -f insforge/tests/rollback/plan.sql
 # Both compatibility rehearsals undo tasks_due-day, which needs the pre-review validator.
 # Stop all stands around the same function, so it goes first and comes back last.
 # Workflows stand around crew, and a sent task is in the same validator.
+apply insforge/undo/workflow_events.sql
+apply insforge/undo/workflow_schedules.sql
 apply insforge/undo/workflows.sql
 apply insforge/undo/sendtask.sql
 apply insforge/undo/room_handover.sql
@@ -102,6 +104,8 @@ apply insforge/migrations/*_stop-all-agents.sql
 apply insforge/migrations/*_room-handover.sql
 apply insforge/migrations/*_sendtask.sql
 apply insforge/migrations/*_workflows.sql
+apply insforge/migrations/*_workflow-schedules.sql
+apply insforge/migrations/*_workflow-events.sql
 for ((i=${#part[@]}-1;i>=0;i--)); do undo "${part[i]}"; done
 echo "Undid ${#part[@]} migrations newest first"
 for f in "${part[@]}"; do apply "$f"; done

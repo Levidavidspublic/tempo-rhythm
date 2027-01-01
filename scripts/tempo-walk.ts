@@ -23,6 +23,7 @@ const walkAreas = [...new Set([...flowAreas, ...wave3Areas, ...(process.env.NEXT
 walkAreas.push("first-words" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1") walkAreas.push("part-feedback" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE === "1") walkAreas.push("part-agentgive" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_KNOWS === "1") walkAreas.push("part-agent-knows" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT === "1") walkAreas.push("part-agentnext" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1") walkAreas.push("part-reminders" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1") walkAreas.push("part-tutor" as FlowArea);
@@ -135,6 +136,10 @@ const env = {
 	NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_AGENT_YES: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_YES ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_KNOWS: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_KNOWS ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_BOX: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_BOX ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_IF: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_IF ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_REMINDERS: process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_AGENTROOM: process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM ?? "0",
@@ -228,6 +233,9 @@ async function database() {
 // read, write, grant, function and row rule runs in the disposable Postgres.
 const serviceFunctions = new Set([
 	"agent_next",
+	"agent_knows",
+	"workflow_clock",
+	"workflow_when",
 	"agent_connect",
 	"part_agent_yes",
 	"ways_link",
