@@ -238,14 +238,16 @@ function layers(field: HTMLElement, end: number) {
   return found;
 }
 /** Remembers how far the help and the field are scrolled. Returns what puts that back after the row has changed. */
-function keepPlace(field: HTMLElement, card: Element) {
+function keepPlace(field: HTMLElement, card: Element, old: Row) {
   const panes = new Map<Element, number>();
   for (const start of [card, field]) for (let el: Element | null = start; el; el = el.parentElement) panes.set(el, el.scrollTop);
   const top = card.getBoundingClientRect().top;
-  return (frames: HTMLElement[]) => {
+  return (next?: Row) => {
+    // A page that scrolls as a whole again has taken its place along.
+    if (!next && old.frames.has(document.body)) return;
     for (const [el, at] of panes) if (el.scrollTop !== at) el.scrollTop = at;
     // A page that starts at another height now is scrolled as much further.
-    const pane = frames.includes(document.body) && frames.findLast(el => el.contains(card));
+    const pane = next?.frames.has(document.body) && [...next.frames.keys()].findLast(el => el.contains(card));
     if (pane) pane.scrollTop += card.getBoundingClientRect().top - top;
   };
 }
@@ -380,12 +382,18 @@ export function WritingContacts() {
       }
       const quiet = available && !node.contains(document.activeElement);
       // Somebody who reads the card above the keyboard keeps the row, also while the card shows the numbers itself.
-      // If it came and went, the card would move under the finger.
+      // If it came and went, the card would move under the finger. In the app's own frame the card has a place of its
+      // own above the keyboard, and keeps its numbers there as long as they fit.
+      const main = host === document.body ? field.closest<HTMLElement>(".tf:not(.auth) main") : null;
       const card = (host === document.body ? document : host).querySelector("[data-writing-help]");
       const keyboard = !!viewport && viewport.height * viewport.scale < innerHeight - 1;
       const size = [view.top, view.bottom, view.right].join();
-      const reading = !!card && (keyboard || row.current?.view.startsWith(size + ",") === true);
-      if (over || (quiet && !reading)) return hide();
+      const reading = !!card && !main && (keyboard || row.current?.view.startsWith(size + ",") === true);
+      if (over || (quiet && !reading)) {
+        const keep = row.current && card && !over ? keepPlace(field, card, row.current) : undefined;
+        hide();
+        return keep?.();
+      }
       show(true);
       node.hidden = false;
       if (node.showPopover && !node.matches(":popover-open")) node.showPopover();
@@ -398,7 +406,7 @@ export function WritingContacts() {
       const before = row.current;
       let keep: ReturnType<typeof keepPlace> | undefined;
       if (before && (before.view !== now || ![...before.frames.keys()].some(el => el.contains(field)))) {
-        if (card) keep = keepPlace(field, card);
+        if (card) keep = keepPlace(field, card, before);
         release(row);
       }
       const root = host === document.body ? document : host;
@@ -410,16 +418,16 @@ export function WritingContacts() {
           freePlace(taken, view, box, width, height);
         if (!place) {
           // Nothing is free. The page or window ends above the links.
-          const frame = host === document.body ? field.closest<HTMLElement>(".tf:not(.auth) main") ?? host : host;
+          const frame = main ?? host;
           const lies = frame === document.body || getComputedStyle(frame).position === "fixed";
-          const end = (lies ? view.bottom : Math.min(view.bottom, frame.getBoundingClientRect().bottom)) - height;
+          const end = (lies ? view.bottom : Math.min(view.bottom, frame.getBoundingClientRect().bottom)) - height - 1;
           row.current = { view: now, end, reading, frames: new Map([[frame, shorten(frame, view, end, host !== document.body)]]) };
         }
       }
       if (row.current?.frames.has(document.body)) for (const el of layers(field, row.current.end))
         if (!row.current.frames.has(el)) row.current.frames.set(el, shorten(el, view, row.current.end, false));
+      if (row.current !== before) keep?.(row.current);
       if (row.current && row.current !== before) {
-        keep?.([...row.current.frames.keys()]);
         // Somebody who reads on in the card is not pulled back to the field. It only comes out from under the row.
         const at = field.getBoundingClientRect();
         if (!(before?.reading && reading) && field === document.activeElement && at.top >= view.top && at.top < view.bottom && at.bottom > row.current.end)
@@ -427,7 +435,7 @@ export function WritingContacts() {
       }
       place ??= {
         left: Math.max(view.left, Math.min(box.right, view.right) - width),
-        top: row.current!.end,
+        top: row.current!.end + 1,
       };
       node.style.left = place.left + "px";
       node.style.top = place.top + "px";

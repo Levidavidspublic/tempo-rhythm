@@ -246,7 +246,7 @@ const filler = "one more line and another line and more. ";
 async function tappable(page: Page) {
   for (const number of ["101", "1201"]) await page.locator(`[data-writing-contacts] a[href="tel:${number}"]`).click({ trial: true });
 }
-const withdrawn = (page: Page) => page.waitForFunction(() => !document.querySelector("[data-writing-contacts] a"));
+const withdrawn = (page: Page, timeout = 5000) => page.waitForFunction(() => !document.querySelector("[data-writing-contacts] a"), undefined, { timeout });
 
 for (const kind of ["input", "area", "field", "box", "search"]) for (const [language, words] of Object.entries(danger))
   test(`${language}: ${kind} reads a whole paste, and the numbers stay beside a button that is off`, async () => {
@@ -570,7 +570,8 @@ for (const how of ["by itself", "online"]) for (const [words, stays] of [[danger
         if (how === "online") dispatchEvent(new Event("online"));
       }, how);
       if (how === "online") expect(await page.evaluate(() => (window as never as { reads: number }).reads)).toBe(1);
-      if (!stays) return void await withdrawn(page);
+      // By itself the page waits five seconds first.
+      if (!stays) return void await withdrawn(page, how === "online" ? 5000 : 10_000);
       await page.waitForTimeout(how === "online" ? 600 : 5600);
       await tappable(page);
       await page.getByRole("button", { name: "Close", exact: true }).click();

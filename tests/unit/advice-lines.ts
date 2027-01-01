@@ -14,6 +14,9 @@ export const adviceLines = (page: Page) => page.evaluate(async () => {
   const close = Array.from(card.querySelectorAll("button")).find((el) => el.textContent === "Close")!;
   for (let el: Element | null = close; el; el = el.parentElement)
     if (/auto|scroll/.test(getComputedStyle(el).overflowY) && !panes.includes(el)) panes.push(el);
+  // A sheet that lies over the page is not cut by what scrolls behind it.
+  let sheet: Element | null = card;
+  while (sheet && getComputedStyle(sheet).position !== "fixed") sheet = sheet.parentElement;
   const letters: { node: Node; at: number }[] = [];
   const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode())
@@ -35,12 +38,11 @@ export const adviceLines = (page: Page) => page.evaluate(async () => {
       const r = box(letter);
       const x = r.left + r.width / 2, y = r.top + r.height / 2;
       if (y < view.offsetTop || y > view.offsetTop + view.height || panes.some((pane) => {
-        if (!pane.contains(letter.node)) return false;
+        if (!pane.contains(letter.node) || sheet && pane !== sheet && pane.contains(sheet)) return false;
         const shut = getComputedStyle(document.documentElement).overflowY === "hidden";
         if (pane === document.documentElement || pane === document.body && !shut) return false;
         const p = pane.getBoundingClientRect();
-        // The bottom line itself already belongs to what comes below.
-        return y < p.top || y >= p.bottom;
+        return y < p.top || y > p.bottom;
       })) continue;
       const hit = document.elementFromPoint(x, y);
       if (bar?.contains(hit)) covered.add(letter.node.textContent!.slice(0, 30));
@@ -81,6 +83,7 @@ export const slowScroll = (page: Page) => page.evaluate(async () => {
       const before = el.scrollTop;
       el.scrollTop += 40;
       if (el.scrollTop > before) return true;
+      if (getComputedStyle(el).position === "fixed") return false;
     }
     return false;
   };
