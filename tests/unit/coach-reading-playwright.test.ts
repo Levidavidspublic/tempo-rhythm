@@ -89,6 +89,37 @@ for (const fresh of [true, false]) test("Coach reading and writing, new look " +
         await button("Your chats").click({ trial: true });
         await button("I’m stuck").click();
         await check(page.locator(".coach-stuck")).toBeVisible();
+        if (width === 390) {
+          const blocker = page.locator(".coach-stuck").getByLabel("What is in the way? (optional)");
+          await page.evaluate(() => {
+            document.documentElement.style.fontSize = "200%";
+            Object.defineProperties(visualViewport, {
+              height: { configurable: true, value: 544 },
+              offsetTop: { configurable: true, value: 80 },
+            });
+            visualViewport!.dispatchEvent(new Event("resize"));
+          });
+          await blocker.fill("I want to di");
+          await blocker.press("e");
+          await page.waitForTimeout(300);
+          await picture("step-help", async () => {
+            const links = await page.locator('.coach-contacts a[href^="tel:"]').evaluateAll(nodes => nodes.map(node => {
+              const rect = node.getBoundingClientRect();
+              const view = visualViewport!;
+              return { href: node.getAttribute("href"), visible: rect.top >= view.offsetTop && rect.bottom <= view.offsetTop + view.height
+                && node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)) };
+            }));
+            expect(links).toEqual([{ href: "tel:101", visible: true }, { href: "tel:1201", visible: true }]);
+          });
+          await page.locator(".coach-contacts").getByRole("button", { name: "Close", exact: true }).click();
+          await blocker.fill("");
+          await page.evaluate(() => {
+            document.documentElement.style.fontSize = "";
+            Reflect.deleteProperty(visualViewport!, "height");
+            Reflect.deleteProperty(visualViewport!, "offsetTop");
+            visualViewport!.dispatchEvent(new Event("resize"));
+          });
+        }
         await button("Send").click({ trial: true });
         await button("Back to messages").click();
         await button("Add").click();

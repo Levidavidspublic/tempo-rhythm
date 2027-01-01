@@ -34,15 +34,23 @@ function Contacts({ children }: { children: ReactNode }) {
     const space = contacts.parentElement!;
     const pane = space.closest<HTMLElement>(".content, .side-coach");
     const view = window.visualViewport;
+    const reading = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && !!space.closest('html[data-look="glass"]');
+    let sentence: Element | null = null;
     function fit() {
-      const bounds = pane?.getBoundingClientRect();
       const start = view?.offsetTop ?? 0;
+      const line = contacts.querySelector('a[href^="tel:"]')?.closest("p") ?? null;
+      // Changing from the short reminder to a warning must not inherit a scroll offset.
+      if (reading && line && sentence !== line) {
+        sentence = line;
+        contacts.scrollTop = 0;
+        if (pane) pane.scrollTop = 0;
+      }
+      const bounds = pane?.getBoundingClientRect();
       const end = Math.min(start + (view?.height ?? innerHeight), bounds?.bottom ?? innerHeight);
       const top = space.getBoundingClientRect().top;
-      space.style.paddingTop = Math.max(0, start - top) + "px";
+      space.style.paddingTop = Math.max(0, start - top + (reading && start > 0 ? 2 : 0)) + "px";
       const padding = pane ? parseFloat(getComputedStyle(pane).paddingBottom) : 0;
       space.style.height = Math.max(0, end - top - padding) + "px";
-      const line = contacts.querySelector('a[href^="tel:"]')?.closest("p");
       const high = Math.ceil(line?.getBoundingClientRect().height ?? 0);
       contacts.style.setProperty("--phone-height", high + "px");
       // Where no button fits below the sentence, it scrolls with the card. The bar beside the field then has the numbers.
@@ -53,10 +61,13 @@ function Contacts({ children }: { children: ReactNode }) {
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(contacts.firstElementChild!);
+    const changed = reading ? new MutationObserver(fit) : null;
+    changed?.observe(contacts.firstElementChild!, { childList: true, subtree: true });
     if (pane) observer.observe(pane);
     view?.addEventListener("resize", fit);
     view?.addEventListener("scroll", fit);
     return () => {
+      changed?.disconnect();
       observer.disconnect();
       view?.removeEventListener("resize", fit);
       view?.removeEventListener("scroll", fit);

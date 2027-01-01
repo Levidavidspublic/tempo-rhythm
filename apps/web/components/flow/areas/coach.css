@@ -635,6 +635,7 @@ html[data-look="glass"] .tf [role="dialog"]:has(> .writing-phones) > form {
 html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
   /* The contact pane measures the available space above the controls itself. */
   .content:has(.coach-contacts) {
+    overflow-anchor: none;
     > .page-head { display: none; }
     > fieldset { padding: 2px; min-height: 0; flex: 1 1 0; }
   }
