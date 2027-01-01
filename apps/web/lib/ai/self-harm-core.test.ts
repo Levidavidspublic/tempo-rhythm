@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createElement, type FunctionComponent } from "react";
+import { createElement, type FunctionComponent, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -471,8 +471,8 @@ test("every other field asks only the usual check", () => {
 });
 
 test("the message field of the Coach asks the live rule", () => {
-  const screen = (text: string) => renderToStaticMarkup(createElement(LocaleProvider as FunctionComponent<{ children?: unknown }>, null,
-    createElement(UniversalChat, { embedded: true, coach: { text, write() {}, storageKey: "k", mock: true, panel: "", show() {}, showMessages() {}, toggle() {}, tools: () => null, starters: () => null, storageError: false } as never })));
+  const screen = (text: string) => renderToStaticMarkup(createElement(LocaleProvider as FunctionComponent<{ children?: ReactNode }>, null,
+    createElement(UniversalChat, { embedded: true, coach: { text, write() {}, storageKey: "k", mock: true, panel: "", show() {}, showMessages() {}, toggle() {}, tools: () => null, starters: () => null, storageError: false } })));
   for (const text of COACH_TEXTS) expect([text, screen(text).includes("Help is available</h2>")]).toEqual([text, true]);
   expect(screen("Plan my day")).not.toContain("Help is available</h2>");
 });
