@@ -254,7 +254,8 @@ function showHelpLinks(container: HTMLDivElement | null) {
     link.target = "_blank";
     link.rel = "noopener noreferrer";
   });
-  container?.querySelector('a[href="tel:1201"]')?.scrollIntoView({
+  const links = container?.querySelectorAll('a[href^="tel:"]');
+  links?.item(links.length - 1)?.scrollIntoView({
     block: "nearest",
     behavior: "instant",
   });
@@ -348,7 +349,7 @@ export function ChoiceCards({
 
   const notice = warning && (
     <div ref={showHelpLinks}>
-      <Help typing hint={warning.hint} close={warning.hint ? close : undefined} />
+      <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? close : undefined} />
     </div>
   );
 

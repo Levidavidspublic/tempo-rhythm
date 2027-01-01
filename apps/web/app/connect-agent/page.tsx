@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
-import { concern } from "@/lib/ai/crisis";
+import { assess, concern } from "@/lib/ai/crisis";
 
 const sources = {
   Cloudroom: "https://www.cloudroom.dev/docs/cloud-environment",
@@ -193,7 +193,7 @@ function Composer({
       {!closed && (warning || refused) && (
         <Help
           typing
-          hint={warning?.hint}
+          line={warning?.line} hint={warning?.hint}
           close={() => {
             gate.close(warning);
             setClosed(true);
@@ -275,11 +275,11 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
       setBusy(false);
     }
   }
-  function needsHelp(letter: Letter) {
+  function letterHelp(letter: Letter) {
     if (!letter.words) return false;
-    const risk = concern(letter.words);
+    const { risk, line } = assess(letter.words);
     // An owner can only have sent an ambiguous line after closing its help.
-    return risk === "clear" || (risk === "maybe" && !["send", "reply"].includes(letter.kind));
+    return (risk === "clear" || (risk === "maybe" && !["send", "reply"].includes(letter.kind))) && <Help line={line} />;
   }
   function compose(question?: Letter) {
     return (
@@ -327,7 +327,7 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
       {compose()}
       {letters.map((e) => (
         <article key={e.id}>
-          {needsHelp(e) && <Help />}
+          {letterHelp(e)}
           <strong>{activityNames[e.kind] ?? e.kind}</strong> · {e.job?.slice(0, 8)}{" "}
           {new Date(e.sent).toLocaleString()}
           <p dir="auto">{e.words}</p>

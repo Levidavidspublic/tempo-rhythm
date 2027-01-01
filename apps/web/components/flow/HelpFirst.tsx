@@ -36,7 +36,7 @@ export function HelpFirst({ goal, doneWhen: more = "", limits = [], hold = false
         setTyping(false);
       }}
     >
-      {warning && <Help folded={closed} typing={typing} hint={warning.hint} close={() => {
+      {warning && <Help folded={closed} typing={typing} line={warning.line} hint={warning.hint} close={() => {
         gate.close(warning);
         close(true);
         (returnTo.current ?? box.current?.querySelector<HTMLElement>("textarea, input"))?.focus();

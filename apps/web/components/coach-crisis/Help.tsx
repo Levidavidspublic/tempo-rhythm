@@ -4,9 +4,9 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { answerWords, type SourceChip } from "@/lib/sources/search";
 import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
-import { emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
+import { emergencyLine, phoneLine } from "@/lib/ai/crisis";
 import { findDanger } from "@/lib/ai/help-scan";
-import { Advice, HelpLines, PhoneSentence, phoneStyle, target } from "./HelpLines";
+import { Advice, HelpLines, LinkedLine, PhoneSentence, specificHelp, target } from "./HelpLines";
 
 export { HelpLines };
 
@@ -22,27 +22,26 @@ export function AnswerText({ text, sources }: { text?: string | null; sources?: 
   if (text === MEDICINE_LINES) return <MedicineLines />;
   return text && originalAnswer(text).split(/(\n)/).map((line, row) => {
     if (!phoneLine(line)) return sources?.length ? answerWords(line, sources) : line;
-    return line.split(/\b(101|1201)\b/g).map((part, index) => index % 2
-      ? <a key={row + "-" + index} href={`tel:${part}`} style={phoneStyle}>{part}</a>
-      : part);
+    return <LinkedLine key={row} line={line} />;
   });
 }
 
-export type Warning = { key: string; hint?: string };
+export type Warning = { key: string; line?: string; hint?: string };
 
 /** A dismissal belongs to one draft. An emergency always blocks another send. */
 export function useHelpGate(also?: (text: string) => boolean) {
   const [allowed, allow] = useState<string>();
   // A screen draws more often than its words change, and a long text takes time to read.
-  const last = useRef<{ of: string; risks: (string | undefined)[] }>(undefined);
+  const last = useRef<{ of: string; risks: ReturnType<typeof findDanger>[] }>(undefined);
   function read(text: string, earlier: readonly string[] = [], other?: string): Warning | null {
     const key = JSON.stringify([text, other]);
     const of = key + JSON.stringify(earlier.slice(-3));
     if (last.current?.of !== of) last.current = { of, risks: [findDanger(text, earlier),
-      ...(other ? [findDanger(other), findDanger(other + "\n" + text)] : [])].map((danger) => danger?.risk) };
+      ...(other ? [findDanger(other), findDanger(other + "\n" + text)] : [])] };
     const parts = last.current.risks;
-    if (parts.includes("clear")) return { key };
-    if (!(parts.includes("maybe") || also?.(text)) || allowed === key) return null;
+    const clear = parts.find(part => part?.risk === "clear");
+    if (clear) return { key, line: clear.line };
+    if (!(parts.some(part => part?.risk === "maybe") || also?.(text)) || allowed === key) return null;
     const hint = /[א-ת]/.test(key)
       ? "אם מדובר במשהו אחר, אפשר לסגור וללחוץ שוב."
       : "If this is about something else, close this and press again.";
@@ -139,9 +138,9 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
 }
 
 /** `folded`: the person closed the advice. Both numbers keep their row while the words stand there. */
-type Actions = { folded?: boolean; hint?: string; close?: () => void; clear?: () => void; typing?: boolean; children?: ReactNode };
+type Actions = { line?: string | null; folded?: boolean; hint?: string; close?: () => void; clear?: () => void; typing?: boolean; children?: ReactNode };
 
-export function Help({ folded, hint, close, clear, typing: writing, children }: Actions) {
+export function Help({ line, folded, hint, close, clear, typing: writing, children }: Actions) {
   const typing = writing || folded;
   const phone = useRef<HTMLAnchorElement>(null);
   const focus = !!close && !typing;
@@ -155,7 +154,7 @@ export function Help({ folded, hint, close, clear, typing: writing, children }: 
   const details = (
     <>
       {host && title}
-      <Advice />
+      {!specificHelp(line) && <Advice />}
       {hint && <p dir="auto">{hint}</p>}
       {children}
       {close && (
@@ -174,7 +173,7 @@ export function Help({ folded, hint, close, clear, typing: writing, children }: 
       }
     }}>
       {!host && !folded && title}
-      <PhoneSentence phone={phone} />
+      <PhoneSentence phone={phone} line={line} />
       {!folded && (host ? <div>{details}</div> : details)}
     </section>
   );
@@ -184,11 +183,11 @@ export function Help({ folded, hint, close, clear, typing: writing, children }: 
 export function ReplyHelp({ text, quoted }: { text?: string | null; quoted?: boolean }) {
   if (!text || text === MEDICINE_LINES) return null;
   const original = originalAnswer(text);
-  const urgent = emergencyAnswer(original, quoted);
+  const urgent = emergencyLine(original, quoted);
   const medicine = text !== original || medicineWords(original) !== original;
   if (!urgent && !medicine) return null;
   return <>
-    {urgent && <Help />}
+    {urgent && <Help line={urgent} />}
     {medicine && <MedicineLines />}
   </>;
 }

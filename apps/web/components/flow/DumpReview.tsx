@@ -28,7 +28,7 @@ export function DumpReview() {
           set(undefined);
           draft.description.onChange(event);
         }} />
-        {warning ? <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
+        {warning ? <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
           !review ? <>
             <p>Your original goes into Notes. Nothing starts.</p>
             <Button className="primary" disabled={!text.trim() || text.length > 20000} onClick={() => run(async () => {

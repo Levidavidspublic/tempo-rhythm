@@ -20,7 +20,7 @@ export function CallPage({ task }: { task: Row<"tasks"> }) {
     {shown && <section className="stack text-lg">
       <p className="whitespace-pre-line" dir="auto">{brief}</p>
       <Area label="Answer" {...draft.description} />
-      {warning ? <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> : <>
+      {warning ? <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> : <>
         <ReadAloudButton id={"call-" + task._id} text={draft.description.value ? body : brief} />
         <Button onClick={() => run(() => create("notes", { title: "Call · " + task.title.slice(0, 100), body,
           pageType: "plain" }), () => {

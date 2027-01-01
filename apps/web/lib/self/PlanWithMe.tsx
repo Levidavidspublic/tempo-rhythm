@@ -127,7 +127,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
           {worried && (
             <Help
               folded={closed}
-              hint={worried.hint}
+              line={worried.line} hint={worried.hint}
               typing
               close={() => {
                 gate.close(worried);

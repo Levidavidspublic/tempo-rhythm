@@ -241,7 +241,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
   }
 
   return <section className="beside" onInput={gate.reset}>
-    {warning && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
+    {warning && <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
     <div className="beside-body" data-help={!!warning}>
       {content()}
       {undo && !conflict && (!undo.editor || finished || !draft.fields[undo.editor]) && <Button className="link" onClick={() => write(undo.session, "undo")}>Undo</Button>}

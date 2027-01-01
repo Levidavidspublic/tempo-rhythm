@@ -35,7 +35,7 @@ export default function StudyGames() {
     setDismissed(new Set(warnings.flatMap(w => w?.hint ? [w.key] : [])));
   }
   if (warning) return (
-    <Help hint={warning.hint} close={warning.hint ? closeHints : undefined}>
+    <Help line={warning.line} hint={warning.hint} close={warning.hint ? closeHints : undefined}>
       <button type="button" className="tp-btn" onClick={() => go("study")}>Back to Study</button>
     </Help>
   );

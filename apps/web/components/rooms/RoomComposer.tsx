@@ -238,7 +238,7 @@ export function RoomComposer({
         value.trim() &&
         warning && (
           <Help
-            hint={warning.hint}
+            line={warning.line} hint={warning.hint}
             folded={closed}
             typing={!pressed}
             close={() => {

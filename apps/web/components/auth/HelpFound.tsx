@@ -1,15 +1,20 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { concern } from "@/lib/ai/crisis";
+import { findDanger } from "@/lib/ai/help-scan";
+import { PhoneSentence } from "../coach-crisis/HelpLines";
 import { HelpNow } from "./HelpNow";
 
 const LONGEST = 200;
 
 /** The app's own check, at once and on this device. Digits beside a word do not hide it. */
+function readDanger(text: string) {
+  if (!/\p{L}/u.test(text)) return null;
+  return findDanger(text) ?? (/\d/.test(text) ? findDanger(text.replace(/\d+/g, " ")) : null);
+}
+
 export function dangerous(text: string): boolean {
-  if (!/\p{L}/u.test(text)) return false;
-  return concern(text) !== null || concern(text.replace(/\d+/g, " ")) !== null;
+  return !!readDanger(text);
 }
 
 type Typed = Pick<InputEvent, "data" | "inputType">;
@@ -37,24 +42,26 @@ export function lastTyped() {
 
 /** `read` looks at raw text before anything is cut or refused. What it finds stays found while the form is open. */
 export function useHelpFound() {
-  const [found, find] = useState(false);
+  const [found, find] = useState<string>();
+  const check = (text: string) => {
+    const danger = readDanger(text);
+    if (danger) find(danger.line ?? "");
+  };
   const [typed] = useState(lastTyped);
   const reader = useRef({
-    read: (text: string) => {
-      if (dangerous(text)) find(true);
-    },
+    read: check,
     readTyped: (event: Event) => {
-      if (event instanceof InputEvent && dangerous(typed(event))) find(true);
+      if (event instanceof InputEvent) check(typed(event));
     },
   });
-  return { ...reader.current, help: found ? <HelpFound /> : null };
+  return { ...reader.current, help: found !== undefined ? <HelpFound line={found} /> : null };
 }
 
-function HelpFound() {
+function HelpFound({ line }: { line: string }) {
   return (
     <section role="alert">
       <h2>Help is available</h2>
-      <HelpNow />
+      {line ? <PhoneSentence line={line} /> : <HelpNow />}
     </section>
   );
 }

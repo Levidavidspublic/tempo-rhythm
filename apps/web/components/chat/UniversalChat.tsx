@@ -794,8 +794,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const worried = gate.read(input, earlier);
   // Closed, the numbers stay above the message as long as its words do.
   const folded = !!worried && !worried.hint && dismissed === input;
-  const helping = folded ? <HelpLines /> : worried && dismissed !== input
-    ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput("", "reset"); }} />
+  const helping = folded ? <HelpLines line={worried.line} /> : worried && dismissed !== input
+    ? <Help line={worried.line} hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput("", "reset"); }} />
     : help?.(input, () => setInput("", "reset"));
   function stopForHelp() {
     if (!worried) return false;

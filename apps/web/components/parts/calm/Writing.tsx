@@ -110,7 +110,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
 
   return <>
     {failed && <p role="alert">Your earlier plan could not open. Check Notes. Saving here makes a new copy.</p>}
-    {warning && <div ref={help}><Help typing hint={warning.hint} close={warning.hint ? () => {
+    {warning && <div ref={help}><Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => {
       gate.close(warning.separate);
       lineGate.close(warning.joined);
       draft.change(words);
