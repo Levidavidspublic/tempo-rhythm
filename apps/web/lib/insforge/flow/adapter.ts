@@ -35,7 +35,7 @@ type Driver = Omit<Backend, "list" | "create" | "update" | "account" | "current"
   >;
 };
 type Facade = Pick<Backend, "current" | "account"> & {
-  restore(): Promise<
+  restore(expectedId?: string): Promise<
     | Exclude<Session, { status: "approved" }>
     | { status: "approved"; account: Account; client: Driver }
   >;
@@ -44,7 +44,7 @@ type Facade = Pick<Backend, "current" | "account"> & {
 type Factory = (client: NonNullable<ReturnType<typeof getInsforgeClient>>) => Facade;
 
 export async function restoreAccount(facade: Facade, verifiedId: string): Promise<Session> {
-  const restored = await facade.restore();
+  const restored = await facade.restore(verifiedId);
   if (restored.status === "signedOut") return restored;
   const { account } = restored;
   if (account.user.id !== verifiedId || account.user.emailVerified !== true) fail("session");
@@ -73,14 +73,26 @@ export function browserAdapter(createTempoBackend: Factory) {
     if (!user.emailVerified || data.user.id !== user.id) return fail("session");
     return user;
   }
-  async function restore(): Promise<Session> {
-    const user = await current();
-    if (!user) return { status: "signedOut" };
-    if (!client) return fail("unavailable");
-    return restoreAccount(client, user.id);
+  /** `seen` hears who is signed in before that person's data has loaded. */
+  async function restore(seen?: (id: string) => void): Promise<Session> {
+    if (!source || !client) return fail("unavailable");
+    const { data } = await source.getCurrentUser();
+    if (!data.user) return { status: "signedOut" };
+    if (!data.user.id) return fail("session");
+    seen?.(data.user.id);
+    const restored = await restoreAccount(client, data.user.id);
+    // The facade also returns signedOut for stale data requests. Only the
+    // session endpoint can confirm that the browser session has ended.
+    if (restored.status === "signedOut") return fail("unavailable");
+    return restored;
   }
   return {
     ready: !!(client && source),
+    async verify(owner: string) {
+      if (!source) return fail("unavailable");
+      const { data } = await source.getCurrentUser();
+      return data.user?.id === owner;
+    },
     current,
     restore,
     subscribe: (fn: () => void) => source?.subscribe(fn),

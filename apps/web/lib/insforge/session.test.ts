@@ -8,6 +8,7 @@ import {
   makeInsforgeSessionSource,
   SESSION_REQUEST_HEADER,
 } from "./client";
+import { sessionEndedChannel } from "./session-ended";
 import {
   createInsforgeSessionStore,
   type InsforgeSessionAuth,
@@ -180,6 +181,83 @@ describe("createInsforgeSessionStore", () => {
     expect(store.getSnapshot()).toEqual({ status: "signedIn", uid: "u1", email: "a@example.com" });
   });
 
+  test("a clear answer in one tab signs that person out in the others, and nobody else", async () => {
+    const tabs = [signedIn("u1", ""), signedIn("u1", ""), signedIn("u2", "")].map((first) => {
+      const fake = fakeAuth([first, noUser, new Error("network")]);
+      const auth = { ...fake.auth, endedChannel: sessionEndedChannel };
+      return { fake, store: createInsforgeSessionStore(auth) };
+    });
+    const [one, two, other] = tabs as [(typeof tabs)[0], (typeof tabs)[0], (typeof tabs)[0]];
+    for (const { store, fake } of tabs) {
+      store.start();
+      await fake.flush();
+    }
+    one.store.refetch();
+    await one.fake.flush();
+    expect(one.store.getSnapshot()).toEqual({ status: "signedOut" });
+    for (let n = 0; n < 50 && two.store.getSnapshot().status === "signedIn"; n++) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(two.store.getSnapshot()).toEqual({ status: "signedOut" });
+    expect(other.store.getSnapshot()).toEqual({ status: "signedIn", uid: "u2", email: "" });
+    for (const { store } of tabs) store.stop();
+  });
+
+  test("a failed look after another tab's clear answer does not bring the person back", async () => {
+    const fake = fakeAuth([signedIn("u1", ""), new Error("network")]);
+    let hear = (_id: unknown) => {};
+    const store = createInsforgeSessionStore({
+      ...fake.auth,
+      endedChannel(onEnded) {
+        hear = onEnded;
+        return { tell() {}, close() {} };
+      },
+    });
+    store.start();
+    await fake.flush();
+    hear("u2");
+    expect(store.getSnapshot().status).toBe("signedIn");
+    hear("u1");
+    expect(store.getSnapshot()).toEqual({ status: "signedOut" });
+    await fake.flush();
+    expect(store.getSnapshot()).toEqual({ status: "signedOut" });
+    store.stop();
+  });
+
+  test("the 55 seconds end with another tab's clear answer", async () => {
+    const fake = fakeAuth([signedIn("u1", ""), new Error("network")]);
+    let hear = (_id: unknown) => {};
+    const store = createInsforgeSessionStore({
+      ...fake.auth,
+      endedChannel(onEnded) {
+        hear = onEnded;
+        return { tell() {}, close() {} };
+      },
+    });
+    const { setTimeout: schedule, clearTimeout: cancel } = globalThis;
+    let due: { fn: () => void; id: unknown } | undefined;
+    globalThis.setTimeout = Object.assign((fn: () => void, delay: number) => {
+      const id = schedule(fn, delay);
+      if (delay === 55_000) due = { fn, id };
+      return id;
+    }, schedule) as typeof setTimeout;
+    globalThis.clearTimeout = ((id: Parameters<typeof cancel>[0]) => {
+      if (id === due?.id) due = undefined;
+      cancel(id);
+    }) as typeof clearTimeout;
+    try {
+      store.start();
+      await fake.flush();
+      expect(due).toBeDefined();
+      hear("u1");
+      await fake.flush();
+      due?.fn();
+      expect(store.getSnapshot()).toEqual({ status: "signedOut" });
+    } finally {
+      globalThis.setTimeout = schedule;
+      globalThis.clearTimeout = cancel;
+      store.stop();
+    }
+  });
+
   test("a throwing onError does not block the signed-out update", async () => {
     const fake = fakeAuth([new Error("network")]);
     const store = createInsforgeSessionStore(fake.auth, () => {
@@ -201,6 +279,22 @@ const fixtureSession = {
 };
 
 describe("browser SSR session source", () => {
+  test.each([
+    [401, '{"user":null}', undefined, null],
+    [401, "Gateway", undefined, "unclear"],
+    [403, "Forbidden", { "x-tempo-session-ended": "1" }, null],
+    [403, "Forbidden", undefined, "unclear"],
+    [404, "Not found", undefined, "unclear"],
+    [503, '{"user":null}', undefined, "unclear"],
+    [200, '{"user":null}', undefined, "unclear"],
+    [200, "not JSON", undefined, "unclear"],
+  ] as const)("reads %i %s", async (status, body, headers, expected) => {
+    const send = Object.assign(async () => new Response(body, { status, headers }), { preconnect: mock() });
+    const read = makeInsforgeSessionSource(fixtureConfig, send, new EventTarget())?.getCurrentUser();
+    if (expected === null) expect(await read).toEqual({ data: { user: null }, error: null });
+    else await expect(read).rejects.toThrow();
+  });
+
   test("uses the fixed same-origin route and refetches after SSR invalidation", async () => {
     const events = new EventTarget();
     let result = Response.json({ user: null }, { status: 401 });

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import AskFounderPage from "@/app/(tempo)/ask-founder/page";
+import * as contact from "./contact";
 import { dirFor, type Lang, type MessageKey, translate } from "@/lib/i18n";
 
 const WEB = join(import.meta.dir, "..");
@@ -16,6 +17,8 @@ const ASK_FOUNDER = "app/(tempo)/ask-founder/page.tsx";
 const DAILY_NOTE = "app/(bare)/daily-note/page.tsx";
 const SCAFFOLD_COPY = ["Reference:", "screens-", "hierarchy validation", "Beta preview", "ScaffoldScreen"];
 
+const original = { ...contact };
+const example = "founder@example.invalid";
 let lang: Lang = "en";
 
 // bun's mock.module is process-global and other test files mock LocaleProvider too. Keep what is
@@ -24,6 +27,7 @@ const LOCALE = "@/components/providers/LocaleProvider";
 let previous: Record<string, unknown> = {};
 
 beforeAll(async () => {
+  mock.module("./contact", () => ({ CONTACT_EMAIL: example }));
   previous = { ...(await import(LOCALE)) };
   mock.module(LOCALE, () => ({
     ...previous,
@@ -32,6 +36,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+  mock.module("./contact", () => original);
   mock.module(LOCALE, () => previous);
 });
 
@@ -77,7 +82,7 @@ describe("/ask-founder", () => {
     const links = html.match(/<a\b[^>]*>/g) ?? [];
     expect(links).toHaveLength(1);
     const address = /href="mailto:([^"]+)"/.exec(links[0] ?? "")?.[1];
-    expect(address).toBe("amitlevin@amitlevin.tech");
+    expect(address).toBe("founder@example.invalid");
     expect(html).toContain(`<span dir="ltr">${address}</span>`);
     // No form and no buttons that do nothing.
     expect(html).not.toMatch(/<(form|button|input|textarea)\b/);
@@ -90,7 +95,28 @@ describe("/ask-founder", () => {
       expect(html).toContain(translate("he", key));
       expect(html).toContain(translate("en", key));
     }
-    expect(html).toContain('<span dir="ltr">amitlevin@amitlevin.tech</span>');
+    expect(html).toContain('<span dir="ltr">founder@example.invalid</span>');
+  });
+
+  test("the page shows the same address as the public pages", () => {
+    expect(original.CONTACT_EMAIL).toBe("amitlevin@amitlevin.tech");
+    mock.module("./contact", () => original);
+    try {
+      const html = renderAskFounder("en");
+      expect(html).toContain('href="mailto:amitlevin@amitlevin.tech"');
+      expect(html).toContain('<span dir="ltr">amitlevin@amitlevin.tech</span>');
+    } finally {
+      mock.module("./contact", () => ({ CONTACT_EMAIL: example }));
+    }
+  });
+
+  test("no mail link without an address", () => {
+    mock.module("./contact", () => ({ CONTACT_EMAIL: null }));
+    try {
+      expect(renderAskFounder("en")).not.toContain("mailto:");
+    } finally {
+      mock.module("./contact", () => ({ CONTACT_EMAIL: example }));
+    }
   });
 
   test("no scaffold copy in either language", () => {

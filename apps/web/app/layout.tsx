@@ -1,3 +1,4 @@
+import { tempoWaveColors, tempoWaveColorsDark } from "@tempo/ui/theme";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { headers } from "next/headers";
@@ -8,7 +9,7 @@ import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { AppProviders, BetaEntry } from "@/lib/insforge/beta-entry";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { DATA_BACKEND } from "@/lib/backend-flag";
-import { requestSurface } from "@/lib/surface";
+import { betaPagesOpen, requestSurface } from "@/lib/surface";
 import { themeInitScript } from "@/lib/theme-script";
 
 const newsreader = localFont({
@@ -50,8 +51,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F3EEE4" },
-    { media: "(prefers-color-scheme: dark)", color: "#161412" },
+    { media: "(prefers-color-scheme: light)", color: tempoWaveColors.ground },
+    { media: "(prefers-color-scheme: dark)", color: tempoWaveColorsDark.ground },
   ],
 };
 
@@ -103,7 +104,7 @@ export default async function RootLayout({
 
   if (surface === "invite-beta") {
     return documentWithProviders(
-      <BetaEntry access={requestHeaders.get("x-tempo-beta-access") ?? "signed-out"}>
+      <BetaEntry access={requestHeaders.get("x-tempo-beta-access") ?? "signed-out"} openPages={betaPagesOpen()}>
         {children}
       </BetaEntry>
     );
