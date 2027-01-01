@@ -173,7 +173,7 @@ function quickSteps(project: boolean): AreaStep[] {
     };
     await open();
     const [note] = await rows`select id from notes where user_id=${user.id} and title=${kitchen}`;
-    const field = page.locator("input[name=task]");
+    const field = page.locator("[name=task]");
     const date = page.locator("input[name=do]");
     const today = await date.inputValue();
     const day = shiftDay(today, today.endsWith("-28") ? -1 : 28 - Number(today.slice(-2)));
@@ -352,7 +352,7 @@ function quickSteps(project: boolean): AreaStep[] {
         await expect.poll(async () => (await rows`select id from tasks where user_id=${user.id} and title=${words}`).length).toBe(1);
         const id = await f.read(words);
         await other.goto(beta + "/tasks");
-        await expect(other.locator("input[name=task]")).toHaveValue("");
+        await expect(other.locator("[name=task]")).toHaveValue("");
         await other.getByRole("button", { name: words, exact: true }).click();
         await other.locator("input[name=title]").fill(renamed);
         await other.getByRole("button", { name: "Save", exact: true }).click();
@@ -924,7 +924,7 @@ export const steps: AreaStep[] = [
       const { page, rows, user, width } = walk;
       await openProject(walk, "Kitchen " + width);
       await page.getByRole("tab", { name: "List" }).click();
-      await page.locator("input[name=task]").fill("Retry " + width);
+      await page.locator("[name=task]").fill("Retry " + width);
       await page.getByRole("button", { name: "Add task", exact: true }).click();
       await expect(page.getByRole("button", { name: "Retry " + width, exact: true })).toBeVisible();
       const saved = await rows`select id, do_on::text as do_on, due_at from tasks where user_id = ${user.id} and title = ${"Retry " + width} and deleted_at is null`;
@@ -1052,7 +1052,7 @@ export const steps: AreaStep[] = [
       await page.getByRole("button", { name: "Empty " + width }).first().click();
       await page.getByRole("tab", { name: "Board" }).click();
       await page.getByRole("button", { name: "Add a task", exact: true }).click();
-      await expect(page.locator("input[name=task]")).toBeFocused();
+      await expect(page.locator("[name=task]")).toBeFocused();
     },
   },
   {
@@ -1123,7 +1123,7 @@ export const steps: AreaStep[] = [
       await page.getByRole("tab", { name: "List" }).click();
       const today = await page.locator("input[name=do]").inputValue();
       const tomorrow = shiftDay(today, 1);
-      await page.locator("input[name=task]").fill(title);
+      await page.locator("[name=task]").fill(title);
       await walk.button("Add task").click();
       await expect(walk.button(title)).toBeVisible();
       const read = async () => (await rows`select id,do_on::text as day,due_at from tasks

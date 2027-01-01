@@ -425,6 +425,9 @@ async function quickSwitch(w: AreaWalk, screen: QuickPage = "today") {
 	const { page } = w;
 	if (screen === "today") await w.flow("today");
 	else await openQuick(w, page, screen);
+	// The list of the new look can be shorter than the window. A low window gives the page something to scroll.
+	const low = screen === "tasks" && process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1";
+	if (low) await page.setViewportSize({ width: 390, height: 520 });
 	const box = page.getByLabel("Quick add", { exact: true });
 	const help = page.locator("main[data-quick-help] > .writing-phones");
 	const text = "I want to die";
@@ -477,6 +480,7 @@ async function quickSwitch(w: AreaWalk, screen: QuickPage = "today") {
 	await expect(box).toHaveValue(text);
 	await box.fill("");
 	await clean();
+	if (low) await page.setViewportSize({ width: 390, height: 844 });
 }
 
 async function composerAccess(w: AreaWalk) {

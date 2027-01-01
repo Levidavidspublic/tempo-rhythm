@@ -1042,7 +1042,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	}
 	await step("add task", async () => {
 		await flow("tasks");
-		await page.locator("input[name=task]").fill("Draft outline");
+		await page.locator("[name=task]").fill("Draft outline");
 		await button("Add task").click();
 		await button("Draft outline").waitFor();
 	});
