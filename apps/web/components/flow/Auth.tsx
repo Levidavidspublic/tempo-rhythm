@@ -188,14 +188,11 @@ export function LiveFlow({ path }: { path: string }) {
     if (owner.current && (document as Document & { wasDiscarded?: boolean }).wasDiscarded) setConnecting(true);
     // Somebody came back, and the server has not said yet who it is.
     let asking = false;
-    /** It is the same person. */
-    function confirmed() {
+    /** The server has just said who is signed in. Only this starts the 55 seconds. */
+    function verified() {
       // Replace the deadline before the next render, even when both timers are due.
       window.clearTimeout(shieldTimer.current);
       shieldTimer.current = window.setTimeout(cover, 55_000);
-      setShielded(false);
-      // A line above the page would move it from its place.
-      if (place.current) setConnecting(false);
     }
     /** The session is over. When that is because the account is gone, this tab clears up like the one that deleted it. */
     async function wasDeleted(token: number) {
@@ -251,13 +248,14 @@ export function LiveFlow({ path }: { path: string }) {
       const slow = window.setTimeout(() => {
         if (token === epoch) setConnecting(true);
       }, 1500);
+      let heard: number | undefined;
       try {
         // The proxy checks revocation on this request. Avoid rebuilding the
         // workspace and refetching every table on each periodic check.
         if (heartbeat && owner.current) {
-          const verified = await live.verify(owner.current);
+          const same = await live.verify(owner.current);
           if (token !== epoch) return;
-          if (!verified) {
+          if (!same) {
             close();
             await wasDeleted(token);
             return;
@@ -266,9 +264,14 @@ export function LiveFlow({ path }: { path: string }) {
           const next = await live.restore((id) => {
             if (token !== epoch) return;
             asking = false;
+            heard = performance.now();
+            verified();
             // The page need not wait for its data. Somebody else's data may still load or fail.
-            if (id === owner.current) confirmed();
-            else if (owner.current) close(shown.current);
+            if (id === owner.current) {
+              setShielded(false);
+              // A line above the page would move it from its place.
+              if (place.current) setConnecting(false);
+            } else if (owner.current) close(shown.current);
           });
           if (token !== epoch) return;
           if (next.status !== "approved") {
@@ -289,10 +292,13 @@ export function LiveFlow({ path }: { path: string }) {
           setSession(next);
           void keepTicket(next.account.user.id);
         }
-        confirmed();
+        if (heard === undefined) verified();
+        // The data can come long after the answer about the person.
+        const age = heard === undefined ? 0 : performance.now() - heard;
+        if (age < 55_000) setShielded(false);
         setConnecting(false);
         pause = 500;
-        retryTimer = window.setTimeout(() => void restore(token, true), 30_000);
+        retryTimer = window.setTimeout(() => void restore(token, true), Math.max(0, 30_000 - age));
       } catch (error) {
         if (token !== epoch) return;
         // A data permission failure locks the view until a fresh session check.
@@ -316,12 +322,13 @@ export function LiveFlow({ path }: { path: string }) {
     );
     check();
     let turn: number | undefined;
+    let heardLast: Event | undefined;
     let beat = Date.now();
-    /** Asked every second. A long gap in an open page means that the device was asleep. */
+    /** Asked every second. Missed seconds in an open page mean that the device was asleep. */
     function slept() {
       const gap = Date.now() - beat;
       beat = Date.now();
-      return !document.hidden && gap > 10_000;
+      return !document.hidden && gap >= 3000;
     }
     function foreground(event?: Event, woke = slept()) {
       if (event?.type === "visibilitychange" && document.hidden) {
@@ -330,29 +337,38 @@ export function LiveFlow({ path }: { path: string }) {
         turn = undefined;
         return;
       }
-      const back = woke || event?.type === "visibilitychange" ||
+      // The same event reaches this twice, here and through the session source.
+      if (event && event === heardLast) return;
+      heardLast = event;
+      const back = woke || event?.type === "visibilitychange" || event?.type === "resume" ||
         (event?.type === "pageshow" && (event as PageTransitionEvent).persisted);
       // In this turn, before anything can be drawn, read or tapped.
       if (back) flushSync(cover);
-      if (event && ["visibilitychange", "focus", "pageshow"].includes(event.type)) {
-        if (turn !== undefined || (asking && !back)) return;
+      if (event && ["visibilitychange", "resume", "focus", "pageshow"].includes(event.type)) {
+        // A return always asks anew: an answer to an earlier question says nothing about who is here now.
+        if (!back && (turn !== undefined || asking)) return;
+        window.clearTimeout(turn);
         turn = window.setTimeout(() => { turn = undefined; }, 0);
       }
       asking ||= back;
       check();
     }
-    /** The clock, or the first touch or key after a sleep. That one does nothing in the page. */
+    /** The clock, or the first touch, key or text after a sleep. That one does nothing in the page. */
     function wake(event?: Event) {
       if (!slept()) return;
-      event?.preventDefault();
-      event?.stopImmediatePropagation();
       foreground(undefined, true);
+      // What can still be seen now, like a number on the cover, keeps working.
+      if (!event || (event.target instanceof Element && event.target.getClientRects().length)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
     }
     const clock = window.setInterval(wake, 1000);
     const off = live.subscribe(foreground);
     // First in line: what listens inside the page is gone before its turn comes.
-    const first = [["visibilitychange", foreground], ["pageshow", foreground], ["pointerdown", wake], ["keydown", wake]] as const;
-    for (const [type, listener] of first) window.addEventListener(type, listener, true);
+    const returns = ["visibilitychange", "resume", "pageshow"];
+    const touches = ["pointerdown", "click", "keydown", "beforeinput", "paste", "drop"];
+    for (const type of returns) window.addEventListener(type, foreground, true);
+    for (const type of touches) window.addEventListener(type, wake, true);
     return () => {
       stop.current();
       window.clearTimeout(turn);
@@ -361,7 +377,8 @@ export function LiveFlow({ path }: { path: string }) {
       window.removeEventListener("storage", storage);
       off?.();
       window.clearInterval(clock);
-      for (const [type, listener] of first) window.removeEventListener(type, listener, true);
+      for (const type of returns) window.removeEventListener(type, foreground, true);
+      for (const type of touches) window.removeEventListener(type, wake, true);
     };
   }, [live, leaving, gone, cover, end]);
 

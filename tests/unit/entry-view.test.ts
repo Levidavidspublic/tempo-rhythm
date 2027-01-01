@@ -94,10 +94,13 @@ function build(real: boolean) {
         }));
         if (real) {
           build.onLoad({ filter: /tempo-backend\\.ts$/ }, () => ({ loader: "js", contents: \`
-            // The person's data. Without window.rows it never arrives.
+            // The person's data. Without window.rows it arrives when window.late is called.
             export const createTempoBackend = () => ({
-              restore: id => window.rows ? Promise.resolve({ status: "approved", client: {},
-                account: { user: { id, emailVerified: true }, access: { status: "approved" } } }) : new Promise(() => {}),
+              restore: id => new Promise(done => {
+                window.late = () => done({ status: "approved", client: {},
+                  account: { user: { id, emailVerified: true }, access: { status: "approved" } } });
+                if (window.rows) late();
+              }),
             });
           \` }));
           build.onResolve({ filter: /^@insforge\\/sdk\\/ssr$/ }, () => ({ path: "ssr", namespace: "fixture" }));
@@ -430,7 +433,9 @@ for (const elapsed of [55_000, 600_000]) {
     await page.locator("input").fill("Read tomorrow");
     await page.clock.runFor(30_000);
     expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
-    await page.clock.runFor(elapsed - 30_000);
+    await page.clock.runFor(25_000);
+    // It is hidden now. The rest of the time may pass in one go.
+    await page.clock.fastForward(elapsed - 55_000);
     await paint(page);
     expect(await page.locator("input").count()).toBe(0);
     expect(await page.getByText("Connecting again...").isVisible()).toBe(true);
@@ -517,6 +522,17 @@ async function load(page: Page, view = live) {
       window.setTimeout = (fn, delay, ...args) => {
         if (delay === 55000) deadlines++;
         return schedule(fn, delay, ...args);
+      };
+      const repeat = window.setInterval;
+      window.setInterval = (fn, delay, ...args) => repeat(() => {
+        if (delay === 1000) window.ticked = Date.now();
+        fn(...args);
+      }, delay);
+      // The browser's own limit for a request does not follow the clock of the test.
+      AbortSignal.timeout = (delay) => {
+        const limit = new AbortController();
+        window.setTimeout(() => limit.abort(new DOMException("Too late", "TimeoutError")), delay);
+        return limit.signal;
       };
     `);
   await page.addStyleTag({ path: resolve(import.meta.dir, "../../apps/web/components/flow/cover.css") });
@@ -648,15 +664,29 @@ for (const [label, reply] of unclear) {
     expect(await page.getByText("Your session ended", { exact: false }).count()).toBe(0);
     // The clock runs in both tabs. No answer is not told as an ended session.
     expect(await second.getByText("Your session ended", { exact: false }).count()).toBe(0);
-    if (reply !== "silence") {
-      say(person("Cedar"));
-      // The page asks again by itself.
-      await asksAgain(page);
-      expect(await field(page).inputValue()).toBe(words + 0);
-    }
+    say(person("Cedar"));
+    // The page asks again by itself.
+    await asksAgain(page);
+    expect(await field(page).inputValue()).toBe(words + 0);
     await context.close();
   }, 40000);
 }
+
+test("data that comes 45 seconds after the answer does not start the 55 seconds again", async () => {
+  const { context, pages, say } = await tabs(1);
+  const page = pages[0]!;
+  await page.evaluate("window.rows = false; window.late = undefined");
+  await focus(page);
+  await page.waitForFunction("window.late");
+  await page.clock.runFor(45_000);
+  say("offline");
+  await page.evaluate("late()");
+  await page.clock.runFor(7_000);
+  expect(await field(page).inputValue()).toBe(words + 0);
+  await page.clock.runFor(4_000);
+  await away(page, words);
+  await context.close();
+}, 40000);
 
 test("the same person starts the 55 seconds anew", async () => {
   const { context, pages } = await tabs(1);
@@ -756,6 +786,10 @@ const returns: [string, (page: Page) => Promise<unknown>][] = [
     return [document.querySelectorAll("input").length, document.body.innerText];
   })],
   // No event at all. The clock has jumped, by less than the 30 and the 55 seconds of the other two timers.
+  ["a resume of the browser", (page) => page.evaluate(() => {
+    document.dispatchEvent(new Event("resume"));
+    return [document.querySelectorAll("input").length, document.body.innerText];
+  })],
   ["a sleep that only the clock shows", async (page) => {
     await page.clock.fastForward(20_000);
     return [await field(page).count(), await page.locator("body").innerText()];
@@ -796,32 +830,91 @@ for (const [label, back] of returns) {
   }, 40000);
 }
 
-test("the first key after a sleep does nothing in the page", async () => {
-  const { context, pages, hold } = await tabs(1);
-  const page = pages[0]!;
-  await field(page).focus();
-  const answer = hold();
-  // The timers stand still, so that only the key can notice the sleep.
+/** The timers stand still right after a tick, and then the clock jumps. */
+async function jump(page: Page, by: number, tick: boolean) {
   await page.clock.pauseAt(Date.now() + 2_000);
+  for (let n = 0; n < 12 && await page.evaluate("Date.now() - ticked") as number > 100; n++) await page.clock.runFor(100);
   expect(await field(page).count()).toBe(1);
-  await page.clock.setSystemTime(Date.now() + 3_600_000);
-  await page.keyboard.press("x");
-  await covered(page);
-  answer();
-  await field(page).waitFor();
-  expect(await field(page).inputValue()).toBe(words + 0);
-  await context.close();
-}, 40000);
+  if (tick) await page.clock.fastForward(by);
+  else await page.clock.setSystemTime(await page.evaluate("Date.now()") as number + by);
+}
+/** Two real paints, while the clock of the test stands still. */
+const drawn = (page: Page) => page.screenshot();
+
+for (const seconds of [2, 4, 8, 20]) {
+  test(`${seconds} missed seconds ${seconds < 3 ? "are no sleep" : "are a sleep"}`, async () => {
+    const { context, pages, hold, asked } = await tabs(1);
+    const page = pages[0]!;
+    const before = asked();
+    const answer = hold();
+    await jump(page, seconds * 1000, true);
+    await drawn(page);
+    const tree = await page.locator("body").ariaSnapshot();
+    if (seconds < 3) {
+      expect(tree).toContain(words);
+      expect(asked()).toBe(before);
+    } else {
+      await covered(page);
+      expect(tree).not.toContain(words);
+      expect(asked()).toBe(before + 1);
+      answer();
+      await field(page).waitFor();
+    }
+    expect(await field(page).inputValue()).toBe(words + 0);
+    await context.close();
+  }, 40000);
+}
+
+/** The first thing somebody does after a sleep, before any tick has noticed it. */
+const firsts: [string, (page: Page) => Promise<unknown>][] = [
+  ["key", (page) => page.keyboard.press("x")],
+  ["tap", (page) => page.evaluate("leaveAt").then((at) => page.mouse.click(...(at as [number, number])))],
+  ["text without a key", (page) => page.keyboard.insertText("x")],
+  ...["paste", "drop"].map((type): [string, (page: Page) => Promise<unknown>] => [type, (page) =>
+    page.evaluate((name) => {
+      const node = document.querySelector("input")!;
+      const taken = node.dispatchEvent(new Event(name, { bubbles: true, cancelable: true }));
+      if (taken || node.dataset.got) node.value += "x";
+    }, type)]),
+];
+for (const [label, act] of firsts) {
+  test(`the first ${label} after a short sleep is not taken`, async () => {
+    const { context, pages, hold } = await tabs(1);
+    const page = pages[0]!;
+    await field(page).focus();
+    await field(page).evaluate((node: HTMLInputElement) => {
+      for (const type of ["keydown", "beforeinput", "paste", "drop"])
+        node.addEventListener(type, () => { node.dataset.got = type; });
+    });
+    const answer = hold();
+    await page.getByRole("button", { name: "Leave" }).evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      Object.assign(window, { leaveAt: [box.x + box.width / 2, box.y + box.height / 2] });
+    });
+    await jump(page, 4_000, false);
+    await act(page);
+    await covered(page);
+    answer();
+    await field(page).waitFor();
+    expect(await field(page).inputValue()).toBe(words + 0);
+    expect(await field(page).getAttribute("data-got")).toBeNull();
+    // The next one works as always.
+    await page.keyboard.press("y");
+    expect(await field(page).inputValue()).toBe(words + 0 + "y");
+    await context.close();
+  }, 40000);
+}
 
 const seenBack = returns[0]![1];
+for (const [way, back] of returns)
 for (const [label, reply] of clear) {
-  test(`coming back to ${label} goes from the cover to the closed screen`, async () => {
+  test(`coming back by ${way} to ${label} goes from the cover to the closed screen`, async () => {
     const { context, pages, say, hold } = await tabs(1);
     const page = pages[0]!;
     await page.evaluate("window.rows = false");
     say(reply);
     const answer = hold();
-    await seenBack(page);
+    await back(page);
     await covered(page);
     answer();
     await page.getByText("Your session ended", { exact: false }).waitFor();
@@ -860,12 +953,11 @@ for (const [label, reply] of unclear) {
     // The 55 seconds do not count here, and neither does any longer wait.
     await page.clock.runFor(70_000);
     await covered(page);
-    if (reply !== "silence") {
-      while (asked() < before + 2) await page.clock.runFor(1_000);
-      say(person("Cedar"));
-      await asksAgain(page);
-      expect(await field(page).inputValue()).toBe(words + 0);
-    }
+    // A second question really goes out, and its answer opens the page.
+    expect(asked()).toBeGreaterThanOrEqual(before + 2);
+    say(person("Cedar"));
+    await asksAgain(page);
+    expect(await field(page).inputValue()).toBe(words + 0);
     await context.close();
   }, 40000);
 }
@@ -904,6 +996,35 @@ test("an earlier answer never opens a newer cover", async () => {
   expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
   await page.close();
 });
+
+test("a question from before the return never opens the newer cover", async () => {
+  const { context, pages } = await tabs(1);
+  const page = pages[0]!;
+  const waiting: (() => Promise<void>)[] = [];
+  await page.route("**/api/auth/insforge/refresh", (route) => {
+    waiting.push(() => route.fulfill({ status: 200, body: JSON.stringify({ user: { id: "Cedar", email: "" } }) }));
+  });
+  await page.clock.pauseAt(Date.now() + 2_000);
+  await focus(page);
+  const sent = async (count: number) => {
+    for (let n = 0; n < 100 && waiting.length < count; n++) await page.waitForTimeout(20);
+    expect(waiting.length).toBe(count);
+  };
+  await sent(1);
+  // The same turn in the clock of the test: its timers stand still.
+  await returns[1]![1](page);
+  await covered(page);
+  await waiting[0]!();
+  await sent(2);
+  await drawn(page);
+  await covered(page);
+  await waiting[1]!();
+  await field(page).waitFor();
+  expect(await field(page).inputValue()).toBe(words + 0);
+  // The same pageshow comes here twice, and is one question.
+  await page.waitForTimeout(100);
+  expect(waiting.length).toBe(2);
+}, 40000);
 
 test("a late focus does not ask twice while the cover waits", async () => {
   const page = await open(390);
