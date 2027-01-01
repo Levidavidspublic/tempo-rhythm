@@ -170,8 +170,8 @@ async function pauses({ page, flow }: AreaWalk) {
     await click("Start pause");
     const start = await page.evaluate(() => Date.now());
     await expect(timer).toHaveText(`${minutes}:00`);
-    // In one step: a clock that is set and then moved can leave the page's own timer behind.
-    await page.clock.fastForward(minutes * 60_000 - 250);
+    // In small steps, as time passes. One big jump looks like a device that slept: the page then goes under its cover.
+    for (let left = minutes * 60_000 - 250; left > 0; left -= 5_000) await page.clock.fastForward(Math.min(left, 5_000));
     await expect(timer).toHaveText("0:01");
     await expect(corner.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
     await page.clock.runFor(250);
