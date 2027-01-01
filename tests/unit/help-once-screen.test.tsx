@@ -185,7 +185,21 @@ async function start() {
     // The box itself stays, only the session says that somebody else is here.
     const Same=()=><div><WritingInput aria-label="Words"/><button type="button">Save</button>
       <button type="button" onClick={personChanged}>Switch</button></div>;
-    const Shown={people:People,same:Same,chat:()=><><React.Suspense fallback={null}><UniversalChat/></React.Suspense><button type="button">Save</button></>}[kind] ?? Screen;
+    // A card of a screen that reads the words itself. The next person gets a page without it.
+    function Card(){
+      const [person,next]=React.useState("first");
+      return <div key={person} data-person={person}>{person==="first" ? <React.Suspense fallback={null}><Warned/></React.Suspense> : <p>Good morning</p>}
+        <button type="button">Save</button>
+        <button type="button" onClick={()=>{personChanged();next("second")}}>Switch</button></div>;
+    }
+    const Warned=React.lazy(()=>import("${web}/components/coach-crisis/Help").then(({Help,useHelpGate})=>({default:function Warned(){
+      const [text,write]=React.useState("");
+      const gate=useHelpGate();
+      const warning=gate.read(text);
+      return <><WritingArea aria-label="Words" value={text} onChange={e=>write(e.target.value)}/>
+        {warning && <div data-pane="" style={{overflowY:"auto"}}><Help typing close={()=>gate.close(warning)}/></div>}</>;
+    }})));
+    const Shown={people:People,card:Card,same:Same,chat:()=><><React.Suspense fallback={null}><UniversalChat/></React.Suspense><button type="button">Save</button></>}[kind] ?? Screen;
     createRoot(document.querySelector("main")).render(<LocaleProvider><Shown/></LocaleProvider>);
   `);
   const built = Bun.spawnSync([process.execPath, "build", file, "--target", "browser", "--outdir", dir, "--define", 'process.env={"NODE_ENV":"production"}']);
@@ -471,6 +485,58 @@ test("a box that stays for the next person keeps no numbers, and no copy of the 
     const heap = parts.join("");
     expect(heap.length).toBeGreaterThan(100_000);
     expect(heap.includes(marker)).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("the card lets go of its field when the person changes", async () => {
+  const { page, field } = await open("card");
+  try {
+    const marker = "zebra" + Date.now();
+    await field.fill(danger.English + ". " + marker);
+    await page.locator("[data-writing-help]").waitFor();
+    await page.waitForTimeout(400);
+    await page.getByRole("button", { name: "Switch" }).click();
+    await page.locator('[data-person="second"]').waitFor();
+    await withdrawn(page);
+    // React keeps the last state of a part until it draws it again.
+    await page.waitForTimeout(400);
+    const session = await page.context().newCDPSession(page);
+    const parts: string[] = [];
+    session.on("HeapProfiler.addHeapSnapshotChunk", ({ chunk }) => parts.push(chunk));
+    await session.send("HeapProfiler.enable");
+    for (let i = 0; i < 2; i++) await session.send("HeapProfiler.collectGarbage");
+    await session.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
+    const heap = parts.join("");
+    expect(heap.length).toBeGreaterThan(100_000);
+    expect(heap.includes(marker)).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("on a page without a row of its own the numbers leave the Close at the bottom edge free", async () => {
+  const { page, field } = await open("card");
+  try {
+    await page.setViewportSize({ width: 390, height: 300 });
+    await page.addStyleTag({ content: "body{margin:0} [data-pane]{position:fixed;inset:0;background:Canvas} [role=alert] p,h2,h3{font-size:30px} [role=alert] button{width:390px}" });
+    // Close takes the whole end of the page, where the numbers would go first.
+    await field.fill(danger.English);
+    const close = page.getByRole("alert").getByRole("button", { name: "Close", exact: true });
+    await page.locator("[data-pane]").evaluate(pane => { pane.scrollTop = pane.scrollHeight; });
+    await page.waitForTimeout(600);
+    const at = await close.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      const across = Array.from({ length: 40 }, (_, i) => r.left + 2 + i * (r.width - 4) / 39);
+      return { bottom: innerHeight - r.bottom, free: across.every(x => [r.top + 2, r.top + r.height / 2, r.bottom - 2].every(y => el.contains(document.elementFromPoint(x, y)))) };
+    });
+    expect(at.bottom).toBeLessThan(30);
+    expect(at.free).toBe(true);
+    await tappable(page);
+    await close.click();
+    await field.blur();
+    await withdrawn(page);
   } finally {
     await page.close();
   }

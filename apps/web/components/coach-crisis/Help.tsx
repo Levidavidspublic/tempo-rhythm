@@ -114,17 +114,19 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
       }
     };
     // Moving the alert into the grid changes the available editor height.
-    const observer = pane && new ResizeObserver(() => fit());
+    // So does the row that the numbers beside a field can take from the page.
+    const observer = new ResizeObserver(() => fit());
+    observer.observe(parent);
     pane?.addEventListener("touchstart", touch, { passive: true });
     pane?.addEventListener("touchend", touch);
     pane?.addEventListener("touchcancel", touch);
     quick?.addEventListener("focusin", fit);
-    if (pane && observer) observer.observe(pane);
+    if (pane) observer.observe(pane);
     fit();
     view?.addEventListener("resize", fit);
     view?.addEventListener("scroll", fit);
     return () => {
-      observer?.disconnect();
+      observer.disconnect();
       pane?.removeEventListener("touchstart", touch);
       pane?.removeEventListener("touchend", touch);
       pane?.removeEventListener("touchcancel", touch);
@@ -136,21 +138,38 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
       setHost(null);
     };
   }, [typing, closable]);
-  // The card is never taller than what the keyboard leaves. Its numbers stand
-  // first, the rest scrolls.
+  // The card is never taller than what the keyboard leaves. Its numbers stand first and the rest scrolls below them, at
+  // least as high as its largest button. Where that does not fit, the card scrolls as a whole.
   useLayoutEffect(() => {
     if (!host) return;
     const node = section.current!;
+    const details = node.lastElementChild as HTMLElement;
     const view = window.visualViewport;
     const cap = () => {
-      const height = view?.height ?? innerHeight;
-      const tall = node.scrollHeight > height;
-      node.style.maxHeight = tall ? height + "px" : "";
-      node.style.overflowY = tall ? "auto" : "";
+      const start = view?.offsetTop ?? 0;
+      const frame = host.getBoundingClientRect();
+      const head = host.querySelector(":scope > .topbar")?.getBoundingClientRect().bottom ??
+        frame.top + parseFloat(getComputedStyle(host).paddingTop);
+      const room = Math.floor(Math.min(start + (view?.height ?? innerHeight), frame.bottom) - Math.max(start, head));
+      const button = Math.max(44, ...Array.from(details.querySelectorAll("button"), el => el.offsetHeight));
+      const { paddingTop, paddingBottom, rowGap } = getComputedStyle(node);
+      const around = [paddingTop, paddingBottom, rowGap].reduce((sum, size) => sum + (parseFloat(size) || 0), 0);
+      const whole = (node.firstElementChild as HTMLElement).offsetHeight + button + around > room;
+      node.style.maxHeight = Math.max(0, room) + "px";
+      node.style.overflowY = whole ? "auto" : "hidden";
+      Object.assign(details.style, whole ? { flexShrink: "0", minHeight: "", maxHeight: "none", overflowY: "visible" }
+        : { flexShrink: "1", minHeight: Math.min(button, details.scrollHeight) + "px", maxHeight: "", overflowY: "" });
     };
     cap();
+    const observer = new ResizeObserver(cap);
+    observer.observe(host);
     view?.addEventListener("resize", cap);
-    return () => view?.removeEventListener("resize", cap);
+    view?.addEventListener("scroll", cap);
+    return () => {
+      observer.disconnect();
+      view?.removeEventListener("resize", cap);
+      view?.removeEventListener("scroll", cap);
+    };
   });
   return { section, host };
 }

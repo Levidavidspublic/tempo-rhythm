@@ -4,17 +4,21 @@
 // Input, Textarea, Field, Area and CommandInput. An editor that draws its own box puts useWriting on its root.
 // The numbers beside the field come from WritingContacts, which stands once in LocaleProvider.
 // tests/unit/help-once-screen.test.tsx finds every box in the code, and is red when one goes around this file.
-import { type ComponentProps, type Ref, useCallback } from "react";
-import { awaitWords, judgeWriting, meantWriting, needHelp } from "./WritingContacts";
+import { type ComponentProps, type Ref, useCallback, useEffect, useRef } from "react";
+import { awaitWords, judgeWriting, meantWriting, needHelp, watchWriting } from "./WritingContacts";
 
 let reading: Promise<unknown> | undefined;
 /** The word lists come with the first visit to a field, so a page without one stays light. */
-function loadWords() {
-  awaitWords();
+function readWords() {
   reading ??= import("@/lib/server/help-scan").then(({ concernIn }) => {
     judgeWriting(concernIn);
     return concernIn;
   }).catch(() => { reading = undefined; });
+  return reading;
+}
+function loadWords() {
+  awaitWords();
+  void readWords();
 }
 
 /**
@@ -51,9 +55,33 @@ function bind(root: HTMLElement) {
   };
 }
 
-/** The ref of a writing box, or of the element around an editor. */
-export function useWriting<T extends HTMLElement>(ref?: Ref<T>) {
+/**
+ * The ref of a writing box, or of the element around an editor. Words that come into a box without the person, like a
+ * draft after a reload, are read too. Until that is done nothing shows, so that a page with saved words stays quiet.
+ */
+export function useWriting<T extends HTMLElement>(ref?: Ref<T>, value?: unknown) {
+  const box = useRef<T>(null);
+  useEffect(() => {
+    const root = box.current;
+    // A box that a screen has emptied holds nothing to read.
+    if (!root || value === "") return;
+    let gone = false;
+    const look = () => {
+      const field = root.matches("input, textarea") ? root : root.querySelector<HTMLElement>("[contenteditable=true]");
+      if (!field || field.contains(document.activeElement) || !meantWriting(field).trim()) return;
+      void readWords().then((read) => { if (read && !gone) watchWriting(field); });
+    };
+    look();
+    // An editor puts its text in later, and by itself.
+    const editor = root.matches("input, textarea") ? undefined : new MutationObserver(look);
+    editor?.observe(root, { childList: true, subtree: true });
+    return () => {
+      gone = true;
+      editor?.disconnect();
+    };
+  }, [value]);
   return useCallback((node: T | null) => {
+    box.current = node;
     if (!node) return;
     const release = bind(node);
     const clean = typeof ref === "function" ? ref(node) : undefined;
@@ -69,11 +97,11 @@ export function useWriting<T extends HTMLElement>(ref?: Ref<T>) {
 }
 
 export function WritingInput({ ref, ...props }: Omit<ComponentProps<"input">, "key">) {
-  return <input {...props} ref={useWriting(ref)} />;
+  return <input {...props} ref={useWriting(ref, props.value)} />;
 }
 
 export function WritingArea({ ref, ...props }: Omit<ComponentProps<"textarea">, "key">) {
-  return <textarea {...props} ref={useWriting(ref)} />;
+  return <textarea {...props} ref={useWriting(ref, props.value)} />;
 }
 
 /** The browser's own question box. It closes with the answer, so the numbers come up where the person was. */

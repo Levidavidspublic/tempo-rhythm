@@ -318,7 +318,21 @@ for (const colorScheme of ["light", "dark"] as const) for (const zoom of [100, 2
     });
   });
 
-// What stands on top of what, and whether each number takes a tap somewhere.
+// Everything in and around the card has come to rest: nothing moved for longer than the numbers take to look again.
+const settled = (page: Page) => page.evaluate(async () => {
+  const look = () => JSON.stringify(Array.from(document.querySelectorAll("[data-writing-contacts], [data-writing-help], [data-writing-help] *, main, [role=dialog]"), el => {
+    const r = el.getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height];
+  }));
+  for (let last = "", still = 0, left = 60; still < 4 && left; left--) {
+    await new Promise(done => setTimeout(done, 100));
+    const now = look();
+    still = now === last ? still + 1 : 0;
+    last = now;
+  }
+});
+
+// What stands on top of what, and whether each number takes a tap at its corners, its edges and its middle.
 const helpLayers = (page: Page) => page.evaluate(() => {
   type Box = { left: number; top: number; right: number; bottom: number };
   const cut = (a: Box, b: Box) => ({
@@ -340,18 +354,36 @@ const helpLayers = (page: Page) => page.evaluate(() => {
   const layer = bar && links.length && bar.checkVisibility() ? bar.getBoundingClientRect() : undefined;
   const help = Array.from(document.querySelectorAll("[role=alert], .coach-contacts, .writing-phones, [role=alert] a[href^='tel:']"))
     .filter(el => !bar?.contains(el) && el.checkVisibility());
+  const controls = Array.from(document.querySelectorAll("button, a[href], input, textarea, select, summary, [role=combobox]"))
+    .filter(el => !bar?.contains(el) && el.checkVisibility());
+  // What a window or the page hides is no control that somebody could reach.
+  const reached = (el: Element) => {
+    const box = shown(el);
+    if (!layer || !some(cut(layer, box))) return false;
+    const over = cut(layer, box);
+    return document.elementsFromPoint((over.left + over.right) / 2, (over.top + over.bottom) / 2).find(hit => !bar!.contains(hit))?.closest("button, a, input, textarea, select, summary, [role=combobox]") === el;
+  };
   return {
+    onControls: controls.filter(reached).map(el => el.getAttribute("aria-label") || el.textContent || el.tagName),
     onHelp: layer ? help.filter(el => some(cut(layer, shown(el)))).map(el => el.className || el.textContent) : [],
     rows: layer ? new Set(links.map(a => Math.round(a.getBoundingClientRect().top))).size : 1,
     missing: ["101", "1201"].filter(number => !Array.from(document.querySelectorAll(`a[href="tel:${number}"]`)).some(a => {
       const r = a.getBoundingClientRect();
       const view = visualViewport!;
-      return r.width >= 44 && r.height >= 44 && r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height &&
-        a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth &&
+        r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height &&
+        [2, r.width / 2, r.width - 2].every(x => [2, r.height / 2, r.height - 2].every(y =>
+          a.contains(document.elementFromPoint(r.left + x, r.top + y))));
     })),
   };
 });
-const clear = { onHelp: [], rows: 1, missing: [] };
+const clear = { onControls: [], onHelp: [], rows: 1, missing: [] };
+
+/** Scrolls the card, and everything around it that scrolls. */
+const scrollCard = (page: Page, by: number) => page.evaluate(by => {
+  const close = Array.from(document.querySelectorAll("[data-writing-help] button")).find(el => el.textContent === "Close");
+  for (let up = close?.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) up.scrollTop += by;
+}, by);
 
 async function listenForLoops(page: Page) {
   await page.evaluate(() => {
@@ -367,6 +399,17 @@ const keyboard = (page: Page, height: number, offset: number) => page.evaluate((
   });
   visualViewport!.dispatchEvent(new Event("resize"));
 }, [height, offset]);
+
+/** A screen with its field, where the letters have this size. */
+async function smallCard(page: Page, path: "coach" | "brain-dump" | "search" | "task details", size: number) {
+  await open(page, path === "task details" ? "tasks" : path);
+  await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size + "%");
+  if (path !== "task details") return page.locator(screens[path]);
+  await page.locator("input[name=task]").fill("Read the outline");
+  await page.getByRole("button", { name: "Add task", exact: true }).click();
+  await page.getByRole("button", { name: "Read the outline", exact: true }).click();
+  return page.getByRole("dialog", { name: "Task details" }).locator('textarea[name="description"]');
+}
 
 for (const colorScheme of ["light", "dark"] as const)
   test.describe(`Numbers and help card · 390 ${colorScheme} 200`, () => {
@@ -394,11 +437,12 @@ for (const colorScheme of ["light", "dark"] as const)
           await expect.poll(() => helpLayers(page), label + " tall").toEqual(clear);
           await keyboard(page, height, offset);
           await expect.poll(() => helpLayers(page), label + " again").toEqual(clear);
-          // Somebody who scrolls on in the card still has both numbers.
-          await page.locator("[data-writing-help]").evaluate(card => {
-            for (let el: Element | null = card; el; el = el.parentElement) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop += 300;
-          });
-          await expect.poll(async () => (await helpLayers(page)).missing, label + " scrolled").toEqual([]);
+          // Somebody who scrolls on in the card still has both numbers, and nothing lies over the advice or a control.
+          for (const by of [60, 240, 900, -300]) {
+            await scrollCard(page, by);
+            await settled(page);
+            expect(await helpLayers(page), `${label} scrolled ${by}`).toEqual(clear);
+          }
           await keyboard(page, 844, 0);
           await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
           await field.fill("");
@@ -407,39 +451,54 @@ for (const colorScheme of ["light", "dark"] as const)
         expect(await loops(page)).toEqual([]);
       });
 
-    for (const [height, offset] of [[500, 80], [294, 108], [220, 0]])
-      test(`coach · one press on Close is enough at ${height}/${offset}`, async ({ page }) => {
-        await open(page, "coach");
-        await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-        const field = page.locator(screens.coach);
+    for (const path of ["coach", "brain-dump", "task details"] as const) for (const edge of ["middle", "bottom"] as const)
+      for (const [height, offset] of [[500, 80], [294, 108], [220, 0]])
+      test(`${path} · one press on Close at the ${edge} is enough at ${height}/${offset}`, async ({ page }) => {
+        const field = await smallCard(page, path, 200);
+        const text = danger[colorScheme === "light" ? 0 : 1]!;
         await field.focus();
         await keyboard(page, height, offset);
-        await field.fill(danger[0]);
+        await field.fill(text);
         const close = page.getByRole("alert").getByRole("button", { name: "Close", exact: true });
         await expect(close).toHaveCount(1);
-        await expect.poll(() => helpLayers(page)).toEqual(clear);
-        await close.evaluate(el => {
+        await settled(page);
+        expect(await helpLayers(page)).toEqual(clear);
+        // The advice keeps its height: a whole button, and a line of the text above it.
+        const details = await close.evaluate(el => {
+          const card = el.closest("[data-writing-help]")!;
           const view = visualViewport!;
+          const r = card.getBoundingClientRect();
+          return { room: Math.min(r.bottom, view.offsetTop + view.height) - Math.max(r.top, view.offsetTop), button: el.getBoundingClientRect().height };
+        });
+        expect(details.room).toBeGreaterThanOrEqual(details.button);
+        await close.evaluate((el, edge) => {
           for (let up = el.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) {
-            const r = el.getBoundingClientRect();
-            up.scrollTop += r.top + r.height / 2 - view.offsetTop - view.height / 2;
+            const r = el.getBoundingClientRect(), pane = up.getBoundingClientRect(), view = visualViewport!;
+            const top = Math.max(pane.top, view.offsetTop), bottom = Math.min(pane.bottom, view.offsetTop + view.height);
+            up.scrollTop += edge === "bottom" ? Math.ceil(r.bottom - bottom) : r.top + r.height / 2 - (top + bottom) / 2;
           }
-        });
-        await page.waitForTimeout(600);
-        expect((await helpLayers(page)).missing).toEqual([]);
+        }, edge);
+        await settled(page);
+        // The row of the numbers can have taken its room only now.
+        await close.evaluate(el => el.scrollIntoView({ block: "nearest" }));
+        await settled(page);
+        expect(await helpLayers(page)).toEqual(clear);
         const at = await close.evaluate(el => {
-          const r = el.getBoundingClientRect();
-          const x = r.left + r.width / 2, y = r.top + r.height / 2;
-          return { x, y, free: el.contains(document.elementFromPoint(x, y)) };
+          const r = el.getBoundingClientRect(), view = visualViewport!;
+          const free = (x: number, y: number) => el.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y));
+          return { x: r.left + r.width / 2, y: r.bottom - 3, high: r.height >= 44 && r.width >= 44,
+            inside: r.top >= view.offsetTop - 0.5 && r.bottom <= view.offsetTop + view.height + 0.5,
+            // Its corners are round.
+            free: [[0.5, 0.5], [0.5, 0.05], [0.5, 0.95], [0.05, 0.5], [0.95, 0.5]].every(([x, y]) => free(x!, y!)) };
         });
-        expect(at.free).toBe(true);
+        expect(at).toMatchObject({ high: true, inside: true, free: true });
         // A slow finger: the page has time to move under it.
         await page.mouse.move(at.x, at.y);
         await page.mouse.down();
         await page.waitForTimeout(400);
         await page.mouse.up();
         await expect(close).toHaveCount(0);
-        await expect(field).toHaveValue(danger[0]);
+        await expect(field).toHaveValue(text);
         await expect.poll(() => numbersInSight(page)).toEqual([0, 0]);
       });
 
@@ -494,6 +553,97 @@ for (const colorScheme of ["light", "dark"] as const)
         })).toBeLessThan(20);
         await close.click();
         await expect.poll(() => numbersInSight(page)).toEqual([0, 0]);
+      });
+  });
+
+for (const [width, height] of [[390, 844], [390, 320], [1280, 800]] as const) for (const colorScheme of ["light", "dark"] as const)
+  test.describe(`Numbers and help card · each field for itself · ${width}x${height} ${colorScheme}`, () => {
+    test.use({ viewport: { width, height }, colorScheme });
+    // Light goes with the usual letters, dark with letters of double size.
+    const size = colorScheme === "light" ? 100 : 200;
+    const routine = async (page: Page) => {
+      await open(page, "routines");
+      await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size + "%");
+      const form = page.locator("form").filter({ has: page.locator('textarea[name="body"]') });
+      return { name: form.locator('input[name="title"]'), steps: form.locator('textarea[name="body"]') };
+    };
+    const layer = (page: Page) => page.locator("[data-writing-contacts]");
+    const close = (page: Page) => layer(page).getByRole("button", { name: "Close", exact: true });
+    const leave = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+    test("two fields keep their own numbers and their own Close", async ({ page }) => {
+      const { name, steps } = await routine(page);
+      await name.fill(danger[1]!);
+      await steps.fill(danger[0]!);
+      await close(page).click();
+      await expect(steps).toBeFocused();
+      // The name still needs them, also when nobody stands in any field.
+      for (const away of [false, true]) {
+        if (away) await leave(page);
+        await settled(page);
+        expect(await helpLayers(page)).toEqual(clear);
+        await expect(close(page)).toBeVisible();
+      }
+      await close(page).click();
+      await settled(page);
+      for (const field of [steps, name, steps]) {
+        await field.focus();
+        await settled(page);
+        await expect(layer(page).locator("a:visible")).toHaveCount(0);
+      }
+      // One changed word, and that field has them again. The other one stays closed.
+      await name.press("End");
+      await name.press("!");
+      await expect(close(page)).toBeVisible();
+      await close(page).click();
+      await expect(layer(page).locator("a:visible")).toHaveCount(0);
+      await expect(name).toHaveValue(danger[1] + "!");
+      await expect(steps).toHaveValue(danger[0]!);
+    });
+
+    test("a closed field stays closed after ordinary words in another one", async ({ page }) => {
+      const { name, steps } = await routine(page);
+      await name.fill(danger[0]!);
+      await close(page).click();
+      await steps.fill("Buy milk");
+      await settled(page);
+      expect(await helpLayers(page)).toEqual(clear);
+      await name.focus();
+      await settled(page);
+      await expect(layer(page).locator("a:visible")).toHaveCount(0);
+      await leave(page);
+      await settled(page);
+      await expect(layer(page).locator("a:visible")).toHaveCount(0);
+    });
+
+    test("words behind two hundred empty letters count after the name is left", async ({ page }) => {
+      const { name } = await routine(page);
+      await name.focus();
+      await page.keyboard.insertText(" ".repeat(201) + danger[0]);
+      expect(await name.inputValue()).toBe(" ".repeat(200));
+      await leave(page);
+      await settled(page);
+      expect(await helpLayers(page)).toEqual(clear);
+      await close(page).click();
+      await leave(page);
+      await settled(page);
+      await expect(layer(page).locator("a:visible")).toHaveCount(0);
+    });
+
+    for (const path of ["coach", "brain-dump", "search", "routines"] as const)
+      test(`${path} · words that come back after a reload have both numbers before any touch`, async ({ page }) => {
+        const field = path === "routines" ? (await routine(page)).name : await smallCard(page, path, size);
+        const text = danger[colorScheme === "light" ? 0 : 1]!;
+        await field.fill(text);
+        await page.waitForTimeout(600);
+        await page.reload();
+        await mount(page);
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size + "%");
+        await expect(field).toHaveValue(text);
+        await expect.poll(async () => (await helpLayers(page)).missing).toEqual([]);
+        await settled(page);
+        expect(await helpLayers(page)).toEqual(clear);
+        expect(await page.evaluate(() => document.activeElement?.matches("input, textarea"))).toBe(false);
       });
   });
 

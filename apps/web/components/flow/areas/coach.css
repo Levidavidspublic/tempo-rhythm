@@ -477,7 +477,7 @@
   flex: none;
   overflow-y: auto;
   overscroll-behavior: contain;
-  max-height: max(calc(var(--phone-height) + 54px), 45%);
+  max-height: min(100%, max(calc(var(--phone-height) + max(54px, 2.4rem)), 45%));
   scroll-padding-top: var(--phone-height);
 }
 /* Help that takes the place of the message has the whole space. */
@@ -498,6 +498,7 @@
   padding-block: 4px;
 }
 .tf[data-tempo-flow] .coach-contacts[data-tight] p:has(> a[href^="tel:"]) { position: static; }
+.tf[data-tempo-flow] .coach-contacts[data-tight] { scroll-padding-top: 0; }
 /* At double text size adjacent glyph boxes can extend into a link. */
 .tf[data-tempo-flow] [data-quick-help] > .writing-phones a[href^="tel:"],
 .tf[data-tempo-flow] .coach-contacts a[href^="tel:"] {
@@ -569,7 +570,7 @@
   background: var(--tp-paper);
 }
 .tf[data-tempo-flow] [data-help-sheet] > .writing-phones > p { line-height: 1.25; }
-.tf[data-tempo-flow] [data-help-sheet] > .writing-phones > div { max-height: 44px; }
+.tf[data-tempo-flow] [data-help-sheet] > .writing-phones > div { max-height: max(44px, 2.2rem); }
 .tf[data-tempo-flow] [role="dialog"] > .writing-phones {
   position: sticky;
   bottom: var(--help-inset);
@@ -596,7 +597,8 @@
   border-radius: 0;
 }
 .tf[data-tempo-flow] main[data-quick-help] > .writing-phones > div {
-  max-height: 44px;
+  /* One whole button, also with large letters. */
+  max-height: max(44px, 2.2rem);
 }
 .tf[data-tempo-flow] main[data-quick-help] > .writing-phones > p {
   line-height: 1.25;
