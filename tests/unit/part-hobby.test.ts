@@ -238,8 +238,9 @@ describe.serial("One request from the hobby form, through the budget to the wire
       return flowRoute(request, hobby, async () => ({ ok: true, hold: "h" }), async () => u);
     }) as typeof fetch);
     try {
-      const out = await askPath(u, input);
-      return { requests, calls, out, ms, timers, lines: log.mock.calls.slice(), browserAborted: browser.mock.calls[0]?.[1]?.signal?.aborted };
+      let interrupted = false;
+      const out = await askPath(u, input, () => { interrupted = true; });
+      return { requests, calls, out, interrupted, ms, timers, lines: log.mock.calls.slice(), browserAborted: browser.mock.calls[0]?.[1]?.signal?.aborted };
     } finally {
       browser.mockRestore();
       provider.mockRestore();
@@ -293,7 +294,8 @@ describe.serial("One request from the hobby form, through the budget to the wire
 
   test("a lost HTTP response gives a local path without another send", async () => {
     for (const failure of [true, "stalled"] as const) {
-      const { requests, calls, out, browserAborted, ms } = await tap(() => completion(null), ask, failure);
+      const { requests, calls, out, interrupted, browserAborted, ms } = await tap(() => completion(null), ask, failure);
+      expect(interrupted).toBe(true);
       expect([requests, calls.length]).toEqual([1, 0]);
       if (failure === "stalled") expect(browserAborted).toBe(true);
       expect(ms).toBeLessThan(50_000);

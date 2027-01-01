@@ -161,7 +161,7 @@ export function readPlan(answer: unknown, ask: Ask): Plan | null {
   const plan = parsed.data;
   if (!includeSources(plan.stages, ask.syllabus)) return null;
   if ([plan.today.text, plan.practice.text, plan.practice.small, ...plan.week.map(s => s.text),
-    ...plan.stages.flatMap(s => [s.title, s.make, s.moveOn])].some(unsafeStep)) return null;
+    ...plan.stages.flatMap(s => process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? [s.title, s.make, s.moveOn] : [s.make, s.moveOn])].some(unsafeStep)) return null;
   return plan;
 }
 

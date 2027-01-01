@@ -39,7 +39,7 @@ export function PathCard({ value, syllabus = "", first, save }: {
             <li key={i} data-done={item.done || undefined}>
               <span><bdi>{item.text}</bdi> <small>{time(item.minutes)}</small></span>
               {save && (
-                <Button aria-label={(item.done ? "Open again: " : "Done: ") + item.text} onClick={() => save({
+                <Button aria-label={(he ? item.done ? "לפתוח שוב — " : "סיימתי — " : item.done ? "Open again: " : "Done: ") + item.text} onClick={() => save({
                   ...value,
                   hobby: { ...hobby, week: { ...hobby.week, items: hobby.week.items.map((s, n) => (n === i ? { ...s, done: !s.done } : s)) } },
                 })}>{he ? item.done ? "לפתוח שוב" : "סיימתי" : item.done ? "Open again" : "Done"}</Button>
@@ -54,7 +54,7 @@ export function PathCard({ value, syllabus = "", first, save }: {
           {stations.map((s, i) => (
             <li key={i}>
               <details open={i === now}>
-                <summary><bdi>{s.title}</bdi>{s.done && <small> · Done</small>}{i === now && save && <small> · You are here</small>}</summary>
+                <summary><bdi>{s.title}</bdi>{s.done && <small> · {he ? "הושלם" : "Done"}</small>}{i === now && save && <small> · {he ? "כאן אתם נמצאים" : "You are here"}</small>}</summary>
                 {s.step.split("\n").map((line) => <p key={line} dir="auto">{line}</p>)}
                 {save && (
                   <Button className="h-auto min-h-11 whitespace-normal" onClick={() => save({ ...value, stations: stations.map((row, n) => (n === i ? { ...row, done: !row.done } : row)) })}>

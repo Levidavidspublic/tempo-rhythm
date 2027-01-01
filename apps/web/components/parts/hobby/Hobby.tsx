@@ -223,7 +223,7 @@ function Page() {
     </>
   );
   if (busy === "path")
-    return <>{head}<Waiting hebrew={hebrew} /><Button onClick={() => { turn.current++; wait(""); }}>Stop</Button></>;
+    return <>{head}<Waiting hebrew={hebrew} /><Button onClick={() => { turn.current++; wait(""); }}>{local ? "לעצור" : "Stop"}</Button></>;
   // Words that were typed before a reload stand there at once, without waiting for the saved paths.
   if (!paths && !fresh) return <>{head}<Loading /></>;
   const saved = paths ?? [];
@@ -244,8 +244,9 @@ function Page() {
     const he = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && /[א-ת]/.test(content.hobby.subject);
     const isNew = content.hobby.began === day;
     const next = nextItem(content);
+    const SavedView = he ? "section" : Fragment;
     return (
-      <>
+      <SavedView {...(he && { dir: "rtl", lang: "he" })}>
         {head}
         <PathCard
           value={withSources(content)}
@@ -253,7 +254,7 @@ function Page() {
             ...value,
             stations: content.stations.map((station, i) => ({ ...station, done: value.stations[i].done })),
           })}
-          first={weekOver(content.hobby.week, day) ? <WeekQuestion busy={!!busy} answer={(word) => answer(entry, word)} /> : isNew ? (
+          first={weekOver(content.hobby.week, day) ? <WeekQuestion he={he} busy={!!busy} answer={(word) => answer(entry, word)} /> : isNew ? (
             <>
               <h3>{he ? `היום, ${content.hobby.today.minutes} דקות` : `Today, ${content.hobby.today.minutes} min`}</h3>
               <p dir="auto">{content.hobby.today.text}</p>
@@ -272,7 +273,7 @@ function Page() {
           {saved.length > 1 && <Button onClick={() => { show(""); up(); }}>{he ? "כל המסלולים שלי" : "All my paths"}</Button>}
           <Button onClick={() => { start(true); tell(""); up(); }}>{he ? "להתחיל מסלול נוסף" : "Start another"}</Button>
         </div>
-      </>
+      </SavedView>
     );
   }
 
