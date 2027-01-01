@@ -5,7 +5,7 @@ grant insert(tempo_mode), update(tempo_mode) on public.user_preferences to authe
 
 -- Attach the receipt during the original insert, never by guessing the newest answer.
 alter table public.messages add column mode_receipt jsonb;
-create function public.mode_stamp() returns trigger language plpgsql set search_path=pg_catalog as $$
+create function public.mode_stamp() returns trigger language plpgsql security definer set search_path=pg_catalog as $$
 begin
   new.mode_receipt := public.transaction_note('answer_receipt');
   return new;

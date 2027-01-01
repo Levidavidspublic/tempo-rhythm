@@ -113,6 +113,10 @@ begin
   exception when sqlstate '42501' then null;
   end;
 
+  -- Owners can still insert assistant metadata without access to service-only notes.
+  insert into public.messages (user_id, conversation_id, role, created_at, updated_at)
+  values (owner_id, thread_id, 'assistant', 3, 3);
+
   foreach table_name in array array['conversations', 'messages'] loop
     perform set_config('realtime.channel_name', table_name || ':' || owner_id::text, true);
     if (select array_agg(pattern) from realtime.channels) is distinct from array[table_name || ':%'] then

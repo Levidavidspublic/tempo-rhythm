@@ -52,7 +52,7 @@ end $$;
 revoke execute on function public.swap_transaction_note(text,jsonb) from public,anon,authenticated;
 
 create function public.stamp_answer() returns trigger
-language plpgsql set search_path=pg_catalog,pg_temp as $$
+language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare src jsonb:=public.transaction_note('answer_source');
 begin
  if src is not null then
