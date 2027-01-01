@@ -157,11 +157,6 @@ html[data-look="glass"] body {
     transform: translateY(24px) scale(0.97);
   }
 }
-@keyframes water-appear {
-  from {
-    opacity: 0;
-  }
-}
 @keyframes water-squash {
   35% {
     /* Squash inward so the active item never widens the scrolling rail. */
@@ -313,9 +308,9 @@ html[data-look="glass"] {
     /* Schedule drags use viewport coordinates from the first pointer event. */
     animation: water-arrive var(--water-arrive) var(--water-spring) backwards;
   }
-  /* These two carry the windows. While they move, the browser places a window by them and not by the
-     screen, and it jumps under a press. So they fade in and stay where they are. */
-  & .tf :is(#flow-content, .today-main) { animation-name: water-appear; }
+  /* These two carry the windows. While they come in, a window is placed by them and not by the screen,
+     and lies under the bars: it jumps under a press. So they stand at once. */
+  & .tf :is(#flow-content, .today-main) { animation: none; }
   &
     :is(
       .water-quiet,
