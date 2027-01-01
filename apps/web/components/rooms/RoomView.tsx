@@ -71,10 +71,13 @@ export type RoomViewBodyProps = {
   approvals?: readonly NeedsYouItem[];
   busyOf?: (item: NeedsYouItem) => Decision | null;
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
-  onDecide?: (item: NeedsYouItem, decision: Decision) => void;
+  onDecide?: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
+  onKeep?: (id: string, keep: boolean) => void;
+  /** The room is not there any more, but typed words for its brief still are. */
+  gone?: boolean;
   /** The room brief (P16). Shown at the top when `onSaveBrief` is set. */
   brief?: Brief | null;
-  onSaveBrief?: (edit: BriefEdit, version?: number) => Promise<boolean | Brief>;
+  onSaveBrief?: (edit: BriefEdit, version?: number) => Promise<boolean | "help" | Brief>;
 };
 
 function senderName(m: RoomMessage, agents: readonly RoomAgent[], you: string, tempo: string) {
@@ -238,12 +241,17 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                 primary={first === item}
                 busy={props.busyOf?.(item) ?? null}
                 outcome={props.outcomeOf?.(item) ?? null}
-                onDecide={props.onDecide as (item: NeedsYouItem, decision: Decision) => void}
+                onDecide={props.onDecide as NonNullable<typeof props.onDecide>}
+                onKeep={props.onKeep}
               />
             ))}
           </section>
         ) : null}
-        {room.archived_at ? (
+        {props.gone ? (
+          <p className="tp-small" role="alert">
+            {t("rooms.notFound")}
+          </p>
+        ) : room.archived_at ? (
           <p className="tp-small tp-muted">{t("rooms.archived")}</p>
         ) : (
           <RoomComposer
@@ -303,6 +311,7 @@ export function RoomScreen({ id }: { id: string }) {
       if (!alive.current || generation.current !== request) return;
       if (!out.room) {
         setState("missing");
+        setData((old) => old && { ...old, approvals: [] });
         return;
       }
       const room = out.room as RoomInfo;
@@ -321,7 +330,8 @@ export function RoomScreen({ id }: { id: string }) {
       setState("ready");
     } catch {
       if (alive.current && generation.current === request)
-        setState((s) => (s === "ready" ? s : "error"));
+        // Only a first read can fail as a whole. Later ones leave what stands there, with the typed words in it.
+        setState((s) => (s === "loading" ? "error" : s));
     } finally {
       if (generation.current === request) loading.current = false;
     }
@@ -341,6 +351,16 @@ export function RoomScreen({ id }: { id: string }) {
   }, [load]);
 
   const { decide, anyBusy, busyOf, outcomeOf } = useDecisions(() => void load());
+  // A brief card stays after it left the list: while it holds typed words, and to say why an answer was refused.
+  const [words, setWords] = useState<readonly string[]>([]);
+  const [asked, setAsked] = useState<readonly string[]>([]);
+  const known = useRef(new Map<string, NeedsYouItem>());
+  for (const item of data?.approvals ?? []) known.current.set(item.id, item);
+  const onKeep = useCallback((card: string, keep: boolean) => {
+    const without = (ids: readonly string[]) => ids.filter((other) => other !== card);
+    setWords((ids) => (keep ? [...without(ids), card] : without(ids)));
+    if (!keep) setAsked(without);
+  }, []);
   const [now, setNow] = useState(0);
   const { waiting, messages } = roomReceipts(data?.messages ?? [], now, seen);
   const working = data?.agents.some((a) => statusOf(a.status) === "working") ?? false;
@@ -417,7 +437,7 @@ export function RoomScreen({ id }: { id: string }) {
         const latest = await roomsApi({ op: "brief_get", room: id });
         return normalizeBrief(latest.brief) ?? false;
       }
-      return out.ok === true;
+      return out.error === "help" ? "help" : out.ok === true;
     } catch {
       return false;
     } finally {
@@ -443,7 +463,18 @@ export function RoomScreen({ id }: { id: string }) {
         <output>{t("rooms.loading")}</output>
       </Loading>
     );
-  if (state === "missing" || state === "error" || !data)
+  const answered = (card: string) => {
+    const item = known.current.get(card);
+    return !item || ["approved", "declined"].includes(outcomeOf(item) ?? "");
+  };
+  const waitingWords = [...new Set([...words, ...asked.filter((card) => !answered(card))])]
+    .filter((card) => !data?.approvals.some((a) => a.id === card))
+    .flatMap((card) => known.current.get(card) ?? [])
+    // The address can change without a new screen. A card belongs to its own room.
+    .filter((item) => item.where.href === `/rooms/${id}`);
+  // Typed words, and why they were not saved, stay in sight when the room is deleted meanwhile.
+  const gone = state === "missing" && data?.room.id === id && waitingWords.length > 0;
+  if ((state === "missing" && !gone) || state === "error" || !data)
     return (
       <div style={{ display: "grid", gap: 8, justifyItems: "start" }}>
         <p className="tp-small" role="alert">
@@ -466,10 +497,15 @@ export function RoomScreen({ id }: { id: string }) {
       error={error}
       onStop={(h) => void stop(h)}
       onSend={send}
-      approvals={data.approvals}
+      gone={gone}
+      approvals={[...data.approvals, ...waitingWords]}
       busyOf={busyOf}
       outcomeOf={outcomeOf}
-      onDecide={(item, decision) => void decide(item, decision)}
+      onDecide={(item, decision, edit) => {
+        if (item.brief) setAsked((ids) => [...ids, item.id]);
+        void decide(item, decision, edit);
+      }}
+      onKeep={onKeep}
       brief={data.brief}
       onSaveBrief={saveBrief}
     />

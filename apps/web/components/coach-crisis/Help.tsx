@@ -56,7 +56,7 @@ export function useHelpGate() {
 }
 
 /** Screens whose writing field shares a small window with the phone row. */
-const writing = "form.quick-add, .self-plan, .page-coach, .guide, .beside, [data-help-first], [data-component=RoomComposer], " +
+const writing = "form.quick-add, .self-plan, .page-coach, .guide, .beside, .brief-words, [data-help-first], [data-component=RoomComposer], " +
   ":is([data-screen=search], [data-screen=marketplace], [data-screen=command]) #flow-content";
 /** These scroll as one sheet, with the row over their end. */
 const sheets = "[data-help-sheet]";

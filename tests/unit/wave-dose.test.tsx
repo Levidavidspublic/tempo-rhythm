@@ -398,8 +398,13 @@ describe.serial("the other places", () => {
         pending.push(approval);
         return { approval };
       }
-      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved")
+      if (op === "approval") return { approval: { ...pending[0], status: "pending" }, room: { id: pending[0]?.room_id }, brief };
+      // The yes and the change arrive together.
+      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved" && a.brief) {
+        const saved = a.brief as Input;
+        puts.push(saved);
         return { ok: true, approval: pending.shift() };
+      }
     });
     const pending: Input[] = [];
     await withModel(JSON.stringify({ decisions_add: ["Take the missed dose now", "Ship on Friday"] }), () =>
@@ -576,8 +581,13 @@ describe.serial("the other places", () => {
         pending.push(approval);
         return { approval };
       }
-      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved")
+      if (op === "approval") return { approval: { ...pending[0], status: "pending" }, room: { id: pending[0]?.room_id }, brief };
+      // The yes and the change arrive together.
+      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved" && a.brief) {
+        const saved = a.brief as Input;
+        Object.assign(brief, { decisions: saved.decisions, version: brief.version + 1 });
         return { ok: true, approval: pending.shift() };
+      }
     });
     const pending: Input[] = [];
     const proposed = await withModel(JSON.stringify({ decisions_add: ["Blue first"] }), () =>
@@ -940,8 +950,13 @@ describe.serial("what the review of round 2 found", () => {
         pending.push(approval);
         return { approval };
       }
-      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved")
+      if (op === "approval") return { approval: { ...pending[0], status: "pending" }, room: { id: pending[0]?.room_id }, brief };
+      // The yes and the change arrive together.
+      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved" && a.brief) {
+        const saved = a.brief as Input;
+        puts.push(saved);
         return { ok: true, approval: pending.shift() };
+      }
     });
     const patch = { roles: { "take-pill": "After lunch.", planner: "Keeps the list." }, decisions_add: ["Increase your prescription medication tonight."] };
     await withModel(JSON.stringify(patch), () => autoPatchBrief(A, TASK, [{ from: "human", text: "hi" }], { db, chat: liveChat(db) }));
@@ -1030,8 +1045,13 @@ describe.serial("what the third look found", () => {
         pending.push(approval);
         return { approval };
       }
-      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved")
+      if (op === "approval") return { approval: { ...pending[0], status: "pending" }, room: { id: pending[0]?.room_id }, brief };
+      // The yes and the change arrive together.
+      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved" && a.brief) {
+        const saved = a.brief as Input;
+        puts.push(saved);
         return { ok: true, approval: pending.shift() };
+      }
     });
     await withModel(JSON.stringify({ decisions_add: [ORDER, "Ship"] }), () => autoPatchBrief(A, TASK, [{ from: "human", text: "hi" }], { db, chat: liveChat(db) }));
     expect(puts).toHaveLength(0);

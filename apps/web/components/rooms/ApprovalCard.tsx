@@ -13,13 +13,18 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import type { MessageKey } from "@/lib/i18n";
 import { type NeedsYouItem, toolWords } from "@/lib/rooms/needs-you";
 import type { Change } from "@/lib/rooms/apps";
+import type { BriefEdit } from "@/lib/rooms/brief";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { reason } from "@/lib/insforge/flow/contract";
 import { roomsApi } from "./api";
+import { BriefCard } from "./BriefCard";
 
 export type Decision = "approved" | "declined";
-/** What a card shows after its request: done (approved / declined), already decided, or an error. */
-export type CardOutcome = Decision | "already" | "error" | "stale";
+/** What a card shows after its request: done (approved / declined), already decided, or an error.
+ *  A brief card has some of its own (BriefCard.tsx). */
+export type CardOutcome = Decision | "already" | "error" | "stale" | BriefOutcome;
+/** A part is saved and the rest still waits; nothing to write; no right to this room any more; nothing saved, still waiting. */
+type BriefOutcome = "kept" | "same" | "closed" | "unsaved" | "empty" | "help" | "changed";
 
 type T = (key: MessageKey) => string;
 
@@ -54,7 +59,7 @@ export function cardWhere(t: T, item: NeedsYouItem): string {
     : fill(t("needs.inRoom"), { room: item.where.title || t("needs.unnamedRoom") });
 }
 
-const OUTCOME_WORD: Record<CardOutcome, MessageKey> = {
+const OUTCOME_WORD: Partial<Record<CardOutcome, MessageKey>> = {
   approved: "needs.approved",
   declined: "needs.declined",
   already: "needs.already",
@@ -70,11 +75,16 @@ export type ApprovalCardProps = {
   /** Show "In <room>" / "Task: <title>" (the Needs-you list). */
   showWhere?: boolean;
   primary?: boolean;
-  onDecide: (item: NeedsYouItem, decision: Decision) => void;
+  onDecide: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
+  /** A brief card holds words the person typed, so it must stay in sight, also when it has left the list. */
+  onKeep?: (id: string, keep: boolean) => void;
 };
 
 export function isSettled(outcome?: CardOutcome | null) {
-  return outcome === "approved" || outcome === "declined" || outcome === "already";
+  return (
+    outcome === "approved" || outcome === "declined" || outcome === "already" ||
+    outcome === "same"
+  );
 }
 
 // Keep the native summary as the only target for click, Enter and Space.
@@ -126,7 +136,12 @@ export function ChangePreview({ change }: { change: Change }) {
   );
 }
 
-export function ApprovalCard({
+export function ApprovalCard(props: ApprovalCardProps) {
+  const { brief } = props.item;
+  return brief ? <BriefCard {...props} suggestion={brief} /> : <RequestCard {...props} />;
+}
+
+function RequestCard({
   item,
   busy = null,
   outcome = null,
@@ -135,6 +150,7 @@ export function ApprovalCard({
   onDecide,
 }: ApprovalCardProps) {
   const { t } = useLocale();
+  const outcomeWord = outcome && OUTCOME_WORD[outcome];
   const titleId = `needs-${item.kind}-${item.id}`;
   const settled = isSettled(outcome);
   const preview = changeWords(item.text);
@@ -209,14 +225,14 @@ export function ApprovalCard({
           </Button>
         </div>
       )}
-      {outcome ? (
+      {outcome && outcomeWord ? (
         <p
           className="tp-xs"
           role={outcome === "error" ? "alert" : "status"}
           data-outcome={outcome}
           style={{ margin: 0 }}
         >
-          {t(OUTCOME_WORD[outcome])}
+          {t(outcomeWord)}
         </p>
       ) : null}
     </article>
@@ -224,13 +240,22 @@ export function ApprovalCard({
   return primary && !settled ? <Card asChild>{card}</Card> : card;
 }
 
+const BRIEF_REFUSALS: Record<string, CardOutcome | undefined> = {
+  stale: "stale",
+  no_room: "closed",
+  not_saved: "unsaved",
+  empty: "empty",
+  help: "help",
+  changed: "changed",
+};
+
 /** Sends one decision per card and keeps each card's busy word and outcome. */
 export function useDecisions(onSettled: () => void) {
   const [busy, setBusy] = useState<Record<string, Decision>>({});
   const [outcome, setOutcome] = useState<Record<string, CardOutcome>>({});
   const inFlight = useRef(new Set<string>());
   const decide = useCallback(
-    async (item: NeedsYouItem, decision: Decision) => {
+    async (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => {
       const key = `${item.kind}:${item.id}`;
       // One request per card: a second tap while the first runs does nothing.
       if (inFlight.current.has(key)) return;
@@ -253,13 +278,26 @@ export function useDecisions(onSettled: () => void) {
           op: item.kind === "job" ? "decide_job" : "decide",
           id: item.id,
           decision,
+          edit,
+          revision: item.revision,
         });
+        const refused = item.brief && BRIEF_REFUSALS[String(out.error)];
+        const done = out.kept === true ? "kept" : out.same === true ? "same" : decision;
         setOutcome((o) => ({
           ...o,
-          [key]: out.ok === true ? decision : out.error === "already_decided" ? "already" : "error",
+          [key]:
+            out.ok === true
+              ? done
+              : out.error === "already_decided"
+                ? "already"
+                : refused || "error",
         }));
       } catch (e) {
-        setOutcome((o) => ({ ...o, [key]: reason(e) === "stale" ? "stale" : "error" }));
+        const closed = item.brief && e instanceof Error && e.message === "403";
+        setOutcome((o) => ({
+          ...o,
+          [key]: closed ? "closed" : reason(e) === "stale" ? "stale" : "error",
+        }));
       } finally {
         inFlight.current.delete(key);
         setBusy(({ [key]: _done, ...rest }) => rest);

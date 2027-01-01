@@ -2,12 +2,17 @@
 // for a yes. Pure code, no server or browser APIs, so the screens and the server share it.
 
 import type { Change } from "./apps";
+import { type BriefSuggestion, cut, suggestionOf } from "./brief";
 
 export type NeedsYouKind = "room" | "job";
 
 export type NeedsYouItem = {
   kind: NeedsYouKind;
   change?: Change;
+  /** A change to the room brief that waits for a yes. */
+  brief?: BriefSuggestion;
+  /** Which version of a brief card this is. It grows when a part was saved. A yes counts for this one only. */
+  revision?: number;
   /** The approval id (room) or the connect_jobs id (job). */
   id: string;
   /** instruct, send, buy, post, delete, hop_limit, plan; jobs use "send". */
@@ -49,12 +54,14 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.length > 
 
 export function itemFromApproval(ap: ApprovalRow, roomTitle?: string | null): NeedsYouItem {
   const p = ap.payload ?? {};
+  const brief = ap.reason === "plan" ? suggestionOf(p.briefSuggestion) : null;
   return {
     kind: "room",
     ...(p.change ? { change: p.change as Change } : {}),
+    ...(brief ? { brief, revision: typeof p.revision === "number" ? p.revision : 1 } : {}),
     id: ap.id,
     reason: ap.reason,
-    text: (str(p.text) ?? str(p.message) ?? "").slice(0, 2000),
+    text: cut(str(p.text) ?? str(p.message) ?? "", 2000),
     from: str(p.from),
     to: str(p.to),
     hop: typeof p.hop === "number" ? p.hop : null,

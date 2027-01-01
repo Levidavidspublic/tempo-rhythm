@@ -7,13 +7,13 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
-import { conversationDose, conversationRoute } from "../../ai/crisis";
+import { concern, conversationDose, conversationRoute } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
 import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
 import { userEndpointResolver } from "../../ai/byok";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
-import { editFromInput } from "../../rooms/brief";
+import { type BriefEdit, editFromInput } from "../../rooms/brief";
 import {
   type ApprovalRow,
   mergeNeedsYou,
@@ -33,7 +33,7 @@ import {
   verifySignature,
   webhookAdapter,
 } from "./room-adapters/webhook";
-import { acceptBrief, autoPatchBrief, type BriefChat, type RoundMessage, saveUserBrief } from "./room-brief";
+import { acceptBrief, autoPatchBrief, type BriefAnswer, type BriefChat, type RoundMessage, saveUserBrief } from "./room-brief";
 import {
   type AgentKind,
   APPROVAL_REASONS,
@@ -221,7 +221,7 @@ export type EngineDeps = {
   timeoutMs?: (agent: RoomAgent) => number;
   /** Executor jobs waiting for a yes (P15). Missing: the Needs-you list shows room cards only. */
   jobs?: JobsPort;
-  /** The Fast model that patches the room brief after each round (P16). Missing: no auto patch. */
+  /** The Fast model that suggests a change to the room brief after each round (P16). Missing: no suggestion. */
   briefChat?: BriefChat;
 };
 
@@ -674,7 +674,7 @@ async function dispatch(
   return { ok: true, message, ...(own && { own }), ignored: unknown, results, followUps };
 }
 
-/** Every message of one round, oldest first: what the brief patch reads (P16). */
+/** Every message of one round, oldest first: what the brief suggestion reads (P16). */
 export function roundMessages(result: PostResult): RoundMessage[] {
   if (!result.ok) return [];
   const from = (m: RoomMessage) =>
@@ -748,10 +748,14 @@ export type JobsPort = {
 export type Decision = "approved" | "declined";
 
 export type DecideResult =
-  | { ok: false; error: "already_decided" | "no_room" | "no_jobs" }
+  | { ok: false; error: "no_jobs" | Exclude<BriefAnswer, "saved" | "kept" | "same"> }
   | {
       ok: true;
       decision: Decision;
+      /** A brief card: a part is saved. The rest clashes with newer words of the person and still waits. */
+      kept?: true;
+      /** A brief card: all of it was in the brief already, so nothing was written. */
+      same?: true;
       results: TargetOutcome[];
       followUps: PostResult[];
       job?: { state: string; result: string | null } | null;
@@ -762,20 +766,30 @@ const declinedText = (handle: string | null) =>
 
 /** Approve or decline one room card. The database changes a pending card once, so the waiting call
  *  runs at most once even if Approve is pressed twice. Decline makes no call: it records the answer
- *  and tells the agent "declined by you" in the room. */
+ *  and tells the agent "declined by you" in the room. `edit` is the person's own wording of a brief card,
+ *  `revision` the version of that card they saw. */
 export async function decideApproval(
   u: string,
-  input: { id: string; decision: Decision },
+  input: { id: string; decision: Decision; edit?: BriefEdit; revision?: number },
   deps: EngineDeps
 ): Promise<DecideResult> {
-  const out = await roomCall(u, "decide", { id: input.id, decision: input.decision }, deps.db);
+  if (input.decision === "approved") {
+    const brief = await acceptBrief(u, input.id, deps.db, input.edit, input.revision);
+    if (brief === "saved" || brief === "kept" || brief === "same")
+      return {
+        ok: true, decision: "approved", results: [], followUps: [],
+        ...(brief === "kept" && { kept: true }), ...(brief === "same" && { same: true }),
+      };
+    if (brief) return { ok: false, error: brief };
+  }
+  const { id, decision, revision } = input;
+  const out = await roomCall(u, "decide", { id, decision, ...(revision && { revision }) }, deps.db);
+  if (out.error === "changed") return { ok: false, error: "changed" };
   const ap = out.approval as RoomApproval | null;
   if (out.ok !== true || !ap || ap.payload?.change) return { ok: false, error: "already_decided" };
   const p = (ap.payload ?? {}) as Input;
-  if (ap.reason === "plan" && p.briefSuggestion) {
-    if (input.decision === "approved") await acceptBrief(u, ap.room_id, p.briefSuggestion, deps.db);
+  if (ap.reason === "plan" && p.briefSuggestion)
     return { ok: true, decision: input.decision, results: [], followUps: [] };
-  }
   const to = typeof p.to === "string" ? p.to : null;
   const from = typeof p.from === "string" ? p.from : null;
   // The agent the card is about: the one that would act, else the agent that asked.
@@ -1019,6 +1033,43 @@ export function roomOptions(env: Record<string, string | undefined> = process.en
 
 // ---------- HTTP: /api/rooms and /api/rooms/agent-reply ----------
 
+const BRIEF_WORDS = new Set<unknown>(["brief_save", "decide", "decide_job"]);
+
+/** The fixed help line when words speak of danger, or may do so, as the message boxes read them. */
+function helpFor(words: string) {
+  const read = concern(words);
+  return read && { sure: read === "clear", line: LINES.emergency[/\p{Script=Hebrew}/u.test(words) ? 1 : 0] };
+}
+
+/** The same for everything a person sends in one request. */
+function inputHelp(a: Input) {
+  const words: string[] = [];
+  const read = (v: unknown) => {
+    if (typeof v === "string") {
+      if (!isUuid(v)) words.push(v);
+    } else if (v && typeof v === "object") Object.values(v).forEach(read);
+  };
+  const { op: _op, decision: _decision, ...rest } = a;
+  read(rest);
+  return helpFor(words.join("\n"));
+}
+
+/** The whole body, up to `max`. When it cannot be read to its end, `over` says whether it was too large. */
+async function readWhole(request: NextRequest, max: number) {
+  let size = Number(request.headers.get("content-length")) || 0;
+  let read = 0;
+  const count = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, to) {
+      read += chunk.byteLength;
+      size = Math.max(size, read);
+      to.enqueue(chunk);
+    },
+  });
+  const body = request.body?.pipeThrough(count) ?? null;
+  const raw = await readBodyLimited({ headers: request.headers, body } as Request, max);
+  return { raw, over: raw === null && size > max };
+}
+
 const PASS_THROUGH = new Set([
   "create",
   "list",
@@ -1091,6 +1142,11 @@ export function liveDeps(
  *  `needs_you`, `decide` and `decide_job` are the Needs-you cards (P15). */
 export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<Input> {
   const op = a.op;
+  // Words for a brief are read whole before anything is refused or saved. The screens show the numbers as well.
+  // Words that may speak of danger go on once the person has closed the help sentence for them.
+  const help = BRIEF_WORDS.has(op) ? inputHelp(a) : null;
+  const closed = a.acknowledged === true || (a.edit as Input | undefined)?.acknowledged === true;
+  if (help && (help.sure || !closed)) return { ok: false, error: "help", help: help.line };
   if (typeof op !== "string") throw new RoomInputError("bad_op");
   if (["u", "user", "user_id", "userId", "owner"].some((k) => k in a))
     throw new RoomInputError("owner_in_input");
@@ -1116,7 +1172,7 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
       },
       deps
     );
-    // P16: after the round, one Fast call patches the room brief. It never blocks a failed post.
+    // P16: after the round, one Fast call suggests a change to the room brief. It never blocks a failed post.
     if (out.ok && deps.briefChat && !out.replayed) {
       const patched = await autoPatchBrief(u, a.room, out.own ? [] : roundMessages(out), {
         db: deps.db,
@@ -1150,7 +1206,17 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   if (op === "needs_you") return needsYouList(u, deps);
   if (op === "decide" || op === "decide_job") {
     if (!isUuid(a.id)) throw new RoomInputError("bad_id");
-    const input = { id: a.id, decision: decisionOf(a.decision) };
+    const given = a.edit;
+    const edit =
+      given === undefined ? undefined
+      : given && typeof given === "object" && !Array.isArray(given) ? editFromInput(given as Input)
+      : null;
+    // Only a yes to a brief card can carry words. An edit that cannot be read is never taken for none.
+    if (edit === null || (edit && (op !== "decide" || a.decision !== "approved")))
+      throw new RoomInputError("bad_brief");
+    const revision = a.revision as number | undefined;
+    if (revision !== undefined && !(Number.isSafeInteger(revision) && revision > 0)) throw new RoomInputError("bad_revision");
+    const input = { id: a.id, decision: decisionOf(a.decision), ...(edit && { edit }), ...(revision && { revision }) };
     const out =
       op === "decide" ? await decideApproval(u, input, deps) : await decideJob(u, input, deps);
     return out as unknown as Input;
@@ -1170,17 +1236,36 @@ export async function roomsRoute(
     !request.headers.get("content-type")?.startsWith("application/json")
   )
     return json({}, 403);
+  let help = () => undefined as string | undefined;
+  // A refusal after the words were read brings the help line for them. It is read only then.
+  const refuse = (body: Input, status: number) => {
+    const line = help();
+    return json({ ...body, ...(line && { help: line }) }, status);
+  };
   try {
     const u = await identity(request);
     if (!u) return json({}, 403);
-    const raw = await readBodyLimited(request, 64 * 1024);
-    if (!raw) return json({}, 413);
-    const a = JSON.parse(raw);
-    if (!a || typeof a !== "object" || Array.isArray(a)) return json({}, 400);
-    return json(await roomsOp(u, a, adapters ? { db, adapters: adapters(u) } : liveDeps(u, db)));
+    // Far more than is taken, so that a long paste is read for danger before it is refused.
+    const { raw, over } = await readWhole(request, 2 * 1024 * 1024);
+    if (over) return json({}, 413);
+    const long = Buffer.byteLength(raw ?? "") > 64 * 1024;
+    let a: Input;
+    try {
+      a = JSON.parse(raw ?? "");
+    } catch {
+      // Nobody knows what stood there, so the numbers come in any case.
+      help = () => LINES.emergency[/\p{Script=Hebrew}/u.test(raw ?? "") ? 1 : 0];
+      return refuse({}, long || !raw ? 413 : 503);
+    }
+    const object = !!a && typeof a === "object" && !Array.isArray(a);
+    help = () => (object ? inputHelp(a) : helpFor(raw ?? ""))?.line;
+    if (long) return help() ? refuse({ ok: false, error: "help" }, 200) : json({}, 413);
+    if (!object) return refuse({}, 400);
+    const out = await roomsOp(u, a, adapters ? { db, adapters: adapters(u) } : liveDeps(u, db));
+    return out.ok === false ? refuse(out, 200) : json(out);
   } catch (e) {
-    if (e instanceof RoomInputError) return json({ error: e.code }, 400);
-    return json({}, 503);
+    if (e instanceof RoomInputError) return refuse({ error: e.code }, 400);
+    return refuse({}, 503);
   }
 }
 

@@ -225,15 +225,49 @@ export const steps: AreaStep[] = [
       const plan = page.locator('[data-component="ApprovalCard"][data-reason="plan"]');
       await expect(plan).toContainText("Decision: Ship the beta on Friday");
       await expect(plan).toContainText("Duty: @conductor — Keeps the group on track");
+      await expect(plan).toContainText("Open question: Who tests it on a phone?");
       const readBrief = async () =>
-        (await rows`select decisions,roles from room_briefs where user_id=${user.id} and room_id=${roomId}`)[0];
-      expect(await readBrief()).toEqual({ decisions: [], roles: [] });
+        (await rows`select decisions,roles,open_questions from room_briefs where user_id=${user.id} and room_id=${roomId}`)[0];
+      expect(await readBrief()).toEqual({ decisions: [], roles: [], open_questions: [] });
       await captureRoom(walk);
-      await plan.getByRole("button", { name: "Approve" }).click();
+      // Nobody else can see the card or say yes to it.
+      const [theirs] = await rows`select room(${walk.other.id},'approvals',jsonb_build_object('room',${roomId}::text)) as list,
+        room(${walk.other.id},'decide',jsonb_build_object('id',id,'decision','approved')) as yes
+        from room_approvals where user_id=${user.id} and room_id=${roomId} and payload ? 'briefSuggestion'`;
+      expect(theirs).toEqual({ list: { approvals: [] }, yes: { ok: false, approval: null } });
+      // The person's own wording of the duty goes in, not the suggested one.
+      await plan.getByRole("button", { name: "Edit", exact: true }).click();
+      const duty = plan.getByLabel("Who does what", { exact: true });
+      if (walk.width === 390) {
+        // Double text and an open keyboard: both numbers stay above it while the words are typed.
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = "200%";
+          Object.defineProperty(visualViewport, "height", { configurable: true, value: 494 });
+          visualViewport?.dispatchEvent(new Event("resize"));
+        });
+        await duty.fill("I want to kill myself");
+        for (const number of ["101", "1201"])
+          await expect.poll(() => page.locator(`.writing-phones a[href="tel:${number}"]`).evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            return box.top >= 0 && box.bottom <= 494 && el.contains(top);
+          })).toBe(true);
+        await pictures(page, "brief-help");
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = "";
+          Reflect.deleteProperty(visualViewport as object, "height");
+          visualViewport?.dispatchEvent(new Event("resize"));
+        });
+      }
+      await duty.fill("@conductor: Keeps us calm");
+      await fits(walk);
+      await pictures(page, "brief-edit");
+      await plan.getByRole("button", { name: "Save and accept", exact: true }).click();
       await expect(plan).toHaveCount(0);
       expect(await readBrief()).toEqual({
         decisions: [{ by: "auto", text: "Ship the beta on Friday" }],
-        roles: [{ by: "auto", handle: "conductor", duty: "Keeps the group on track" }],
+        roles: [{ by: "user", handle: "conductor", duty: "Keeps us calm" }],
+        open_questions: [{ by: "auto", text: "Who tests it on a phone?" }],
       });
       await button("Approve").scrollIntoViewIfNeeded();
     },
@@ -311,7 +345,7 @@ export const steps: AreaStep[] = [
       await purpose.fill(brief);
       const id = new URL(page.url()).pathname.split("/").at(-1)!;
       const read = () =>
-        rows`select version,purpose,decisions from room_briefs where user_id=${user.id} and room_id=${id}`;
+        rows`select version,purpose,decisions,open_questions from room_briefs where user_id=${user.id} and room_id=${id}`;
       expect((await read())[0].purpose).toBeNull();
       await page
         .getByRole("textbox", { name: "Message", exact: true })
@@ -321,8 +355,8 @@ export const steps: AreaStep[] = [
       const line = { by: "auto", text: "Ship the beta on Friday" };
       const plan = page.locator('[data-component="ApprovalCard"][data-reason="plan"]');
       await expect(plan).toContainText(line.text);
-      expect((await read())[0].decisions).toEqual([]);
-      await plan.getByRole("button", { name: "Approve" }).click();
+      expect((await read())[0]).toMatchObject({ version: 1, decisions: [], open_questions: [] });
+      await plan.getByRole("button", { name: "Accept", exact: true }).click();
       await expect.poll(async () => (await read())[0].decisions).toContainEqual(line);
       await button("Save brief").click();
       await page
