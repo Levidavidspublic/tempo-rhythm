@@ -516,6 +516,20 @@ describe("the database", () => {
     run("psql", ...connect, "-v", "owner_id=" + uid, "-v", "other_id=" + other, "-f", "insforge/tests/feedback.sql");
   }, 30000);
 
+  test("feedback survives the owner step, undo and reapply", () => {
+    const step = "insforge/migrations/20270103127400_feedback-owner.sql";
+    const undo = "insforge/undo/feedback_owner.sql";
+    const check = `select report->>'words',
+      public.part_feedback_op('${other}','inbox','{}') ? 'waiting'
+      from public.part_feedback where id='${report.id}' and user_id='${uid}'`;
+    const rows = run("psql", ...connect, "-c", `begin;
+      update account_gate set approval_status='approved',is_active=true,role='admin' where user_id='${other}';
+      set local role project_admin;
+      insert into public.part_feedback(id,user_id,report) values('${report.id}','${uid}','{"words":"Saved"}')`,
+      "-f", undo, "-f", step, "-c", check, "-f", undo, "-c", check, "-f", step, "-c", check, "-c", "rollback");
+    expect(rows.split("\n")).toEqual(["Saved|t", "Saved|f", "Saved|t"]);
+  });
+
   test("many sends at one moment stay inside the limit and make one notice", async () => {
     sql(`update account_gate set approval_status='approved',is_active=true;
       update account_gate set role='admin' where user_id='${other}'`);
