@@ -243,11 +243,12 @@ function Newest({
 
 export function Reminders() {
   const { rows, answers, answer, cal, day, go } = useFlow();
-  const { reach, load } = useReach();
+  const { reach, lost, load } = useReach();
   // The coach says a reminder's words when the time comes. Do not say them twice on one screen.
   const shown = reachFocus(reach?.items ?? [], Date.now(), cal, reach?.settings.eveningAt).waiting?.body;
   return (
     <>
+      {lost && <div role="alert">Couldn’t refresh messages. <Button onClick={() => void load()}>Try again</Button></div>}
       <Newest reach={reach} load={load} />
       {rows.nags.map((n) => {
         const phrase = n.phrases?.find((p) => p.status === "accepted");
@@ -483,13 +484,13 @@ export function Notifications() {
       <Newest reach={reach} load={load} now={now} />
       {mock && <p className="quiet">The coach does not write first in practice.</p>}
       {!mock && !lost && !reach && <output>Loading the coach’s messages…</output>}
-      {lost && !reach && (
-        <section>
-          <p>The coach’s messages didn’t load.</p>
+      {lost && (
+        <section role="alert">
+          <p>{reach ? "Couldn’t refresh messages." : "The coach’s messages didn’t load."}</p>
           <Button onClick={() => void load()}>Try again</Button>
         </section>
       )}
-      {(!!earlier.length || (reach && !waiting && !rows.notifications.length)) && (
+      {(!!earlier.length || (reach && !lost && !waiting && !rows.notifications.length)) && (
         <section>
           <h2>From the coach</h2>
           {!earlier.length && (

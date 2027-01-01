@@ -255,7 +255,7 @@ export async function betaProxy(
   // private content until a fresh request passes admission.
   if (reconnect && method === "GET" && !apiRequest && betaRoute(pathname) &&
       (headers.get("sec-fetch-dest") === "document" || headers.get("rsc") === "1")) {
-    return new NextResponse("Connecting again...", {
+    return finish(new NextResponse("Connecting again...", {
       status: 503,
       headers: {
         "cache-control": "private, no-store",
@@ -263,7 +263,7 @@ export async function betaProxy(
         "retry-after": "5",
         refresh: "5",
       },
-    });
+    }));
   }
   const access = betaAccess(identity);
   if (

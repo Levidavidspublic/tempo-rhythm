@@ -46,7 +46,7 @@ export async function agents(u: string, a: Input, db: Rpc, provider?: Provider) 
         (!tool.read && a.decision !== "yes") ||
         !(await catalog(session, tool.path.split(".")[1])).has(tool.path)
       ) {
-        return finish("unknown", "Tool settings changed. Nothing was sent.");
+        return await finish("unknown", "Tool settings changed. Nothing was sent.");
       }
       const envelope = claim.request
         ? await invoke(session, "resume", {
@@ -68,11 +68,11 @@ export async function agents(u: string, a: Input, db: Rpc, provider?: Provider) 
           interaction.type === "input" ||
           (interaction.type !== "approval" && status !== "approval-required")
         )
-          return finish("unknown", "Executor needs input. Check the original request there.");
-        return finish("needs you", message, request);
+          return await finish("unknown", "Executor needs input. Check the original request there.");
+        return await finish("needs you", message, request);
       }
       const value = outcome(envelope);
-      return finish(
+      return await finish(
         "done",
         typeof value === "string" ? value : (JSON.stringify(value) ?? "Completed")
       );

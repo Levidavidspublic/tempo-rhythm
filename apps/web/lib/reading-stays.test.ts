@@ -80,3 +80,10 @@ test("the pending sign-in screen uses the entry display styles", async () => {
   expect(page).toContain("Check approval");
   expect(page).toContain("tp-auth ");
 });
+
+test("device preference failures are visible to callers", () => {
+  const blocked = () => { throw Error("blocked"); };
+  const store = { getItem: blocked, setItem: blocked };
+  expect(readDisplay(store)).toMatchObject({ unavailable: true });
+  expect(saveDisplay(on, store)).toBe(false);
+});

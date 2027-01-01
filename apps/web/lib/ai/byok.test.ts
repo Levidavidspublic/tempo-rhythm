@@ -15,7 +15,7 @@ async function ask(env: Record<string, string>, saved: boolean) {
   const sent: { url: string; auth: string | null }[] = [];
   const rows: unknown[] = [];
   const answer = await chatWithBudget(
-    { userId: A, model: "m1", intensity: "fast", messages: [{ role: "user", content: "A private thought" }] },
+    { userId: A, model: saved ? "m1" : "deepseek-ai/DeepSeek-V4.1-Flash-1214", intensity: "fast", messages: [{ role: "user", content: "A private thought" }] },
     {
       ledger: { spentToday: async () => 0, record: async (row) => void rows.push(row) },
       deps: {

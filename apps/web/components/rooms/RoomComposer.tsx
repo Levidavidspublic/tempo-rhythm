@@ -262,6 +262,8 @@ export function RoomComposer({
         press(false);
         close(false);
         revision.current++;
+        if (dismissedAt !== null && v.slice(dismissedAt).match(/^@[a-z0-9-]*/)?.[0] !==
+          value.slice(dismissedAt).match(/^@[a-z0-9-]*/)?.[0]) setDismissedAt(null);
         setValue(v);
         setCaret(c);
         setActive(0);
@@ -276,6 +278,7 @@ export function RoomComposer({
           count: options?.length ?? 0,
           active: safeActive,
           shift: event.shiftKey,
+          keyCode: event.nativeEvent.keyCode,
         });
         if (act.action === "none") return;
         event.preventDefault();

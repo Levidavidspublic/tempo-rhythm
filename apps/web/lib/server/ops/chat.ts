@@ -627,6 +627,7 @@ async function answerOp(
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;
+  let messageId: string | undefined;
   if (!privateTalk) try {
     const row = await deps.db("chat_thread", {
       u,
@@ -652,6 +653,7 @@ async function answerOp(
     }
     if (isChatId(row.id)) {
       chatId = row.id;
+      if (isChatId(row.message_id)) messageId = row.message_id;
       saved = true;
     }
   } catch {
@@ -660,17 +662,20 @@ async function answerOp(
   // P11: the card and chips go on the saved answer. If that fails, they still show now.
   if (saved && chatId && (split.artifact || answer.sources.length > 0)) {
     try {
-      await deps.db("chat_extras", {
+      if (!messageId) throw Error("Missing answer id");
+      const extras = await deps.db("chat_extras", {
         u,
         op: "set",
         a: {
           id: chatId,
+          message_id: messageId,
           artifact: split.artifact,
           sources: answer.sources.length > 0 ? answer.sources : null,
         },
       });
+      saved = extras.ok === true && extras.message_id === messageId;
     } catch {
-      // Not migrated yet, or the database is busy: the answer text is saved either way.
+      saved = false;
     }
   }
   // The coach never saves a fact itself. The person says yes on the card.

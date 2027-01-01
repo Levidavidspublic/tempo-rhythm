@@ -28,6 +28,8 @@ race() {
   sql -c "select flow_access('$boss','preapprove_email',jsonb_build_object('email',lower('$address')))" >/dev/null
   local signup="insert into auth.users(id,email,email_verified) values('$id','$address',true); insert into age_statements(user_id,confirmed_at) values('$id',now())"
   local decline="select flow_access('$boss','decline',jsonb_build_object('email',upper('$address')))"
+  local remove="select flow_access('$boss','remove_address',jsonb_build_object('email',upper('$address'),'confirmed',true))"
+  if [[ $second == remove ]]; then sql -c "$decline" >/dev/null; fi
   local admit="select flow_access('00000000-0000-0000-0000-000000000000','admit',jsonb_build_object('id','$id'))"
   if [[ $first != signup && $second != signup ]]; then
     sql -c "$signup"
@@ -58,6 +60,7 @@ race() {
   echo 'commit; \q' >&"${holder[1]}"
   wait "$pid"
   wait "$waiter"
+  if [[ $second == remove ]]; then grep -qx '{"error": "conflict"}' "$PGHOST/reply"; fi
   if [[ $second == admit ]]; then grep -qx '{"admitted": false}' "$PGHOST/reply"; fi
   [[ $(sql -c "select state from access_emails where email=lower('$address')") == declined ]]
   [[ $(sql -c "$admit" | tail -1) == '{"admitted": false}' ]]
@@ -70,3 +73,4 @@ race three decline admit
 race four admit decline
 race five decline admit id
 race six admit decline id
+race seven signup remove

@@ -350,3 +350,55 @@ for (const width of [390, 1280]) test("two browsers keep both endings across rel
     server.stop(true);
   }
 }, 90000);
+
+test("typing during a stale page retry keeps both prose changes", async () => {
+  const page = await browsers[0].newPage();
+  const note = { _id: crypto.randomUUID(), title: "Plan", body: "North\n\nSouth", pageType: "plain" };
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const server = serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/app.js") return new Response(js, { headers: { "Content-Type": "application/javascript; charset=utf-8" } });
+      if (path.startsWith("/notes/")) return new Response('<!doctype html><meta charset=utf-8><body><script src="/app.js"></script>', { headers: { "Content-Type": "text/html" } });
+      if (path === "/row") return Response.json(note);
+      if (path === "/tasks-rows" || path === "/goals-rows") return Response.json([]);
+      if (path === "/api/flow/pages") {
+        const input = await request.json() as { op: string; before: string; body: string };
+        if (input.op !== "save_tasks") return Response.json({});
+        if (input.before !== note.body) return Response.json({ error: "stale" }, { status: 409 });
+        await held;
+        note.body = input.body;
+        return Response.json({ saved: true });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+  try {
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", e => console.error(e.message));
+    await page.goto(server.url + "notes/" + note._id);
+    await page.getByText("Markdown source", { exact: true }).click();
+    const source = page.getByLabel("Edit the whole page");
+    await source.fill("East\n\nSouth");
+    const paragraph = page.locator(".ProseMirror p").first();
+    await paragraph.filter({ hasText: "East" }).waitFor();
+    note.body = "North\n\nWest";
+    const retry = page.waitForRequest(r => r.url().endsWith("/api/flow/pages") && r.postDataJSON().before === note.body);
+    await page.getByRole("button", { name: "Save page" }).click();
+    await retry;
+    await paragraph.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" later");
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".page-source textarea")?.value.includes("later"));
+    release();
+    await page.locator(".content > fieldset[aria-busy=false]").waitFor();
+    expect(note.body).toBe("East\n\nWest");
+    expect((await source.inputValue()).trim()).toBe("East later\n\nWest");
+  } finally {
+    release();
+    server.stop(true);
+    await page.close();
+  }
+}, 45000);

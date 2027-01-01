@@ -405,15 +405,15 @@ export function editFromInput(a: Record<string, unknown>): BriefEdit | null {
     v.every((s) => typeof s === "string" && clip(s, 10_000).length <= BRIEF_LIMITS.text);
   if (a.decisions != null) {
     if (!texts(a.decisions, BRIEF_LIMITS.decisions)) return null;
-    edit.decisions = a.decisions as string[];
+    edit.decisions = (a.decisions as string[]).map(line => clip(line, BRIEF_LIMITS.text));
   }
   if (a.open_questions != null) {
     if (!texts(a.open_questions, BRIEF_LIMITS.questions)) return null;
-    edit.open_questions = a.open_questions as string[];
+    edit.open_questions = (a.open_questions as string[]).map(line => clip(line, BRIEF_LIMITS.text));
   }
   if (a.questions_done != null) {
     if (!texts(a.questions_done, BRIEF_LIMITS.questions)) return null;
-    edit.questions_done = a.questions_done as string[];
+    edit.questions_done = (a.questions_done as string[]).map(line => clip(line, BRIEF_LIMITS.text));
   }
   if (a.roles != null) {
     if (!Array.isArray(a.roles) || a.roles.length > BRIEF_LIMITS.roles) return null;
@@ -422,7 +422,7 @@ export function editFromInput(a: Record<string, unknown>): BriefEdit | null {
       const x = r as { handle?: unknown; duty?: unknown } | null;
       if (!x || typeof x.handle !== "string" || typeof x.duty !== "string") return null;
       if (!isBriefHandle(x.handle.replace(/^@/, "")) || clip(x.duty, 10_000).length > BRIEF_LIMITS.duty) return null;
-      roles.push({ handle: x.handle.replace(/^@/, ""), duty: x.duty });
+      roles.push({ handle: x.handle.replace(/^@/, ""), duty: clip(x.duty, BRIEF_LIMITS.duty) });
     }
     // Two duties for one agent: refused, because only one of them could be kept.
     if (new Set(roles.map((r) => r.handle)).size < roles.length) return null;
@@ -436,9 +436,10 @@ export function editFromInput(a: Record<string, unknown>): BriefEdit | null {
 export function applyUserEdit(current: Brief, edit: BriefEdit): Brief {
   const next: Brief = { ...current };
   if ("purpose" in edit) next.purpose = clip(edit.purpose ?? "", BRIEF_LIMITS.purpose) || null;
-  const keepBy = (old: BriefItem[], text: string): BriefItem => ({
+  const keepBy = (old: BriefItem[], text: string, question = false): BriefItem => ({
     text: clip(text, BRIEF_LIMITS.text),
-    by: old.find((o) => sameText(o.text, text))?.by ?? "user",
+    // Only open questions can be removed automatically. A case edit protects one too.
+    by: old.find(o => question ? o.text === clip(text, BRIEF_LIMITS.text) : sameText(o.text, text))?.by ?? "user",
   });
   if (edit.decisions)
     next.decisions = uniqueItems(
@@ -451,7 +452,7 @@ export function applyUserEdit(current: Brief, edit: BriefEdit): Brief {
     next.open_questions = uniqueItems(
       edit.open_questions
         .filter((q) => clip(q, BRIEF_LIMITS.text))
-        .map((q) => keepBy(current.open_questions, q)),
+        .map((q) => keepBy(current.open_questions, q, true)),
       BRIEF_LIMITS.questions
     );
   if (edit.roles)

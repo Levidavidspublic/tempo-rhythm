@@ -3,6 +3,8 @@ declare
   u uuid := (select id from auth.users where email='keeper@example.invalid');
   seeded_day date;
 begin
+  assert exists(select from public.saved_dashboards where user_id=u and version=2
+    and definition->>'name'='Today' and previous->>'name'='Yesterday'), 'lost dashboard history';
   select e.local_date into strict seeded_day from public.habits h join public.habit_entries e on e.habit_id=h.id
     join public.habit_entries p on p.request_id=e.previous_write and p.habit_id=h.id
     where h.user_id=u and h.amount=5 and unit='pages' and day_part='evening' and days_a_week=4

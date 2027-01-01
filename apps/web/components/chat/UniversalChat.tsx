@@ -591,6 +591,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [archived, setArchived] = useState<ChatThreadSummary[]>([]);
   const [query, setQuery] = useState("");
   const [listLoading, setListLoading] = useState(true);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const listRun = useRef(0);
@@ -660,6 +661,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     call({ op: "models" })
       .then((out) => {
         if (!live) return;
+        if (typeof out.error === "string") throw new Error("Models unavailable");
         const list = Array.isArray(out.models) ? (out.models as ModelOption[]) : [];
         if (list.length) {
           setModels(list);
@@ -763,9 +765,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     async (id: string, op: "archive" | "unarchive") => {
       try {
         const out = await call({ op, id });
-        if (out.ok !== true) setListError(t("uc.historyError"));
+        setArchiveError(out.ok === true ? null : t("uc.historyError"));
       } catch {
-        setListError(t("uc.historyError"));
+        setArchiveError(t("uc.historyError"));
       }
       void loadChats(query);
     },
@@ -982,7 +984,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
             activeId={chatId}
             now={now}
             loading={listLoading}
-            error={listError}
+            error={archiveError ?? listError}
             onQuery={setQuery}
             onOpen={(id) => void openChat(id)}
             onArchive={(id) => void setArchivedState(id, "archive")}
@@ -1032,7 +1034,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           activeId={chatId}
           now={now}
           loading={listLoading}
-          error={listError}
+          error={archiveError ?? listError}
           onQuery={setQuery}
           onOpen={(id) => void openChat(id)}
           onArchive={(id) => void setArchivedState(id, "archive")}
