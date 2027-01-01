@@ -746,7 +746,8 @@ export async function stopRoom(
   handle?: string
 ): Promise<{ stopped: number }> {
   if (!isUuid(room) || !isUuid(u)) throw new RoomInputError("bad_room");
-  const out = await deps.db("room", { u, op: "stop", a: { room, handle } });
+  const operation = process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_YES === "1" ? "part_agent_yes" : "room";
+  const out = await deps.db(operation, { u, op: "stop", a: { room, handle } });
   const turns = out.turns as string[];
   for (const r of inFlight.get(room.toLowerCase()) ?? [])
     if (r.u === u && turns.includes(r.turnId))
