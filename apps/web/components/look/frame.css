@@ -408,7 +408,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       &:hover { color: var(--look-ink); background: light-dark(rgb(255 255 255 / 0.46), rgb(214 230 248 / 0.08)); }
       &[aria-current="page"] { font-weight: 600; color: var(--look-ink); background: var(--look-glass-on); box-shadow: 0 0 0 1px var(--look-edge), 0 1px 2px var(--look-near), 0 6px 14px -8px var(--look-far); }
     }
-    .jump kbd { margin-inline-start: auto; font: 500 0.875rem/1 var(--look-text); color: var(--look-mute); background: none; border: 0; }
+    .jump kbd { margin-inline-start: auto; font: 500 0.875rem/1 var(--look-text); color: var(--look-soft); background: none; border: 0; }
     nav { gap: 2px; margin: 0; padding: 0; border: 0; }
     .menu-count { margin-inline-start: auto; padding: 1px 9px; border-radius: 10px; font: 600 0.875rem/1.5 var(--look-text) !important; color: var(--look-accent); background: var(--look-wash-strong); }
     &[data-folded="true"] :is(.jump, nav button[data-variant]) { padding-inline: 0; }

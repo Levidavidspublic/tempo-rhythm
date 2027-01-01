@@ -777,7 +777,9 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
       .coach-head > button svg { display: block; width: 22px; height: 22px; }
       .coach-head > .help-link { font-size: 0.9375rem; padding: 0 4px; }
       .coach-head > button > span { display: none; }
-      .print-head { gap: 2px; }
+      /* With large letters the head takes a second line. A word is never cut into letters. */
+      .coach-head { flex-wrap: wrap; }
+      .print-head { gap: 2px; flex: 1 0 auto; max-width: 100%; button { overflow-wrap: normal; word-break: normal; } }
       .print-head > button:first-child { font-size: 1.25rem; gap: 6px; }
       .print-head > button:nth-child(2) { font-size: 0.9375rem; padding: 4px; min-width: 48px; }
       .print-head > button:nth-child(2) strong { white-space: normal; overflow: visible; font-weight: 500; }
@@ -785,6 +787,8 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
       .coach-welcome .look-hero { padding: 24px 20px; }
       .coach-welcome .look-hero-words { grid-column: 1 / -1; max-width: 14em; }
       .tp-msg[data-ordinary] .tp-msg__text { font-size: max(1.25rem, var(--coach-body)); }
+      /* The first button under an answer stays inside the page. */
+      .tp-msg[data-ordinary] fieldset { margin-inline-start: -6px; }
       form.look-message {
         gap: 2px;
         padding: 4px;
