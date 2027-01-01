@@ -73,3 +73,7 @@ playwright-report/
 
 # Archify CLI checkout used by .github/workflows/archify.yml. Never commit.
 .archify-skill/
+
+# Language packs for speaking: scripts/ear-files.ts fetches them before a build.
+apps/web/public/ear/*.pack
+apps/web/public/ear/*.pack.new
