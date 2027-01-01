@@ -45,16 +45,19 @@ function Page() {
   const [offer, offerPlain] = useState(false);
   const [help, setHelp] = useState(false);
   const [note, tell] = useState("");
-  const [tries, retry] = useState(0);
   const top = useRef<HTMLDivElement>(null);
   const turn = useRef(0);
   const { ask, step, plan } = draft;
 
   useEffect(() => {
     let live = true;
-    readPaths(uid).then((items) => live && setPaths(items), () => live && (setPaths([]), fail("Your saved paths could not be opened. Reload to try again.")));
+    readPaths(uid).then((items) => live && setPaths(items), () => {
+      if (!live) return;
+      setPaths([]);
+      fail("Your saved paths could not be opened. Reload to try again.");
+    });
     return () => { live = false; };
-  }, [uid, tries]);
+  }, [uid]);
 
   function change(next: Draft) {
     setDraft(next);
@@ -142,7 +145,7 @@ function Page() {
   function failed(problem: unknown) {
     wait("");
     const code = reason(problem);
-    if (code === "stale") retry((n) => n + 1);
+    if (code === "stale") void readPaths(uid).then(setPaths, () => {});
     fail(code === "stale" ? "This changed on your other device. Here is the newest. Press again." :
       code === "rate-limit" ? "Today’s AI limit is used up. Your week is as it was. Answer again tomorrow." :
       "It was not saved. Try again.");
@@ -299,7 +302,7 @@ function Page() {
           to({ ...draft, ask: next, step: "questions" });
         }}>
           <Area label="What do you want to get into?" rows={2} value={ask.subject} onChange={(e) => edit({ subject: e.target.value })} placeholder="One word is enough" />
-          <div className="line" role="group" aria-label="Examples">
+          <div className="line">
             {examples.map((name) => <Button key={name} onClick={() => edit({ subject: name })}>{name}</Button>)}
           </div>
           <details open={!!ask.syllabus || undefined}>

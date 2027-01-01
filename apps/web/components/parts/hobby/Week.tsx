@@ -4,7 +4,7 @@ import { Button } from "../../flow/ui";
 /** One question, whenever the person is back. However long it was, it is one question and one next week. */
 export function WeekQuestion({ busy, answer }: { busy: boolean; answer: (answer: WeekAnswer) => void }) {
   return (
-    <div className="hobby-question" role="group" aria-label="How was this week?">
+    <fieldset className="hobby-question" aria-label="How was this week?">
       <p><b>How was this week?</b> Your answer changes only the next one.</p>
       <div className="line">
         {(Object.keys(answers) as WeekAnswer[]).map((key) => (
@@ -12,6 +12,6 @@ export function WeekQuestion({ busy, answer }: { busy: boolean; answer: (answer:
         ))}
       </div>
       {busy && <output>Making next week…</output>}
-    </div>
+    </fieldset>
   );
 }
