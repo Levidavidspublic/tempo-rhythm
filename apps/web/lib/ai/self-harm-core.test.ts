@@ -472,7 +472,7 @@ test("every other field asks only the usual check", () => {
 
 test("the message field of the Coach asks the live rule", () => {
   const screen = (text: string) => renderToStaticMarkup(createElement(LocaleProvider as FunctionComponent<{ children?: ReactNode }>, null,
-    createElement(UniversalChat, { embedded: true, coach: { text, write() {}, storageKey: "k", mock: true, panel: "", show() {}, showMessages() {}, toggle() {}, tools: () => null, starters: () => null, storageError: false } })));
+    createElement(UniversalChat as FunctionComponent<NonNullable<Parameters<typeof UniversalChat>[0]>>, { embedded: true, coach: { text, write() {}, storageKey: "k", mock: true, panel: "", show() {}, showMessages() {}, toggle() {}, tools: () => null, starters: () => null, storageError: false } })));
   for (const text of COACH_TEXTS) expect([text, screen(text).includes("Help is available</h2>")]).toEqual([text, true]);
   expect(screen("Plan my day")).not.toContain("Help is available</h2>");
 });
