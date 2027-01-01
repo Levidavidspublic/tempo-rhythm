@@ -52,7 +52,9 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
 
   /* ---- Where things stand ---- */
   .tf[data-tempo-flow]:not(.auth) {
-    main { display: flex; flex-direction: column; min-width: 0; }
+    /* The page gives way to what stands under it. So the help numbers of a writing field are always in the window. */
+    main { display: flex; flex-direction: column; min-width: 0; height: 100%; min-height: 0; }
+    main > :not(.content) { flex: none; }
     .topbar {
       position: sticky;
       z-index: 30;
@@ -76,9 +78,11 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     }
     .content {
       display: flex;
-      flex: 1 0 auto;
+      flex: 1 1 0;
       flex-direction: column;
       gap: 0;
+      min-height: 0;
+      overflow-y: auto;
       width: auto;
       max-width: none;
       margin: 0;
@@ -122,7 +126,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     gap: 0 14px;
     width: auto;
     max-width: none;
-    min-height: 0;
+    min-height: auto;
     margin: 0;
     margin-inline-end: 230px;
     padding: 0 6px 22px;
@@ -425,7 +429,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
         overflow: hidden auto;
         scrollbar-width: none;
       }
-      main { min-height: 100dvh; }
+      main { height: 100dvh; }
     }
     /* Lines are read best when they are not as long as the screen. What needs the width says so. */
     .tf[data-tempo-flow]:is([data-screen="settings"], [data-screen="preferences"], [data-screen="profile"], [data-screen="privacy"], [data-screen="approvals"], [data-screen="integrations"],
@@ -455,7 +459,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
         &::before { content: ""; position: absolute; z-index: -1; inset: 0; grid-area: 2 / 1 / -1 / 2; border-radius: var(--look-r-sheet) var(--look-r-sheet) 0 0; background: linear-gradient(180deg, var(--look-paper), var(--look-paper) 420px, var(--look-paper-foot)); box-shadow: inset 0 1px 0 var(--look-top-light), 0 0 0 1px var(--look-edge), 0 -18px 50px -30px var(--look-far); }
         > fieldset { display: contents; }
         > .page-head { grid-area: 1 / 1 / 2 / -1; }
-        > :not(.page-head, fieldset, .sr-only), .today-main, .today-rest { grid-column: 1; margin: 0; }
+        > :not(.page-head, fieldset, .sr-only), .today-main, .today-rest { grid-column: 1; min-height: auto; margin: 0; }
         .today-main { padding: 26px 30px 32px; }
         .today-main:first-child, .today-main { margin-block-start: 0; }
         .today-rest { max-width: none; padding: 0 30px 40px; }
@@ -465,7 +469,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
           top: 16px;
           align-self: start;
           box-sizing: border-box;
-          min-height: calc(100dvh - 124px);
+          min-height: calc(100dvh - 119px);
           max-height: calc(100dvh - 32px);
           padding: 24px 14px 20px 22px;
           background: linear-gradient(180deg, var(--look-paper), var(--look-paper-foot));
@@ -533,7 +537,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       .topbar .print-wordmark { position: static; width: auto; height: auto; clip-path: none; }
       .topbar .seal { width: 28px; height: 28px; }
       .topbar .look-pill .phone-find.phone-find { display: grid; }
-      .content { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0; scroll-padding-block: 12px; }
+      .content { padding: 0; scroll-padding-block: 12px; }
       .content > .page-head { margin: 0; padding: 2px 20px 18px; column-gap: 12px; time.display { flex: 1 0 auto; } .help-link { order: 0; margin-inline-end: -10px; } h1 { flex: 1 0 100%; } h1, h1.display { font-size: clamp(1.75rem, 1.2rem + 2.4vw, 2.25rem) !important; } }
       
       .content > fieldset { padding: 22px 18px 36px; border-start-start-radius: 28px; border-start-end-radius: 28px; }

@@ -9,6 +9,7 @@ import {
   type ElementType,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -31,6 +32,16 @@ import { daysOf, inMonth, readTime, shiftDay, shiftMonth, sayDay, times, today }
 import { WaveArt } from "./WaveArt";
 
 const join = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(" ");
+
+/** The direction this part stands in, for the packages that want to be told. */
+function useDirection(ref: RefObject<HTMLElement | null>) {
+  const [dir, set] = useState<"ltr" | "rtl">("ltr");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a page can turn without drawing its parts again, so look each time
+  useLayoutEffect(() => {
+    if (ref.current) set(getComputedStyle(ref.current).direction === "rtl" ? "rtl" : "ltr");
+  });
+  return dir;
+}
 
 /* ---- Surfaces ---- */
 
@@ -291,6 +302,7 @@ function Month({ value, choose, locale, min, max, weekStart }: {
         <Quiet aria-label="Month after" onClick={() => move(shiftMonth(at, 1))}><ChevronRight aria-hidden="true" size={20} /></Quiet>
       </div>
       {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: a month is a grid of days */}
+      {/* biome-ignore lint/a11y/useSemanticElements: it is a table already, and the arrow keys move in it */}
       <table ref={grid} role="grid" aria-label={title} onKeyDown={keys}>
         <thead>
           <tr>{weeks[0].map((day) => (
@@ -397,10 +409,12 @@ export function Knob({ label, value, onChange, min = 0, max = 100, step = 1, say
   say?: (value: number) => string; disabled?: boolean;
 }) {
   const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const dir = useDirection(box);
   return (
-    <div className="look-knob">
-      <p><span id={id}>{label}</span><output>{say(value)}</output></p>
-      <Slider aria-labelledby={id} value={[value]} min={min} max={max} step={step} disabled={disabled}
+    <div ref={box} className="look-knob">
+      <p><span id={id}>{label}</span><output><bdi>{say(value)}</bdi></output></p>
+      <Slider dir={dir} aria-labelledby={id} value={[value]} min={min} max={max} step={step} disabled={disabled}
         onValueChange={([next]) => onChange(next)} />
     </div>
   );
@@ -512,7 +526,7 @@ export function Segment<T extends string>({ label, options, value, onChange, gla
       {options.map(([key, words]) => (
         // biome-ignore lint/a11y/useSemanticElements: a native radio cannot carry the pill and its press area
         <button key={key} type="button" role="radio" aria-checked={key === value} tabIndex={key === value ? 0 : -1}
-          disabled={disabled} onClick={() => onChange(key)}>{words}</button>
+          disabled={disabled} onClick={() => onChange(key)}><bdi>{words}</bdi></button>
       ))}
     </div>
   );
@@ -521,10 +535,12 @@ export function Segment<T extends string>({ label, options, value, onChange, gla
 export function Menu({ label, items, children, off, align = "end" }: {
   label: string; items: MenuItem[]; children?: ReactNode; off?: boolean; align?: "start" | "end";
 }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const dir = useDirection(button);
   return (
-    <DropdownMenu modal={false}>
+    <DropdownMenu modal={false} dir={dir}>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="look-quiet look-more" aria-label={children ? undefined : label} disabled={off}>
+        <button ref={button} type="button" className="look-quiet look-more" aria-label={children ? undefined : label} disabled={off}>
           {children ?? <Ellipsis aria-hidden="true" size={20} />}
         </button>
       </DropdownMenuTrigger>

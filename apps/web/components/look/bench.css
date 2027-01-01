@@ -1,10 +1,10 @@
 .tf:has(.bench), .tf:has(.bench) :is(.content, fieldset) { display: block; width: 100%; height: auto; min-width: 0; margin: 0; padding: 0; border: 0; overflow: visible; }
 html:has(.bench), html:has(.bench) body { height: auto; overflow: auto; margin: 0; }
 .bench { max-width: 1080px; margin: 0 auto; }
-.bench-print { display: grid; gap: 20px; padding: 24px 16px; }
+.bench-print { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 24px 16px; }
 .bench-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: fit-content; max-width: 100%; padding: 6px; }
 .bench-bar .look-segment.look-glass { box-shadow: none; background: none; backdrop-filter: none; min-width: 0; }
-.bench-paper { display: grid; gap: 30px; }
+.bench-paper { display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px; }
 .bench-part { display: grid; gap: 14px; min-width: 0; }
 .bench-part > h2 { margin: 0; font: 600 15px/1.4 var(--look-text); color: var(--look-sub); }
 .bench-line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
