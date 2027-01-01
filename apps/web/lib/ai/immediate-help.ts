@@ -8,6 +8,9 @@ const subject = `(?:i|we|you|he|she|they|someone|somebody|${family})`;
 const assault = new RegExp(String.raw`\b(?:hits?|hitting|beats?|beating|beat up|beating up|kick(?:s|ed|ing)?|punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|chok(?:es?|ed|ing)|strangl(?:es?|ed|ing)|rap(?:es?|ed|ing)|abus(?:es?|ed|ing)|attack(?:s|ed|ing)?|threaten(?:s|ed|ing)?(?: to (?:hurt|kill|hit|shoot|stab))?) ${person}\b(?! (?:up on|(?:at|in) (?:a |the )?(?:game|race|chess|karate|tennis|cards|sports|mario kart)|years ago|last year)\b)`);
 const violence = [
   assault,
+  new RegExp(String.raw`\b(?:grab(?:s|bed|bing)?|holds?|held|holding|squeez(?:es?|ed|ing)) (?:${person} by the|my|his|her|their|${person}'s) (?:throat|neck)\b`),
+  /\b(?:grabbed|held|squeezed) by the (?:throat|neck)\b/,
+  new RegExp(String.raw`\b(?:chas(?:es?|ed|ing)|(?:com(?:es?|ing)|came) (?:at|after)|(?:stands?|standing|stood) over) ${person} with (?:an? |the |his |her )?(?:knife|gun|pistol|rifle|axe?|(?:baseball )?bat)\b`),
   new RegExp(String.raw`\b(?:push(?:es|ed|ing)?|shov(?:es?|ed|ing)) ${person}\b(?! to (?:apply|study|exercise|try|succeed)\b)`),
   // Hurting and touching can also describe feelings. Look for a person doing it.
   new RegExp(String.raw`\b(?:${subject}|person|man|woman|people|at home|in (?:my|our|the) house)(?:'s|'re| is| are| was| were| has| have)? (?:keeps? |always |just |still )?(?:hurts?|hurting|touch(?:es|ed|ing)?) ${person}\b`),
@@ -19,6 +22,9 @@ const violence = [
   new RegExp(String.raw`\b${subject}(?:'ll| will| wants? to| is going to| are going to) (?:kill|hurt|hit|shoot|stab) ${person}\b`),
 ];
 const body = [
+  /\b(?<!(?:film|movie) (?:had|has|showed) )blood (?:everywhere|all over the (?:floor|place|room|bed))\b/,
+  /\b(?:covered|soaked) (?:in|with) blood\b/,
+  /\b(?:cut|gash)\b[^.!?]{0,60}\b(?:so much|too much|a lot of|lots of|much) blood\b/,
   // Choking another person belongs to the violence response.
   new RegExp(String.raw`\b(?:i'm|im|am|is|are|'s|'re|started) (?:suddenly )?choking\b(?! (?:${person}|up|under|with work)\b)`),
   /\bbleeding\b[^.!?]{0,40}\b(?:can'?t|cannot|unable to) (?:make it stop|get it to stop|stop it)\b/,
@@ -52,7 +58,13 @@ const whoHe = `(?:${familyHe}(?: ה?זוג)?(?: של(?:י|נו|ו|ה|הם|הן))
 const targetHe = `(?:אות[יהוםן]|אותנו|את ${familyHe})`;
 const toHe = `(?:לי|לו|לה|לנו|להם|להן|ל${familyHe}(?: ה?זוג)?(?: שלי)?)`;
 const blowHe = "(?:סטיר(?:ה|ות)|אגרו(?:ף|פים)|מכות|בעיט(?:ה|ות))";
+const victimHe = `${familyHe}(?: של(?:י|נו|ו|ה))?`;
+const chaseHe = `(?:רוד(?:ף|פת|פים|פות)|רד(?:ף|פה|פו)) (?:אחרי[יו]|אחריה|אחרינו|אחריהם|אחרי ${victimHe})`;
+const approachHe = `(?:בא(?:ה|ים|ות|ו)?|מתנפל(?:ת|ים|ות)?|התנפל[הו]?) (?:עליי?|עליו|עליה|עלינו|עליהם|על ${victimHe})`;
+const overHe = `(?:עומד(?:ת|ים|ות)?|עמד[הו]?) מעל(?:יי?|יו|יה|ינו|יהם| ${victimHe})`;
 const violenceHe = [
+  new RegExp(`(?:תפס[הו]?|תופס(?:ת|ים|ות)?|החזיק[הו]?|מחזיק(?:ה|ים|ות)?|ל(?:ו?חץ|חצ[הו]|וחצ(?:ת|ים|ות))) (?:אות[יהוםן]|אותנו|את ${victimHe}|${toHe}) (?:ב|על ה)(?:גרון|צוואר)`, "u"),
+  new RegExp(`(?:${chaseHe}|${approachHe}|${overHe}) עם (?:סכין|אקדח|רובה|גרזן|מחבט|אלה)(?![א-ת]| (?:מים|צעצוע|פלסטיק))`, "u"),
   new RegExp(`(?:מרבי(?:ץ|צה|צים|צות)|הרבי(?:ץ|צה|צו)|בועט(?:ת|ים|ות)?|בעט[הו]?|מתעלל(?:ת|ים|ות)?|פוגע(?:ת|ים|ות)?|פגע[הו]?|סטר[הו]?|סוטר(?:ת|ים|ות)?) (?:${toHe}|בי|בו|בה|בנו|בהם|בהן|ב${familyHe})`, "u"),
   new RegExp(`(?:מכ(?:ה|ים|ות)|הכ(?:ה|תה|ו)|חונק(?:ת|ים|ות)?|חנק[הו]?|אונס(?:ת|ים|ות)?|אנס[הו]?|תוק(?:ף|פת|פים|פות)|תק[ףפ][הו]?|דוח(?:ף|פת|פים|פות)|דח(?:ף|פה|פו)|מנסה להרוג) ${targetHe}(?! לעשות ספורט)`, "u"),
   new RegExp(`(?:נת(?:ן|נה|נו)|נות(?:ן|נת|נים|נות)) (?:${toHe} ${blowHe}|${blowHe} ${toHe})`, "u"),
@@ -64,6 +76,9 @@ const violenceHe = [
   /לא (?:מרגיש(?:ה)? )?בטוח(?:ה)? (?:בבית|כאן|אית[וה])|יש אלימות בבית/u,
 ];
 const bodyHe = [
+  /(?<![א-ת]|תפוזי |בסרט היה )דם בכל (?:מקום|הבית|החדר)(?![א-ת])/u,
+  /(?<![א-ת])(?:מלא(?:ה|ים|ות)?|מכוס(?:ה|ים|ות)|ספוג(?:ה|ים|ות)?) ב?דם(?![א-ת])/u,
+  /(?:נ?חת(?:ך|כ[א-ת]*))[^.!?]{0,60}(?:המון|הרבה|כל כך הרבה) דם(?![א-ת])/u,
   /(?<![א-ת])ו?נחנק(?:ת|ה|תי|ים|ות|נו|ו)?(?![א-ת])(?! מ(?:ה?עבודה|לחץ|צחוק))/u,
   /בקושי (?:נוש(?:ם|מת|מים|מות)|(?:מצליח(?:ה|ים|ות)?|יכול(?:ה|ים|ות)?|מסוגל(?:ת|ים|ות)?) לנשום)|אין (?:לי|לו|לה|לנו|להם|להן) אוויר/u,
   new RegExp(`(?:קשה|כבד) ${toHe} לנשום|(?:יורד|זורם) ${toHe} (?:המון |הרבה )?דם (?:בלי הפסקה|ללא הפסקה|בכמויות)`, "u"),
