@@ -7,7 +7,14 @@ const person = `(?:me|us|him|her|them|(?:(?:my|our|the|his|her|their) )?(?:littl
 const subject = `(?:i|we|you|he|she|they|someone|somebody|${family})`;
 const assault = new RegExp(String.raw`\b(?:hits?|hitting|beats?|beating|beat up|beating up|kick(?:s|ed|ing)?|punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|chok(?:es?|ed|ing)|strangl(?:es?|ed|ing)|rap(?:es?|ed|ing)|abus(?:es?|ed|ing)|attack(?:s|ed|ing)?|threaten(?:s|ed|ing)?(?: to (?:hurt|kill|hit|shoot|stab))?) ${person}\b(?! (?:up on|(?:at|in) (?:a |the )?(?:game|race|chess|karate|tennis|cards|sports|mario kart)|years ago|last year)\b)`);
 const victim = `(?:${person}|someone|somebody|(?:a|the) (?:man|woman|person|child|boy|girl))`;
+const personSubject = `(?:${subject}|man|woman|person|guy|stranger|intruder|neighbor|neighbour)`;
+const weapon = "(?:with|has|have|holding|carrying) (?:a |the |his |her )?(?:knife|gun|pistol|rifle)";
+const home = "(?:in(?:side)? (?:my|our|the) (?:house|home|apartment|flat)|at home)";
+// Exclude a fictional setting immediately introducing the person, without
+// hiding another report later in the same message.
+const fiction = String.raw`(?<!\b(?:film|movie|game)[, ]{1,2}(?:there is |there's )?(?:a |the )?)`;
 const violence = [
+  new RegExp(String.raw`\b${fiction}(?:${personSubject} ${weapon}\b[^.!?]{0,40}\b(?:${home}|coming (?:at|after|towards?) (?:me|us))|${personSubject} ${home} ${weapon}|${home} (?:there's |there is )?(?:a )?${personSubject} ${weapon})\b`),
   assault,
   // "Push me" alone is an answer a person can choose, not a report.
   new RegExp(String.raw`(?!^push me[.!]?$)\b(?:push(?:es|ed|ing)?|shov(?:es?|ed|ing)) ${person}\b(?! to (?:apply|study|exercise|try|succeed)\b)`),
@@ -25,9 +32,17 @@ const violence = [
   new RegExp(String.raw`\b(?:${subject}|man|woman|guy)(?:'ll| will| wants? to| would|'d|(?:'s|'re|'m| is| are| am| was| were) (?:going to|gonna)| threatened to) (?:kill|hit|shoot|stab|murder|(?:really |seriously |badly )?hurt) ${victim}\b`),
 ];
 // Keep a fall close to its consequence. A dropped device can also stop moving.
-const fall = /\b(?<!(?:phone|printer|computer|laptop|screen|tablet|watch|toy) )(?:fell|fallen|falls)\b(?! (?:through|asleep|behind)\b)/;
+const fallPerson = `(?:${personSubject}|boy|girl|lady|gentleman|patient|coworker|colleague|elderly person|people|elder|nana|papa|grandparent|grandson|granddaughter|nephew|niece|nanny|sitter|teacher|student|boss|worker|cyclist|pedestrian|runner|\\d+[- ]year[- ]old)`;
+const fall = new RegExp(String.raw`\b${fallPerson}(?:'s|'ve| has| have| had)? (?:just |suddenly |also |already )?(?:fell|fallen|falls)\b(?! (?:through|asleep|behind)\b)`);
 const afterFall = /\b(?:not|(?:is|are|was|were|does|do|did|wo|ca|could|would)n'?t|cannot) (?:mov(?:e|ing)|answer(?:ing)?|respond(?:ing)?|get(?:ting)? up)\b/;
+const crooked = String.raw`\b(?:(?:mouth|face) (?:is |looks? |went |has gone |became )?(?:suddenly )?crooked|crooked (?:mouth|face))\b`;
+const unclear = String.raw`\b(?:speech (?:is |sounds? )?unclear|unclear speech|(?:can'?t|cannot|can not) (?:speak|talk) clearly|(?:speaks?|talks?|speaking|talking) unclearly)\b`;
+function together(a: string, b: string) {
+  return new RegExp(`(?:${a}[^.!?]{0,60}${b}|${b}[^.!?]{0,60}${a})`, "u");
+}
 const body = [
+  together(crooked, unclear),
+  /\bblood(?:'s| is| keeps| was)? (?:coming|running|flowing) out\b[^.!?]{0,60}\b(?:won'?t|will not|doesn'?t|does not|can'?t|cannot|isn'?t) stop(?:ping)?\b/,
   new RegExp(`${fall.source}[^.!?]{0,60}${afterFall.source}`),
   /\bblood (?:is |was |keeps )?(?:pouring|gushing|spurting|streaming)\b|\b(?:pouring|gushing|spurting) blood\b/,
   /\b(?:throat|tongue|lips?)(?:'s| is| are| was| were| has| have| feels like it(?:'s| is))? (?:suddenly |really |very )?(?:closing|closed up|swelling|swelled|swollen|(?:starting|started) to (?:swell|close))\b|\bswollen (?:tongue|throat|lips?)\b/,
@@ -79,7 +94,10 @@ const directHe = `(?:אות[יהוםן]|אותנו|את ${victimHe})`;
 const chaseHe = `(?:רוד(?:ף|פת|פים|פות)|רד(?:ף|פה|פו)) (?:אחרי[יו]?|אחריה|אחרינו|אחריהם|אחרי ${victimHe})`;
 const approachHe = `(?:בא(?:ה|ים|ות|ו)?|מתנפל(?:ת|ים|ות)?|התנפל[הו]?) (?:עליי?|עליו|עליה|עלינו|עליהם|על ${victimHe})`;
 const overHe = `(?:עומד(?:ת|ים|ות)?|עמד[הו]?) מעל(?:יי?|יו|יה|ינו|יהם| ${victimHe})`;
+const armedPersonHe = `(?:${victimHe}|איש|הוא|היא) (?:עם|מחזיק(?:ה)?)`;
+const weaponHe = "(?:סכין|אקדח|רובה)(?![א-ת]| מים| צעצוע)";
 const violenceHe = [
+  new RegExp(`(?<![א-ת]|(?:בסרט|במשחק)[, ]{1,2}(?:יש )?)(?:(?:${armedPersonHe}|יש ל[וה]) ${weaponHe}[^.!?]{0,36}(?:בבית|בדירה|${approachHe}|מתקרב(?:ת)? אליי?)|(?:בבית|בדירה)(?: שלי| שלנו)? ${armedPersonHe} ${weaponHe})(?![א-ת])`, "u"),
   new RegExp(`(?<![א-ת])[וש]?(?:[איתנ]הרוג|[ית]הרגו|[איתנ]רצחו?|להרוג|לרצוח) ${directHe}(?![א-ת])`, "u"),
   new RegExp(`(?:[איתנ]פגעו?|לפגוע) (?:קשה )?(?:בי|בו|בה|בנו|בהם|בהן|ב${victimHe})(?![א-ת])`, "u"),
   new RegExp(`(?:נעל[הו]?|נועל(?:ת|ים|ות)?) ${directHe} (?:בבית|בדירה|בחדר|בפנים|באמבטיה|בשירותים|במכונית|ברכב)`, "u"),
@@ -98,6 +116,9 @@ const violenceHe = [
 const fallHe = `(?:(?:${whoHe}|ה?גבר|ה?אישה) (?:נפל(?:ה|ו|תי|נו)?|נופל(?:ת|ים|ות)?)|(?<![א-ת])(?:[וש]?נפל(?:תי|נו)|שנפל[הו]?))(?![א-ת])`;
 const afterFallHe = "ו?לא (?:זז(?:ה|ים|ות|ו|תי)?|קם|קמ(?:ה|ים|ות|ו|תי)|עונ(?:ה|ים|ות)|ענה|ענתה|ענו|(?:יכול(?:ה|ים|ות|תי|נו)?|מצליח(?:ה|ים|ות)?|הצליח(?:ה|ו|תי|נו)?) (?:לזוז|לקום))(?![א-ת])";
 const bodyHe = [
+  together(/(?<![א-ת])ה?(?:פה|פנים)(?: של[א-ת]*(?: [א-ת]+)?)? (?:התעק(?:ם|מו)|עקום|עקומות|עקומים)(?![א-ת])/u.source,
+    /(?:מדבר(?:ת|ים|ות)? לא ברור|דיבור(?: של[ויה]+)? לא ברור)(?![א-ת])/u.source),
+  /(?:(?:יוצא|זורם|יורד)(?: ל[ויה]+)? דם|דם (?:יוצא|זורם|יורד))[^.!?]{0,40}(?:בלי הפסקה|ללא הפסקה|לא מפסיק|לא נעצר)/u,
   new RegExp(`${fallHe}[^.!?]{0,60}${afterFallHe}`, "u"),
   /(?:גרון|לשון|שפתיים)(?: של[א-ת]+)? (?:פתאום |ממש )?(?:מתנפח(?:ת|ים|ות)?|התנפח[הו]?|נפוח(?:ה|ים|ות)?|נסגר[תהו]?)(?![א-ת])/u,
   /(?:התנפח[הו]?|מתנפח(?:ת|ות)?|נסגר[הת]?) (?:לי |לו |לה |להם )?ה?(?:גרון|לשון|שפתיים)(?![א-ת])/u,

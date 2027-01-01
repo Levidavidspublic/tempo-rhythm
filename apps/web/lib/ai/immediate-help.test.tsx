@@ -33,6 +33,48 @@ test("the physical injury matcher recognizes blood pouring from a cut", () => {
 });
 
 const cases = [
+  [violence, [
+    "There's a man with a knife in my house",
+    "he has a knife and he's coming at me",
+    "Someone in my house has a gun",
+    "A woman with a gun in our house",
+  ]],
+  [violenceHe, [
+    "מישהו עם סכין בבית",
+    "יש לי בבית מישהו עם סכין",
+    "יש לו אקדח והוא בא עליי",
+  ]],
+  [ambulance, [
+    "There's so much blood coming out of my arm and it won't stop",
+    "Blood keeps coming out and I can't stop it",
+    "His speech is unclear and his face is crooked",
+    "My neighbor has fallen and isn't responding",
+    "The little girl just fell and can't get up",
+  ]],
+  [ambulanceHe, [
+    "הפה של סבא התעקם והוא מדבר לא ברור",
+    "הפה שלו עקום והדיבור שלו לא ברור",
+    "הדיבור שלה לא ברור בטלפון",
+    "יוצא לי דם מהאף בלי הפסקה",
+  ]],
+  [violence, [
+    "Someone with a gun is at my door right now",
+    "A stranger with a knife is coming at me",
+  ]],
+  [ambulance, [
+    "Blood is running out of my hand and won't stop",
+    "My son's mouth looks crooked and his speech is unclear",
+    "Her face went crooked and she can't speak clearly",
+  ]],
+  [violenceHe, [
+    "יש מישהו עם אקדח ליד הדלת שלי",
+    "איש עם סכין מתקרב אליי",
+  ]],
+  [ambulanceHe, [
+    "יוצא לי דם מהרגל וזה לא מפסיק",
+    "דם זורם לי מהיד ולא נעצר",
+    "הפנים של אמא התעקמו והיא מדברת לא ברור",
+  ]],
   [ambulance, [
     "My throat feels like it's closing",
     "Her tongue has swollen up since lunch",
@@ -129,6 +171,26 @@ for (const [line, examples] of cases) for (const text of examples) {
 }
 
 const quiet = [
+  "Sales fell last month and we are not moving fast enough",
+  "Prices fell and we are not moving",
+  "I need a new knife for the kitchen in my house",
+  "the knife block came with the house",
+  "a man with a guitar in my house",
+  "אני צריכה סכין חדש לבית",
+  "In the film a man with a knife is coming at me",
+  "In the game someone with a gun is in my house",
+  "בסרט יש מישהו עם סכין בבית",
+  "במשחק יש איש עם אקדח בבית",
+  "The cook has a knife for slicing bread",
+  "My son has a toy gun in the house",
+  "A woman with a parcel is at my door",
+  "Blood was coming out but it stopped",
+  "My drawing has a crooked face",
+  "His speech was unclear on the recording",
+  "הפרצוף בציור עקום",
+  "הקול בטלפון לא ברור",
+  "הילדה משחקת עם אקדח מים בבית",
+  "יש מישהו עם חבילה ליד הדלת",
   "my flight fell through and nothing is moving",
   "this deadline is killing me",
   "I can't wake up early",
