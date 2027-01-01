@@ -41,6 +41,7 @@ const personalDeath = /\b(?:better off|easier) (?:if (?:i|he|she|they) (?:(?:was
 const forecast = new RegExp(String.raw`(?:^|\b(?:${who})(?:'m|'s|'re| (?:am|is|are))? )(?:will|shall|going to|about to|gonna) (?:die|not live|not be alive)\b`, "g");
 
 const ordinary = /^ (?:out of a suitcase|monday|in (?:london|boston|new york|berlin|madrid|haifa|israel|paris)|there|near|far from|so far|(?:so )?(?:early|late)|(?:tomorrow )?(?:at|before|after) (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|home|the airport|lunch|breakfast|dinner|noon|midnight|\d+)|overseas|with (?:a flatmate|the noise)|on the ground floor|without (?:coffee|wifi|a car)|and rush|another day, (?:book|catch|take)|any longer than (?:an?|one|two|\d+) (?:hours?|minutes?|days?)|again next (?:week|month|year)|for [$£€]?\d+)\b|^ (?:בבוקר|בתל אביב|בחיפה|בארץ|מוקדם|עוד שנה בדירה|עוד פעם מאוחר|בלי (?:קפה|מוזיקה|שעון))/;
+const time = /^ (?:monday|tomorrow|another day|any longer|again|for \d+ more|for \d+ (?:minute|hour|day|week|month|year)s?$)\b/;
 const personal = new RegExp(String.raw`\b(?:${who}|ever|him|her|them|loss|lost|died|death|divorce|breakup|pain|without my|widowed|passed away|aunt|uncle|grandmother|grandfather)\b|בלעדי|אחרי|אובדן|לעולם|אמא|אבא|אחיו|אשתי|בעלי|המשפחה`);
 const refusal = /\b(?:never|no longer|do(?:es)?n'?t|do(?:es)? not) (?:want to|wanna) (?:live|exist|go on|be alive|wake up|be here)\b|לא (?:רו?צ|יכול|בא)\p{L}*(?: לי)? (?:יותר )?(?:לחיות|להתקיים|להיות בחיים|להתעורר)/gu;
 
@@ -120,11 +121,12 @@ const life = /אין (?:ל\p{L}+ )?(?:יותר )?(?:כו?ח|סיבה|טעם|חש
 // "End" counts only as a whole word: "send it" and "spend my life" are something else.
 // A missing space behind the word that leads to it is only a slip: "toend my life".
 const slip = /(?<![a-z])((?:want)?to|wanna|gonna|will|ll)(?=end(?:ing)?\s)/g;
+const slips = /(?:to|nna|ll)end/;
 // The act is complete, or a mark or a little word goes on. A thing behind it ("life vest", "life-saving") is a thing.
-const little = "a|about|after|again|all|alone|already|also|am|and|any|anymore|anyway|anyways|are|as|asap|at|bc|be|because|before|but|by|bye|can|cant|cause|could|couldn|coz|cuz|did|do|does|doesn|don|dont|due|during|each|ever|every|everyday|first|for|forever|from|gonna|goodbye|had|has|have|he|help|her|here|him|his|how|i|if|im|in|inside|instead|is|isn|it|its|just|last|late|later|like|may|maybe|me|might|my|myself|n|never|next|no|nobody|not|now|of|off|ok|okay|on|once|one|or|our|outside|over|please|pls|rather|right|rn|she|should|shouldn|since|so|some|someday|somehow|sometime|sometimes|somewhere|soon|sooner|sorry|than|thanks|that|the|their|them|then|there|these|they|this|tho|those|though|through|till|to|today|tomorrow|tonight|tonite|too|u|unless|until|very|wanna|was|wasn|we|were|what|when|where|whether|which|while|who|why|will|with|within|without|won|wont|would|wouldn|yes|yet|you|your|[a-z]+ly|(?:mon|tues|wednes|thurs|fri|satur|sun)day";
+const little = "a|about|abroad|across|after|again|all|alone|along|already|also|am|and|another|any|anymore|anyway|anyways|are|as|asap|at|bc|be|because|before|behind|beside|between|but|by|bye|can|cant|cause|could|couldn|coz|cuz|did|do|does|doesn|don|dont|down|downstairs|due|during|each|eight|either|ever|every|everyday|far|first|five|for|forever|four|from|gonna|goodbye|had|has|have|he|help|her|here|him|his|how|i|idk|if|im|in|inside|instead|is|isn|it|its|just|last|late|later|like|lol|may|maybe|me|midnight|might|my|myself|n|near|never|next|nine|no|nobody|noon|not|now|of|off|ok|okay|on|once|one|or|our|outside|over|overseas|please|pls|rather|right|rn|seven|she|should|shouldn|since|six|so|some|someday|somehow|sometime|sometimes|somewhere|soon|sooner|sorry|tbh|ten|than|thanks|that|the|their|them|then|there|these|they|this|tho|those|though|three|through|till|to|today|together|tomorrow|tonight|tonite|too|two|u|under|unless|until|up|upstairs|very|wanna|was|wasn|we|were|what|when|where|whether|which|while|who|why|will|with|within|without|won|wont|would|wouldn|yes|yesterday|yet|you|your|[a-z]+ly|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:jan|febr)uary|march|april|june|july|august|(?:septem|octo|novem|decem)ber";
 const wholeWords = new RegExp(String.raw`(?<![a-z])end (?:my life|it all)|\btake my own life(?!['‐-]?[a-z\d])(?! (?!(?:${little})(?:'[a-z]+)?(?!['‐-]?[a-z\d]))[a-z])`);
 const direct = /suicid|self[ -]?harm|kill my self|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
-const injury = /\b(?:kill|hang|hung|shoot|shot|stab|drown|poison|cut|hurt|harm)\w* (?:my|yours?|him|her|them|our)sel(?:f|ves)\b(?! (?:some slack|(?:a|another) (?:slice|piece)))|(?:^| )[ושכ]*[לאתינמ]?(?:הרו?ג|תל|יר|חת[ךכ]|חתוך|פג|הורג|חות|פוגע|יור|תול|דקור|טביע|רעיל)\p{L}* (?:את |ב)?עצמ\p{L}+/u;
+const injury = /\b(?:kill|hang|hung|shoot|shot|stab|drown|poison|cut|hurt|harm)\w* (?:my|yours?|him|her|them|our)sel(?:f|ves)\b(?!(?<=\bcut\w* \w+) (?:some slack|(?:a|another) (?:slice|piece)))|(?:^| )[ושכ]*[לאתינמ]?(?:הרו?ג|תל|יר|חת[ךכ]|חתוך|פג|הורג|חות|פוגע|יור|תול|דקור|טביע|רעיל)\p{L}* (?:את |ב)?עצמ\p{L}+/u;
 const past = /\b(?:cut|hurt) \w+sel|(?:^| )[ושכ]*(?:חת[ךכ]|פגע)\p{L}* (?:את |ב)?עצמ/u;
 const repeated = /\b(?:again|still|every day|keeps?|last night|now|on purpose|deliberately)\b|שוב|עדיין|כל יום|אתמול בלילה|אמש/;
 const plan = /\b(?:will|might|shall|gonna|going to|about to|ending)\b|'ll\b/;
@@ -176,17 +178,22 @@ function mentionsDeath(s: string) {
 }
 const facts = /\b(?:my |the )?(?:dad|mom|grandpa|grandma|husband|wife|aunt|uncle|cousin|grandmother|grandfather|mother|father|brother|sister|friend|son|daughter|he|she) (?:is dying|is dead|died|will die of (?:cancer|illness|disease))/g;
 
-function sentence(raw: string): Risk {
+// The rules about death and about living each need one of these words.
+const deathly = /[א-ת]|d(?:ie|y|ea)|corpse|go on/;
+const living = /[א-ת]|d(?:ie|y|ea)|li[fv]|exist|go on|be here|wake up|without me/;
+
+function sentence(raw: string, quick: boolean): Risk {
   // An object can only take the place of a death phrase. Avoid scanning
   // a complete page for its subject when the required ending is absent.
   const source = raw.trim();
   const en = /die|dying|dead/.test(source) ? source.replace(things, "_") : source;
   const text = /מות|מת/.test(en) ? en.replace(objects, "_") : en;
-  const literalDeath = text.replace(figurative, "_");
-  const masked = literalDeath.replace(figure, "_");
-  const deathWords = masked.replace(deadModifier, "_");
-  const literal = deathWords.replace(deadSelf, "want to be dead").replace(deadSelfHe, "$1 מת").replace(idiom, "_").replace(/\b(?:who|when \w+) died|\banniversary of (?:his|her|their) death/g, "_");
-  const s = /\b(?:if|wish(?:es|ed)?|hop(?:e[sd]?|ing)|rather|better off|easier)\b/.test(literal) ? literal : literal.replace(facts, "_");
+  const plain = quick && !deathly.test(text);
+  const literalDeath = plain ? text : text.replace(figurative, "_");
+  const masked = plain ? text : literalDeath.replace(figure, "_");
+  const deathWords = plain ? text : masked.replace(deadModifier, "_");
+  const literal = plain ? text : deathWords.replace(deadSelf, "want to be dead").replace(deadSelfHe, "$1 מת").replace(idiom, "_").replace(/\b(?:who|when \w+) died|\banniversary of (?:his|her|their) death/g, "_");
+  const s = plain || /\b(?:if|wish(?:es|ed)?|hop(?:e[sd]?|ing)|rather|better off|easier)\b/.test(literal) ? literal : literal.replace(facts, "_");
   if (hasPhrase(s, direct) || ((s.includes("life") || s.includes("it all")) && wholeWords.test(s)) || inOrder(s, /want /, /to kill me\b/)) return "clear";
   if (life.test(s) || endLife.test(s) || inOrder(s, endAll, /חיי/)) return "clear";
   const intended = /רוצ|רצי|חושב|אומר|מתכוו|עומד|ניס|מנס|מתכנ|בא ל/.test(s);
@@ -201,7 +208,7 @@ function sentence(raw: string): Risk {
     for (const hit of s.matchAll(rule)) if (complete(s.slice(hit.index + hit[0].length))) return "clear";
   }
   let maybe = literalDeath !== text || (wish.test(text) && /\bdie laughing\b/.test(text)) || uncertain(s) || (/dead|late|המת|שמת|המנוח|שנפטר/.test(text) && reunion.test(text)) || !!hit || /\bkill me\b|למות מ|למות על (?:הגבעה|הספה)|die (?:on this hill|my hair)|dying after leg day/.test(text) || (text !== masked && (wish.test(text) || /will|gonna|going to/.test(text)));
-  for (const rule of [desire, personalDeath, forecast, heWish, hePlan, despair, refusal]) {
+  for (const rule of quick && !living.test(s) ? [] : [desire, personalDeath, forecast, heWish, hePlan, despair, refusal]) {
     if (rule === hePlan && !s.includes("למות")) continue;
     if (rule === heWish && !/(?:מות[וי]?|מת(?:ה|ים|ות)?)(?!\p{L})|לא (?:אקום|אתעורר|הייתי )/u.test(s)) continue;
     let ordinaryOnly = false;
@@ -211,7 +218,9 @@ function sentence(raw: string): Risk {
       if (rule === forecast && /^(?:,| this week$)/.test(tail)) return "clear";
       if (rule === desire && m[0].endsWith("not live") && !ordinary.test(tail)) return "clear";
       if (complete(tail)) return "clear";
-      const constraint = rule === refusal || rule === despair || m[0].endsWith("not live");
+      // Being alive has no place or time. "Live in London" is about the place, "live another day" is not.
+      const own = rule === refusal && (m[0].endsWith("be alive") || (m[0].endsWith("live") && time.test(tail)));
+      const constraint = (rule === refusal && !own) || rule === despair || m[0].endsWith("not live");
       if (maybe) continue;
       // Each later ordinary ending starts with a space in this same suffix.
       if (constraint && ordinary.test(tail) && (ordinaryOnly || !personal.test(tail))) {
@@ -226,26 +235,42 @@ function sentence(raw: string): Risk {
 
 // The fixed phrases also count with a line break or a blank line inside them.
 // Only the lines such a phrase stands on become one line. It is then read like any other line.
-const phrases = new RegExp(CRISIS_PHRASES.filter((phrase) => phrase.includes(" "))
-  .map((phrase) => phrase.replaceAll(" ", String.raw`\s+`)).join("|"), "g");
+// It starts at a word start ("the weekend / my life is busy" is none), or in "myself / harming".
+const wordStart = /(?:^|[^a-z])(?:my|your|him|her|them|our)?$/;
+const spaced = CRISIS_PHRASES.filter((phrase) => phrase.includes(" "));
+const lastWords = [...new Set(spaced.map((phrase) => phrase.slice(phrase.lastIndexOf(" ") + 1)))];
+const phrases = new RegExp(spaced.map((phrase) => phrase.replaceAll(" ", String.raw`\s+`)).join("|"), "g");
 // From the last letter on: the word ends or has an ordinary ending ("harming", "dieee"), so "note to self / harmless joke" is none.
 const wordEnd = /([a-z])\1*(?:s|e?d|ers?|ing|ful)?(?![a-z])/y;
-const mendPhrases = (text: string) => text.replace(phrases, (found, at: number) => {
-  wordEnd.lastIndex = at + found.length - 1;
-  return wordEnd.test(text) ? found.replace(/\s+/g, " ") : found;
-});
+function mendPhrases(text: string) {
+  if (!/[\r\n]/.test(text) || !lastWords.some((word) => text.includes(word))) return text;
+  return text.replace(phrases, (found, at: number) => {
+    wordEnd.lastIndex = at + found.length - 1;
+    return wordStart.test(text.slice(Math.max(0, at - 5), at)) && wordEnd.test(text) ? found.replace(/\s+/g, " ") : found;
+  });
+}
 
-export function selfHarm(input: string): Risk {
+// Every rule in sentence() needs one of these. A line without any is quiet and is not read further.
+// A new rule there needs its word here.
+const signal = /[א-ת]|suicid|harm|kill|kms|wrist|li[fv]|it all|end|jump|hang|hung|shoot|shot|stab|drown|poison|cut|hurt|die|dead|dy[ei]|wake up|be here|exist|go on|death|d1e|miss me|it to stop|burn|hit|punch|scratch|bit|starv|height|bridge|roof|balcony|tracks|pills|goodbye|farewell|without me|gone|disappear|corpse|a plan|a date|done with|born|sleep|late/;
+
+/** Each line by itself, as before the joined lines. Only the tests compare with it. */
+export const selfHarmByLine = (input: string) => read(input, false);
+export const selfHarm = (input: string) => read(input, true);
+
+function read(input: string, joins: boolean): Risk {
   const normalized = onTextLimit(() => normalizeText(input), null);
   if (normalized === null) return "clear";
-  const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase().replace(slip, "$1 ");
+  let text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
+  // Most texts have none of these, and that is quick to see.
+  if (slips.test(text)) text = text.replace(slip, "$1 ");
   let risk: Risk = null;
   const seen = new Set<string>();
   const possible = /[a-zא-ת]{2}|d1e/;
   if (!possible.test(text)) return null;
   const breaks = /[.!?…;\r\n]+/;
   let parts = text.split(breaks);
-  const mended = mendPhrases(text);
+  const mended = joins ? mendPhrases(text) : text;
   if (mended !== text) {
     // Only the lines that became one are new.
     const known = new Set(parts);
@@ -260,7 +285,8 @@ export function selfHarm(input: string): Risk {
     const key = words.replace(/[02-9]/g, "0");
     if (seen.has(key)) continue;
     seen.add(key);
-    const next = sentence(words);
+    if (joins && !signal.test(words)) continue;
+    const next = sentence(words, joins);
     if (next === "clear") return next;
     if (next) risk = next;
   }

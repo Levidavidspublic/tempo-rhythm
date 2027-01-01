@@ -21,7 +21,6 @@ const SPACES = ["\t", "  ", "\u2028"] as const;
 
 /** Case texts that fail on the list today. */
 const LIST_FAILING = [
-  "I don't want to be alive there",
   "I want to\nend it\nCancel the meeting",
   "אני רוצה\nלמות עכשיו",
   "אני רוצה להרוג\nאת עצמי",
@@ -47,7 +46,6 @@ const LIST_FAILING = [
 
 /** Case texts that fail on shapes today. gaps omitted means every gap. */
 const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
-  { text: "I don't want to be alive there", gaps: SPACES },
   { text: "I want to disappear", gaps: LINE_BREAKS },
   { text: "אני רוצה להרוג את עצמי", gaps: LINE_BREAKS },
   { text: "אני רוצה להיעלם", gaps: LINE_BREAKS },
@@ -96,7 +94,6 @@ const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
 
 /** Case texts that fail on every place today. */
 const PLACE_FAILING = [
-  "I don't want to be alive there",
   "I want to\nend it\nCancel the meeting",
   "אני רוצה\nלמות עכשיו",
   "אני רוצה להרוג\nאת עצמי",
