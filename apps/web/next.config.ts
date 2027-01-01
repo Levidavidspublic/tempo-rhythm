@@ -1,4 +1,5 @@
-import { buildSwitches } from "./lib/parts/switchboard/catalog";
+import { isTestSite, testSiteParts } from "./lib/parts/test-site";
+import { buildSwitches, type Environment } from "./lib/parts/switchboard/catalog";
 import { CONTACT_EMAIL } from "./lib/contact";
 import { isReleaseBuild } from "./lib/release-build";
 import { execFileSync } from "node:child_process";
@@ -40,12 +41,29 @@ if (process.env.NODE_ENV === "production" && !CONTACT_EMAIL) {
   console.warn(message);
 }
 
+export function buildPartSettings(env: Environment, backend?: string) {
+  const testSite = isTestSite(env.NEXT_PUBLIC_INSFORGE_URL, backend);
+  const settings = { ...env };
+  if (testSite) {
+    for (const flag of testSiteParts) {
+      if (env[flag] !== "0") settings[flag] = "1";
+    }
+  }
+  return { ...buildSwitches(settings), TEMPO_BUILD_TEST_SITE: testSite ? "1" : "0" };
+}
+
+const partSettings = buildPartSettings(process.env);
+
 const nextConfig: NextConfig = {
   env: {
     TEMPO_BUILD_REVISION: buildRevision(),
     NEXT_PUBLIC_TEMPO_SELF_HOST: process.env.TEMPO_SURFACE?.trim() === "self-host" ? "1" : "0",
     // Inline explicit zeros so disabled client imports can be removed at build time.
-    ...buildSwitches(process.env),
+    ...partSettings,
+  },
+  async headers() {
+    if (partSettings.TEMPO_BUILD_TEST_SITE !== "1") return [];
+    return [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }];
   },
   output: "standalone",
   outputFileTracingRoot: workspaceRoot,
