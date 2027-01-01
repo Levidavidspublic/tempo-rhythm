@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 const writing = 'textarea, input:not([type]), input:is([type=text],[type=search],[type=email],[type=tel],[type=url],[type=password],[type=number]), [contenteditable=true], [contenteditable=plaintext-only]';
 
 const controls = 'a[href], button, input:not([type=hidden]), select, textarea, summary, label, [role=button], [role=option], [role=combobox], [role=listbox], [contenteditable=true], [contenteditable=plaintext-only]';
-const helpText = '[role=alert], .coach-contacts, .writing-phones';
+const helpText = '[role=alert], .coach-contacts, .writing-phones, p:has(> a[href="tel:1201"]), p:has(> a[href="tel:1201"]) + p';
 const sentences = '.coach-contacts p, .writing-phones > p, [role=alert] p, p[role=alert]';
 const windows = 'dialog, [role="dialog"], [role="alertdialog"]';
 const readingText = 'h1, h2, h3, p, small, output, legend';
@@ -186,26 +186,74 @@ function freePlace(taken: Box[], view: Box, field: Box, width: number, height: n
   return best;
 }
 
-/** The place that hides the least of the help, then of its buttons, and its numbers last of all. */
-function leastHelp(spots: { left: number; top: number }[], help: Box[], buttons: Box[], phones: Box[], width: number, height: number) {
-  const hidden = (spot: { left: number; top: number }, boxes: Box[]) => boxes.reduce((sum, box) => {
-    const part = cut(box, { ...spot, right: spot.left + width, bottom: spot.top + height });
-    return sum + Math.max(0, part.right - part.left) * Math.max(0, part.bottom - part.top);
-  }, 0);
-  const cost = (spot: { left: number; top: number }) => hidden(spot, phones) * 1e10 + hidden(spot, buttons) * 1e5 + hidden(spot, help);
-  return spots.reduce((best, spot) => cost(spot) < cost(best) ? spot : best);
+type Row = { view: string; end: number; reading: boolean; frames: Map<HTMLElement, () => void> };
+/** Changes the look of one element, and tells how to take that back. */
+function dress(el: HTMLElement, look: Record<string, string>) {
+  const before = Object.keys(look).map(name => [name, el.style.getPropertyValue(name)] as const);
+  for (const [name, value] of Object.entries(look)) el.style.setProperty(name, value);
+  return () => { for (const [name, value] of before) if (value) el.style.setProperty(name, value); else el.style.removeProperty(name); };
 }
-
-function scroller(field: HTMLElement) {
-  for (let el = field.parentElement; el && el !== document.body; el = el.parentElement)
-    if (/auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
-  return document.body;
+/** Lets a page or window end above the row. Everything in it then scrolls clear of the links. */
+function shorten(el: HTMLElement, view: Box, end: number, window: boolean) {
+  if (el === document.body) {
+    // The page scrolls as a whole. Until the row goes, its body scrolls instead.
+    const page = document.scrollingElement ?? document.documentElement;
+    const at = page.scrollTop;
+    const top = el.getBoundingClientRect().top + at;
+    // The keyboard can push the visible part down. The page then starts there, with its words where they were.
+    const down = Math.max(0, view.top - top);
+    const margin = parseFloat(getComputedStyle(el).marginTop) + down + "px";
+    const html = dress(document.documentElement, { overflow: "hidden" });
+    const body = dress(el, { "box-sizing": "border-box", height: Math.max(0, end - top - down) + "px", "min-height": "0",
+      "max-height": "none", "margin-bottom": "0", "overflow-y": "auto", ...(down ? { "margin-top": margin } : {}) });
+    el.scrollTop = at + down;
+    return () => {
+      const now = el.scrollTop;
+      body();
+      html();
+      page.scrollTop = now - down;
+    };
+  }
+  const fixed = getComputedStyle(el).position === "fixed";
+  if (window && fixed) return dress(el, { top: view.top + "px", bottom: "auto", "margin-block": "0",
+    translate: "var(--tw-translate-x, 0) 0", "max-height": Math.max(0, end - view.top) + "px" });
+  const box = el.getBoundingClientRect();
+  if (!fixed) return dress(el, { "max-height": Math.max(0, end - box.top) + "px" });
+  const down = Math.max(0, view.top - box.top);
+  const room = Math.max(0, end - box.top - down) + "px";
+  // Something that lies over the page.
+  const atEnd = el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2;
+  const undo = dress(el, { ...(down ? { top: view.top + "px" } : {}), bottom: "auto", "box-sizing": "border-box", height: room, "max-height": room,
+    ...(getComputedStyle(el).overflowY === "visible" ? { "overflow-y": "auto" } : {}) });
+  if (atEnd) el.scrollTop = el.scrollHeight;
+  else if (down) el.scrollTop += down;
+  return undo;
 }
-
-type Row = { frame: HTMLElement; view: string; end: number };
+/** What lies over the page and reaches into the row, around the help and the field. */
+function layers(field: HTMLElement, end: number) {
+  const found = new Set<HTMLElement>();
+  for (const start of [field, ...Array.from(document.querySelectorAll<HTMLElement>(helpText))])
+    for (let el: HTMLElement | null = start; el && el !== document.body; el = el.parentElement)
+      if (!el.matches("[data-writing-contacts]") && getComputedStyle(el).position === "fixed" && el.getBoundingClientRect().bottom > end) found.add(el);
+  return found;
+}
+/** Remembers how far the help and the field are scrolled. Returns what puts that back after the row has changed. */
+function keepPlace(field: HTMLElement, card: Element, old: Row) {
+  const panes = new Map<Element, number>();
+  for (const start of [card, field]) for (let el: Element | null = start; el; el = el.parentElement) panes.set(el, el.scrollTop);
+  const top = card.getBoundingClientRect().top;
+  return (next?: Row) => {
+    // A page that scrolls as a whole again has taken its place along.
+    if (!next && old.frames.has(document.body)) return;
+    for (const [el, at] of panes) if (el.scrollTop !== at) el.scrollTop = at;
+    // A page that starts at another height now is scrolled as much further.
+    const pane = next?.frames.has(document.body) && [...next.frames.keys()].findLast(el => el.contains(card));
+    if (pane) pane.scrollTop += card.getBoundingClientRect().top - top;
+  };
+}
 /** Gives the page or window back the room it had. */
 function release(row: { current?: Row }) {
-  for (const name of ["max-height", "top", "bottom", "margin-block", "translate"]) row.current?.frame.style.removeProperty(name);
+  for (const undo of row.current?.frames.values() ?? []) undo();
   row.current = undefined;
 }
 
@@ -264,7 +312,6 @@ export function WritingContacts() {
     if (!field || !node || !host) return release(row);
     const viewport = window.visualViewport;
     const editor = field.matches(writing);
-    let padded: HTMLElement | undefined;
     // Whether words of danger stood here during this visit to the field.
     let warnedHere = false;
     // Leaving and coming back at once keeps this field, but is a new visit.
@@ -272,12 +319,7 @@ export function WritingContacts() {
       warnedHere = false;
       fit();
     };
-    const unpad = () => {
-      padded?.style.removeProperty("padding-bottom");
-      padded = undefined;
-    };
     const hide = () => {
-      unpad();
       release(row);
       show(false);
       node.hidePopover?.();
@@ -338,51 +380,62 @@ export function WritingContacts() {
         target.current = new WeakRef(field);
         setClosable(alive(asked) === field);
       }
-      if (over || (available && !node.contains(document.activeElement))) return hide();
+      const quiet = available && !node.contains(document.activeElement);
+      // Somebody who reads the card above the keyboard keeps the row, also while the card shows the numbers itself.
+      // If it came and went, the card would move under the finger. In the app's own frame the card has a place of its
+      // own above the keyboard, and keeps its numbers there as long as they fit.
+      const main = host === document.body ? field.closest<HTMLElement>(".tf:not(.auth) main") : null;
+      const card = (host === document.body ? document : host).querySelector("[data-writing-help]");
+      const keyboard = !!viewport && viewport.height * viewport.scale < innerHeight - 1;
+      const size = [view.top, view.bottom, view.right].join();
+      const reading = !!card && !main && (keyboard || row.current?.view.startsWith(size + ",") === true);
+      if (over || (quiet && !reading)) {
+        const keep = row.current && card && !over ? keepPlace(field, card, row.current) : undefined;
+        hide();
+        return keep?.();
+      }
       show(true);
       node.hidden = false;
       if (node.showPopover && !node.matches(":popover-open")) node.showPopover();
+      // The links come with the next drawing, and call again.
+      if (reading && !node.querySelector("a")) return;
+      if (quiet) node.style.visibility = "hidden";
       const { width, height } = node.getBoundingClientRect();
       const box = field.getBoundingClientRect();
-      const now = [view.top, view.bottom, view.right, Math.round(height)].join();
-      if (row.current && (row.current.view !== now || !row.current.frame.contains(field))) release(row);
+      const now = [size, Math.round(height)].join();
+      const before = row.current;
+      let keep: ReturnType<typeof keepPlace> | undefined;
+      if (before && (before.view !== now || ![...before.frames.keys()].some(el => el.contains(field)))) {
+        if (card) keep = keepPlace(field, card, before);
+        release(row);
+      }
       const root = host === document.body ? document : host;
       let place: { left: number; top: number } | undefined;
       if (!row.current) {
         const help = seen(root, helpText, view, node);
         const taken = [...seen(root, controls, view, node), ...help];
-        place = freePlace([...taken, ...seen(root, readingText, view, node)], view, box, width, height) ??
+        if (!reading) place = freePlace([...taken, ...seen(root, readingText, view, node)], view, box, width, height) ??
           freePlace(taken, view, box, width, height);
-        const frame = host === document.body ? field.closest<HTMLElement>(".tf:not(.auth) main") : host;
-        if (!place && frame) {
-          // Nothing is free. The page or window ends above the links, and everything in it scrolls clear of them.
-          const fixed = getComputedStyle(frame).position === "fixed";
-          if (fixed) Object.assign(frame.style, { top: view.top + "px", bottom: "auto", marginBlock: "0", translate: "var(--tw-translate-x, 0) 0" });
-          const end = (fixed ? view.bottom : Math.min(view.bottom, frame.getBoundingClientRect().bottom)) - height;
-          frame.style.maxHeight = Math.max(0, end - (fixed ? view.top : frame.getBoundingClientRect().top)) + "px";
-          row.current = { frame, view: now, end };
-          if (field === document.activeElement) field.scrollIntoView({ block: "nearest" });
-        } else if (!place) {
-          // A page that scrolls as a whole. Give it the same room at its end.
-          const pane = scroller(field);
-          const part = pane === document.body ? view : cut(pane.getBoundingClientRect(), view);
-          if (padded !== pane) {
-            unpad();
-            pane.style.paddingBottom = parseFloat(getComputedStyle(pane).paddingBottom) + height + 4 + "px";
-            padded = pane;
-          }
-          const at = Math.max(view.left, Math.min(box.right, part.right) - width);
-          const phones = seen(root, '[role=alert] a[href^="tel:"], .coach-contacts a[href^="tel:"]', view, node);
-          const buttons = seen(root, "button, [role=button]", view, node);
-          const edges = [part.bottom - height, part.top, view.top, view.bottom - height, ...[...phones, ...buttons].flatMap(b => [b.bottom + 1, b.top - height - 1])]
-            .map(y => Math.max(view.top, Math.min(y, view.bottom - height)));
-          place = leastHelp(edges.flatMap(y => [{ left: at, top: y }, { left: view.left, top: y }, { left: view.right - width, top: y }]),
-            help, buttons, phones, width, height);
+        if (!place) {
+          // Nothing is free. The page or window ends above the links.
+          const frame = main ?? host;
+          const lies = frame === document.body || getComputedStyle(frame).position === "fixed";
+          const end = (lies ? view.bottom : Math.min(view.bottom, frame.getBoundingClientRect().bottom)) - height - 1;
+          row.current = { view: now, end, reading, frames: new Map([[frame, shorten(frame, view, end, host !== document.body)]]) };
         }
+      }
+      if (row.current?.frames.has(document.body)) for (const el of layers(field, row.current.end))
+        if (!row.current.frames.has(el)) row.current.frames.set(el, shorten(el, view, row.current.end, false));
+      if (row.current !== before) keep?.(row.current);
+      if (row.current && row.current !== before) {
+        // Somebody who reads on in the card is not pulled back to the field. It only comes out from under the row.
+        const at = field.getBoundingClientRect();
+        if (!(before?.reading && reading) && field === document.activeElement && at.top >= view.top && at.top < view.bottom && at.bottom > row.current.end)
+          field.scrollIntoView({ block: "nearest" });
       }
       place ??= {
         left: Math.max(view.left, Math.min(box.right, view.right) - width),
-        top: row.current!.end,
+        top: row.current!.end + 1,
       };
       node.style.left = place.left + "px";
       node.style.top = place.top + "px";
@@ -406,7 +459,6 @@ export function WritingContacts() {
     return () => {
       clearInterval(timer);
       cancelAnimationFrame(frame);
-      unpad();
       observer.disconnect();
       resize.disconnect();
       viewport?.removeEventListener("resize", fit);
@@ -433,6 +485,8 @@ export function WritingContacts() {
       style={{ position: "fixed", inset: "auto", width: "max-content", whiteSpace: "nowrap", margin: 0, padding: 2, zIndex: 1000,
         background: "Canvas", color: "CanvasText", border: "1px solid", borderRadius: 8, pointerEvents: "auto" }}>
       {needed && ["101", "1201"].map((number, i) => <a key={number} href={"tel:" + number}
+        // The field keeps the focus. Without it the row can go before the press has ended, and nobody is called.
+        onMouseDown={event => event.preventDefault()}
         aria-label={number + (i ? " emotional support in Israel" : " emergency in Israel")}
         style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minHeight: 44,
           minWidth: 60, whiteSpace: "nowrap", fontSize: "1.25rem", color: "LinkText", textDecoration: "underline" }}>

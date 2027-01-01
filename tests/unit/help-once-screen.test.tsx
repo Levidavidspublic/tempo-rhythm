@@ -11,6 +11,7 @@ import { concern } from "../../apps/web/lib/ai/crisis";
 import { longReadings, notes, ordinaryTurns, repeats, unrelated } from "./help-readings";
 import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
+import { adviceLines, allRead, calm, pressClose, slowScroll } from "./advice-lines";
 
 const web = join(import.meta.dir, "../../apps/web");
 const SHARED = "components/coach-crisis/WritingField.tsx";
@@ -233,7 +234,7 @@ async function open(kind: string, answer: object = {}, { status = 409, late = fa
   page.setDefaultTimeout(5000);
   const sent: string[] = [];
   await page.route("**/*", (route) => {
-    if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: "<body><main></main></body>" });
+    if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: (kind === "card" ? "<!doctype html>" : "") + "<body><main></main></body>" });
     sent.push(route.request().url());
     return route.fulfill({ status, json: answer });
   });
@@ -251,7 +252,7 @@ const filler = "one more line and another line and more. ";
 async function tappable(page: Page) {
   for (const number of ["101", "1201"]) await page.locator(`[data-writing-contacts] a[href="tel:${number}"]`).click({ trial: true });
 }
-const withdrawn = (page: Page) => page.waitForFunction(() => !document.querySelector("[data-writing-contacts] a"));
+const withdrawn = (page: Page, timeout = 5000) => page.waitForFunction(() => !document.querySelector("[data-writing-contacts] a"), undefined, { timeout });
 
 test("the writing field and send gate use the same reading for the help lists and follow-ups", async () => {
   const { page, field, sent } = await open("card");
@@ -584,31 +585,144 @@ for (const [words, shown] of [[danger.English, true], [danger.Hebrew, true], ["B
     }
   }, 30_000);
 
-test("on a page without a row of its own the numbers leave the Close at the bottom edge free", async () => {
-  const { page, field } = await open("card");
+// Nobody knows what such words mean, so the numbers come. When the lists are there after all, ordinary words lose them.
+for (const how of ["by itself", "online"]) for (const [words, stays] of [[danger.English, true], [danger.Hebrew, true], ["Buy milk", false]] as const)
+  test(`a page that comes back with “${words}” shows the numbers without any touch when it cannot be read, and is read again ${how}`, async () => {
+    const { page } = await open("editor#" + encodeURIComponent(words), {}, { late: true });
+    try {
+      await page.getByText(words).waitFor();
+      // Only the connection can start the next reading: the page never gets to its own five seconds.
+      if (how === "online") await page.evaluate(() => {
+        const timer = window.setTimeout.bind(window);
+        const held: number[] = [];
+        Object.assign(window, { held, setTimeout: (run: TimerHandler, ms = 0, ...rest: unknown[]) =>
+          ms >= 5000 ? held.push(ms) && 0 : timer(run, ms, ...rest) });
+      });
+      await page.evaluate(() => (window as never as { fail(error: unknown): void }).fail("offline"));
+      await tappable(page);
+      if (how === "online") expect(await page.evaluate(() => (window as never as { held: number[] }).held)).toEqual([5000]);
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+      await page.evaluate(how => {
+        let reads = 0;
+        Object.defineProperties(window, { late: { get: () => { reads++; return Promise.resolve(); } }, reads: { get: () => reads } });
+        if (how === "online") dispatchEvent(new Event("online"));
+      }, how);
+      if (how === "online") expect(await page.evaluate(() => (window as never as { reads: number }).reads)).toBe(1);
+      // By itself the page waits five seconds first.
+      if (!stays) return void await withdrawn(page, how === "online" ? 5000 : 10_000);
+      await page.waitForTimeout(how === "online" ? 600 : 5600);
+      await tappable(page);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      await page.getByRole("button", { name: "Save" }).focus();
+      await withdrawn(page);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+test("a page that comes back shows the numbers when the word lists take long", async () => {
+  const { page } = await open("editor#" + encodeURIComponent("Buy milk"), {}, { late: true });
   try {
-    await page.setViewportSize({ width: 390, height: 300 });
-    await page.addStyleTag({ content: "body{margin:0} [data-pane]{position:fixed;inset:0;background:Canvas} [role=alert] p,h2,h3{font-size:30px} [role=alert] button{width:390px}" });
-    // Close takes the whole end of the page, where the numbers would go first.
-    await field.fill(danger.English);
-    const close = page.getByRole("alert").getByRole("button", { name: "Close", exact: true });
-    await page.locator("[data-pane]").evaluate(pane => { pane.scrollTop = pane.scrollHeight; });
-    await page.waitForTimeout(600);
-    const at = await close.evaluate(el => {
-      const r = el.getBoundingClientRect();
-      const across = Array.from({ length: 40 }, (_, i) => r.left + 2 + i * (r.width - 4) / 39);
-      return { bottom: innerHeight - r.bottom, free: across.every(x => [r.top + 2, r.top + r.height / 2, r.bottom - 2].every(y => el.contains(document.elementFromPoint(x, y)))) };
-    });
-    expect(at.bottom).toBeLessThan(30);
-    expect(at.free).toBe(true);
     await tappable(page);
-    await close.click();
-    await field.blur();
+    await page.evaluate(() => (window as never as { arrive(): void }).arrive());
     await withdrawn(page);
   } finally {
     await page.close();
   }
 }, 30_000);
+
+// A card that lies over the page, and one that scrolls with it. The app's own frame exists in neither.
+const cards = [["over the page", "[data-pane]{position:fixed;inset:0;background:Canvas}"], ["in a page that scrolls", "[data-pane]{overflow:visible!important}"]];
+for (const [where, css] of cards)
+  for (const height of [220, 300]) for (const size of [100, 200])
+  test(`help ${where}: at 390x${height} and ${size} % the numbers have a row of their own`, async () => {
+    const { page, field } = await open("card");
+    try {
+      await page.setViewportSize({ width: 390, height });
+      // Close takes the whole end, where the numbers would go first.
+      await page.addStyleTag({ content: `html{font-size:${size}%} body{margin:0} ${css} [role=alert] p{font-size:1rem} [role=alert] button{width:390px;font-size:1rem}` });
+      await field.fill(danger.English);
+      await page.locator("[data-writing-help]").waitFor();
+      expect(await adviceLines(page)).toEqual(allRead);
+      const close = page.getByRole("alert").getByRole("button", { name: "Close", exact: true });
+      const free = await close.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const across = Array.from({ length: 40 }, (_, i) => r.left + 2 + i * (r.width - 4) / 39);
+        return across.every(x => [r.top + 2, r.top + r.height / 2, r.bottom - 2].every(y => el.contains(document.elementFromPoint(x, y))));
+      });
+      expect(free).toBe(true);
+      const taps = await page.evaluate(() => ["101", "1201"].map(number => Array.from(document.querySelectorAll(`a[href="tel:${number}"]`)).some(a => {
+        const r = a.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight && [2, r.width / 2, r.width - 2].every(x => [2, r.height / 2, r.height - 2].every(y => a.contains(document.elementFromPoint(r.left + x, r.top + y))));
+      })));
+      expect(taps).toEqual([true, true]);
+      await close.click();
+      await field.blur();
+      await withdrawn(page);
+      // The page has its own look back.
+      expect(await page.evaluate(() => [document.documentElement, document.body].map(el => el.style.cssText))).toEqual(["", ""]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+// The keyboard lies over a page that keeps its height, and can push the visible part down.
+for (const [where, css] of cards) for (const [height, offset] of [[220, 0], [294, 108]]) for (const size of [100, 200]) for (const colorScheme of ["light", "dark"] as const)
+  test(`help ${where}: with the keyboard open at ${height}/${offset}, ${size} % and ${colorScheme}, a slow reader comes to Close and never goes back`, async () => {
+    const { page, field } = await open("card");
+    try {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.addStyleTag({ content: `:root{color-scheme:light dark} html{font-size:${size}%} body{margin:0} ${css} [role=alert] p{font-size:1rem} [role=alert] button{width:390px;font-size:1rem}` });
+      await field.focus();
+      await page.evaluate(([height, offset]) => {
+        Object.defineProperties(visualViewport!, { height: { value: height }, offsetTop: { value: offset } });
+        visualViewport!.dispatchEvent(new Event("resize"));
+      }, [height, offset]);
+      await field.fill(danger.English);
+      await page.locator("[data-writing-help]").waitFor();
+      await page.waitForTimeout(600);
+      expect(await slowScroll(page)).toEqual(calm);
+      expect(await adviceLines(page)).toEqual(allRead);
+      await pressClose(page);
+      await field.blur();
+      await withdrawn(page);
+      expect(await page.evaluate(() => [document.documentElement, document.body].map(el => el.style.cssText))).toEqual(["", ""]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+// Somebody reads in the middle of the card, and the keyboard changes its height or the phone moves the visible part.
+for (const [where, css] of cards)
+  test(`help ${where}: the line somebody reads stays where it is when the row with the numbers moves`, async () => {
+    const { page, field } = await open("card");
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.addStyleTag({ content: `html{font-size:200%} body{margin:0} ${css} [role=alert] p{font-size:1rem} [role=alert] button{width:390px;font-size:1rem}` });
+      await field.focus();
+      const keyboard = (height: number, offset: number) => page.evaluate(([height, offset]) => {
+        Object.defineProperties(visualViewport!, { height: { value: height, configurable: true }, offsetTop: { value: offset, configurable: true } });
+        visualViewport!.dispatchEvent(new Event("resize"));
+      }, [height, offset]);
+      await keyboard(294, 108);
+      await field.fill(danger.English);
+      await page.locator("[data-writing-help]").waitFor();
+      await page.waitForTimeout(600);
+      const line = page.locator("[data-writing-help] button");
+      await line.evaluate(el => { for (let up = el.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) up.scrollTop += 200; });
+      await page.waitForTimeout(400);
+      const at = () => line.evaluate(el => Math.round(el.getBoundingClientRect().top));
+      const start = await at();
+      for (const [height, offset] of [[294, 60], [220, 60], [294, 108], [250, 108], [294, 108]]) {
+        await keyboard(height!, offset!);
+        await page.waitForTimeout(400);
+        expect(Math.abs(await at() - start), [height, offset].join("/")).toBeLessThan(2);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
 test("the chat shows help that comes with a refusal, and keeps the message", async () => {
   const { page } = await open("chat", { help: LINES.emergency[0] }, { status: 403 });
