@@ -107,8 +107,8 @@ async function askPlan(db: Rpc, userId: string, messages: ChatMessage[], brief: 
   });
   try {
     const call = chatWithBudget(
-      { userId, intensity: brief ? "fast" : "think", json: true, maxTokens: PLAN_TOKENS, messages, signal },
-      { feature: "self", ledger: rpcLedger(db), deps: liveProvider(db, process.env, "plans"), marked }
+      { userId, intensity: brief ? "fast" : "think", directAnswer: true, json: true, maxTokens: PLAN_TOKENS, messages, signal },
+      { feature: "self", tag: "plan-day", ledger: rpcLedger(db), deps: liveProvider(db, process.env, "plans"), marked }
     );
     return (await Promise.race([stop, call])).text;
   } catch (error) {

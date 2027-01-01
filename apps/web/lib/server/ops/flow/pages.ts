@@ -94,7 +94,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   const draft = await chatWithBudget(
     {
       userId: u,
-      intensity: "think",
+      intensity: "fast", directAnswer: true, maxTokens: 2000,
       messages: [
         {
           role: "system",
