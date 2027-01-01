@@ -285,3 +285,32 @@ test("the Coach keeps Send and Help above the edge under the bars of the parts",
   }, "MODES", "WELCOME");
   expect(seen).toEqual(["Standard", "Advanced", "Simple"].map(mode => ({ mode, send: true, help: true, messages: true })));
 }, 60000);
+
+test("help numbers that come while a window closes do not keep it open", async () => {
+  const { chromium } = await import("@playwright/test");
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ reducedMotion: "no-preference" });
+    await page.setContent(`<html data-look="glass"><style>@keyframes leave { to { opacity: 0 } } @keyframes enter { from { opacity: 0 } }
+      [data-state=closed] { animation: leave 300ms } [data-state=open] { animation: enter 300ms }</style>
+      <div class="tf" data-tempo-flow>${["overlay", "content"].map(part => `<div data-slot="dialog-${part}" ${part === "content" ? 'role="dialog"' : ""} data-state="open"></div>`).join("")}</div></html>`);
+    await page.addStyleTag({ path: import.meta.dir + "/glass.css" });
+    const seen = await page.evaluate(async () => {
+      const layers = [...document.querySelectorAll("[data-slot]")];
+      const names = () => layers.map(layer => getComputedStyle(layer).animationName);
+      const ended: string[] = [];
+      document.addEventListener("animationend", event => ended.push((event as AnimationEvent).animationName));
+      for (const layer of layers) layer.setAttribute("data-state", "closed");
+      const leaving = names();
+      // The focus goes back to a writing field, and its numbers come.
+      document.querySelector(".tf")!.insertAdjacentHTML("beforeend", '<a href="tel:101">101</a>');
+      const withHelp = names();
+      await new Promise(done => setTimeout(done, 600));
+      for (const layer of layers) layer.setAttribute("data-state", "open");
+      return { leaving, withHelp, ended, open: names() };
+    });
+    expect(seen).toEqual({ leaving: ["leave", "leave"], withHelp: ["leave", "leave"], ended: ["leave", "leave"], open: ["none", "none"] });
+  } finally {
+    await browser.close();
+  }
+});
