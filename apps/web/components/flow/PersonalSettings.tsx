@@ -1,5 +1,5 @@
 import { WorkHours } from "./WorkHours";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { deviceZone, presentZone, type SavedZone } from "@/lib/ai/now";
 import { reason } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -10,6 +10,7 @@ import { DeleteAccount } from "./DeleteAccount";
 import { colour, displaySwitches, matches, type Preferences, prepareSound } from "./settingChoices";
 import { Button, Field, Select, To, useFlow } from "./ui";
 
+const Voice = process.env.NEXT_PUBLIC_TEMPO_PART_LIVEVOICE === "1" ? lazy(() => import("../parts/livevoice/Player")) : null;
 const times = [
   ["morningAt", "Morning plan", "Choose when the coach sends your plan."],
   ["eveningAt", "Evening wrap-up", "Choose when to look back on the day."],
@@ -311,6 +312,11 @@ export function PersonalSettings() {
           </>,
         ],
       ])}
+      {Voice && !account.access?.isAgent && group("Voice", [[
+        "Read aloud download delete English voice",
+        "Only the voice files stay on this device. Your words are not saved with them.",
+        <Suspense key="voice" fallback={null}><Voice /></Suspense>,
+      ]])}
       {group("How Tempo talks to me", [
         [
           "Coach intensity tone gentle direct",

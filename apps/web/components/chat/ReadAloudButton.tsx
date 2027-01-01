@@ -7,12 +7,19 @@ import { type Place, StopLink } from "@/components/flow/StopLink";
 import { readStop } from "@/lib/ai/stops";
 import { callKeys, why } from "../flow/AiKeys";
 import { needsDeviceVoice } from "../../lib/ai/crisis";
+import { registerSound, releaseSound } from "../../lib/parts/livevoice/output";
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { Button } from "@/components/ui/button";
-import { useCallback, useContext, useEffect, useId, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useId, useSyncExternalStore } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { Switch } from "@/components/you/Controls";
 import { en as enCopy, he as heCopy } from "@/lib/i18n-groups/universal-chat";
+
+const liveVoice = process.env.NEXT_PUBLIC_TEMPO_PART_LIVEVOICE === "1";
+export const VoicePlayer = liveVoice ? lazy(() => import("../parts/livevoice/Player")) : null;
+
+let live: typeof import("../../lib/parts/livevoice") | undefined;
+export const liveLevel = () => live?.snapshot().id ? live.volume() : undefined;
 
 export type SpeechLang = "en" | "he";
 
@@ -121,6 +128,7 @@ export function speak(
   selected?: SpeechSynthesisVoice | null
 ): boolean {
   if (!api) return false;
+  releaseSound();
   api.synth.cancel();
   const clean = spokenText(text);
   if (!clean) {
@@ -138,7 +146,10 @@ export function speak(
   if (voice) utterance.voice = voice;
   const mine = ++token;
   const done = () => {
-    if (mine === token) setPlaying(null);
+    if (mine === token) {
+      releaseSound();
+      setPlaying(null);
+    }
   };
   utterance.onend = done;
   utterance.onerror = done;
@@ -150,6 +161,7 @@ export function speak(
 /** Stop reading. Safe to call when nothing plays or the browser has no speech. */
 export function stopSpeaking(api: SpeechApi | null = speechApi()): void {
   token++;
+  releaseSound();
   audio?.pause();
   audio = undefined;
   reportVoice(undefined);
@@ -223,6 +235,43 @@ export async function playAnswer(id: string, text: string, lang: SpeechLang, che
   setPlaying(id);
   try {
     const localOnly = needsDeviceVoice(text);
+    if (liveVoice) {
+      if (localOnly) return setPlaying(null);
+      live ??= await import("../../lib/parts/livevoice");
+      if (mine !== token) return;
+      const current = () => check?.active?.() !== false && !document.hidden && location.pathname === page;
+      if (!current() || !live.ordinary(text) || live.helpVisible()) return setPlaying(null);
+      if (!once) {
+        if (lang === "en" && live.canRead(text) && live.snapshot().status !== "loading") {
+          await live.start();
+          if (mine !== token) return;
+          const words = text.split(/[\r\n]+/).map(spokenText).join("\n");
+          if (current() && live.say(id, words, () => {
+            if (mine === token) setPlaying(null);
+          })) {
+            return;
+          }
+        }
+        setPlaying(null);
+        return;
+      }
+      const api = speechApi();
+      const language = speechLang(text, lang);
+      const voice = api && (localVoice(api, language) ?? await waitForVoice(api, language));
+      if (mine !== token) return;
+      if (!current() || live.helpVisible()) return setPlaying(null);
+      if (!api || !voice || !speak(id, text, language, api, false, true, voice)) {
+        setPlaying(null);
+        reportVoice({ id, unavailable: true });
+      } else {
+        const unwatch = live.watchPage(() => stopSpeaking());
+        registerSound(() => {
+          unwatch();
+          if (currentlyReading() === id) api.synth.cancel();
+        });
+      }
+      return;
+    }
     const out = once || localOnly ? { tempo: "quick" } : await callKeys("voice", { text });
     if (mine !== token) return;
     if (out.tempo) {
@@ -388,7 +437,23 @@ export function ReadAloudButton({ id, text }: { id: string; text: string }) {
   const owner = useContext(NoticeOwner);
   const supported = useSpeechSupported();
   const client = useSyncExternalStore(noSubscribe, () => true, () => false);
-  if ((!supported && !(client && owner)) || !spokenText(text)) return null;
+  useEffect(() => {
+    if (!liveVoice || !owner) return;
+    return () => { if (currentlyReading() === id) stopSpeaking(); };
+  }, [id, owner]);
+  if (!spokenText(text)) return null;
+  if (VoicePlayer && needsDeviceVoice(text) && process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE !== "1") return null;
+  if (VoicePlayer && !needsDeviceVoice(text)) return (
+    <Suspense fallback={null}>
+      <VoicePlayer id={id} text={text} playing={playing} hebrew={speechLang(text, lang) === "he"}
+        onRead={() => void playAnswer(id, text, lang, check)}
+        onDevice={supported ? () => void playAnswer(id, text, lang, check, true) : undefined}
+        onStop={() => stopSpeaking()} />
+      {status?.unavailable && <span role="alert">{readAloudWord("uc.readAloudNone", lang)}</span>}
+      {status?.failure && <span role="alert">{status.failure}</span>}
+    </Suspense>
+  );
+  if (!supported && !(client && owner)) return null;
   return (<>
     <ReadAloudButtonView
       playing={playing}
@@ -458,7 +523,7 @@ export function ReadAloudSetting() {
   return (
     <ReadAloudSettingView
       on={on}
-      supported={supported}
+      supported={supported || liveVoice}
       lang={lang}
       onToggle={() => {
         if (on) stopSpeaking();
