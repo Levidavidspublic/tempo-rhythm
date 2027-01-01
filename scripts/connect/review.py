@@ -3,7 +3,7 @@ import pathlib,subprocess,sys,tarfile,io,shutil
 root=pathlib.Path.cwd()
 out=root.parent/'runtime/review'
 assert not out.exists()
-out.mkdir()
+out.mkdir(parents=True)
 archive=subprocess.check_output(['git','archive','HEAD'])
 with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
     bundle.extractall(out,filter='data')

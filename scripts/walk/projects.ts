@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { expect, type Route } from "@playwright/test";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
-const pictures = "/home/user/w/reports/projects";
+const pictures = process.env.TEMPO_PROJECT_PICTURES ?? join("playwright-report", "projects");
 
 function shiftDay(day: string, days: number) {
   const [year, month, date] = day.split("-").map(Number);

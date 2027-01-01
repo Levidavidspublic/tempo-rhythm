@@ -319,16 +319,17 @@ test("selected content containing any Tempo atom cannot be dropped into a list",
 });
 
 test("only validated task blocks go to the page save operation", async () => {
+	const calls: unknown[] = [];
 	await pages({
 		u: "owner", op: "save_tasks",
 		input: { noteId: target, title: "Day", before: "", body: task + task.replace("later", "invalid"), dueAt: 1, tasks: ["forged"] },
 		db: async (name, args) => {
-			expect(name).toBe("flow_pages");
-			expect(args.u).toBe("owner");
-			expect(args.a).toMatchObject({ tasks: [{ source: task, block: newTaskFromSource() }] });
+			calls.push([name, args]);
 			return {};
 		},
 	});
+	expect(calls).toHaveLength(1);
+	expect(calls[0]).toMatchObject(["flow_pages", { u: "owner", a: { tasks: [{ source: task, block: newTaskFromSource() }] } }]);
 	function newTaskFromSource() {
 		return JSON.parse(task.split("\n")[1]);
 	}
@@ -365,14 +366,17 @@ test("continuing a draft takes a later completion but keeps the local title and 
 
 test("old tasks are identified before assigning a day to newly inserted ones", async () => {
 	const newTask = tempoFence(newTaskBlock("Tea"));
+	const calls: unknown[] = [];
 	await pages({
 		u: "owner", op: "save_tasks",
 		input: { noteId: target, title: "Day", before: task, body: task + newTask, dueAt: 1 },
-		db: async (_, args) => {
-			expect(args.a).toMatchObject({ tasks: [{ existing: true }, { existing: false }] });
+		db: async (name, args) => {
+			calls.push([name, args]);
 			return {};
 		},
 	});
+	expect(calls).toHaveLength(1);
+	expect(calls[0]).toMatchObject(["flow_pages", { u: "owner", a: { tasks: [{ existing: true }, { existing: false }] } }]);
 });
 
 test("checklist paste at the end of a nonempty item preserves its first check", async () => {

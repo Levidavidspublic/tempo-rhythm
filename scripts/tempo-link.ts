@@ -15,7 +15,7 @@ import { aiEnv, DAILY_USD, hasRealModel, proveBudget, REAL_MODEL } from "./link/
 import { check } from "./link/check";
 import { addressOf, migrate, seed, startPostgres, stopPostgres } from "./link/database";
 import { INBOX_PATH, makeFront, openDoor, readLinkOrigin, toSameOrigin } from "./link/front";
-import { git } from "./link/git";
+import { git, sourceHash } from "./link/git";
 import { makeInbox, makeInsforge } from "./link/insforge";
 import { portProblem, ports, portsMoved } from "./link/ports";
 import { readState } from "./link/state";
@@ -136,8 +136,7 @@ async function build(env: Record<string, string | undefined>) {
 	const marker = join(tree, "apps/web/.next/tempo-link.json");
 	// Only what goes into the build. A commit that changes docs or scripts does not need a new one.
 	const sources = ["apps/web", "packages", "convex", "bun.lock"];
-	const code = git(tree, "ls-tree", "HEAD", "--", ...sources) + git(tree, "status", "--porcelain", "--", ...sources) + git(tree, "diff", "HEAD", "--", ...sources);
-	const wanted = JSON.stringify({ insforge: INSFORGE, code: new Bun.CryptoHasher("sha256").update(code).digest("hex") });
+	const wanted = JSON.stringify({ insforge: INSFORGE, code: sourceHash(tree, sources) });
 	const built = existsSync(join(tree, "apps/web/.next/BUILD_ID"));
 	if (!built || !existsSync(marker) || readFileSync(marker, "utf8") !== wanted) {
 		say(built ? "Building the app again: the build there is from other code or for other ports." : "Building the app.");

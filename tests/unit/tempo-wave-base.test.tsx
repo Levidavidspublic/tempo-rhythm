@@ -1,6 +1,6 @@
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 // Wave 0 base (docs/contracts/tempo-wave.md section 3): the beta doors, the proposal route, the tick and the card.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
@@ -45,7 +45,7 @@ const OPEN_POSTS = [
 
 const before = { ...process.env };
 afterEach(() => {
-  for (const name of ["TEMPO_CRON_SECRET", "AI_PROVIDER"])
+  for (const name of ["TEMPO_CRON_SECRET", "AI_PROVIDER", "NEXT_PUBLIC_INSFORGE_URL", "INSFORGE_API_KEY"])
     if (before[name] === undefined) delete process.env[name];
     else process.env[name] = before[name];
 });
@@ -118,6 +118,10 @@ describe("the beta proxy", () => {
 });
 
 describe("POST /api/flow/tick", () => {
+  beforeEach(() => {
+    delete process.env.NEXT_PUBLIC_INSFORGE_URL;
+    delete process.env.INSFORGE_API_KEY;
+  });
   test("refuses without the right header, and when no secret is set", async () => {
     process.env.TEMPO_CRON_SECRET = "invented-for-this-test";
     for (const headers of [{}, { [CRON_HEADER]: "" }, { [CRON_HEADER]: "wrong" }] as Record<string, string>[])
@@ -138,6 +142,9 @@ describe("POST /api/flow/tick", () => {
     expect(response.status).toBe(413);
   });
   test("answers the same when it runs twice", async () => {
+    expect(process.env.NODE_ENV).toBe("test");
+    expect(process.env.NEXT_PUBLIC_INSFORGE_URL).toBeUndefined();
+    expect(process.env.INSFORGE_API_KEY).toBeUndefined();
     process.env.TEMPO_CRON_SECRET = "invented-for-this-test";
     const headers = { [CRON_HEADER]: "invented-for-this-test" };
     const answers = [];
@@ -162,7 +169,7 @@ describe("POST /api/flow/tick", () => {
       updates: async (now) => {
         seen.push(["updates", now]);
       },
-    });
+    }, async () => ({ rows: [] }));
     expect(seen.sort()).toEqual([["jobs", 1234], ["reach", 1234], ["updates", 1234]]);
     expect(out).toEqual({ ok: false, reach: "failed", jobs: "ok", updates: "ok" });
   });
