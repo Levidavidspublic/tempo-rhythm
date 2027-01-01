@@ -428,11 +428,14 @@ export function Knob({ label, value, onChange, min = 0, max = 100, step = 1, say
 /* ---- Talking ---- */
 
 /** Where somebody writes to Tempo. The only thing that glows, so one for each screen. Nothing is sent without Send. */
-export function MessageBox({ value, onChange, onSend, onStop, label, placeholder, busy, disabled, glass, tools, children, className, ...props }:
+export function MessageBox({ editor, sendDisabled, value, onChange, onSend, onStop, label, placeholder, busy, disabled, glass, tools, children, className, ...props }:
   Omit<ComponentProps<"form">, "onChange" | "onSubmit"> & {
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
+  /** Keep an existing writing field with its own selection and composition handling. */
+  editor?: ReactNode;
+  sendDisabled?: boolean;
   /** While busy the round button stops the answer instead. */
   onStop?: () => void;
   label: string;
@@ -460,19 +463,19 @@ export function MessageBox({ value, onChange, onSend, onStop, label, placeholder
     <form className={join("look-message", glass && "look-glass", className)} data-glass={glass || undefined} aria-busy={busy || undefined}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!busy && !disabled && !empty) onSend();
+        if (!busy && !disabled && !sendDisabled && !empty) onSend();
       }} {...props}>
-      <WritingArea ref={box} dir="auto" rows={1} aria-label={label} placeholder={placeholder ?? label} value={value} disabled={disabled}
+      {editor ?? <WritingArea ref={box} dir="auto" rows={1} aria-label={label} placeholder={placeholder ?? label} value={value} disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit();
-        }} />
+        }} />}
       <div className="look-message-foot">
         {children && <div className="look-choices">{children}</div>}
         <div className="look-message-go">
           {tools}
-          {busy && onStop ? <Round aria-label="Stop" onClick={onStop}><Square aria-hidden="true" size={15} fill="currentColor" /></Round>
-            : <Round type="submit" aria-label="Send" busy={busy} disabled={disabled || empty}>{!busy && <ArrowUp aria-hidden="true" size={20} />}</Round>}
+          {busy && onStop ? <Round key="stop" aria-label="Stop" onClick={event => { event.preventDefault(); onStop(); }}><Square aria-hidden="true" size={15} fill="currentColor" /></Round>
+            : <Round key="send" type="submit" aria-label="Send" busy={busy} disabled={disabled || sendDisabled || empty}>{!busy && <ArrowUp aria-hidden="true" size={20} />}</Round>}
         </div>
       </div>
     </form>

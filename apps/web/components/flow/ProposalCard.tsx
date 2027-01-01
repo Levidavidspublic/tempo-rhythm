@@ -1,3 +1,5 @@
+import { Quiet, Choice } from "../look";
+import { useNewLook } from "../look/mark";
 import { useEffect, useState } from "react";
 import { AnswerText } from "@/components/coach-crisis/Help";
 import { Badge } from "@/components/ui/badge";
@@ -235,6 +237,9 @@ export function ProposalCard({
   onChange?: (proposal: Proposal, savedId?: string) => void;
 }) {
   const { run, cal } = useFlow();
+  const fresh = useNewLook() && area === "coach";
+  const Accept = fresh ? Choice : Button;
+  const Action = fresh ? Quiet : Button;
   const [proposal, setProposal] = useState(given);
   const [editing, edit] = useState(false);
   // The words of the open form, for help. The fields keep their own values.
@@ -369,19 +374,19 @@ export function ProposalCard({
           )}
         </>
       )}
-      <output>{said || states[status]}</output>
+      <output>{said || (fresh && status === "pending" && !editing ? changed ? "Shall I make this change?" : "Shall I add this?" : states[status])}</output>
       {status === "pending" && !editing && (
         <div className="line">
-          <Button data-proposal-accept onClick={() => guard && before ? confirm(before) : run(() => decide("accept"))}>
+          <Accept data-proposal-accept onClick={() => guard && before ? confirm(before) : run(() => decide("accept"))}>
             {before && !guard ? "Confirm acceptance" : "Accept"}
-          </Button>
-          <Button onClick={() => edit(true)}>Edit</Button>
-          <Button onClick={() => run(() => decide("reject"))}>Reject</Button>
+          </Accept>
+          <Action onClick={() => edit(true)}>Edit</Action>
+          <Action onClick={() => run(() => decide("reject"))}>Reject</Action>
         </div>
       )}
       {status === "accepted" && undoUntil !== null && undoUntil > now && (
         <div className="line">
-          <Button onClick={() => run(() => decide("undo"))}>Undo</Button>
+          <Action onClick={() => run(() => decide("undo"))}>Undo</Action>
         </div>
       )}
       </section>

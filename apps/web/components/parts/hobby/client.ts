@@ -12,7 +12,7 @@ const call = <T>(account: string, op: string, input: Record<string, unknown> = {
 
 export const readPaths = (uid: string) => call<{ items: Entry[] }>(uid, "list").then(({ items }) => items);
 /** `dismissed`: the help line stood in front of the form, and the person closed it or it was not needed. */
-export async function askPath(uid: string, ask: Ask): Promise<PathReply> {
+export async function askPath(uid: string, ask: Ask, interrupted?: () => void): Promise<PathReply> {
   const person = openPerson();
   try {
     const out = await callFlow<PathReply>(
@@ -27,6 +27,7 @@ export async function askPath(uid: string, ask: Ask): Promise<PathReply> {
     const words = [ask.subject, ask.can, ask.have, ask.syllabus].join("\n");
     if (findDanger(words)?.risk === "clear") return { help: true, sure: true };
     if (namesMedicine(words)) return { say: markedAnswer("medicine", words) };
+    interrupted?.();
     return { plan: generalPlan(ask), general: true };
   }
 }
@@ -41,7 +42,7 @@ export const nextWeek = (uid: string, { id, revision }: Entry, answer: WeekAnswe
   call<{ items: Entry[] }>(uid, "next", { id, revision, answer, day }).then(({ items }) => items);
 
 // The typed words and an unsaved path stay in this tab. lib/self/discard.ts clears this prefix on sign-out.
-export type Draft = { ask: Ask; step: "subject" | "questions" | "path"; plan?: Plan; general?: boolean };
+export type Draft = { ask: Ask; step: "subject" | "questions" | "path"; plan?: Plan; general?: boolean; interrupted?: boolean };
 const key = (uid: string) => "tempo:roadmap:hobby:" + uid;
 export function readDraft(uid: string): Draft | null {
   try {

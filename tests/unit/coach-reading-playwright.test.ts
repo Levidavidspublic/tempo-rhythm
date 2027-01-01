@@ -1,0 +1,210 @@
+import { test, expect } from "bun:test";
+import { expect as check } from "@playwright/test";
+import { join } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { serveFixture } from "../../apps/web/components/look/serve";
+import { launchChrome } from "./launch-chrome";
+
+async function workspace(fresh: boolean) {
+  const root = join(import.meta.dir, "../../apps/web/components");
+  const dir = mkdtempSync(join(root, "coach-reading-"));
+  try {
+    // Use the practice store with chat enabled. All requests stay in the browser.
+    const source = readFileSync(join(root, "flow/review.fixture.tsx"), "utf8")
+      .replace("const { client, account, signOut } = practice();", `
+        const uuid = crypto.randomUUID.bind(crypto);
+        crypto.randomUUID = () => {
+          crypto.randomUUID = uuid;
+          return "10000000-0000-4000-8000-000000000001";
+        };
+        const { client, account, signOut } = practice();`)
+      .replace("            mock\n", "            mock={false}\n")
+      .replaceAll('from "./', 'from "' + root + '/flow/')
+      .replaceAll('from "@/', 'from "' + root + '/../');
+    const frame = readFileSync(join(root, "look/frame.fixture.tsx"), "utf8")
+      .replace('import "../flow/review.fixture";', "")
+      .replace('from "../flow/glass/Sea"', 'from "' + root + '/flow/glass/Sea"')
+      .replace('import { createRoot } from "react-dom/client";', "");
+    const entry = join(dir, "coach.tsx");
+    writeFileSync(entry, (source + frame).replace('from "react-dom/client"', 'from "' + root + '/../node_modules/react-dom/client"'));
+    return await serveFixture(entry, fresh ? ["NEWLOOK"] : []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+for (const fresh of [true, false]) test("Coach reading and writing, new look " + fresh, async () => {
+  const server = await workspace(fresh);
+  const browser = await launchChrome({ headless: true });
+  try {
+    for (const width of [390, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+      page.on("pageerror", e => console.error(e.message.slice(0, 150)));
+      page.setDefaultTimeout(7500);
+      const asks: string[] = [];
+      let mode = "short";
+      await page.route("**/*", async r => {
+        if (!r.request().url().startsWith(server.url)) return r.abort();
+        if (!r.request().url().includes("/api/")) return r.continue();
+        const data = r.request().postData() ? r.request().postDataJSON() : {};
+        if (data.op !== "ask") return r.fulfill({ json: { ...data, allowed: true, chats: [], proposals: [], models: [] } });
+        asks.push(data.text);
+        if (mode === "slow") return;
+        if (mode === "failed") return r.fulfill({ status: 503, json: { code: "provider", error: "The AI service is busy. Try again in a minute." } });
+        const text = mode === "long" ? "Choose one paragraph. Read it slowly and underline the words you want to keep.\n\n".repeat(18) + "Then close the book." : "Open your notebook and write one sentence.\n\nThe rest can wait.";
+        return r.fulfill({ json: { text, cut: mode === "long", meta: { intensity: "fast", byok: false, model: "tempo" }, proposals: mode === "proposal" ? [
+          { id: "p", status: "pending", kind: "task", payload: { title: "Read one chapter", description: "Start with the first page" }, createdAt: Date.now() },
+        ] : [] } });
+      });
+      const open = async () => {
+        await page.goto(server.url + "coach");
+        await page.waitForFunction(() => !!window.reviewFixture);
+        await page.evaluate(() => window.reviewFixture.open("/coach"));
+        await page.locator("[data-component=Composer] textarea:visible").first().waitFor().catch(async error => {
+          console.log((await page.locator("body").innerText()).slice(-400));
+          throw error;
+        });
+        await page.waitForTimeout(350);
+      };
+      await open();
+      const field = page.locator("[data-component=Composer] textarea:visible").first();
+      const button = (name: string) => page.getByRole("button", { name, exact: true }).first();
+      const thread = page.locator(".coach-scroll:visible").first();
+      async function picture(state: string, verify?: () => Promise<void>) {
+        if (!process.env.COACH_PICTURES && !verify) return;
+        for (const theme of ["light", "dark"]) {
+          await page.evaluate(t => {
+            document.documentElement.dataset.theme = t;
+            document.querySelectorAll<HTMLElement>(".tf").forEach(el => { el.dataset.zenTheme = t; });
+          }, theme);
+          await page.waitForTimeout(240);
+          await verify?.();
+          if (process.env.COACH_PICTURES) await page.screenshot({ path: `coach/${fresh ? "new" : "now"}-${width}-${theme}-${state}.png` });
+        }
+      }
+      console.log(width, await thread.boundingBox(), await field.boundingBox());
+      await picture("empty");
+      expect(await page.locator(".look-message:visible").count()).toBe(fresh ? 1 : 0);
+      const height = (await thread.boundingBox())!.height;
+      if (fresh) {
+        await button("New chat").click({ trial: true });
+        await button("Your chats").click({ trial: true });
+        await button("I’m stuck").click();
+        await check(page.locator(".coach-stuck")).toBeVisible();
+        if (width === 390) {
+          const blocker = page.locator(".coach-stuck").getByLabel("What is in the way? (optional)");
+          await page.evaluate(() => {
+            document.documentElement.style.fontSize = "200%";
+            Object.defineProperties(visualViewport, {
+              height: { configurable: true, value: 544 },
+              offsetTop: { configurable: true, value: 80 },
+            });
+            visualViewport!.dispatchEvent(new Event("resize"));
+          });
+          await blocker.fill("I want to di");
+          await blocker.press("e");
+          await page.waitForTimeout(300);
+          await picture("step-help", async () => {
+            const links = await page.locator('.coach-contacts a[href^="tel:"]').evaluateAll(nodes => nodes.map(node => {
+              const rect = node.getBoundingClientRect();
+              const view = visualViewport!;
+              return { href: node.getAttribute("href"), visible: rect.top >= view.offsetTop && rect.bottom <= view.offsetTop + view.height
+                && node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)) };
+            }));
+            expect(links).toEqual([{ href: "tel:101", visible: true }, { href: "tel:1201", visible: true }]);
+          });
+          await page.locator(".coach-contacts").getByRole("button", { name: "Close", exact: true }).click();
+          await blocker.fill("");
+          await page.evaluate(() => {
+            document.documentElement.style.fontSize = "";
+            Reflect.deleteProperty(visualViewport!, "height");
+            Reflect.deleteProperty(visualViewport!, "offsetTop");
+            visualViewport!.dispatchEvent(new Event("resize"));
+          });
+        }
+        await button("Send").click({ trial: true });
+        await button("Back to messages").click();
+        await button("Add").click();
+        await check(button("New chat")).toBeVisible();
+        await check(button("Add a file")).toBeVisible();
+        await check(button("Add")).toHaveAttribute("aria-expanded", "true");
+        await button("Add").click();
+      }
+      async function send(question: string) {
+        await field.fill(question);
+        await field.press("Enter");
+      }
+      await field.fill("How can I start writing?");
+      await button("Send").click();
+      await check(thread).toContainText("The rest can wait.");
+      await picture("short");
+      if (fresh) {
+        await send("איך להתחיל לכתוב?");
+        const hebrew = thread.locator('.tp-msg[data-role="user"]').last();
+        await check(hebrew).toContainText("איך להתחיל לכתוב?");
+        await check(hebrew).toHaveCSS("direction", "rtl");
+        await check(field).toBeEditable();
+        await picture("hebrew");
+      }
+      mode = "long";
+      await send("What comes next?");
+      await check(thread).toContainText("Then close the book.");
+      await picture("long");
+      if (fresh) {
+        const paragraph = thread.locator(".tp-msg__text").last();
+        const folded = (await paragraph.boundingBox())!.height;
+        await button("Read more").click();
+        expect((await paragraph.boundingBox())!.height).toBeGreaterThan(folded);
+        await check(thread.getByText(/Then close the book/)).toBeVisible();
+        mode = "short";
+        await button("Go on").click();
+        await check.poll(() => asks.at(-1)).toBe("Go on");
+        await check(button("Stop")).toHaveCount(0);
+      }
+      mode = "proposal";
+      await send("Add a reading task");
+      await check(button("Accept")).toBeVisible();
+      await button("Accept").scrollIntoViewIfNeeded();
+      if (fresh) {
+        await check(thread).toContainText("Read one chapter");
+        await check(thread).toContainText("Shall I add this?");
+      }
+      await picture("proposal");
+      mode = "slow";
+      await page.clock.install();
+      await send("How do I make time for this?");
+      await check(button("Stop")).toBeVisible();
+      await page.clock.fastForward(21000);
+      if (fresh) await check(page.getByText("Still working on it")).toBeVisible();
+      await picture("waiting");
+      const pendingCount = asks.length;
+      await button("Stop").click();
+      await check(field).toBeEditable();
+      expect(asks.length).toBe(pendingCount);
+      await check(field).toHaveValue("How do I make time for this?");
+      mode = "failed";
+      await send("Where should I begin?");
+      await check(button("Try again")).toBeVisible();
+      await check(field).toHaveValue("Where should I begin?");
+      await picture("failed");
+      const before = asks.length;
+      await open();
+      await check(field).toHaveValue("Where should I begin?");
+      if (width === 390) await page.setViewportSize({ width, height: 460 });
+      await field.focus();
+      await picture("keyboard");
+      await field.fill("I want to kill myself");
+      for (const size of [100, 200]) {
+        await page.evaluate(n => { document.documentElement.style.fontSize = n + "%"; }, size);
+        await page.waitForTimeout(250);
+        await picture("danger-" + size, async () => {
+          for (const number of ["101", "1201"]) await page.locator(`a[href="tel:${number}"]:visible`).first().click({ trial: true, timeout: 2500 });
+        });
+      }
+      expect(asks.length).toBe(before);
+      if (fresh && width === 390) expect(height).toBeGreaterThanOrEqual(844 * 2 / 3);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    server.stop();
+  }
+}, 120000);

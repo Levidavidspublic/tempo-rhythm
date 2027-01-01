@@ -161,7 +161,7 @@ export function readPlan(answer: unknown, ask: Ask): Plan | null {
   const plan = parsed.data;
   if (!includeSources(plan.stages, ask.syllabus)) return null;
   if ([plan.today.text, plan.practice.text, plan.practice.small, ...plan.week.map(s => s.text),
-    ...plan.stages.flatMap(s => [s.make, s.moveOn])].some(unsafeStep)) return null;
+    ...plan.stages.flatMap(s => process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? [s.title, s.make, s.moveOn] : [s.make, s.moveOn])].some(unsafeStep)) return null;
   return plan;
 }
 
@@ -192,14 +192,18 @@ export function generalPlan(ask: Ask): Plan {
   const limit = ask.minutes ?? amounts[0];
   const source = groups(ask.syllabus);
   const hebrew = /[א-ת]/.test(ask.subject.trim() || ask.syllabus);
+  const local = hebrew && process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1";
   const first = hebrew ? "הראו את החלק הקטן שחיקיתם" : "Show the one small part you copied";
-  const finish = [
+  const finish = local ? [
+    { title: "לנסות שוב", make: "עוד שני ניסיונות עם שינוי אחד בכל פעם", moveOn: "ברור מה כדאי לשנות בפעם הבאה", from: null },
+    { title: "להראות לאחרים", make: "דבר אחד שאפשר להראות לחבר או למורה", moveOn: "קיבלתם עצה אחת וניסיתם אותה", from: null },
+  ] : [
     { title: "Do it again, a little better", make: "A second and a third one, each with one change", moveOn: "You know what you would change next time", from: null },
     { title: "Show it", make: "One thing you show to a friend, a teacher or a club", moveOn: "You heard one tip and tried it", from: null },
   ];
   return {
     narrowed: null,
-    goal: cut(ask.can.trim() || `I have made or done one small real thing with ${name}`, 160),
+    goal: cut(ask.can.trim() || (local ? `ניסיתי דבר קטן בתחום ${name}` : `I have made or done one small real thing with ${name}`), 160),
     today: {
       text: hebrew
         ? "נסו לחקות חלק קטן מדוגמה אמיתית בעזרת מה שיש בבית. העתיקו צורה אחת, צליל אחד או תנועה אחת שאפשר לעשות בבטחה. עצרו אחרי ניסיון אחד."
@@ -207,29 +211,33 @@ export function generalPlan(ask: Ask): Plan {
       minutes: Math.min(10, limit),
     },
     practice: {
-      text: `Spend a little time with ${name}: do, copy or repeat one small part`,
+      text: local ? `הקדישו מעט זמן לתרגול של חלק קטן בתחום ${name}` : `Spend a little time with ${name}: do, copy or repeat one small part`,
       minutes: limit,
-      small: "Look at your last try and name one thing you see",
+      small: local ? "הסתכלו בניסיון האחרון וציינו דבר אחד שראיתם" : "Look at your last try and name one thing you see",
     },
     week: [
-      { text: "Repeat the part you copied today. Notice one detail you missed", minutes: Math.min(15, limit) },
-      { text: "Try that part again with the detail you noticed", minutes: limit },
-      { text: "Do it once more and change one small thing", minutes: limit },
-      { text: "Find one person, club, class or library book for this", minutes: Math.min(10, limit) },
+      { text: local ? "חזרו על החלק שהעתקתם היום ושימו לב לפרט שפספסתם" : "Repeat the part you copied today. Notice one detail you missed", minutes: Math.min(15, limit) },
+      { text: local ? "נסו שוב עם הפרט ששמתם לב אליו" : "Try that part again with the detail you noticed", minutes: limit },
+      { text: local ? "חזרו על זה עם שינוי קטן" : "Do it once more and change one small thing", minutes: limit },
+      { text: local ? "מצאו חבר, חוג או ספר שיכול לעזור" : "Find one person, club, class or library book for this", minutes: Math.min(10, limit) },
     ],
     stages: source.length
       ? [...source.map((lines, i) => ({
           title: cut(lines[0].replace(/^#+\s*/, "") || lines[0], 100),
-          make: i ? "Show one page, photo or try from this part" : first,
-          moveOn: "You can explain the main idea of this part to somebody, without looking",
+          make: !i ? first : local ? "הראו עמוד, תמונה או ניסיון אחד מהחלק הזה" : "Show one page, photo or try from this part",
+          moveOn: local ? "אפשר להסביר למישהו את הרעיון המרכזי בלי להסתכל" : "You can explain the main idea of this part to somebody, without looking",
           from: lines.join("\n"),
         })), ...finish.slice(Math.max(0, source.length - 1))]
-      : [
+      : local ? [
+          { title: "להעתיק חלק אחד", make: first, moveOn: "אפשר לחזור על כך פעם אחת בלי להסתכל", from: null },
+          { title: "ניסיון קטן", make: "דבר קטן ושלם, גם אם הוא לא מושלם", moveOn: "עשיתם זאת פעם אחת מההתחלה ועד הסוף", from: null },
+          ...finish,
+        ] : [
           { title: "Copy one part", make: first, moveOn: "You can repeat it once without looking", from: null },
           { title: "The smallest real try", make: "One small finished thing. It may be bad", moveOn: "You have done it once from start to end", from: null },
           ...finish,
         ],
-    later: ["You don’t need special gear, a full course or the best method to begin", "Theory, tools and style can wait until you have tried it a few times"],
+    later: local ? ["אפשר להתחיל בלי ציוד מיוחד או קורס מלא", "תיאוריה, כלים וסגנון יכולים לחכות עד שתנסו כמה פעמים"] : ["You don’t need special gear, a full course or the best method to begin", "Theory, tools and style can wait until you have tried it a few times"],
     buy: [],
   };
 }
@@ -293,7 +301,9 @@ export const GENERAL = "A general path. Check it with a teacher or a club.";
 // ---- From a path on the screen to what is saved ----
 
 export const stepText = (s: Plan["stages"][number], sourced: boolean) =>
-  [`Make or show: ${s.make}`, `You can move on when: ${s.moveOn}`, ...(sourced ? [s.from ? `From your list: ${s.from}` : "Added by Tempo"] : [])].join("\n");
+  process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && /[א-ת]/.test(s.make)
+    ? [`מה להכין או להראות — ${s.make}`, `מתי להמשיך — ${s.moveOn}`, ...(sourced ? [s.from ? `מהרשימה שלך — ${s.from}` : "נוסף על ידי טמפו"] : [])].join("\n")
+    : [`Make or show: ${s.make}`, `You can move on when: ${s.moveOn}`, ...(sourced ? [s.from ? `From your list: ${s.from}` : "Added by Tempo"] : [])].join("\n");
 
 export function toSaved(ask: Ask, plan: Plan, general: boolean, ids: Saved["hobby"]["made"], today: string): Saved {
   const sourced = !!ask.syllabus.trim();
@@ -306,7 +316,7 @@ export function toSaved(ask: Ask, plan: Plan, general: boolean, ids: Saved["hobb
     return { title: s.title, step: overflow ? stepText(s, false) : full, done: false, day: "" };
   });
   return {
-    start: cut(ask.have.trim() || "Just starting", 500),
+    start: cut(ask.have.trim() || (process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && /[א-ת]/.test(subject) ? "רק מתחילים" : "Just starting"), 500),
     goal: plan.goal,
     stations,
     hobby: {
@@ -318,7 +328,9 @@ export function toSaved(ask: Ask, plan: Plan, general: boolean, ids: Saved["hobb
   };
 }
 export const habitName = (plan: Pick<Plan, "practice">) =>
-  cut(`${cut(plan.practice.text, 120)} (${plan.practice.minutes} min. Bad day: 2 min)`, 200);
+  process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && /[א-ת]/.test(plan.practice.text)
+    ? cut(`${cut(plan.practice.text, 120)} (${plan.practice.minutes} דקות, ביום קשה שתי דקות)`, 200)
+    : cut(`${cut(plan.practice.text, 120)} (${plan.practice.minutes} min. Bad day: 2 min)`, 200);
 /** A week is over after seven days. Nobody is late: however long it was, there is one question and one next week. */
 export const weekOver = (week: Saved["hobby"]["week"], today: string) => today >= shift(week.start, 7);
 export const nextItem = (saved: Saved) => saved.hobby.week.items.find((s) => !s.done);

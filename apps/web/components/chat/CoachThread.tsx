@@ -1,5 +1,7 @@
-import { crisis } from "@/lib/ai/crisis";
-import { talkOf } from "@/lib/ai/dose";
+import { MessageBox, Quiet, Choice } from "../look";
+import { useNewLook } from "../look/mark";
+import { crisis, phoneLine } from "@/lib/ai/crisis";
+import { MEDICINE_LINES, talkOf } from "@/lib/ai/dose";
 import { AtPicker, AtWords } from "@/components/parts/links/Door";
 import { useRangeEditor } from "@/lib/i18n/ranges";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
@@ -32,15 +34,23 @@ function Contacts({ children }: { children: ReactNode }) {
     const space = contacts.parentElement!;
     const pane = space.closest<HTMLElement>(".content, .side-coach");
     const view = window.visualViewport;
+    const reading = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && !!space.closest('html[data-look="glass"]');
+    let sentence: Element | null = null;
     function fit() {
-      const bounds = pane?.getBoundingClientRect();
       const start = view?.offsetTop ?? 0;
+      const line = contacts.querySelector('a[href^="tel:"]')?.closest("p") ?? null;
+      // Changing from the short reminder to a warning must not inherit a scroll offset.
+      if (reading && line && sentence !== line) {
+        sentence = line;
+        contacts.scrollTop = 0;
+        if (pane) pane.scrollTop = 0;
+      }
+      const bounds = pane?.getBoundingClientRect();
       const end = Math.min(start + (view?.height ?? innerHeight), bounds?.bottom ?? innerHeight);
       const top = space.getBoundingClientRect().top;
-      space.style.paddingTop = Math.max(0, start - top) + "px";
+      space.style.paddingTop = Math.max(0, start - top + (reading && start > 0 ? 2 : 0)) + "px";
       const padding = pane ? parseFloat(getComputedStyle(pane).paddingBottom) : 0;
       space.style.height = Math.max(0, end - top - padding) + "px";
-      const line = contacts.querySelector('a[href^="tel:"]')?.closest("p");
       const high = Math.ceil(line?.getBoundingClientRect().height ?? 0);
       contacts.style.setProperty("--phone-height", high + "px");
       // Where no button fits below the sentence, it scrolls with the card. The bar beside the field then has the numbers.
@@ -51,10 +61,13 @@ function Contacts({ children }: { children: ReactNode }) {
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(contacts.firstElementChild!);
+    const changed = reading ? new MutationObserver(fit) : null;
+    changed?.observe(contacts.firstElementChild!, { childList: true, subtree: true });
     if (pane) observer.observe(pane);
     view?.addEventListener("resize", fit);
     view?.addEventListener("scroll", fit);
     return () => {
+      changed?.disconnect();
       observer.disconnect();
       view?.removeEventListener("resize", fit);
       view?.removeEventListener("scroll", fit);
@@ -128,6 +141,9 @@ export function CoachThread({
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
   const flow = useContext(Context);
+  const fresh = useNewLook() && !coach.stepHelp;
+  const [expanded, expand] = useState<Set<string>>(() => new Set());
+  const continuing = useRef<string | null>(null);
   const { turns, input, busy, onSend, onInput, onUpload } = props;
   const avatars = process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1";
   // The advice of an open step goes before numbers that were folded in the message.
@@ -159,7 +175,7 @@ export function CoachThread({
     if (el && getComputedStyle(el).overflowY === "visible")
       box.current?.form?.scrollIntoView({ block: "end" });
     else if (el) {
-      const newest = PartAnswer && Array.from(el.querySelectorAll<HTMLElement>(".tp-msg")).at(-1);
+      const newest = (PartAnswer || el.closest("[data-reading-chat]")) && Array.from(el.querySelectorAll<HTMLElement>(".tp-msg")).at(-1);
       el.scrollTop = newest && newest.dataset.role === "assistant"
         ? el.scrollTop + newest.getBoundingClientRect().top - el.getBoundingClientRect().top
         : el.scrollHeight;
@@ -219,6 +235,13 @@ export function CoachThread({
     coach.showMessages();
     onSend();
   }
+  // Use the ordinary draft, review and submit path, including the help gate.
+  useEffect(() => {
+    if (!continuing.current) return;
+    const words = continuing.current;
+    continuing.current = null;
+    if (input === words && !panel && !busy) box.current?.form?.requestSubmit();
+  }, [input, panel, busy]);
   const [conflict, setConflict] = useState(false);
   useEffect(() => {
     if (!conflict) return;
@@ -283,9 +306,10 @@ export function CoachThread({
   const inThread = compact && failed && !panel;
   const retryable = !["setup", "budget", "bad_input", "bad_model", "first_words"].includes(failureCode);
   const budgetText = failureCode === "budget" ? { fontSize: "max(18px, 1em)" } : undefined;
+  const Action = fresh ? Quiet : Button;
   const feedback = (
     <>
-      {phase && <output style={budgetText} aria-live="polite">{phase}</output>}
+      {phase && !(fresh && props.error) && <output style={budgetText} aria-live="polite">{phase}</output>}
       {props.error && (
         <div className="line" role="alert" style={budgetText}>
           {props.error}
@@ -293,11 +317,11 @@ export function CoachThread({
           {phase && failureCode === "budget" && (props.stopped ? <StopLink stop={props.stopped} /> : <To screen="aiKeys">Add your own key</To>)}
           {!busy && phase && props.ownFailed && <Button onClick={() => onSend(true)}>Use Tempo this time</Button>}
           {!busy && phase && retryable && (
-            <Button onClick={() => {
+            <Action onClick={() => {
               box.current?.focus();
               coach.showMessages();
               onSend();
-            }}>Try again</Button>
+            }}>Try again</Action>
           )}
         </div>
       )}
@@ -310,10 +334,76 @@ export function CoachThread({
       )}
     </>
   );
+  const writing = (
+    <>
+      <AtPicker box={box} />
+      <Textarea
+        ref={box}
+        aria-label="Message"
+        dir="auto"
+        rows={1}
+        placeholder={fresh ? "Message" : "Write to your coach"}
+        {...editor}
+        readOnly={busy}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && !mock && !draft) {
+            e.preventDefault();
+            if (canSend && !e.repeat) send();
+          }
+        }}
+      />
+    </>
+  );
+  const fileInput = (
+    !mock && (
+      <Input
+        hidden
+        aria-label="Choose a file"
+        type="file"
+        ref={file}
+        accept=".txt,.md,.markdown,.png,.jpg,.jpeg,.gif,.webp,.pdf,.docx"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) {
+            show("");
+            onUpload?.(f);
+          }
+        }}
+      />
+    )
+  );
+  const provider = (
+    flow ? <To className="text" screen="aiKeys" aria-label="Who answers?" title="Who answers?">
+        <MessagesSquare aria-hidden="true" /><span>Who answers?</span>
+      </To> : <a href="/settings/ai-keys" aria-label="Who answers?" title="Who answers?">
+        <MessagesSquare aria-hidden="true" /><span>Who answers?</span>
+      </a>
+  );
+  const settings = (
+    <Action
+      className="text" aria-label="Settings" title="Settings"
+      aria-expanded={panel === "options"}
+      onClick={() => toggle("options")}
+    >
+      <Settings aria-hidden="true" /><span>Settings</span>
+    </Action>
+  );
+  const thinking = (
+    !mock && (
+      <Select
+        label="How hard it thinks"
+        items={effort}
+        value={props.intensity}
+        disabled={busy}
+        onChange={(e) => props.onIntensity(e.target.value as Intensity)}
+      />
+    )
+  );
   return (
     <>
     {props.help && <div className="coach-space"><Contacts>{props.help}</Contacts></div>}
-    <div hidden={!!props.help} className="coach-space" data-component="UniversalChat"
+    <div hidden={!!props.help} className="coach-space" data-reading-chat={fresh && !contacts && !props.help || undefined} data-component="UniversalChat"
       style={contacts ? { flex: "none", minHeight: 0 } : undefined}>
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement && `Coach: ${announcement}`}
@@ -324,22 +414,18 @@ export function CoachThread({
       <div className="coach-head">
         {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
-        {flow ? <To className="text" screen="aiKeys" aria-label="Who answers?" title="Who answers?">
-          <MessagesSquare aria-hidden="true" /><span>Who answers?</span>
-        </To> : <a href="/settings/ai-keys" aria-label="Who answers?" title="Who answers?">
-          <MessagesSquare aria-hidden="true" /><span>Who answers?</span>
-        </a>}
+        {!fresh && provider}
         {!mock && (
           <>
-            <Button
+            <Action
               className="text" aria-label="Your chats" title="Your chats"
               disabled={busy || props.uploading}
               aria-expanded={panel === "history"}
               onClick={() => toggle("history")}
             >
               <History aria-hidden="true" /><span>Your chats</span>
-            </Button>
-            <Button
+            </Action>
+            <Action
               className="text" aria-label="New chat" title="New chat"
               disabled={busy || props.uploading}
               onClick={() => {
@@ -349,16 +435,10 @@ export function CoachThread({
               }}
             >
               <SquarePen aria-hidden="true" /><span>New chat</span>
-            </Button>
+            </Action>
           </>
         )}
-        <Button
-          className="text" aria-label="Settings" title="Settings"
-          aria-expanded={panel === "options"}
-          onClick={() => toggle("options")}
-        >
-          <Settings aria-hidden="true" /><span>Settings</span>
-        </Button>
+        {(!fresh || !!contacts) && settings}
       </div>
       <div
         className="coach-scroll"
@@ -389,18 +469,19 @@ export function CoachThread({
               </Suspense>
             )}
             {panel === "add" && (
-              <div className="stack">
+              <div className={fresh ? "stack coach-options" : "stack"}>
+                {fresh && <>{!contacts && settings}{provider}{thinking}</>}
                 {!mock && (
                   <>
                     {voice && <Button className="text" style={{ fontSize: "1.125rem" }} onClick={() => show("voice")}>
                       Voice preview
                     </Button>}
-                    <Button
+                    <Action
                       onClick={() => file.current?.click()}
                       disabled={busy || props.uploading}
                     >
                       Add a file
-                    </Button>
+                    </Action>
                     <p>Text or Markdown, up to 10 MB. Pictures are kept for later.</p>
                   </>
                 )}
@@ -411,38 +492,39 @@ export function CoachThread({
         ) : null}
         <div hidden={!!panel}>
           {limited && <p>This chat opens with the latest 200 messages.</p>}
-          {turns.length === 0 && starters(busy)}
-          {turns.map((turn, index) => (
+          {turns.length === 0 && (!fresh || !panel) && starters(busy)}
+          {turns.map((turn, index) => {
+            const credit = turn.role === "assistant" && <span>
+              {[
+                turn.sources?.length ? "Used sources" : "",
+                turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
+                  : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
+                    : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
+                turn.meta?.byok && (turn.meta.key?.label || "your key"),
+              ].filter(Boolean).join(" · ")}
+            </span>;
+            const ordinary = fresh && turn.role === "assistant" && !turn.content.includes(MEDICINE_LINES)
+              && !turn.content.split("\n").some(phoneLine);
+            const folded = ordinary && !expanded.has(turn.id) && (turn.content.length > 900 || turn.content.split("\n").length > 16);
+            const more = /[א-ת]/.test(turn.content) ? "להמשיך" : "Go on";
+            return (
             <Message
               key={turn.id}
               className="tp-msg"
               data-role={turn.role}
+              data-shortened={folded || undefined}
+              data-ordinary={ordinary || undefined}
+              data-hebrew={fresh && turn.role === "user" && /^[^a-zא-ת]*[א-ת]/i.test(turn.content) || undefined}
               align={turn.role === "user" ? "end" : "start"}
             >
               <MessageContent>
                 {PartAnswer && turn.role === "assistant" ? (
-                <Suspense fallback={<><AnswerText text={turn.content} sources={turn.sources}/><ReplyHelp text={turn.content}/><span>
-                        {[
-                          turn.sources?.length ? "Used sources" : "",
-                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
-                            : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
-                              : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
-                          turn.meta?.byok && (turn.meta.key?.label || "your key"),
-                        ].filter(Boolean).join(" · ")}
-                      </span></>}>
+                <Suspense fallback={<><AnswerText text={turn.content} sources={turn.sources}/><ReplyHelp text={turn.content}/>{credit}</>}>
                   <AnswerTools turn={turn} blocked={!!props.help || !!inlineHelp} draft={input}
                     question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
                     retry={text => props.onInput(text, "message")}>
                     {answerDetails(turn)}
-                    <span>
-                        {[
-                          turn.sources?.length ? "Used sources" : "",
-                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
-                            : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
-                              : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
-                          turn.meta?.byok && (turn.meta.key?.label || "your key"),
-                        ].filter(Boolean).join(" · ")}
-                      </span>
+                    {credit}
                   </AnswerTools>
                 </Suspense>
               ) : <><p className="tp-msg__text" dir="auto">
@@ -454,26 +536,28 @@ export function CoachThread({
                     <ReplyHelp text={turn.content} />
                     {answerDetails(turn)}
                     <div className="coach-used">
-                      <span>
-                        {[
-                          turn.sources?.length ? "Used sources" : "",
-                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
-                            : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
-                              : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
-                          turn.meta?.byok && (turn.meta.key?.label || "your key"),
-                        ].filter(Boolean).join(" · ")}
-                      </span>
+                      {credit}
                       {turn.sources?.length ? <SourceChips sources={turn.sources} /> : null}
                       <ReadAloudButton id={turn.id} text={answerWords(turn.content, turn.sources)} />
                     </div>
                   </>
                 )}
               </>}
+                {folded && <Quiet className="coach-expand" onClick={() => expand(ids => new Set(ids).add(turn.id))}>
+                  {more === "Go on" ? "Read more" : "לקרוא עוד"}
+                </Quiet>}
+                {ordinary && turn.cut && last === turn && !folded && (
+                  <Choice disabled={off || !!input || !!contacts} onClick={() => {
+                    continuing.current = more;
+                    onInput(more, "message");
+                  }}>{more}</Choice>
+                )}
                 {!props.help && !inlineHelp && <AnswerUsage turn={turn} />}
                 {!busy && turn.role === "assistant" && props.chatId && <MakeTask origin="coach" thread={props.chatId} id={turn.id} text={turn.content} folded={index < turns.length - 1} />}
               </MessageContent>
             </Message>
-          ))}
+            );
+          })}
           {props.recovery}
           {props.cards}
         </div>
@@ -488,6 +572,15 @@ export function CoachThread({
       {!inThread && feedback}
       {props.undo}
       {coach.storageError && <p>This browser can’t keep your draft after a reload.</p>}
+      {fresh ? (
+        <MessageBox data-component="Composer" label="Message" value={input} onChange={value => onInput(value, "edited")}
+          editor={writing} onSend={send} sendDisabled={off} busy={busy && !!phase}
+          onStop={() => { box.current?.focus(); stop(); }}
+          tools={<div className="coach-row">{fileInput}</div>}>
+          <Quiet aria-label="Add" title="Chat tools" aria-description="Open chat tools" aria-expanded={panel === "add"} onClick={() => toggle("add")}><Plus aria-hidden="true" size={22} /><span>Add</span></Quiet>
+          {!failed && panel !== "step" && <HelpDoor />}
+        </MessageBox>
+      ) : <>
       <small className="coach-keys">{draft || mock ? "Enter starts a new line." : "Enter sends. Shift + Enter adds a line."}</small>
       <form
         data-component="Composer"
@@ -497,52 +590,13 @@ export function CoachThread({
           else if (!off) press((n) => n + 1);
         }}
       >
-        <AtPicker box={box} />
-        <Textarea
-          ref={box}
-          aria-label="Message"
-          dir="auto"
-          rows={1}
-          placeholder="Write to your coach"
-          {...editor}
-          readOnly={busy}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && !mock && !draft) {
-              e.preventDefault();
-              if (canSend && !e.repeat) send();
-            }
-          }}
-        />
+        {writing}
         <div className="coach-row">
-          {!mock && (
-            <Input
-              hidden
-              aria-label="Choose a file"
-              type="file"
-              ref={file}
-              accept=".txt,.md,.markdown,.png,.jpg,.jpeg,.gif,.webp,.pdf,.docx"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f) {
-                  show("");
-                  onUpload?.(f);
-                }
-              }}
-            />
-          )}
+          {fileInput}
           <Button className="quiet-button" aria-label="Add" onClick={() => toggle("add")}>
             <Plus />
           </Button>
-          {!mock && (
-            <Select
-              label="How hard it thinks"
-              items={effort}
-              value={props.intensity}
-              disabled={busy}
-              onChange={(e) => props.onIntensity(e.target.value as Intensity)}
-            />
-          )}
+          {thinking}
           {!failed && panel !== "step" && <HelpDoor />}
           {busy && phase ? (
             <Button
@@ -571,6 +625,7 @@ export function CoachThread({
           {!off && empty && pressed > 0 && <small key={pressed} role="alert">Write a message first.</small>}
         </div>
       </form>
+      </>}
       </div>
     </div>
     </>

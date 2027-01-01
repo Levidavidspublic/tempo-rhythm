@@ -1,6 +1,8 @@
 "use client";
 // Source chips under an answer (contract P09). Only sources the answer cites are shown.
 // Layout follows the chat references in the universal chat spec; the look is Tempo's own classes.
+import { Row, Rows } from "../look";
+import { useNewLook } from "../look/mark";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type { SourceChip, SourceItemKind } from "@/lib/sources/search";
 
@@ -16,7 +18,15 @@ const KIND_KEY: Record<
 
 export function SourceChips({ sources }: { sources: readonly SourceChip[] }) {
   const { t } = useLocale();
+  const fresh = useNewLook();
   if (sources.length === 0) return null;
+  if (fresh) {
+    const unique = new Map(sources.map(source => [source.kind + ":" + source.id, source]));
+    return <Rows data-component="SourceChips" aria-label={t("uc.sources")}>
+      {[...unique.values()].map(source => <Row key={source.ref} data-kind={source.kind} data-ref={source.ref}
+        title={source.name || t("uc.sourceNoName")} note={t(KIND_KEY[source.kind])} />)}
+    </Rows>;
+  }
   return (
     <ul
       className="tp-source-chips"

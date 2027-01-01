@@ -145,7 +145,7 @@ const AWAY = new RegExp(`\\b(?:tak(?:e|es|en|ing)|took|giv(?:e|es|en|ing)|gave|h
  */
 const ANY_TWO = /iron|zinc|omega|b ?-? ?12|calcium|magnesium|potassium|supplement|tablet|drops|patch|syrup|refill|ברזל|אב[ץצ]|אומג|סיד[ןנ]|מגנזיו|אשלג|תוס[ףפ]|טבלי|טיפות|סירופ/;
 const patchName = remedyPattern("patch(?:es)?");
-const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; taste?: RegExp; thing?: RegExp; sign: RegExp }[] = [
+const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; taste?: RegExp; thing?: RegExp; ordinary?: RegExp; sign: RegExp }[] = [
   {
     name: remedyPattern("irons?"),
     other: all(
@@ -165,17 +165,17 @@ const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; taste
   { name: remedyPattern("omegas?(?: ?-? ?3s?)?"), sign: enSign("watch(?:es)?|clock|strap|seamaster|speedmaster|alpha|letter|jeweler|jeweller") },
   { name: remedyPattern("b ?-? ?12s?"), other: /\b(?:seat|gate|row|room|bus|line|building|block|platform|floor|exit|locker|hall|stand|bay|road|route|page) b ?-? ?12\b/g, sign: enSign("seats?|gate|parking|bus|platform") },
   { name: remedyPattern("(?:calcium|magnesium|potassium)s?"), other: /\b(?:calcium|magnesium) (?:deposits?|stains?|build-?up|wheels?|rims?|alloy)\b/g, thing: /\bcalcium (?:in|on|from|off|out of|inside) (?:the|my|a|our) (?:\w+ )?(?:sink|glass|tiles)\b/g, sign: enSign("kettle|faucet|shower|pipes?|limescale|descal\\w*|wheels?|rims?|alloy|chemistry|periodic|elements?") },
-  { name: remedyPattern("supplements?"), sign: enSign("newspaper|magazine|sunday paper|weekend paper|insurance|rulebook") },
+  { name: remedyPattern("supplements?"), ordinary: enSign("protein supplements? (?:in|to|for) (?:my |this |the |a )?(?:[a-z]+ ){0,2}recipe"), sign: enSign("newspaper|magazine|sunday paper|weekend paper|insurance|rulebook") },
   { name: remedyPattern("tablets?"), other: /\btablet (?:charger|screen|cover|case|stand|holder|sleeve|cable|battery|app|game|pen|time)s?\b/g, thing: /\bcharg\w* (?:(?:the|my|your|our|his|her|both|all|two) ){0,2}tablets?\b/g, sign: /android|ipad|samsung|wi-?fi|bluetooth|laptop|computer|equipment|inventory|graphics|keyboard|stylus|tablet for (?:work|a call)|\b(?:draws?|drawing|read|books?|watch|shows?|games?|play|in bed)\b|\b(?:screen|app|pen|device|photo|case|cover|battery|dishwasher|movie|video|e-?book|email|stone)s?\b|\b(?:charg|repair|reboot|restart|updat|download|install|stream|reading)/ },
   { name: remedyPattern("drops"), thing: /\bdrops (?:off|by|below|the|my|his|her|our|to \d+|dead|hints?)\b|\b(?:he|she|it|who|that|price|cost|temperature|signal|call|battery|rain|water|tea|ink|paint|sound|chocolate|lemon|gum|cough|album|song|episode|season|trailer|connection|wifi) drops\b/g, sign: enSign("price|prices|temperature|degrees|rain\\w*|water|ink|paint|lemon|vanilla|oil|sauce|recipe|soup|album|episode|season|sneakers?|trailer|signal|internet|call|calls|percent|leak\\w*|bass|beat") },
-  { name: patchName, other: /\biron-on patch(?:es)?\b/g, thing: /\bpatch (?:the|a|my|up|our|this) (?!on\b)/g, sign: enSign("software|update|code|server|security|bug|bugs|release|version|deploy\\w*|denim|jeans|jacket|elbow|sew\\w*|garden|grass|pumpkins?|holes?|tires?|tyres?|wall|roof|bike|road|notes|cable|quilt|leather|ice|fabric|tent|lawn|game") },
+  { name: patchName, ordinary: enSign("vegetable patch"), other: /\biron-on patch(?:es)?\b/g, thing: /\bpatch (?:the|a|my|up|our|this) (?!on\b)/g, sign: enSign("software|update|code|server|security|bug|bugs|release|version|deploy\\w*|denim|jeans|jacket|elbow|sew\\w*|garden|grass|pumpkins?|holes?|tires?|tyres?|wall|roof|bike|road|notes|cable|quilt|leather|ice|fabric|tent|lawn|game") },
   { name: remedyPattern("syrups?"), other: /\b(?:maple|golden|corn|chocolate|vanilla|caramel|sugar|simple|strawberry|fruit|date) syrups?\b/g, sign: enSign("maple|chocolate|vanilla|caramel|sugar|pancakes?|waffles?|coffee|latte|cocktails?|cakes?|recipe|soda|farm|dessert|ice cream|bak(?:e|ing)") },
   { name: remedyPattern("refills?"), sign: /\b(?:water|bottle|coffee|cup|glass|printer|ink|soap|gas|fuel|bird|feeder|popcorn|pen|stapler|salt|pepper)(?:e?s)?\b/ },
   { name: remedyPattern("(?!)", he("ברזל")), other: all(`(?:שערי?|דלת(?:ות)?|גדר|מוט(?:ות)?|סורגי?|מסילת|פסל|חוטי?|מדרגות|מיטת|צינור(?:ות)?|קורו?ת|מחבת|כיפת|מסך|יד|עמודי?|פחי?|חביות|מפעל|כוח|עגלת|פרופילי?|רשת|טון|מגהץ|מחיר) ה?ברזל`, `ברזל (?:יצוק|חלוד)(?!\\p{L})`), sign: heSign(`${BUILD}|מוסך|מחסן|מחיר|פלדה|מתכת|מגהץ|חלודה|לרתך|תיקון`) },
   { name: remedyPattern("(?!)", he("אבץ")), other: /(?:גג(?:ות)?|פחי?|לוח(?:ות)?|ציפוי|מרזבי?|דלי|צינור(?:ות)?|צבע|יריע(?:ת|ות)) ה?אבץ/g, sign: heSign("גג|גגות|מרזב|מתכת|פח") },
   { name: remedyPattern("(?!)", he("סידן|מגנזיום|אשלגן")), other: all("(?:כתמי|משקעי|אבנית) ה?סידן", "חישוקי ה?מגנזיום"), sign: heSign(`${WET}|חישוקי|חישוקים|כימיה`) },
   { name: remedyPattern("(?!)", he("אומגה")), other: /שעו(?:ן|ני) ה?אומגה/g, sign: heSign("שעון(?! מעורר)|שעוני|רצועה|האות") },
-  { name: remedyPattern("(?!)", he("תוסף")), other: /תוספות(?! (?:ה?מזון|ה?תזונה))|תוס(?:ף|פים) (?:ל|של )?ה?(?:דפדפן|כרום|וורדפרס|אתר|תוכנה|אקסל|מחשב|אפליקציה|משחק|פיירפוקס)(?!\p{L})/gu, sign: heSign("דפדפן|כרום|וורדפרס|אתר|תוכנה|אקסל|מחשב|אפליקציה|פיירפוקס|להתקין|עיתון") },
+  { name: remedyPattern("(?!)", he("תוסף")), other: /תוספות(?! (?:ה?מזון|ה?תזונה))|תוס(?:ף|פים) (?:ל|של )?ה?(?:דפדפן|כרום|וורדפרס|אתר|תוכנה|אקסל|מחשב|אפליקציה|משחק|פיירפוקס)(?!\p{L})/gu, ordinary: heSign("תוסף חלבון [בל]מתכון"), sign: heSign("דפדפן|כרום|וורדפרס|אתר|תוכנה|אקסל|מחשב|אפליקציה|פיירפוקס|להתקין|עיתון") },
   { name: remedyPattern("(?!)", he("טבליה|טבלייה")), sign: heSign("מדיח|כלור|בריכה|שוקולד") },
   { name: remedyPattern("(?!)", "טיפות"), sign: heSign(`גשם|מים|צבע|שמן|לימון|דיו|חלב|קפה|רוטב|מרק|טל|זיעה|${SWEETS}`) },
   { name: remedyPattern("(?!)", he("סירופ")), taste: /סירופ(?:ים|י)? ה?(?:תות|תפוחים)(?!\p{L})/gu, other: all(`סירופ(?:ים|י)? ה?(?:${SWEETS})(?!\\p{L})`), sign: heSign(`(?<=(?:עם|בלי) ה?)סירופ(?! (?:ל|נגד))|${SWEETS}|תות|תפוחים|פנקייק|פנקייקים|וופל|וופלים|קפה|עוגה|עוגות|קוקטייל|קוקטיילים|מתכון|גלידה`) },
@@ -229,7 +229,7 @@ export function isTwoLives(t: string, asked = "") {
   // Names with the same surrounding words share a decision. A phrase
   // masked for just one name must still be judged in its own context.
   const decisions = new Map<string, { said: string; strong: boolean; question: boolean }>();
-  return TWO_LIVES.some(({ name, other, taste, thing, sign }) => {
+  return TWO_LIVES.some(({ name, other, taste, thing, sign, ordinary }) => {
     if (!name.test(t)) return false;
     const own = other ? t.replace(other, "box") : t;
     if (own !== t && !name.test(own)) return false;
@@ -241,6 +241,7 @@ export function isTwoLives(t: string, asked = "") {
       decisions.set(own, decision);
     }
     const { said, strong, question } = decision;
+    if (!strong && !question && process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && ordinary?.test(t)) return false;
     // A strong word beats a taste, a question does not.
     return strong || (question && (!taste || name.test(said.replace(taste, "box")))) || (!sign.test(t) && !(name === patchName && sign.test(asked) && !/\b(?:overnight|tonight|morning|bed|shower|at once|replace|swap|peel|put (?:\w+ ){1,3}on)\b/.test(t)) && !name.test(asked) && (!thing || name.test(own.replace(thing, "box"))));
   });

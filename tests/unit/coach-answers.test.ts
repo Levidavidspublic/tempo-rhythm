@@ -384,3 +384,24 @@ test("a missing push receipt is reported without logging personal data or retryi
     log.mockRestore();
   }
 });
+
+test("Coach passes a provider cutoff through to the reader without another request", async () => {
+  const prior = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK;
+  try {
+    for (const setting of ["1", "true", "0"]) {
+      process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK = setting;
+      const { deps, calls } = setup();
+      deps.provider!.fetch = async () => {
+        calls.push("model");
+        return Response.json({ choices: [{ finish_reason: "length", message: { content: "Pick a blanket. Then look for" } }], usage: {} });
+      };
+      const answer = await (await coachRoute(request(), deps, identity)).json();
+      expect(answer.text).toBe("Pick a blanket.");
+      expect(answer.cut).toBe(setting === "1" ? true : undefined);
+      expect(calls).toEqual(["begin", "model", "finish"]);
+    }
+  } finally {
+    if (prior === undefined) delete process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK;
+    else process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK = prior;
+  }
+});

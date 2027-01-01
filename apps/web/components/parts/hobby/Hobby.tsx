@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Help } from "@/components/coach-crisis/Help";
 import { Card } from "@/components/ui/card";
 import { reason, uuid } from "@/lib/insforge/flow/contract";
@@ -42,7 +42,7 @@ function withSources(path: Saved): Saved {
   return {
     ...path,
     stations: path.stations.map((station, i) => sources[i]
-      ? { ...station, step: station.step + "\nFrom your list: " + sources[i] }
+      ? { ...station, step: station.step + (process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && /[א-ת]/.test(path.hobby.subject) ? "\nמהרשימה שלך — " : "\nFrom your list: ") + sources[i] }
       : station),
   };
 }
@@ -77,6 +77,7 @@ function Page() {
   const turn = useRef(0);
   const { ask, step, plan } = draft;
   const hebrew = /[א-ת]/.test(ask.subject.trim() || ask.syllabus);
+  const local = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && hebrew;
 
   useEffect(() => {
     let live = true;
@@ -103,11 +104,12 @@ function Page() {
     wait("path");
     up();
     try {
-      const out = await askPath(uid, ask);
+      let interrupted = false;
+      const out = await askPath(uid, ask, () => { interrupted = true; });
       if (mine !== turn.current) return;
       if ("help" in out) setHelp(true);
       else if ("say" in out) fail(out.say);
-      else to({ ask, step: "path", plan: out.plan, general: out.general });
+      else to({ ask, step: "path", plan: out.plan, general: out.general, interrupted });
     } catch (problem) {
       if (mine !== turn.current) return;
       const code = reason(problem);
@@ -139,11 +141,11 @@ function Page() {
       const writes = await Promise.allSettled([
         client.create(uid, "goals", {
           title: plan.goal, status: "active", progressPercent: 0,
-          description: plan.stages.map((s, i) => `${i + 1}. ${s.title}\n${s.make}\nMove on when: ${s.moveOn}`).join("\n\n"),
+          description: plan.stages.map((s, i) => `${i + 1}. ${s.title}\n${s.make}\n${local ? "מתי להמשיך —" : "Move on when:"} ${s.moveOn}`).join("\n\n"),
         }).then((goal) => { ids.goal = goal; }),
         client.create(uid, "habits", { id: habit, name: habitName(plan), cadence: "daily" }),
         // The app's own call, because a day for a new task is not part of the general one.
-        addTask({ mock: false, uid, id: task, title: `${plan.today.text} (${plan.today.minutes} min)`, doOn: day, create }),
+        addTask({ mock: false, uid, id: task, title: `${plan.today.text} (${plan.today.minutes} ${local ? "דקות" : "min"})`, doOn: day, create }),
       ]);
       const broken = writes.find((w) => w.status === "rejected");
       if (broken || !ids.goal) throw broken?.reason;
@@ -153,7 +155,7 @@ function Page() {
       start(false);
       setDraft({ ask: noAsk, step: "subject" });
       keepDraft(uid, null);
-      tell("Made: a goal, a daily habit and one step on Today.");
+      tell(local ? "נוספו מטרה, הרגל יומי וצעד להיום." : "Made: a goal, a daily habit and one step on Today.");
     } catch {
       const clean = await back(ids).then(() => true, () => false);
       fail(clean ? "It could not be saved, so nothing was made. Your path is still here. Press Yes again."
@@ -216,12 +218,12 @@ function Page() {
       {note && <output>{note}</output>}
       {error && <p role="alert">{error}</p>}
       {offer && !busy && (
-        <Button className="h-auto min-h-11 whitespace-normal" onClick={() => to({ ask, step: "path", plan: generalPlan(ask), general: true })}>Use a plain general path</Button>
+        <Button className="h-auto min-h-11 whitespace-normal" onClick={() => to({ ask, step: "path", plan: generalPlan(ask), general: true, interrupted: true })}>Use a plain general path</Button>
       )}
     </>
   );
   if (busy === "path")
-    return <>{head}<Waiting hebrew={hebrew} /><Button onClick={() => { turn.current++; wait(""); }}>Stop</Button></>;
+    return <>{head}<Waiting hebrew={hebrew} /><Button onClick={() => { turn.current++; wait(""); }}>{local ? "לעצור" : "Stop"}</Button></>;
   // Words that were typed before a reload stand there at once, without waiting for the saved paths.
   if (!paths && !fresh) return <>{head}<Loading /></>;
   const saved = paths ?? [];
@@ -239,10 +241,12 @@ function Page() {
         </>
       );
     const { content } = entry;
+    const he = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && /[א-ת]/.test(content.hobby.subject);
     const isNew = content.hobby.began === day;
     const next = nextItem(content);
+    const SavedView = he ? "section" : Fragment;
     return (
-      <>
+      <SavedView {...(he && { dir: "rtl", lang: "he" })}>
         {head}
         <PathCard
           value={withSources(content)}
@@ -250,37 +254,40 @@ function Page() {
             ...value,
             stations: content.stations.map((station, i) => ({ ...station, done: value.stations[i].done })),
           })}
-          first={weekOver(content.hobby.week, day) ? <WeekQuestion busy={!!busy} answer={(word) => answer(entry, word)} /> : isNew ? (
+          first={weekOver(content.hobby.week, day) ? <WeekQuestion he={he} busy={!!busy} answer={(word) => answer(entry, word)} /> : isNew ? (
             <>
-              <h3>Today, {content.hobby.today.minutes} min</h3>
+              <h3>{he ? `היום, ${content.hobby.today.minutes} דקות` : `Today, ${content.hobby.today.minutes} min`}</h3>
               <p dir="auto">{content.hobby.today.text}</p>
-              <Button className="primary" onClick={() => go("today")}>Open Today</Button>
+              <Button className="primary" onClick={() => go("today")}>{he ? "לפתוח את היום" : "Open Today"}</Button>
             </>
           ) : next ? (
             <>
-              <h3>Next, {next.minutes} min</h3>
+              <h3>{he ? `בהמשך, ${next.minutes} דקות` : `Next, ${next.minutes} min`}</h3>
               <p dir="auto">{next.text}</p>
-              <p className="quiet">Pick up here, whenever you are back.</p>
+              <p className="quiet">{he ? "אפשר להמשיך מכאן בכל זמן." : "Pick up here, whenever you are back."}</p>
             </>
-          ) : <p>This week’s small things are done. Your daily practice goes on.</p>}
+          ) : <p>{he ? "סיימתם את המשימות לשבוע הזה. התרגול היומי ממשיך." : "This week’s small things are done. Your daily practice goes on."}</p>}
         />
         <div className="line">
-          <Undo key={entry.id} fresh={isNew} busy={!!busy} undo={() => undo(entry)} />
-          {saved.length > 1 && <Button onClick={() => { show(""); up(); }}>All my paths</Button>}
-          <Button onClick={() => { start(true); tell(""); up(); }}>Start another</Button>
+          <Undo key={entry.id} he={he} fresh={isNew} busy={!!busy} undo={() => undo(entry)} />
+          {saved.length > 1 && <Button onClick={() => { show(""); up(); }}>{he ? "כל המסלולים שלי" : "All my paths"}</Button>}
+          <Button onClick={() => { start(true); tell(""); up(); }}>{he ? "להתחיל מסלול נוסף" : "Start another"}</Button>
         </div>
-      </>
+      </SavedView>
     );
   }
 
   if (step === "path" && plan) {
+    const PlanView = local ? "section" : Fragment;
     return (
-      <>
+      <PlanView {...(local && { dir: "rtl", lang: "he" })}>
         {head}
         {draft.general && !offer && (
           <div className="line">
             <output dir="auto" lang={hebrew ? "he" : "en"}>
-              {hebrew ? "התשובה לא התאימה. הנה מסלול פשוט." : "The answer didn’t fit. Here’s a plain path."}
+              {draft.interrupted && process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1"
+                ? hebrew ? "התשובה לא הגיעה. הנה מסלול פשוט." : "The answer didn’t arrive. Here’s a plain path."
+                : hebrew ? "התשובה לא התאימה. הנה מסלול פשוט." : "The answer didn’t fit. Here’s a plain path."}
             </output>
             <Button disabled={!!busy} disabledReason="" onClick={make}>{hebrew ? "לנסות שוב" : "Try again"}</Button>
           </div>
@@ -288,15 +295,15 @@ function Page() {
         <PathCard
           value={withSources(toSaved(ask, plan, !!draft.general, nobody, day))}
           syllabus={ask.syllabus}
-          first={<><h3>Today, {plan.today.minutes} min</h3><p dir="auto">{plan.today.text}</p></>}
+          first={<><h3>{local ? `היום, ${plan.today.minutes} דקות` : `Today, ${plan.today.minutes} min`}</h3><p dir="auto">{plan.today.text}</p></>}
         />
-        <p>Yes makes one goal with these stages, one daily habit, and today’s step on Today. You can undo it.</p>
+        <p>{local ? "האישור יוסיף מטרה עם השלבים האלה, הרגל יומי וצעד להיום. אפשר לבטל." : "Yes makes one goal with these stages, one daily habit, and today’s step on Today. You can undo it."}</p>
         <div className="line">
-          <Button className="primary" disabled={!!busy} disabledReason="" onClick={yes}>{busy ? "Saving…" : "Yes, start"}</Button>
-          {!draft.general && <Button disabled={!!busy} disabledReason="" onClick={make}>Ask again</Button>}
-          <Button disabled={!!busy} disabledReason="" onClick={() => to({ ...draft, step: "questions" })}>Change my answers</Button>
+          <Button className="primary" disabled={!!busy} disabledReason="" onClick={yes}>{local ? busy ? "בשמירה…" : "כן, להתחיל" : busy ? "Saving…" : "Yes, start"}</Button>
+          {!draft.general && <Button disabled={!!busy} disabledReason="" onClick={make}>{local ? "לשאול שוב" : "Ask again"}</Button>}
+          <Button disabled={!!busy} disabledReason="" onClick={() => to({ ...draft, step: "questions" })}>{local ? "לשנות את התשובות שלי" : "Change my answers"}</Button>
         </div>
-      </>
+      </PlanView>
     );
   }
 
@@ -369,13 +376,13 @@ function Page() {
   );
 }
 
-function Undo({ fresh, busy, undo }: { fresh: boolean; busy: boolean; undo: () => void }) {
+function Undo({ he, fresh, busy, undo }: { he: boolean; fresh: boolean; busy: boolean; undo: () => void }) {
   const [sure, ask] = useState(false);
-  if (fresh) return <Button disabled={busy} disabledReason="" onClick={undo}>Undo, take it all back</Button>;
+  if (fresh) return <Button disabled={busy} disabledReason="" onClick={undo}>{he ? "לבטל את הכל" : "Undo, take it all back"}</Button>;
   return sure ? (
     <>
-      <Button disabled={busy} disabledReason="" className="h-auto min-h-11 whitespace-normal" onClick={undo}>Yes, remove the path, its goal and its habit</Button>
-      <Button onClick={() => ask(false)}>Keep it</Button>
+      <Button disabled={busy} disabledReason="" className="h-auto min-h-11 whitespace-normal" onClick={undo}>{he ? "כן, להסיר את המסלול, המטרה וההרגל" : "Yes, remove the path, its goal and its habit"}</Button>
+      <Button onClick={() => ask(false)}>{he ? "להשאיר" : "Keep it"}</Button>
     </>
-  ) : <Button onClick={() => ask(true)}>Remove this path</Button>;
+  ) : <Button onClick={() => ask(true)}>{he ? "להסיר את המסלול" : "Remove this path"}</Button>;
 }

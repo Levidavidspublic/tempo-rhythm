@@ -8,6 +8,9 @@ import { readStop } from "@/lib/ai/stops";
 import { callKeys, why } from "../flow/AiKeys";
 import { needsDeviceVoice } from "../../lib/ai/crisis";
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
+import { Quiet } from "../look";
+import { useNewLook } from "../look/mark";
+import { Volume2, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCallback, useContext, useEffect, useId, useSyncExternalStore } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -355,7 +358,12 @@ export type ReadAloudButtonViewProps = {
 
 /** The play / stop button itself. Its name says what pressing it does, in the app language. */
 export function ReadAloudButtonView({ playing, lang, onPlay, onStop }: ReadAloudButtonViewProps) {
+  const fresh = useNewLook();
   const name = readAloudWord(playing ? "uc.stopReading" : "uc.readAloud", lang);
+  if (fresh) return <Quiet data-component="ReadAloudButton" data-playing={playing} aria-label={name}
+    title={name} onClick={playing ? onStop : onPlay}>
+    {playing ? <Square aria-hidden size={18} /> : <Volume2 aria-hidden size={20} />}{name}
+  </Quiet>;
   return (
     <Button
       variant="ghost"

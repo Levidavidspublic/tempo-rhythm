@@ -6,6 +6,8 @@
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
+import { useNewLook } from "../look/mark";
+import { didNotCome } from "@/lib/ai/cut";
 import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
@@ -135,6 +137,7 @@ export type Turn = {
   content: string;
   meta?: AnswerMeta;
   modelFailed?: boolean;
+  cut?: boolean;
   /** P09: the sources this answer cites. */
   sources?: SourceChip[];
   calendarLine?: { date: string; text: string };
@@ -147,7 +150,11 @@ export function visibleTurns(turns: Turn[], pending = false): Turn[] {
   const visible = turns.map((turn, index) => {
     if (turn.role !== "assistant") return turn;
     const previous = turns[index - 1];
-    const content = medicineWords(turn.content, previous?.role === "user" ? previous.content : "");
+    const safe = medicineWords(turn.content, previous?.role === "user" ? previous.content : "");
+    // Keep every citation and the original history, even when two hits carry the same label.
+    const content = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && turn.sources?.length && !safe.includes(MEDICINE_LINES)
+      ? safe.replace(/\bBased on (past chat|file|link|Tempo guide)( \[S\d{1,2}\])? and \1\b( \[S\d{1,2}\])?/g, "Based on $1$2$3")
+      : safe;
     if (turn.calendarLine && content.endsWith(MEDICINE_LINES))
       return { ...turn, content, calendarLine: undefined };
     return content === turn.content ? turn : { ...turn, content };
@@ -679,6 +686,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
   const { t } = useLocale();
   // Everything this chat sends stays with the person it was opened for.
   const [person] = useState(openPerson);
+  const fresh = useNewLook() && !!coach;
   const call = useMemo(() => post.bind(null, person), [person]);
   const [opened, setOpened] = useState<string | null>(null);
   const [made, setMade] = useState<MadeCards[]>([]);
@@ -722,12 +730,14 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
   // request so later pauses in this answer never announce the same status twice.
   const [pause, setPause] = useState<{ phase: string; partial?: string }>();
   const waiting = !!coach && busy && !!phase;
+  const waitPhase = fresh ? "" : phase;
+  const waitPartial = fresh ? undefined : partial;
   useEffect(() => {
     if (!waiting || pause) return;
-    const timer = setTimeout(() => setPause({ phase, partial }), 20_000);
+    const timer = setTimeout(() => setPause({ phase: waitPhase, partial: waitPartial }), 20_000);
     return () => clearTimeout(timer);
-  }, [waiting, phase, partial, pause]);
-  const slow = waiting && pause?.phase === phase && pause.partial === partial;
+  }, [waiting, waitPhase, waitPartial, pause]);
+  const slow = waiting && pause?.phase === waitPhase && pause.partial === waitPartial;
   const visible = useMemo(() => visibleTurns(turns, busy), [turns, busy]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1056,6 +1066,13 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
       if (request.current !== controller) return;
       savedIn(out.chatId);
       if (typeof out.text === "string" && out.text.trim() && out.meta) {
+        if (fresh && out.modelFailed && out.text === didNotCome(text)) {
+          session?.completed(false);
+          pendingTurn.current = null;
+          setPhase("Answer failed.");
+          setError("The answer didn’t arrive.");
+          return;
+        }
         setPhase("");
         if (out.saved !== false) {
           pendingTurn.current = null;
@@ -1085,6 +1102,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
             content: String(out.text),
             calendarLine: out.calendarLine as Turn["calendarLine"],
             modelFailed: out.modelFailed === true,
+            cut: out.cut === true,
             meta,
             sources,
             artifact: parseArtifact(out.artifact) ?? undefined,
@@ -1114,7 +1132,9 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
           ? "Live replies are off, but you can still draft an action from Add."
           : "";
         setError(
-          coach
+          fresh
+            ? guidance || (reason && !/reach Tempo/i.test(reason) ? reason.split(/(?<=[.?])\s/)[0] : "The answer didn’t arrive.")
+            : coach
             ? [reason, guidance, "Your message is still here."].filter(Boolean).join(" ")
             : reason || t("uc.sendError")
         );
@@ -1123,7 +1143,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
       if (request.current !== controller) return;
       session?.completed(false);
       setPhase("Answer failed.");
-      setError("Your message is still here.");
+      setError(fresh ? "The answer didn’t arrive." : "Your message is still here.");
     } finally {
       voice?.removeEventListener("abort", stop);
       if (request.current === controller) {
@@ -1155,7 +1175,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
   const recovery = drafts && !helping && lost?.role === "user" ? (
     <div style={{ overflowWrap: "anywhere" }}>
       {partial && <p dir="auto" style={{ whiteSpace: "pre-wrap" }}>{partial}</p>}
-      {!busy && <output>Unfinished answer</output>}
+      {!busy && !(fresh && phase) && <output>Unfinished answer</output>}
       {!busy && !input && <button type="button" className="tp-btn" style={{ minHeight: 44 }}
         onClick={() => { if (coach) editDraft(lost.content, "message"); else setInput(lost.content, "message"); }}>
         Restore question
@@ -1210,7 +1230,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
         review={sorter}
         askVoice={send}
         stopForHelp={stopForHelp}
-        phase={slow ? (/[א-ת]/.test(input) ? "עדיין מכינים את התשובה שלך." : "Still working on your answer.") : phase}
+        phase={slow && fresh ? (/[א-ת]/.test(input) ? "עדיין מכינים את התשובה שלך." : "Still working on it") : slow ? (/[א-ת]/.test(input) ? "עדיין מכינים את התשובה שלך." : "Still working on your answer.") : phase}
         announcement={announcement}
         limited={limited}
         failureCode={failureCode}

@@ -1,3 +1,5 @@
+import { Hero, Lit, Quiet, Choice } from "../look";
+import { useNewLook } from "../look/mark";
 import type { DraftReason } from "../chat/CoachThread";
 import { TaskReview, useReviewHelp } from "./TaskReview";
 import { earlierRows, invalidPlan, planItems, readRows, replan, type ReviewRow } from "./task-review";
@@ -469,7 +471,22 @@ function Conversation({ storageKey }: { storageKey: string }) {
   function changeTasks(next: ReviewRow[]) {
     remember(text, { ...plans, [oneTask ? "one" : "lines"]: next }, picked);
   }
-  const starters = (waiting: boolean) => (
+  const fresh = useNewLook();
+  const starters = (waiting: boolean) => fresh ? (
+    <div className="coach-welcome">
+      {!panel && !mock ? (
+        <Hero small title="Where shall we start?" note="One small step at a time">
+          <Lit size="small" onClick={() => show("step")}>I’m stuck</Lit>
+        </Hero>
+      ) : !mock && <Quiet onClick={() => show("step")}>I’m stuck</Quiet>}
+      {mock && !panel && <p>Live replies are off, but you can still draft and review an action here.</p>}
+      <div className="look-choices">
+        <Choice disabled={waiting} onClick={() => show("draft")}>Draft an action</Choice>
+        <Choice onClick={() => show("ground")}>I feel overwhelmed</Choice>
+        {mock && <Choice onClick={() => show("options")}>Coach intensity</Choice>}
+      </div>
+    </div>
+  ) : (
     <div className="coach-start">
       <p>
         {mock
