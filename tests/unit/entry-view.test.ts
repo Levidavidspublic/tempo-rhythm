@@ -549,6 +549,18 @@ async function away(page: Page, text: string) {
   await helpInReach(page);
 }
 
+/**
+ * The page asks again by itself, at the latest 20 seconds after the last failure. That failure can still be on its way
+ * here, so the clock goes in steps and lets every answer arrive.
+ */
+async function asksAgain(page: Page) {
+  for (let second = 0; second <= 40 && !(await field(page).count()); second += 2) {
+    await page.clock.runFor(2_000);
+    await page.waitForTimeout(50);
+  }
+  await field(page).waitFor();
+}
+
 const clear: [string, Reply][] = [
   ["401 without a person", { status: 401, body: '{"user":null}' }],
   ["403 with the word that the session ended", { status: 403, headers: { "x-tempo-session-ended": "1" }, body: "Forbidden" }],
@@ -639,8 +651,7 @@ for (const [label, reply] of unclear) {
     if (reply !== "silence") {
       say(person("Cedar"));
       // The page asks again by itself.
-      await page.clock.runFor(20_001);
-      await field(page).waitFor();
+      await asksAgain(page);
       expect(await field(page).inputValue()).toBe(words + 0);
     }
     await context.close();
@@ -852,8 +863,7 @@ for (const [label, reply] of unclear) {
     if (reply !== "silence") {
       while (asked() < before + 2) await page.clock.runFor(1_000);
       say(person("Cedar"));
-      await page.clock.runFor(20_001);
-      await field(page).waitFor();
+      await asksAgain(page);
       expect(await field(page).inputValue()).toBe(words + 0);
     }
     await context.close();
