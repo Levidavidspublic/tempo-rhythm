@@ -90,7 +90,11 @@ export default async function RootLayout({
 
   function documentWithProviders(content: React.ReactNode) {
     return (
-      <LookDocument backend={DATA_BACKEND} className={`${newsreader.variable} ${ibmPlexMono.variable}`}>
+      <LookDocument
+        backend={DATA_BACKEND}
+        inviteBeta={surface === "invite-beta"}
+        className={`${newsreader.variable} ${ibmPlexMono.variable}`}
+      >
         <head>
           <Script
             id="tempo-theme-init"
