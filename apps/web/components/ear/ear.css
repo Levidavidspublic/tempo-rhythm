@@ -85,6 +85,7 @@
 .ear-go { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ear-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
 .ear-heard { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.ear-sorry { display: block; }
 .ear-heard > span:last-child { color: var(--ear-soft); }
 .ear-times { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ear-times svg { color: var(--ear-accent); }

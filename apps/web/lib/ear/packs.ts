@@ -74,7 +74,10 @@ export async function getPack(lang: EarLang, part: (done: number) => void, signa
   const all = wanted.reduce((sum, file) => sum + file.bytes, 0);
   let here = 0;
   for (const file of wanted) {
-    const whole = await fetchFile(file, (bytes) => part(Math.min(1, (here += bytes) / all)), signal);
+    const whole = await fetchFile(file, (bytes) => {
+      here += bytes;
+      part(Math.min(1, here / all));
+    }, signal);
     signal.throwIfAborted();
     await kept.put(address(file), new Response(whole));
   }

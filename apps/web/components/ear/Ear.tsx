@@ -228,7 +228,7 @@ function Button({ off }: { off?: boolean }) {
             {state.times.length > 0 && <span className="ear-times"><Check aria-hidden="true" size={17} /> Understood: {state.times.map((time) => <b key={time} dir="auto">{time}</b>)}</span>}
             <span>Check the words. You can change them.</span>
           </output>}
-          {state.at === "sorry" && <p role="status">{sentences[state.why]}</p>}
+          {state.at === "sorry" && <output className="ear-sorry">{sentences[state.why]}</output>}
         </div>, line)}
     </>
   );
