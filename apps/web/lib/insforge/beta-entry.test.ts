@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { type NextFetchEvent, NextRequest } from "next/server";
 import { GET as checkout } from "../../app/checkout/route";
+import { inBeta } from "../beta-setting.fixture";
 import { BETA_SITE_GET_PATHS, BETA_SWITCHED_PATHS } from "../rootEntry";
 import proxy, { betaProxy } from "../../proxy";
 
@@ -50,7 +51,8 @@ describe("invite-beta proxy", () => {
     }
   });
 
-  test("signed-out app requests redirect, private APIs and writes return 403", async () => {
+  test("signed-out app requests redirect, private APIs and writes return 403", () => inBeta("none", async () => {
+    // A configured beta hands /api/mcp to its own handler, which checks the personal key.
     const read = async () => null;
     for (const path of ["/today", "/tasks?view=week", "/notes/file.css", "/admin/approvals"]) {
       const response = await betaProxy(request(path), read);
@@ -69,7 +71,7 @@ describe("invite-beta proxy", () => {
     ]) {
       expect((await betaProxy(request(path, "POST"), read)).status).toBe(403);
     }
-  });
+  }));
 
   test("a verified, approved owner needs no legacy identity or allowlist match", async () => {
     for (const is_active of [true, null]) {

@@ -2,15 +2,16 @@ import { spawnSync } from "bun";
 import { describe, expect, test } from "bun:test";
 import robots from "../app/robots";
 import sitemap from "../app/sitemap";
+import { inBeta } from "./beta-setting.fixture";
 import { BETA_SITE_GET_PATHS } from "./rootEntry";
 
 describe("the public site", () => {
   const pages = ["/", "/features", "/about", "/about/amit", "/contact", "/download"] as const;
-  test("search engines see only the six exact pages", () => {
+  test("search engines see only the six exact pages", () => inBeta("open", () => {
     expect(sitemap()).toEqual(pages.map(path => ({ url: "https://tempoflow.dev" + path })));
     expect(robots().rules).toEqual({ userAgent: "*", allow: pages.map(path => path + "$"), disallow: "/" });
     expect(BETA_SITE_GET_PATHS).toEqual([...pages, "/helpers", "/changelog", "/coming-soon", "/sitemap.xml", "/robots.txt", "/tempo-share.png", "/tempo-today.webp", "/tempo-tasks.webp"]);
-  });
+  }));
 });
 
 test("a beta with closed pages names none of them to search engines", () => {

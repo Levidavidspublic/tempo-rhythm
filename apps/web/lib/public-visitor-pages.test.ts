@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { betaProxy } from "../proxy";
 import { aboutAmitWords } from "./about-amit-words";
 import { aboutWords } from "./about-words";
+import { inBeta } from "./beta-setting.fixture";
 import { CONTACT_EMAIL } from "./contact";
 import { frontWords } from "./front-words";
 import { pricingWords } from "./pricing-words";
@@ -27,7 +28,7 @@ describe("public visitor pages", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  test("closed addresses and methods stay closed", async () => {
+  test("closed addresses and methods stay closed", () => inBeta("closed", async () => {
     const read = mock(async () => null);
     const closed = [
       "/checkout",
@@ -79,31 +80,13 @@ describe("public visitor pages", () => {
     expect(query.headers.get("x-middleware-next")).toBe("1");
     const contactQuery = await betaProxy(request("/contact?next=/checkout"), read);
     expect(contactQuery.headers.get("x-middleware-next")).toBe("1");
-  });
+  }));
 
-  test("the closed addresses are closed in a configured beta too", async () => {
-    const beta = {
-      TEMPO_SURFACE: "invite-beta",
-      NEXT_PUBLIC_DATA_BACKEND: "insforge",
-      BETA_ALLOWLIST_EMAILS: "tester@example.com",
-      TEMPO_BETA_OPEN_PAGES: undefined,
-    };
-    const before = Object.keys(beta).map((name) => [name, process.env[name]] as const);
-    try {
-      for (const [name, value] of Object.entries(beta)) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
-      for (const path of ["/features", "/download", "/helpers", "/changelog", "/coming-soon", "/sign-up", "/sitemap.xml", "/checkout", "/plans"])
-        for (const method of ["GET", "HEAD", "POST"])
-          expect((await betaProxy(request(path, method), async () => null)).ok, `${method} ${path}`).toBe(false);
-    } finally {
-      for (const [name, value] of before) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
-    }
-  });
+  test("the closed addresses are closed in a configured beta too", () => inBeta("closed", async () => {
+    for (const path of ["/features", "/download", "/helpers", "/changelog", "/coming-soon", "/sign-up", "/sitemap.xml", "/checkout", "/plans"])
+      for (const method of ["GET", "HEAD", "POST"])
+        expect((await betaProxy(request(path, method), async () => null)).ok, `${method} ${path}`).toBe(false);
+  }));
 
   test("the word files keep the owner text letter for letter", () => {
     expect(frontWords.description).toBe(

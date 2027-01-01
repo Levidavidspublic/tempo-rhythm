@@ -538,26 +538,50 @@ const today = {
   } as Record<string, number>,
   unseen: ["Tempo · now", "One next step, not fifty.", "A coach that remembers you.", "Coming next: nudges that sound like a fr"],
 };
-for (const size of [small, phone, desk])
-  test(`no other text of the live start page gets pale or hidden at ${size.width}`, async ({ browser }) => {
-    test.setTimeout(150_000);
-    const context = await browser.newContext({
-      viewport: size,
-      extraHTTPHeaders: { "x-forwarded-host": "tempoflow.dev" },
-      deviceScaleFactor: 2,
-      reducedMotion: "reduce",
+for (const colorScheme of ["light", "dark"] as const)
+  for (const size of [small, phone, desk])
+    test(`no other text of the live start page gets pale or hidden by ${colorScheme} at ${size.width}`, async ({ browser }) => {
+      test.setTimeout(150_000);
+      const context = await browser.newContext({
+        viewport: size,
+        extraHTTPHeaders: { "x-forwarded-host": "tempoflow.dev" },
+        deviceScaleFactor: 2,
+        reducedMotion: "reduce",
+        colorScheme,
+      });
+      const page = await context.newPage();
+      await page.goto("/");
+      const { read, missed } = await wholePageContrast(page);
+      // The wide table scrolls inside its own frame, so the meter cannot see every cell.
+      const cells = await page
+        .locator(".tf-page table :is(caption, th, td)")
+        .evaluateAll((all) => all.map((el) => el.textContent?.trim().slice(0, 40)));
+      expect(missed.filter((text) => !cells.includes(text) && !today.unseen.includes(text))).toEqual([]);
+      expect(read.filter((line) => line.contrast < (today.faint[line.text] ?? 4.5))).toEqual([]);
+      await context.close();
     });
-    const page = await context.newPage();
-    await page.goto("/");
-    const { read, missed } = await wholePageContrast(page);
-    // The wide table scrolls inside its own frame, so the meter cannot see every cell.
-    const cells = await page
-      .locator(".tf-page table :is(caption, th, td)")
-      .evaluateAll((all) => all.map((el) => el.textContent?.trim().slice(0, 40)));
-    expect(missed.filter((text) => !cells.includes(text) && !today.unseen.includes(text))).toEqual([]);
-    expect(read.filter((line) => line.contrast < (today.faint[line.text] ?? 4.5))).toEqual([]);
-    await context.close();
-  });
+
+// The same words as in "no petal lies behind the words", while everything moves as it does for most people.
+for (const colorScheme of ["light", "dark"] as const)
+  for (const size of [small, phone, { width: 1000, height: 900 }, desk])
+    test(`with normal motion no word of the first view gets paler by ${colorScheme} at ${size.width}`, async ({ browser }) => {
+      test.setTimeout(90_000);
+      const context = await browser.newContext({
+        viewport: size,
+        deviceScaleFactor: 2,
+        colorScheme,
+        reducedMotion: "no-preference",
+      });
+      const page = await context.newPage();
+      await page.goto("/coming-soon");
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll("#top .tf-in")].every((el) => getComputedStyle(el).opacity === "1")
+      );
+      const lines = await paintedContrast(page);
+      expect(lines.map((line) => line.text)).toContain("Find your rhythm.");
+      expect(lines.filter((line) => line.contrast < (today.faint[line.text] ?? 4.5))).toEqual([]);
+      await context.close();
+    });
 
 test("one press on a demo tab is enough, also while the example moves by itself", async ({ browser }) => {
   const context = await browser.newContext({ reducedMotion: "no-preference" });
