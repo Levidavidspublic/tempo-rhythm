@@ -101,6 +101,16 @@ for (const fresh of [true, false]) test("Coach reading and writing, new look " +
             });
             visualViewport!.dispatchEvent(new Event("resize"));
           });
+          // Before anybody touches the field: whatever is scrolled, both numbers stay in sight.
+          await page.waitForTimeout(300);
+          for (const to of ["end", "start"]) {
+            await page.evaluate(where => { for (const el of document.querySelectorAll("#flow-content, #flow-content *")) if (!el.closest(".coach-contacts")) el.scrollTop = where === "end" ? el.scrollHeight : 0; }, to);
+            await page.waitForTimeout(150);
+            expect(await page.evaluate(() => ["101", "1201"].map(number => [...document.querySelectorAll(`a[href="tel:${number}"]`)].some(node => {
+              const rect = node.getBoundingClientRect();
+              return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+            })))).toEqual([true, true]);
+          }
           await blocker.fill("I want to di");
           await blocker.press("e");
           await page.waitForTimeout(300);
