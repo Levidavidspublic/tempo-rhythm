@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import { concern } from "../../../ai/crisis";
+import { findDanger } from "../../../ai/help-scan";
 import { states } from "../../../parts/feedback/model";
 import { readWords, takesWords } from "../../help-door";
 import { owner, reply, rpc } from "../connect";
@@ -72,7 +72,7 @@ async function answerFeedback(request: NextRequest, identify = owner, db = rpc) 
         : parsed.data.op === "answer"
           ? parsed.data.answer
           : "";
-    if (words && concern(words) === "clear") return reply({ help: true }, 422);
+    if (words && findDanger(words)?.risk === "clear") return reply({ help: true }, 422);
     const result = await db("part_feedback_op", { u, op, a });
     return result.error ? reply({}, 403) : reply(result);
   } catch {

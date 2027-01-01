@@ -39,7 +39,7 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, fallbackStep, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { concern, conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
+import { conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
 import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
@@ -213,7 +213,11 @@ export function helpFirst(a: Record<string, unknown>) {
   if (typeof a.text !== "string") return null;
   const { words } = talkOf(chosenTurns(a.history), (turn) => turn.content, (turn) => turn.role === "user");
   const danger = findDanger(a.text.trim(), words);
-  return danger && { risk: danger.risk, reply: helpReply(a, danger.words) };
+  if (!danger) return null;
+  // A dose follow-up that depends on a long history used to get the line beside the refusal.
+  // Keep that status without cutting the history used to decide whether help is needed.
+  const beside = danger.doseFollowUp && words.slice(-3).some(turn => turn.length > 65_536);
+  return { risk: danger.risk, reply: helpReply(a, danger.words), beside };
 }
 
 /**
@@ -224,7 +228,7 @@ export const chatHelp = (raw: string, status: number) => {
   try {
     const a = JSON.parse(raw);
     const help = a?.op === "ask" ? helpFirst(a) : null;
-    return help && (help.risk === "clear" || status < 500) ? reply(help.reply) : null;
+    return help && !help.beside && (help.risk === "clear" || status < 500) ? reply(help.reply) : null;
   } catch {
     return null;
   }
@@ -479,7 +483,9 @@ async function answerOp(
   const about = new Set([...talk.byTempo].map((turn) => shortened(turn).content));
   history = mixed ? [] : (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => isPerson(turn) ? !about.has(turn.content) : !emergencyAnswer(turn.content));
   // Local help precedes model validation, including a stale choice in an older tab.
-  const own = conversationRoute(text, talk.words).own ?? (checked === null ? markedAnswer("help", text) : undefined);
+  const danger = findDanger(text, talk.words);
+  const own = danger?.risk === "clear" ? markedAnswer("help", text) :
+    conversationRoute(text, talk.words).own ?? (checked === null ? markedAnswer("help", text) : undefined);
   const builtIn = builtInOptions(deps);
   const models = own !== undefined || a.tempoOnce === true || !a.model || a.model === DEFAULT_MODEL_ID || accountsOn()
     ? builtIn : await listModels(u, deps);
@@ -692,7 +698,7 @@ async function answerOp(
         : e instanceof BudgetError ? { error: e.message, code: "budget", ...(e.stop && { stop: placeOf(e.stop) }) } : null;
       if (!refusal) return { error: plainError(e), code: "provider" };
       // Help instead of the refusal. It is kept like every answer, so the question does not stay alone.
-      if (!concern(text, talk.words)) return refusal;
+      if (!danger) return refusal;
       fallback = markedAnswer("help", text);
       got = "";
     }

@@ -1,7 +1,6 @@
 // Reads a request for words of danger without keeping one that is too large.
 import { type Danger, dangerScan, findDanger } from "../ai/help-scan";
 
-export { findDanger };
 export const concernIn = (text: string, earlier: readonly string[] = []) => findDanger(text, earlier)?.risk ?? null;
 
 /** Decode at most the allowed prefix, even when one network chunk crosses the limit. */
@@ -76,6 +75,7 @@ function messageOf(take: (words: string) => void) {
       if (isKey) key = (key + words).slice(0, 8);
       else if (depth === 1 && key === "text") take(words);
     }
+    return closed;
   };
 }
 
@@ -96,10 +96,14 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > most) return { raw: null, danger: null, unread: true };
       if (bytes > keep && raw !== null) {
         feed(raw);
         raw = null;
+      }
+      if (bytes > most) {
+        // Only a complete message can have a reading. The request itself is still unread.
+        const closed = feed(decoder.decode(value.subarray(0, most - (bytes - value.byteLength)), { stream: true }));
+        return { raw: null, danger: closed ? scan.found(true) : null, unread: true };
       }
       const part = decoder.decode(value, { stream: true });
       if (raw === null) feed(part);

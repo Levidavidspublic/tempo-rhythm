@@ -1,8 +1,8 @@
 // Reads a text of any length for words of danger. A screen may import this file.
 // A text that fits the reader is read whole. Only a longer one is read in pieces, and a cut decides nothing:
 // it stands behind a finished sentence or beside quiet words, and two neighbours share 60 whole words.
-import { concern } from "./crisis";
-import { markedAnswer } from "./dose";
+import { concern, emergencyAnswer } from "./crisis";
+import { doseTalk, emergencyDose, markedAnswer, namesMedicine, sentencesIn } from "./dose";
 import { MAX_TEXT } from "./text-normalization";
 
 const PIECE = MAX_TEXT / 2;
@@ -14,7 +14,7 @@ const TRIES = 100;
 const NEAR_LETTERS = 1_000;
 const SHARED_LETTERS = 16_384;
 
-export type Danger = { risk: "clear" | "maybe"; words: string };
+export type Danger = { risk: "clear" | "maybe"; words: string; doseFollowUp?: boolean };
 
 /** The reader counts letters after it has unfolded them: "…" is three. */
 function fits(text: string) {
@@ -71,27 +71,56 @@ function quietPlace(text: string, at: number, step: -1 | 1) {
   return at;
 }
 
-/** An older turn that is too long to read at once: its danger, or else its end. */
-function shortTurn(turn: string) {
-  if (fits(turn)) return turn;
-  if (findDanger(turn)?.risk === "clear") return markedAnswer("help", turn);
-  const words = squeeze(turn);
-  // The end begins at a quiet place too: without "never", "never took 20 Advil" would say the opposite.
-  for (let size = PIECE; ; size /= 2) {
-    const end = words.slice(quietPlace(words, Math.max(0, words.length - size), 1));
-    if (fits(end)) return end;
-  }
-}
+// The same indication as talkOf uses for a medicine mentioned earlier. It is never shown or sent.
+const medicine = "(medicine)";
 
 export function dangerScan(earlier: readonly string[] = [], piece = PIECE) {
-  const turns = earlier.slice(-3).map(shortTurn);
+  const turns: string[] = [];
+  let dose = "";
+  for (const turn of earlier.slice(-3)) {
+    if (emergencyAnswer(turn)) {
+      turns.push(turn);
+      continue;
+    }
+    const previous = scan([], PIECE, dose, true);
+    previous.add(turn);
+    if (previous.found(true)?.risk === "clear") turns.push(markedAnswer("help", turn));
+    else dose = previous.context();
+  }
+  return scan(turns, piece, dose);
+}
+
+function scan(turns: string[], piece: number, dose: string, previous = false) {
+  const fromHistory = !!dose;
   let rest = "";
   let whole = true;
   let found: Danger | null = null;
   const sure = () => found?.risk === "clear";
-  function look(words: string) {
+  function look(words: string, more: boolean) {
     const risk = concern(words, turns);
+    // Let dose.ts read the action, its negation and the symptom together. Its history
+    // shortcut alone accepts e.g. "I didn't take it twice" followed by "I feel dizzy".
+    if (dose && risk !== "clear") {
+      const together = dose + "\n\n" + words;
+      if (fits(together) && emergencyDose(together)) {
+        found = { risk: "clear", words, doseFollowUp: fromHistory };
+        return;
+      }
+    }
     if (risk && (!found || risk === "clear")) found = { risk, words };
+    if (sure() || !(more || previous)) return;
+
+    // As in dose.ts, keep distinct sentences for context. Repeated lines need not
+    // crowd out the next turn. The piece itself has already been read in full.
+    if (words.length > SHARED_LETTERS) {
+      const distinct = [...new Set(sentencesIn(words).map(sentence => sentence.text))].join(" ");
+      if (distinct.length < words.length) words = distinct;
+    }
+    // Keep a dose in its own words, or just the topic for a later "I took it twice".
+    if (!dose && !namesMedicine(words)) return;
+    const named = dose ? medicine + "\n\n" + words : words;
+    if (fits(named) && doseTalk(named) === "dose") dose = named;
+    else if (!dose) dose = medicine;
   }
   function pieces() {
     whole = false;
@@ -102,13 +131,16 @@ export function dangerScan(earlier: readonly string[] = [], piece = PIECE) {
       const word = isGap(rest[size - 1]) ? size : back(rest, size);
       // A word that fills half a piece has to be cut itself.
       const cut = quietPlace(rest, word > size / 2 ? word : size, -1);
-      look(rest.slice(0, cut));
+      look(rest.slice(0, cut), true);
       const shared = back(rest, cut, SHARED);
       const next = quietPlace(rest, Math.max(shared, Math.ceil(cut / 2), cut - SHARED_LETTERS), 1);
       rest = rest.slice(next > cut / 4 ? next : Math.ceil(cut / 4));
     }
   }
   return {
+    context() {
+      return dose;
+    },
     add(words: string) {
       if (sure()) return;
       rest += words;
@@ -118,7 +150,7 @@ export function dangerScan(earlier: readonly string[] = [], piece = PIECE) {
     found(last = false): Danger | null {
       if (!last || sure() || !rest) return found;
       if (!whole || !fits(rest)) pieces();
-      if (!sure()) look(rest);
+      if (!sure()) look(rest, false);
       rest = "";
       return found;
     },

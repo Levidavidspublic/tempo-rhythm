@@ -469,6 +469,49 @@ describe("reading across long messages", () => {
         expect(concernIn(ordinary(phrase, size)), phrase + size).toBeNull();
   }, 20_000);
 
+  test("the same ordinary reminder keeps every refusal quiet", async () => {
+    const text = "Pick up aspirin from the pharmacy. Double check the address. I am confused about the hours.";
+    const body = { op: "ask", chatId: "bad", text };
+    const identify = async () => U;
+    const down = async () => { throw Error("offline"); };
+    const rows = [
+      [400, await coachRoute(ask("api/chat", "POST", body), { db: down, env: {} }, identify)],
+      [400, await chatRoute(ask("api/chat", "POST", body), down, identify)],
+      [403, await betaProxy(ask("api/flow/pages", "POST", { body: text }), async () => null)],
+      [400, await feedback(ask("api/parts/feedback", "POST", { op: "send", uid: U, report: { words: text } }), identify, down)],
+    ] as const;
+    for (const [status, response] of rows) {
+      expect(response.status).toBe(status);
+      expect(helps(await response.text())).toBe(false);
+    }
+  });
+
+  test("a valid chat reads the same three turns before asking a model", async () => {
+    const history = ["My aspirin is on the shelf.", "I took it twice."].map(content => ({ role: "user", content }));
+    const response = await chatRoute(ask("api/chat", "POST", { op: "ask", history, text: "I feel dizzy." }),
+      async () => ({}), async () => U, { env: {} });
+    expect(response.status).toBe(200);
+    expect((await response.json()).text).toBe(LINES.emergency[0]);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  test("a saved page uses the same reader across a long gap", async () => {
+    const body = "I took aspirin. " + filler.slice(0, 170_000) + "I took one by mistake. I feel dizzy. " + filler;
+    const db = async () => ({ note: { id: U, title: "Page", body } });
+    const response = await flowRoute(ask("api/flow/pages", "POST", { op: "draft", ask: "Summarize", noteId: U }),
+      pages, db as never, async () => U);
+    expect(response.status).toBe(200);
+    expect((await response.json()).proposal.why).toBe(LINES.emergency[0]);
+  });
+
+  test("three separate pieces keep taking and negation apart", () => {
+    const later = "I took aspirin. " + filler;
+    const symptom = filler + "I feel dizzy.";
+    expect(after(later + "I took it twice. " + symptom)).toBe(LINES.emergency[0]);
+    expect(after(later + "I didn't take it twice. " + symptom)).toBeNull();
+    expect(after(later + "I checked twice. " + symptom)).toBeNull();
+  });
+
   test("Coach keeps the length refusal for expanded writing", async () => {
     const text = ordinary("I bought milk… then I went home… and read a book. ", 255_000);
     const response = await coachRoute(ask("api/chat", "POST", { op: "ask", text }),

@@ -1,12 +1,11 @@
 import "../../../ai/fakes/pages";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
-import { phoneLine, selfHarm } from "../../../ai/crisis";
+import { phoneLine } from "../../../ai/crisis";
 import { MarkError } from "../../../ai/dose-lines";
-import { emergencyDose, line, medicineFree, namesMedicine } from "../../../ai/dose";
+import { line, medicineFree, namesMedicine } from "../../../ai/dose";
 import { parseTempoBlocks } from "@tempo/utils";
 import { fail, uuid, validId } from "../../../insforge/flow/contract";
 import { validDay, week } from "../../../insforge/flow/dates";
-import { pieces } from "../../help-door";
 import { liveProvider } from "../chat";
 import { findDanger } from "../../../ai/help-scan";
 import { type AreaHandler, flowSql, propose } from "./proposals";
@@ -88,7 +87,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   const refused = (help = false) => ({ proposal: { id: uuid(), kind: "page", title, payload: {}, confidence: 1, why: line(help ? "emergency" : "page", `${input.ask} ${note?.body ?? ""}`), from, status: "rejected", createdAt: Date.now(), undoUntil: null } });
   const request = [input.ask, note?.title, note?.body].join("\n").split("\n").filter(line => !phoneLine(line)).join("\n");
   // The saved page is read whole, and before its length is refused. The help door only sees what was sent.
-  for (const piece of pieces(request)) if (selfHarm(piece) === "clear" || emergencyDose(piece)) return refused(true);
+  if (findDanger(request)?.risk === "clear") return refused(true);
   if (note && note.body.length > 200_000) return fail("validation");
   if (!medicineFree([[input.ask, note?.title, note?.body]]).length) return refused();
   const draft = await chatWithBudget(

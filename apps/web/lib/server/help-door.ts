@@ -2,7 +2,8 @@
 // `flowRoute` and the chat are behind it already, so a new area needs nothing. Any other address exports
 // `takesWords(handler)`, or `noWords(reason, handler)` when nobody writes to it.
 // tests/unit/help-once.test.tsx asks every address, and is red when one refuses words of danger without help.
-import { findDanger, readPrefix } from "./help-scan";
+import { findDanger } from "../ai/help-scan";
+import { readPrefix } from "./help-scan";
 import { phoneLine } from "../ai/crisis";
 import { line, talkOf } from "../ai/dose";
 import { readBodyLimited } from "./read-body";
