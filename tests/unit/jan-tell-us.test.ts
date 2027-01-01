@@ -133,6 +133,8 @@ describe("the address", () => {
     expect((await call(send({ chat: "a quiet word ".repeat(250_000) }))).status).toBe(413);
     for (const words of [danger, "אני רוצה למות"]) {
       expect(await call(send({ words }), null)).toEqual({ status: 422, body: { help: true }, calls: [] });
+      for (const body of [send({ words, chat: "a".repeat(270_000) }), cut('{"report":{"words":"' + words)])
+        expect(await call(body, null)).toEqual({ status: 422, body: { help: true }, calls: [] });
       expect(await call(send({ words, chat: "a quiet word ".repeat(250_000) }))).toEqual({ status: 422, body: { help: true }, calls: [] });
     }
   });

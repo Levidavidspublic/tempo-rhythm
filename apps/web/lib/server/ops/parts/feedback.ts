@@ -77,15 +77,25 @@ const danger = (raw: string) =>
 async function answerFeedback(request: NextRequest, identify = owner, db = rpc) {
   if (process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK !== "1")
     return new Response(null, { status: 404 });
+  // Keep the bounded prefix for the help door even when the stream breaks or overflows.
+  const refuse = async (status: number) => {
+    await readWords(request, 256 * 1024, false, () => {});
+    return reply({}, status);
+  };
   if (
     request.headers.get("x-tempo-session") !== "1" ||
     request.headers.get("sec-fetch-site") === "cross-site" ||
     !request.headers.get("content-type")?.startsWith("application/json")
   )
-    return reply({}, 403);
+    return refuse(403);
+  let u;
   try {
-    const u = await identify(request);
-    if (!u) return reply({}, 403);
+    u = await identify(request);
+  } catch {
+    return refuse(503);
+  }
+  if (!u) return refuse(403);
+  try {
     let broke = false;
     const raw = await readWords(request, 90000, true, (off) => { broke = off; });
     // The door puts help before every refusal. Words of danger are not kept either.
