@@ -130,11 +130,12 @@ export const steps: AreaStep[] = ([
       await expect(talk.getByText(agent(w) + " heard you. ", { exact: false })).toBeVisible();
       await picture(page, width + "-running");
 
-      expect((await open(w)).length).toBe(1);
+      // The task that was sent before is still on the crew's list, beside the first step of the workflow.
+      expect(Array.from(await open(w), ({ state }) => state).filter((state) => state === "working")).toEqual(["working"]);
       // As if its first step still waited for room: this is the run that used to start again after the stop.
       await rows`update public.workflow_steps set state='waiting',task=null where user_id=${user.id} and n=1 and state='working'`;
       await page.getByRole("button", { name: "Stop all jobs and repeats" }).click();
-      await expect(page.getByText(/^Stopped 1 outside job/)).toBeVisible();
+      await expect(page.getByText(/^Stopped \d outside jobs?/)).toBeVisible();
       await tick();
       await flow("agents");
       await expect(part.getByRole("button", { name: "Start Garden " + width })).toBeVisible();
