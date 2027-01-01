@@ -1167,6 +1167,52 @@ test("an open dialog, the scrolling and the selection are as before, and help wo
   await context.close();
 }, 40000);
 
+test("after a chosen sign-out the answer about the same person opens a new page, not the one under the cover", async () => {
+  const { context, pages, hold } = await tabs(1);
+  const page = pages[0]!;
+  const answer = hold();
+  await seenBack(page);
+  await covered(page);
+  // It was chosen in another tab, and the word of it has not come here yet. The data takes its time.
+  await page.evaluate(() => {
+    Object.assign(window, { rows: false, seen: 0 });
+    localStorage.setItem("tempo:flow:sign-out:Cedar", "1");
+    new MutationObserver(() => {
+      if (document.querySelector("input")) Object.assign(window, { seen: Reflect.get(window, "seen") + 1 });
+    }).observe(document, { subtree: true, childList: true });
+  });
+  answer();
+  await page.waitForFunction("window.late");
+  await page.waitForTimeout(300);
+  await away(page, words + 0);
+  expect(await page.evaluate("seen")).toBe(0);
+  await page.evaluate("window.rows = true; late()");
+  await field(page).waitFor();
+  expect(await field(page).inputValue()).toBe("");
+  await context.close();
+}, 40000);
+
+test("help works while the server is asked about a sign-out, also with a dialog open", async () => {
+  const { context, pages, hold } = await tabs(2);
+  const [page, other] = pages as [Page, Page];
+  await page.evaluate(() => {
+    const dialog = document.querySelector("dialog")!;
+    dialog.showModal();
+    dialog.querySelector("textarea")!.value = "Cedar wrote this";
+  });
+  const answer = hold();
+  // The browser kept no note of it, so only the server knows.
+  await other.evaluate(() => new BroadcastChannel("tempo:flow:sign-out").postMessage({ id: "Cedar", mark: "1" }));
+  await away(page, "Cedar wrote this");
+  for (const number of ["101", "1201"])
+    await page.locator(`a[href="tel:${number}"]${inLines}`).click({ trial: true });
+  answer();
+  await field(page).waitFor({ state: "attached" });
+  expect(await page.evaluate(() => [document.querySelector("dialog")!.matches(":modal"), document.querySelector("textarea")!.value]))
+    .toEqual([true, "Cedar wrote this"]);
+  await context.close();
+}, 40000);
+
 test("a tab that the browser threw away has help from the start", async () => {
   const { context, pages, hold } = await tabs(1);
   const page = pages[0]!;
