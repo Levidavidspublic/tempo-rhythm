@@ -832,6 +832,33 @@ export function createTempoBackend(client: TempoClient) {
       return login(() => auth.signInWithIdToken!({ provider: "google", token }));
     },
     list,
+    async recentlyRemovedPages(uid: string) {
+      const ticket = epoch;
+      await authorize(uid, "notes", ticket);
+      const cutoff = Date.now() - 300_000;
+      const schema = z.strictObject({ id, user_id: id, title: required, deleted_at: ms });
+      const result = [];
+      let cursor: string | undefined;
+      for (;;) {
+        const page = ownRows(await request(() => {
+          let query = from("notes").select("id,user_id,title,deleted_at")
+            .eq("user_id", uid).gt("deleted_at", String(cutoff));
+          if (cursor) query = query.gt("id", cursor);
+          return query.order("id", { ascending: true }).limit(100);
+        }), uid);
+        if (page.length > 100) fail("validation");
+        for (const raw of page) {
+          const note = parse(schema, raw);
+          if ((cursor && cursor >= note.id) || note.deleted_at <= cutoff) fail("validation");
+          cursor = note.id;
+          result.push({ id: note.id, title: note.title, at: note.deleted_at });
+        }
+        if (page.length < 100) break;
+        await check(uid, ticket);
+      }
+      await authorize(uid, "notes", ticket, true);
+      return result.sort((a, b) => b.at - a.at);
+    },
     addPlan,
     writeTimeBlock,
     create<K extends Writable>(uid: string, table: K, fields: Create<K>) {
@@ -953,6 +980,7 @@ export function createTempoBackend(client: TempoClient) {
     }
     return {
       list: bind(backend.list),
+      recentlyRemovedPages: bind(backend.recentlyRemovedPages),
       create: bind(backend.create),
       update: bind(backend.update),
       updateProfile: bind(backend.updateProfile),
@@ -976,6 +1004,7 @@ export type TempoBackend = ReturnType<typeof createTempoBackend>;
 export type DataClient = Pick<
   TempoBackend,
   | "list"
+  | "recentlyRemovedPages"
   | "create"
   | "update"
   | "archive"

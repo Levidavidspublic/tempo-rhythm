@@ -710,3 +710,17 @@ test("the agent marker reaches privacy settings as a flag only", () => {
   const agent = parseAccountGate([{ ...gate, legacy_convex_id: "agent:" + uid }], session);
   expect(agent).toEqual({ status: "approved", isAdmin: false, email: user.email, paid: true, isAgent: true });
 });
+
+test("recently removed pages are owner scoped and carry the exact restore version", async () => {
+  const { api, state, calls } = fixture();
+  const deleted_at = Date.now() - 40000;
+  const note = { id: key, user_id: uid, title: "Garden", deleted_at };
+  state.read = () => ok([note]);
+  expect(await api.recentlyRemovedPages(uid)).toEqual([{ id: key, title: "Garden", at: deleted_at }]);
+  expect(calls.find(c => c.table === "notes")).toMatchObject({
+    columns: "id,user_id,title,deleted_at", filters: { user_id: uid },
+  });
+  state.read = () => ok([{ ...note, user_id: other }]);
+  await failure(api.recentlyRemovedPages(uid), "validation");
+  await failure(api.recentlyRemovedPages(other), "forbidden");
+});
