@@ -1,12 +1,12 @@
 import type { NextRequest } from "next/server";
 import { wholeSentences } from "../ai/cut";
 import { talkOf, withoutMedicine } from "../ai/dose";
-import { conversationRoute, emergencyAnswer } from "../ai/crisis";
+import { emergencyAnswer } from "../ai/crisis";
 import { LINES } from "../ai/dose-lines";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
-import { chatOp, chatRoute, chatHelp, helpFirst, helpReply, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
+import { chatOp, chatRoute, chatHelp, fixedAnswer, helpFirst, helpReply, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
 import { holdWords, takesWords } from "./help-door";
 import { readTurn } from "./help-scan";
@@ -191,7 +191,7 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
     if (await refusesChoice(u, a, deps)) return reply(help);
   }
   const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
-  const own = conversationRoute(text, talk.words).own;
+  const own = fixedAnswer(text, talk.words, found);
   if (own !== undefined) {
     const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
     try {
@@ -238,7 +238,7 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
     if (help) return reply(help);
     // Use browser context only for fixed help when storage is unavailable.
     const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
-    const fixed = conversationRoute(text, talk.words).own;
+    const fixed = fixedAnswer(text, talk.words, found);
     if (fixed !== undefined) {
       log("question", "save");
       return reply({

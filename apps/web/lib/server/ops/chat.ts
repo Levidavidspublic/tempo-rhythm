@@ -195,6 +195,15 @@ function checkedHistory(input: unknown, current: string): ChatMessage[] | null {
   }, null);
 }
 
+/** Chat and Coach use the same reading for both a refusal and a fixed answer. */
+export function fixedAnswer(text: string, earlier: readonly string[], danger: { risk: string } | null) {
+  if (danger?.risk === "clear") return markedAnswer("help", text);
+  const own = conversationRoute(text, earlier).own;
+  // A negated repeat can still look like a dose to the short follow-up shortcut.
+  // Keep the fixed medicine advice when the shared reading found no emergency.
+  return !danger && earlier.length && emergencyAnswer(own) ? leaveMedicine(text) : own;
+}
+
 /** The fixed help answer beside a request that is refused. Nothing is saved and no model is asked. */
 export function helpReply(a: Record<string, unknown>, words: string) {
   return {
@@ -484,8 +493,7 @@ async function answerOp(
   history = mixed ? [] : (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => isPerson(turn) ? !about.has(turn.content) : !emergencyAnswer(turn.content));
   // Local help precedes model validation, including a stale choice in an older tab.
   const danger = findDanger(text, talk.words);
-  const own = danger?.risk === "clear" ? markedAnswer("help", text) :
-    conversationRoute(text, talk.words).own ?? (checked === null ? markedAnswer("help", text) : undefined);
+  const own = fixedAnswer(text, talk.words, danger) ?? (checked === null ? markedAnswer("help", text) : undefined);
   const builtIn = builtInOptions(deps);
   const models = own !== undefined || a.tempoOnce === true || !a.model || a.model === DEFAULT_MODEL_ID || accountsOn()
     ? builtIn : await listModels(u, deps);

@@ -495,6 +495,21 @@ describe("reading across long messages", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
+  test("a negated dose stays quiet on a valid turn as well as a refusal", async () => {
+    const history = [{ role: "user", content: "לא לקחתי אקמול פעמיים." }];
+    const body = { op: "ask", history, text: "יש לי סחרחורת מהחום." };
+    const request = () => ask("api/chat", "POST", body);
+    const db = async () => ({});
+    for (const response of [
+      await chatRoute(request(), db, async () => U, { env: {} }),
+      await coachRoute(request(), { db, env: {} }, async () => U),
+    ]) {
+      expect(response.status).toBe(200);
+      expect((await response.json()).text).toStartWith(LINES.any[1]);
+    }
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   test("a saved page uses the same reader across a long gap", async () => {
     const body = "I took aspirin. " + filler.slice(0, 170_000) + "I took one by mistake. I feel dizzy. " + filler;
     const db = async () => ({ note: { id: U, title: "Page", body } });
