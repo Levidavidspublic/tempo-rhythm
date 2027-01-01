@@ -18,7 +18,7 @@ const told = (step: AreaStep): AreaStep => ({ ...step, run: async (w) => {
 } });
 const ids = new Map<string, { task: string; second: string; page: string; habit: string }>();
 const of = (w: AreaWalk) => ids.get(w.user.id + w.width)!;
-const herbs = (w: AreaWalk) => "Water the herbs " + w.width;
+const herbs = (w: AreaWalk) => "Water the mint " + w.width;
 const list = (page: Page) => page.getByRole("listbox", { name: "Link to" });
 const option = (page: Page, name: string) => list(page).getByRole("option", { name: new RegExp(name) });
 
