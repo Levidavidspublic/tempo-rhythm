@@ -246,7 +246,7 @@ afterAll(async () => {
 type Mounted = Awaited<ReturnType<typeof mount>>;
 type Answer = { status?: number; json: Record<string, unknown> };
 
-async function mount(width: number, path = "/rooms", suggested: object = suggestion) {
+async function mount(width: number, path = "/rooms", suggested: object = suggestion, second = false) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(5000);
   const errors: string[] = [];
@@ -284,7 +284,9 @@ async function mount(width: number, path = "/rooms", suggested: object = suggest
     if (body.op === "needs_you")
       return route.fulfill({
         json: {
-          items: card.map((c) => ({ kind: "room", id: c.id, reason: "plan", text: "", from: null, to: null, hop: null, brief: room.suggested, revision: room.revision, where: { title: "Garden", href: null }, created_at: null })),
+          items: card.map((c) => ({ kind: "room", id: c.id, reason: "plan", text: "", from: null, to: null, hop: null, brief: room.suggested, revision: room.revision, where: { title: "Garden", href: null }, created_at: null })).concat(
+            second ? [{ kind: "room", id: OTHER_ROOM, reason: "send", text: "Send the list", where: { title: "Garden", href: null }, created_at: null } as never] : []
+          ),
           jobsError: false,
         },
       });
@@ -297,7 +299,7 @@ async function mount(width: number, path = "/rooms", suggested: object = suggest
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: js, type: "module" });
   const card = page.locator("[data-component=ApprovalCard]");
-  await card.waitFor();
+  await card.first().waitFor();
   const press = (name: string) => card.getByRole("button", { name, exact: true }).click();
   return {
     page,
@@ -592,6 +594,19 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
       expect(await t.purpose.inputValue()).toBe("Grow beans");
       await t.close();
     }
+  });
+
+  test("the list keeps a card with typed words when it was answered elsewhere and another card is answered here", async () => {
+    const t = await mount(width, "/needs-you", suggestion, true);
+    const ours = t.card.filter({ hasText: "Update the room brief?" });
+    await ours.getByRole("button", { name: "Edit", exact: true }).click();
+    await ours.getByLabel("Purpose", { exact: true }).fill("Grow beans");
+    t.room.waiting = false;
+    await t.card.filter({ hasText: "Send the list" }).getByRole("button", { name: "Decline" }).click();
+    await t.page.getByText("Declined. The agent was told.").waitFor();
+    await t.page.waitForTimeout(200);
+    expect(await ours.getByLabel("Purpose", { exact: true }).inputValue()).toBe("Grow beans");
+    await t.close();
   });
 
   test("one more space in a duty is no edit, and a line that is no duty stays word for word", async () => {
