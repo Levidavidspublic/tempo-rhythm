@@ -62,6 +62,7 @@ export const callers = {
   "server/ops/flow/guide": "SCREEN",
   "server/ops/flow/pages": "WRITE",
   "server/ops/flow/capture": "DUMP",
+  "server/ops/parts/agent-box": "COACH",
 } as const;
 export type AI = (typeof callers)[keyof typeof callers] | "ALL";
 export const ai: AI[] = [

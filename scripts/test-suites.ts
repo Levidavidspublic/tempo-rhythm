@@ -91,6 +91,7 @@ const BUNDLE_SUITES = [
   "tests/unit/jan-capture-tools.test.tsx",
   "tests/unit/jan-feeds-planner.test.ts",
   "tests/unit/jan-start-join.test.ts",
+  "tests/unit/part-tutor.test.ts",
 ];
 
 const mode = process.argv[2] ?? "all";
