@@ -328,6 +328,8 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   /* The row itself has the Undo of a tick. */
   &:has([data-undo-here]) .tf[data-tempo-flow] main > .undo[data-undo="tick"] { display: none; }
   &:has(:is(section[role="alert"], a[href^="tel:"])) .tf[data-tempo-flow] main > .undo[data-undo] { position: static; translate: none; margin: 8px auto; }
+  /* Today and Tasks keep room for it under their last line. Everywhere else it has a line of its own, so it never lies on a button. */
+  .tf[data-tempo-flow]:not([data-screen="today"], [data-screen="tasks"]) main > .undo[data-undo] { position: static; flex: none; translate: none; margin: 8px auto; }
   .tf:has(main > .undo[data-undo]):is([data-screen="today"], [data-screen="tasks"]) .content > fieldset::after { content: ""; display: block; height: 76px; grid-column: 1; }
 
   @media (max-width: 720px) {

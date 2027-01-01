@@ -726,6 +726,8 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
       }
       .coach-used { margin-top: 6px; gap: 8px; color: var(--look-mute); font: 400 0.9375rem/1.4 var(--look-text); }
       .coach-used > span:empty { display: none; }
+      .look-rows { flex: 1 0 100%; width: 100%; }
+      .look-row { min-height: 48px; }
       .look-choice, .coach-expand { align-self: start; }
       &[data-shortened] .tp-msg__text:not(:has(a, button, mark)) {
         display: -webkit-box;

@@ -1281,10 +1281,14 @@ export const steps: AreaStep[] = [
 				(${w.user.id},${first},'todo','high','fixed',${day}::date,1,1),
 				(${w.user.id},${later},'todo','low',null,${day}::date+7,1,1)`;
 			await w.navigate("today");
-			const lines = w.page.locator(".today-main > :not(.today-folds) .today-task, .today-folds .today-fold:not(.day-later) .today-task");
+			// In the new look the first one stands on the card, and the others are the lines under it.
+			const look = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1";
+			const lines = w.page.locator(look ? ".look-hero .look-title, .today-plan .look-row:not(.day-later .look-row)"
+				: ".today-main > :not(.today-folds) .today-task, .today-folds .today-fold:not(.day-later) .today-task");
 			await expect(lines.filter({ hasText: first })).toHaveCount(1);
 			// What the screen shows, in its order. The pretend model can only know it from the message about the day.
-			const shown = await lines.evaluateAll((all) =>
+			const shown = look ? await lines.evaluateAll((all) => all.filter((one) => !one.hasAttribute("data-done"))
+				.map((one) => (one.querySelector(".look-row-words") ?? one).textContent ?? "")) : await lines.evaluateAll((all) =>
 				all.filter((one) => one.querySelector(".struck")?.getAttribute("data-done") === "false").map((one) => one.querySelector(".today-name")?.textContent ?? ""));
 			const [{ n: open }] = await w.rows`select count(*)::int as n from tasks where user_id = ${w.user.id} and deleted_at is null and status in ('todo','in_progress')`;
 			await newChat(w);
