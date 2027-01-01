@@ -99,6 +99,7 @@
 }
 .tavi-card button:disabled { opacity: 0.5; cursor: default; }
 .tavi-card button.tavi-main { background: var(--tp-accent); border-color: var(--tp-accent); color: var(--tp-on-accent); font-weight: 600; }
+.tf .tavi.tavi button.tavi-main:not(:disabled):is(:hover, :active, :focus-visible) { background: var(--tp-accent); color: var(--tp-on-accent); }
 .tavi-tours { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
 .tavi-tours button { width: 100%; text-align: start; border-radius: 14px; }
 .tavi-ask { display: grid; gap: 0.5rem; }
