@@ -241,14 +241,24 @@ export function AgentControl({ stop }: { stop?: (refresh: () => Promise<void>) =
     try {
       const items = Array.from(files);
       const size = items.reduce((n, f) => n + f.size, 0);
-      if (size > 256000) throw Error();
-      const bytes = await Promise.all(items.map((f) => f.arrayBuffer()));
-      if (field !== attachments.current) return;
-      // Help comes before the files are refused for their length or their encoding.
-      const loose = new TextDecoder();
-      const danger = bytes.some((b) => gate.read(loose.decode(b)));
+      // Scan even rejected files, keeping split UTF-8 characters and context across slices.
+      let danger = items.some((file) => gate.read(file.name));
+      const chunk = 64 * 1024;
+      for (const file of items) {
+        const loose = new TextDecoder();
+        let tail = "";
+        for (let start = 0; !danger && start < file.size; start += chunk) {
+          const bytes = await file.slice(start, start + chunk).arrayBuffer();
+          if (field !== attachments.current) return;
+          const text = tail + loose.decode(bytes, { stream: start + chunk < file.size });
+          danger = !!gate.read(text);
+          tail = text.slice(-1000);
+        }
+      }
       if (field.form && danger) showHelp({ form: field.form, at: "file" });
       if (size > 16000) throw Error();
+      const bytes = await Promise.all(items.map((f) => f.arrayBuffer()));
+      if (field !== attachments.current) return;
       const decode = new TextDecoder("utf-8", { fatal: true });
       const parts = items.map((f, i) => f.name + "\n" + decode.decode(bytes[i]));
       const combined = [field.value, ...parts].filter(Boolean).join("\n");

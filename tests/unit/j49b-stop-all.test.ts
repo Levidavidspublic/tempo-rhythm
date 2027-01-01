@@ -322,8 +322,14 @@ test("help comes before a cut, an empty field and a button that is off, and no w
 
       // A file that is too long is refused after the help, and nothing is replaced.
       await page.getByLabel("Shared text").fill("Mine");
-      for (const size of [5000, 20000]) {
-        await page.getByLabel("Add text files").setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("a ".repeat(size / 2) + danger[0]) });
+      for (const [name, content] of [
+        ["note.txt", "a ".repeat(2500) + danger[0]],
+        ["note.txt", "a ".repeat(10000) + danger[0]],
+        [danger[0] + ".txt", "a ".repeat(2500)],
+        ["note.txt", "a ".repeat(128001) + danger[0]],
+        ["note.txt", "a ".repeat(32763) + danger[0] + " b".repeat(100000)],
+      ]) {
+        await page.getByLabel("Add text files").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(content) });
         await helped();
         await page.getByText("Nothing was replaced.").waitFor();
         expect(await page.getByLabel("Shared text").inputValue()).toBe("Mine");
