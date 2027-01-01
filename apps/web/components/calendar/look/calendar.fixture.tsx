@@ -1,5 +1,5 @@
 // The practice workspace on the calendar with a filled week. For pictures and browser tests; invented content only.
-// ?empty ?theme=dark ?size=200 ?zone=… ?week=0 ?range=fail|slow
+// ?empty ?view=Week ?theme=dark ?size=200 ?zone=… ?week=0 ?range=fail|slow
 // ?live answers the addresses of the server here in the page, with two calendars from elsewhere. ?shared: others can read it.
 import { createRoot } from "react-dom/client";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
@@ -87,6 +87,7 @@ async function start() {
       <Workspace session={{ status: "approved", client, account }} mock={!live} path={path} exit={signOut} invalidate={signOut} />
     </ThemeProvider></LocaleProvider>
   );
+  if (ask.get("view")) localStorage.setItem("tempo-calendar-view:" + uid, ask.get("view")!);
   open("/calendar");
   return { open, state, events: () => list(uid, "calendar_events"), blocks: () => list(uid, "time_blocks") };
 }
