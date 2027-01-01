@@ -281,7 +281,12 @@ test("the example in the demo has only the boxes of the live page", async ({ pag
   };
   await page.goto("/coming-soon");
   for (const step of [1, 2, 3]) {
-    await page.locator(`[data-go="${step}"]`).click();
+    // A press before the scripts are there is not kept on the live page.
+    await expect(async () => {
+      await page.locator(`[data-go="${step}"]`).click();
+      await expect(page.locator(`[data-go="${step}"]`)).toHaveAttribute("aria-selected", "true", { timeout: 500 });
+      await expect(page.locator(`[data-step="${step}"]`)).toBeVisible({ timeout: 500 });
+    }).toPass();
     const boxes = await page.locator(`[data-step="${step}"] div:visible`).evaluateAll((all) =>
       all
         .filter((el) => {
