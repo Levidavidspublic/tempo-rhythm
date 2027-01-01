@@ -10,7 +10,7 @@ const LIMIT = 90_000;
 const PIECE = 4000;
 const OVER = 200;
 const status: Record<Refusal, number> = {
-  validation: 400, session: 403, approval: 403, missing: 404, stale: 409, plan: 402, full: 409,
+  past: 400, validation: 400, session: 403, approval: 403, missing: 404, stale: 409, plan: 402, full: 409,
   agent: 409, active: 409, limit: 409, busy: 429, crew: 409, unavailable: 503,
 };
 
@@ -54,12 +54,14 @@ export async function change(u: string, a: Command, db: Rpc,
   env: Record<string, string | undefined> = process.env): Promise<{ error: Refusal } | Record<string, unknown>> {
   if (a.uid !== undefined && a.uid !== u) return { error: "session" };
   const crew = env.NEXT_PUBLIC_TEMPO_CREW === "1";
+  const schedules = crew && env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS === "1" && env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN === "1";
+  if (a.op === "schedule" && !schedules) return { error: "crew" };
   if (a.op === "start" && !crew) return { error: "crew" };
   const { op, uid: _, ...rest } = a;
   const args = a.op === "save"
     ? { id: a.id, version: a.version, tap: a.tap, name: a.name.trim(), steps: settled(a.steps) }
     : rest;
-  const out = await db("part_workflows", { u, op, a: args });
+  const out = await db(schedules ? "workflow_clock" : "part_workflows", { u, op, a: args });
   return "error" in out ? out : { ...out, uid: u, crew };
 }
 
@@ -151,6 +153,9 @@ export async function handle(request: NextRequest, identify: (request: NextReque
     if (!u) return refuse("approval");
     if (broken) return refuse("unavailable");
     if (!whole) return refuse("validation", 413);
+    if (typeof raw === "object" && raw && "op" in raw && raw.op === "schedule" &&
+        (env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN !== "1" || env.NEXT_PUBLIC_TEMPO_CREW !== "1"))
+      return new Response(null, { status: 404 });
     const a = command.safeParse(raw).data;
     if (!a) return refuse("validation");
     const out = await change(u, a, db, env);
@@ -162,14 +167,16 @@ export async function handle(request: NextRequest, identify: (request: NextReque
   }
 }
 
-/**
- * For the server's minute tick: takes runs that a person started to their next step while no screen is open.
- * It never starts a workflow and never says yes.
- */
+/** Advance open runs first. The clock can request a start, never a yes. */
 export async function tickWorkflows(db: Rpc = rpc, env: Record<string, string | undefined> = process.env) {
   if (env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS !== "1" || env.NEXT_PUBLIC_TEMPO_CREW !== "1") return true;
-  const { people } = await db("part_workflows", { u: null, op: "due", a: {} });
-  const all = await Promise.allSettled((Array.isArray(people) ? people : []).map((u) =>
-    db("part_workflows", { u, op: "advance", a: {} })));
-  return all.every(({ status }) => status === "fulfilled");
+  async function processDue(name: string, op: string) {
+    const { people } = await db(name, { u: null, op: "due", a: {} });
+    const all = await Promise.allSettled((Array.isArray(people) ? people : []).map((u) =>
+      db(name, { u, op, a: {} })));
+    return all.every((result) => result.status === "fulfilled" && !("error" in result.value));
+  }
+  const advanced = await processDue("part_workflows", "advance");
+  if (env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN !== "1") return advanced;
+  return await processDue("workflow_clock", "tick") && advanced;
 }

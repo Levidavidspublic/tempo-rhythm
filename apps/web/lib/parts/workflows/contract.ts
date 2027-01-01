@@ -18,6 +18,21 @@ export type Step = z.infer<typeof stepShape>;
 
 /** `uid` is who the screen was drawn for. The server never takes the owner from it, it only compares. */
 const mine = { uid: id };
+const clock = { zone: z.string().min(1).max(100), time: z.iso.time({ precision: -1 }) };
+const schedule = z.union([
+  z.strictObject({ ...clock, date: z.iso.date() }),
+  z.strictObject({
+    ...clock,
+    days: z.array(z.number().int().min(1).max(7)).min(1).max(7).refine((days) => new Set(days).size === days.length),
+  }),
+]);
+export type Schedule = z.infer<typeof schedule>;
+export type ScheduleState = {
+  revision: number;
+  spec: Schedule | null;
+  due: string | null;
+  note: "missed" | "limit" | null;
+};
 export const command = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("list"), uid: id.optional() }),
   z.strictObject({
@@ -32,6 +47,7 @@ export const command = z.discriminatedUnion("op", [
   }),
   z.strictObject({ op: z.literal("copy"), ...mine, id, from: id }),
   z.strictObject({ op: z.literal(["away", "restore"]), ...mine, id, version }),
+  z.strictObject({ op: z.literal("schedule"), ...mine, id, version, revision: version, schedule: schedule.nullable() }),
   z.strictObject({ op: z.literal("start"), ...mine, id, version, tap: id }),
   z.strictObject({ op: z.literal("yes"), ...mine, id, n: z.number().int().min(1).max(most.steps) }),
   z.strictObject({ op: z.literal(["stop", "run"]), ...mine, id }),
@@ -78,8 +94,10 @@ export type View = {
   reserved: number;
   agents: Agent[];
   workflows: Workflow[];
+  schedules?: Record<string, ScheduleState> | null;
+  zone?: string | null;
   runs: Run[];
 };
 export type Refusal =
   | "validation" | "session" | "approval" | "missing" | "stale" | "plan" | "full"
-  | "agent" | "active" | "limit" | "busy" | "crew" | "unavailable";
+  | "past" | "agent" | "active" | "limit" | "busy" | "crew" | "unavailable";
