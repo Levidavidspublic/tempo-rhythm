@@ -93,6 +93,7 @@ A model named in a ticket is labelled either `code model` (the model that writes
 11. Running headless (CI, cloud agent): don't ask questions. Report `blocked: question — <question>` and stop.
 12. Open your PR as a draft and never ask for a review bot run (`@cursor review`, `bugbot run`).
     Never post '@coderabbitai review' or 'full review' except on a PR into `release` (the integration→release PR or a recovery PR, `docs/RELEASE.md`); ticket PRs merge on CI.
+    Exception (Amit, 2026-12-26): the build lead asks once for each branch and each part named in `docs/contracts/week-28-dec.md`, section 2b. Builders never ask.
 
 ## Model tiers (Amit, 2026-12-10)
 Tiers are defined by capability and price, not by name. Each list of names is a snapshot from 2026-12-10; when models are renamed or replaced, the definitions decide.
@@ -101,7 +102,7 @@ Tiers are defined by capability and price, not by name. Each list of names is a 
 - **Flash:** one level below the workhorse, at roughly half a workhorse's price. Examples (2026-12-10): Sonnet, Terra, DeepSeek, GLM.
 
 ## Merging and Firebase (Amit, 2026-11-08)
-- Agents may merge a PR when it is secure and every required check passes (CI), or when Amit explicitly says so. CodeRabbit is required only on PRs into `release`: the integration→release PR and recovery PRs (`docs/RELEASE.md`).
+- Agents may merge a PR when it is secure and every required check passes (CI), or when Amit explicitly says so. CodeRabbit is required only on PRs into `release`: the integration→release PR and recovery PRs (`docs/RELEASE.md`), and, since 2026-12-26 (Amit), on the branches and parts of `docs/contracts/week-28-dec.md`, section 2b.
 - Firebase is allowed. A change may move to production only through the promotion flow below, after it is proven in preview.
 
 ## Never — and what enforces it
@@ -135,7 +136,7 @@ notes for ticket sync: <follow-ups, doc errors, or none>
 ## Done means
 - The DONE command prints its expected output.
 - CI, browser test, speed limit and scope check are all green.
-- For a component ticket: CI is green on your PR. CodeRabbit does not review it; CodeRabbit reviews only the integration→release PR (`docs/RELEASE.md`). It is not a merge-queue check.
+- For a component ticket: CI is green on your PR. CodeRabbit does not review it; CodeRabbit reviews only the integration→release PR (`docs/RELEASE.md`), and the branches and parts of `docs/contracts/week-28-dec.md`, section 2b (Amit, 2026-12-26). It is not a merge-queue check.
 - The report is posted on the ticket.
 
 What happens after that is automatic: the PR merges into the loop's batch branch, the batch PR goes through the merge queue into integration on CI, and integration deploys to preview. Production is the release flow (`docs/RELEASE.md`): Amit merges the integration→release PR and that merge deploys the live site; a failed release is recovered with a PR into `release` ("Recover the live site"). The master promotion flow below is the legacy flow: the live site no longer builds from master.
