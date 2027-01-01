@@ -2,7 +2,8 @@ import "../../../ai/fakes/pages";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { phoneLine, selfHarm } from "../../../ai/crisis";
 import { MarkError } from "../../../ai/dose-lines";
-import { emergencyDose, line, medicineFree, namesMedicine } from "../../../ai/dose";
+import { doseTalk, emergencyDose, line, namesMedicine } from "../../../ai/dose";
+import { immediateHelp } from "../../../ai/immediate-help";
 import { parseTempoBlocks } from "@tempo/utils";
 import { fail, uuid, validId } from "../../../insforge/flow/contract";
 import { validDay, week } from "../../../insforge/flow/dates";
@@ -86,11 +87,13 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   const from = { area: "coach" as const, id: note?.id ?? null };
   // No draft of a page about a medicine: no call and nothing to accept, only a card that says why. It is not saved.
   const refused = (help = false, fixed?: string) => ({ proposal: { id: uuid(), kind: "page", title, payload: {}, confidence: 1, why: fixed ?? line(help ? "emergency" : "page", `${input.ask} ${note?.body ?? ""}`), from, status: "rejected", createdAt: Date.now(), undoUntil: null } });
-  const request = [input.ask, note?.title, note?.body].join("\n").split("\n").filter(line => !phoneLine(line)).join("\n");
+  const parts = [input.ask, note?.title, note?.body];
+  const request = parts.join("\n").split("\n").filter(line => !phoneLine(line)).join("\n");
   if (selfHarm(request) === "clear" || emergencyDose(request)) return refused(true);
-  const fixed = findDanger(request)?.line;
-  if (fixed) return refused(true, fixed);
-  if (!medicineFree([[input.ask, note?.title, note?.body]]).length) return refused();
+  // A page can fill the reader. Only resolve dose precedence if another help line matched.
+  const fixed = immediateHelp(request);
+  if (fixed && !doseTalk(request)) return refused(true, fixed);
+  if (namesMedicine(parts.join("\n\n"))) return refused();
   const draft = await chatWithBudget(
     {
       userId: u,

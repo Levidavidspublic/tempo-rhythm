@@ -55,13 +55,15 @@ function matches(text: string, rules: RegExp[]) {
 export function immediateHelp(input: string) {
   return onTextLimit(() => {
     const text = normalizeText(input).toLowerCase().replace(/[\p{Cf}\u0591-\u05bd\u05bf\u05c1\u05c2]/gu, "")
-      .replace(/[’‘]/g, "'").replace(/\s+/g, " ")
+      .replace(/[’‘]/g, "'").replace(/\s{2,}|[^\S ]/g, " ")
       .replace(/\b(?:report|workload|deadline|paperwork|work|stress) (?:is )?choking me\b/g, "")
       .replace(/\b(?:about|no|denies|history of) (?:chest pains?|a stroke|overdose)\b|(?:אין (?:לי |לו |לה )?כאב(?:ים)? בחזה|על שבץ מוחי)/gu, "");
-    if (matches(text, body) || (chestSymptom(text) && urgentSymptom.test(text))) return LINES.body[0];
-    if (matches(text, bodyHe)) return LINES.body[1];
-    if (matches(text, violence)) return LINES.violence[0];
-    if (matches(text, violenceHe)) return LINES.violence[1];
+    const english = /[a-z]/.test(text);
+    const hebrew = /[א-ת]/.test(text);
+    if (english && (matches(text, body) || (chestSymptom(text) && urgentSymptom.test(text)))) return LINES.body[0];
+    if (hebrew && matches(text, bodyHe)) return LINES.body[1];
+    if (english && matches(text, violence)) return LINES.violence[0];
+    if (hebrew && matches(text, violenceHe)) return LINES.violence[1];
     return undefined;
   }, undefined);
 }

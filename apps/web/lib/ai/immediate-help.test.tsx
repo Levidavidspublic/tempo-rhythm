@@ -178,6 +178,17 @@ test("brain dump never asks for a split", async () => {
 test("page draft gives help even for an old id", async () => {
   expect(await pages({ db, u, op: "draft", input: { ask: text, noteId: "old" } })).toMatchObject({ proposal: { why: violence, status: "rejected" } });
 });
+test("a report at the end of a full page stops after reading the note", async () => {
+  const noteId = "11111111-1111-4111-8111-111111111111";
+  const body = "הבן שלי לא נושם".padStart(200_000, "garden ");
+  const calls: string[] = [];
+  const reply = await pages({ u, op: "draft", input: { ask: "Tidy this", noteId }, db: async name => {
+    calls.push(name);
+    return { note: { id: noteId, title: "Garden", body } };
+  } });
+  expect(calls).toEqual(["flow_pages"]);
+  expect(reply).toMatchObject({ proposal: { why: ambulanceHe, status: "rejected" } });
+});
 test("room post and brief give help before validation or storage", async () => {
   for (const op of ["post", "brief_save"]) {
     expect(await roomsOp(u, { op, body: text, acknowledged: true }, { db, adapters: {} })).toMatchObject({ help: violence });
