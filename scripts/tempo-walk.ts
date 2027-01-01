@@ -1,3 +1,4 @@
+import { signOutButton } from "./walk/part-looks";
 import { firstUse, manualAccounts } from "./walk/first-words";
 // Run from the repo root with Bun 1.3.9. No persisted browser state or external credentials.
 //   bun scripts/tempo-walk.ts                              every step, at 1280 and 390
@@ -1415,7 +1416,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	);
 	await step("logout", async () => {
 		await flow("today");
-		await page.locator(".topbar .exit").click();
+		await (await signOutButton(page)).click();
 		await page.locator("input[type=email]").waitFor();
 	});
 	await step(
