@@ -71,7 +71,7 @@ export type RoomViewBodyProps = {
   approvals?: readonly NeedsYouItem[];
   busyOf?: (item: NeedsYouItem) => Decision | null;
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
-  onDecide?: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
+  onDecide?: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit, acknowledged?: boolean) => void;
   onKeep?: (id: string, keep: boolean) => void;
   /** The room is not there any more, but typed words for its brief still are. */
   gone?: boolean;
@@ -501,9 +501,9 @@ export function RoomScreen({ id }: { id: string }) {
       approvals={[...data.approvals, ...waitingWords]}
       busyOf={busyOf}
       outcomeOf={outcomeOf}
-      onDecide={(item, decision, edit) => {
+      onDecide={(item, decision, edit, acknowledged) => {
         if (item.brief) setAsked((ids) => [...ids, item.id]);
-        void decide(item, decision, edit);
+        void decide(item, decision, edit, acknowledged);
       }}
       onKeep={onKeep}
       brief={data.brief}

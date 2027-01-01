@@ -27,7 +27,7 @@ export type NeedsYouViewProps = {
   layouts?: Pending[];
   busyOf?: (item: NeedsYouItem) => Decision | null;
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
-  onDecide: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
+  onDecide: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit, acknowledged?: boolean) => void;
   onKeep?: (id: string, keep: boolean) => void;
   onRetry: () => void;
 };
@@ -148,9 +148,9 @@ export function NeedsYouScreen() {
       jobsError={jobsError}
       busyOf={busyOf}
       outcomeOf={outcomeOf}
-      onDecide={(item, decision, edit) => {
+      onDecide={(item, decision, edit, acknowledged) => {
         decided.current.add(keyOf(item));
-        void decide(item, decision, edit);
+        void decide(item, decision, edit, acknowledged);
       }}
       onKeep={(id, keep) => void (keep ? words.current.add(id) : words.current.delete(id))}
       onRetry={() => {

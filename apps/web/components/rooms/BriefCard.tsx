@@ -189,6 +189,7 @@ export function BriefCard({
         {words("needs.brief.before", before)}
         {words("needs.brief.after", after)}
       </div>
+      {help.panel}
       {typing && draft && (
         <form
           id={`${id}-form`}
@@ -198,7 +199,6 @@ export function BriefCard({
             save();
           }}
         >
-          {help.panel}
           {PARTS.filter(([key]) => key in waits && draft[key] !== undefined).map(([key, label, hint]) => (
             <div className="tp-field" key={key}>
               <Label className="tp-label" htmlFor={`${id}-${key}`}>
@@ -244,7 +244,6 @@ export function BriefCard({
       )}
       {unsent.length > 0 && (
         <div className="brief-words grid gap-3">
-          {!typing && help.panel}
           {unsent.map(([key, label]) => (
             <div className="tp-field" key={key}>
               <Label className="tp-label" htmlFor={`${id}-unsent-${key}`}>
@@ -286,7 +285,9 @@ export function BriefCard({
           <Button
             {...(typing
               ? { type: "submit" as const, form: `${id}-form` }
-              : { type: "button" as const, onClick: () => onDecide(item, "approved") })}
+              : { type: "button" as const, onClick: () => {
+                  if (!help.stop()) onDecide(item, "approved", undefined, help.read);
+                } })}
             className={primary ? "primary" : undefined}
             data-action="approve"
             disabled={busy !== null}
