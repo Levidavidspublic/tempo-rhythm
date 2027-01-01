@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import SendTask from "../../apps/web/components/parts/sendtask/SendTask";
@@ -14,6 +14,14 @@ const agent = "00000000-0000-4000-8000-000000000004";
 const tap = "00000000-0000-4000-8000-000000000005";
 const crew = "00000000-0000-4000-8000-000000000006";
 
+// Other test files share this process. They get their settings back.
+const before = { ...process.env };
+afterAll(() => {
+  for (const name of ["NEXT_PUBLIC_TEMPO_PART_SENDTASK", "NEXT_PUBLIC_TEMPO_CREW"]) {
+    if (before[name] === undefined) delete process.env[name];
+    else process.env[name] = before[name];
+  }
+});
 function env(onFlag: boolean) {
   process.env.NEXT_PUBLIC_TEMPO_PART_SENDTASK = onFlag ? "1" : "0";
   process.env.NEXT_PUBLIC_TEMPO_CREW = "1";

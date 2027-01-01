@@ -264,7 +264,7 @@ describe("typed words", () => {
     return store;
   }
   afterEach(() => {
-    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: original.storage });
+    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, writable: true, value: original.storage });
     globalThis.fetch = original.fetch;
   });
 
