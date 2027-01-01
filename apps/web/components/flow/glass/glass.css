@@ -2227,7 +2227,7 @@ html[data-look=glass] .tf .mode-bar .mode-undo { background: var(--water-reading
 /* The bars of the parts take height from the Coach on a phone. Its messages give way and scroll,
    so that Send and Help stay above the edge. A help card keeps its own layout. */
 @media (height > 600px) {
-  html[data-look=glass] .tf[data-tempo-flow]:has(.mode-bar, .welcome-link) #flow-content fieldset:has(> .coach-space):not(:has(.coach-contacts, [role="alert"])) {
+  html[data-look=glass] .tf[data-tempo-flow]:has(.mode-bar, .welcome-link) #flow-content fieldset:has(> .coach-space):not(:has(.coach-contacts, section[role="alert"])) {
     height: 100%;
     min-height: 0;
     & > .coach-space { flex: 1 1 0; min-height: 0; height: auto; }
