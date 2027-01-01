@@ -243,6 +243,21 @@ test("leaving Today ends a recording even outside a tour", async () => {
   } finally { await page.close(); }
 }, 30_000);
 
+test("typing about medicine silences the recording and keeps the question", async () => {
+  const page = await open();
+  try {
+    await mine(page, words.ask).click();
+    await mine(page, words.hear).click();
+    await says(page, words.hello);
+    const field = page.locator(".tavi textarea");
+    const text = "Should I take aspirin?";
+    await field.fill(text);
+    await page.waitForTimeout(200);
+    expect((await sound(page)).now).toBeNull();
+    expect(await field.inputValue()).toBe(text);
+  } finally { await page.close(); }
+}, 30_000);
+
 for (const interrupt of ["minimize", "help", "none"]) {
   test("a device tap rechecks the guide after consent — " + interrupt, async () => {
     const page = await open({ query: "?lang=he" });

@@ -1,4 +1,5 @@
 import { stopSpeaking } from "@/components/chat/ReadAloudButton";
+import { registerSound } from "../livevoice/output";
 import { addressOf, mouthLine, type Recording, type Recordings } from "./recordings";
 import recordings from "./recordings.json";
 
@@ -14,6 +15,7 @@ let player: HTMLAudioElement | undefined;
 const loaded = new Map<string, string>();
 
 export const playing = () => now;
+export const recordingPlayer = () => now ? player : undefined;
 export const moment = () => ({ time: player?.currentTime ?? 0, paused: player?.paused ?? true });
 
 export function stopPlaying() {
@@ -28,10 +30,12 @@ export async function play(id: string, text: string, address: string, mouth: rea
   stopSpeaking();
   const mine: Playing = { id, text, mouth };
   now = mine;
+  registerSound(stopPlaying);
   player ??= new Audio();
   const end = () => { if (now === mine) now = null; };
   player.onended = end;
   player.onerror = end;
+  player.playbackRate = 1;
   player.src = loaded.get(address) ?? address;
   try {
     await player.play();

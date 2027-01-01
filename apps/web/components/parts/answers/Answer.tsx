@@ -31,6 +31,7 @@ import {
   type Vote,
 } from "../../../lib/parts/answers";
 import {
+  ReadAloudButton,
   currentlyReading,
   speak,
   speechApi,
@@ -151,6 +152,7 @@ export default function Answer({
   // Use the same combined input as HelpFirst for typing and submit. Both share one dismissal.
   const warning = panel === "feedback" ? gate.read("", [reason], reason) : null;
   const playing = current >= 0 || pending;
+  const sharedVoice = process.env.NEXT_PUBLIC_TEMPO_PART_LIVEVOICE === "1";
   const locked = blocked || emergencyAnswer(content);
   function stop() {
     generation.current++;
@@ -385,9 +387,9 @@ export default function Answer({
         >
           <Copy />
         </Tool>
-        <Tool name={playing ? "Stop reading" : "Read aloud"} run={listen}>
+        {sharedVoice ? <ReadAloudButton id={id} text={view.words} /> : <Tool name={playing ? "Stop reading" : "Read aloud"} run={listen}>
           {playing ? <Square /> : <Volume2 />}
-        </Tool>
+        </Tool>}
         <Tool
           name="Helpful"
           disabled={saving}
@@ -432,7 +434,7 @@ export default function Answer({
             <Ellipsis />
           </summary>
           <div>
-            <Tool
+            {!sharedVoice && <Tool
               name="Voice and speed"
               run={() => {
                 choose(preferences());
@@ -440,7 +442,7 @@ export default function Answer({
               }}
             >
               <SlidersHorizontal /> Voice and speed
-            </Tool>
+            </Tool>}
             <Tool
               name="Try again"
               run={() => {
