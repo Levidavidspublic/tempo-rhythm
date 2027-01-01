@@ -131,6 +131,13 @@ async function prepare(attempt: Attempt) {
   signal.throwIfAborted();
   const ready = candidate ?? await probe(blob, false, signal);
   if (signal.aborted) return ready.terminate();
+  try {
+    await prepareOutput(signal);
+    signal.throwIfAborted();
+  } catch (error) {
+    ready.terminate();
+    throw error;
+  }
   worker = ready;
   worker.onerror = failed;
   worker.onmessage = soundOut;
@@ -169,6 +176,7 @@ export async function removeVoice() {
   loading?.controller.abort();
   loading = undefined;
   finish();
+  closeOutput();
   worker?.terminate();
   worker = undefined;
   try {
@@ -179,6 +187,52 @@ export async function removeVoice() {
 }
 
 let context: AudioContext | undefined;
+let output: AudioContext | undefined;
+let idleTimer: ReturnType<typeof setTimeout>;
+const queued = new Set<AudioBufferSourceNode>();
+
+function closeOutput() {
+  clearTimeout(idleTimer);
+  void output?.close().catch(() => {});
+  output = undefined;
+}
+
+function idle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (!context) void output?.suspend().catch(() => {});
+  }, 8000);
+}
+
+// Opening the audio device itself can take seconds. Render silence during setup,
+// then reuse this clock. A browser that needs a gesture waits for the Read tap.
+async function prepareOutput(signal: AbortSignal) {
+  const audio = new AudioContext();
+  output = audio;
+  if (audio.state === "suspended" && !navigator.userActivation?.isActive) return;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const source = audio.createBufferSource();
+      source.buffer = audio.createBuffer(1, 4096, audio.sampleRate);
+      source.connect(audio.destination);
+      const timeout = setTimeout(() => reject(Error("slow")), 4000);
+      source.onended = () => { clearTimeout(timeout); resolve(); };
+      source.start();
+    });
+    if (output === audio) idle();
+  } catch (error) {
+    if (output === audio) closeOutput();
+    if (!signal.aborted) throw error;
+  }
+}
+
+// Keep the tap's activation even when the account check finishes asynchronously.
+export function unlock() {
+  if (!context && output?.state === "suspended") {
+    void output.resume().catch(() => {});
+    idle();
+  }
+}
 let key = 0, index = 0, next = 0;
 let lines: string[] = [];
 let timer: ReturnType<typeof setTimeout>;
@@ -201,6 +255,8 @@ function clearLine() {
   clearTimeout(timer);
   worker?.postMessage({ stop: true });
   meter?.disconnect();
+  for (const node of queued) node.stop();
+  queued.clear();
   meter = undefined;
   last = undefined;
   complete = false;
@@ -218,7 +274,7 @@ function finish(completed = false) {
   clearTimeout(resumeTimer);
   unwatch?.();
   unwatch = undefined;
-  void context?.close().catch(() => {});
+  if (context) idle();
   context = undefined;
   lines = [];
   update({ id: undefined, line: undefined, paused: false });
@@ -226,6 +282,7 @@ function finish(completed = false) {
 }
 function failed() {
   finish();
+  closeOutput();
   worker?.terminate();
   worker = undefined;
   update({ status: "failed" });
@@ -296,9 +353,11 @@ function soundOut({ data }: MessageEvent) {
   node.playbackRate.value = state.speed;
   next = Math.max(next, context.currentTime);
   node.start(next);
+  queued.add(node);
   next += buffer.duration / state.speed;
   last = node;
   node.onended = () => {
+    queued.delete(node);
     if (last !== node) return;
     last = undefined;
     advance();
@@ -310,8 +369,9 @@ function soundOut({ data }: MessageEvent) {
 export function say(id: string, text: string, done: (completed: boolean) => void, started?: () => void) {
   if (!enabled || !worker || !canRead(text) || document.hidden || helpOnPage()) return false;
   registerSound(stop);
-  try { context = new AudioContext(); }
-  catch { failed(); return false; }
+  if (!output) return false;
+  clearTimeout(idleTimer);
+  context = output;
   const current = context;
   resumeTimer = setTimeout(() => {
     if (context === current && current.state !== "running" && !state.paused) finish();

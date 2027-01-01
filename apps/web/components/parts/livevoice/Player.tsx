@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { back, initial, ordinary, pause, removeVoice, snapshot, speed, start, subscribe } from "@/lib/parts/livevoice";
+import { back, initial, ordinary, pause, removeVoice, snapshot, speed, start, subscribe, unlock } from "@/lib/parts/livevoice";
 import pack from "@/lib/parts/livevoice/pack.json";
 
 type Props = {
@@ -65,7 +65,7 @@ export default function Player({ id, playing, onRead, onDevice, deviceButton, on
         {settings && (voice.saved || waiting) && <button className={button} type="button" onClick={() => void removeVoice()}>
           {waiting ? "Cancel and remove voice" : "Delete downloaded voice"}
         </button>}
-        {!settings && !deviceOnly && ready && <button type="button" className={button} onClick={onRead}>Read aloud</button>}
+        {!settings && !deviceOnly && ready && <button type="button" className={button} onClick={() => { unlock(); onRead?.(); }}>Read aloud</button>}
         {(deviceButton || onDevice) && (deviceOnly || !ready) && <>
           <output>{hebrew ? "הלחיצה תשמיע את הקול הרגיל של המכשיר." : "This button uses your device’s plain voice."}</output>
           {deviceButton ?? <button type="button" className={button} onClick={onDevice}>{hebrew ? "להשמיע בקול של המכשיר" : "Use this device’s voice"}</button>}

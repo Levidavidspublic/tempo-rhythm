@@ -82,6 +82,17 @@ test("only a tap fetches the voice, a reload reuses it and help stops the shared
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(8000);
+    await page.addInitScript(() => {
+      const state = window as unknown as { opened: number };
+      state.opened = 0;
+      window.AudioContext = class extends AudioContext {
+        constructor(options?: AudioContextOptions) {
+          super(options);
+          state.opened++;
+        }
+      };
+    });
+    const outputs = () => page.evaluate(() => (window as unknown as { opened: number }).opened);
     let downloads = 0;
     const external: string[] = [];
     await page.route("**/*", route => {
@@ -107,11 +118,13 @@ test("only a tap fetches the voice, a reload reuses it and help stops the shared
     await download.waitFor();
     await page.evaluate(() => (window as unknown as { auto: () => Promise<void> }).auto());
     expect(downloads).toBe(0);
+    expect(await outputs()).toBe(0);
     expect(await answer.innerText()).toContain("plain voice");
     await download.click();
     const play = answer.getByRole("button", { name: "Read aloud" });
     await play.waitFor();
     expect(downloads).toBe(1);
+    expect(await outputs()).toBe(1);
     await page.reload();
     const guide = page.locator(".tavi");
     const readClip = guide.getByText("Hear it", { exact: true });
@@ -134,6 +147,7 @@ test("only a tap fetches the voice, a reload reuses it and help stops the shared
     await guide.locator("mark").waitFor();
     expect(await guide.locator("mark").innerText()).toBe("Take one small step.");
     expect(await marked.count()).toBe(0);
+    expect(await outputs()).toBe(1);
     await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<a href="tel:101">101</a>'));
     await guide.locator("mark").waitFor({ state: "detached" });
     await play.waitFor();
