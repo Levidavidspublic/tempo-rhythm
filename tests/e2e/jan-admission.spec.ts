@@ -129,6 +129,8 @@ async function admission(
 	let expires = 0;
 	let offline = false;
 	let held: Promise<void> | undefined;
+	const names: string[] = [];
+	let writing: Promise<void> | undefined;
 	let accepted = false;
 	let code = "";
 	const access = () => (now < expires ? decision : "signed-out");
@@ -157,8 +159,12 @@ async function admission(
 		"account",
 		"current",
 	] as const) {
-		await context.exposeFunction(method, (...args: unknown[]) => {
+		await context.exposeFunction(method, async (...args: unknown[]) => {
 			expect(access()).toBe("approved");
+			if (method === "updateProfile") {
+				names.push((args[1] as { name: string }).name);
+				await writing;
+			}
 			return Reflect.apply(client[method], client, args);
 		});
 	}
@@ -250,6 +256,15 @@ async function admission(
 		hold() {
 			let answer = () => {};
 			held = new Promise((done) => {
+				answer = done;
+			});
+			return answer;
+		},
+		names,
+		/** A change of the name reaches the server and is not answered until the returned function is called. */
+		slowName() {
+			let answer = () => {};
+			writing = new Promise((done) => {
 				answer = done;
 			});
 			return answer;
@@ -496,6 +511,33 @@ for (const width of [390, 1280]) {
 			await expect(savedGoal(page)).toBeVisible();
 			await expect(goal(page)).toHaveValue(draft);
 			expect(await page.locator("body").ariaSnapshot()).toContain(draft);
+		});
+
+		test("a save that waits is sent only after the cover has gone", async ({ page, context }) => {
+			const account = await admission(context, "approved");
+			await page.goto(`${origin}/sign-in`);
+			await account.enter(page);
+			await onboard(page);
+			await page.goto(`${origin}/settings/preferences`);
+			const name = page.getByRole("textbox", { name: "Display name", exact: true });
+			await expect(name).toHaveValue("River");
+			const before = account.names.length;
+			const saved = account.slowName();
+			for (const next of ["Stone", "Brook"]) {
+				await name.fill(next);
+				await name.blur();
+			}
+			await expect.poll(() => account.names.slice(before)).toEqual(["Stone"]);
+			const answer = account.hold();
+			await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+			await expect(page.getByText("Checking your sign-in…", { exact: true })).toBeVisible();
+			saved();
+			// Long enough for the first save to end.
+			await page.waitForTimeout(1000);
+			expect(account.names.slice(before)).toEqual(["Stone"]);
+			answer();
+			await expect.poll(() => account.names.slice(before)).toEqual(["Stone", "Brook"]);
+			await expect(name).toHaveValue("Brook");
 		});
 
 		test("an ended session closes every tab, with help in reach", async ({

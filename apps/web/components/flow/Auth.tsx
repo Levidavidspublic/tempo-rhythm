@@ -1,7 +1,7 @@
 "use client";
 
 import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
-import { Activity, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Activity, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
@@ -140,14 +140,14 @@ export function LiveFlow({ path }: { path: string }) {
   const shieldTimer = useRef<number | undefined>(undefined);
   const [shielded, setShielded] = useState(false);
   const place = useRef<(() => void) | undefined>(undefined);
-  function cover() {
+  const cover = useCallback(() => {
     place.current ??= keepPlace();
     setShielded(true);
-  }
-  function end() {
+  }, []);
+  const end = useCallback(() => {
     place.current ??= keepPlace();
     setEnded(true);
-  }
+  }, []);
   useEffect(() => () => window.clearTimeout(shieldTimer.current), []);
   const shown = useRef(false);
   const [leaving, setLeaving] = useState(false);
@@ -188,6 +188,8 @@ export function LiveFlow({ path }: { path: string }) {
       window.clearTimeout(shieldTimer.current);
       shieldTimer.current = window.setTimeout(cover, 55_000);
       setShielded(false);
+      // A line above the page would move it from its place.
+      if (place.current) setConnecting(false);
     }
     /** The session is over. When that is because the account is gone, this tab clears up like the one that deleted it. */
     async function wasDeleted(token: number) {
@@ -355,7 +357,7 @@ export function LiveFlow({ path }: { path: string }) {
       window.clearInterval(clock);
       for (const [type, listener] of first) window.removeEventListener(type, listener, true);
     };
-  }, [live, leaving, gone]);
+  }, [live, leaving, gone, cover, end]);
 
   function leave() {
     stop.current();
@@ -412,7 +414,7 @@ export function LiveFlow({ path }: { path: string }) {
       {!covered && again}
       {covered && (
         <main className="tp-auth">
-          <AccessSheet title="One moment…" guidance={<output>Checking your sign-in…</output>}>
+          <AccessSheet title="One moment" guidance={<output>Checking your sign-in…</output>}>
             {/* Retry comes below, so that the numbers never move under a finger. */}
             <HelpLines />
             {again}
