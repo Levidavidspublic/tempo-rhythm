@@ -32,6 +32,7 @@ export const adviceLines = (page: Page) => page.evaluate(async () => {
       const r = box(letter);
       const x = r.left + r.width / 2, y = r.top + r.height / 2;
       if (y < view.offsetTop || y > view.offsetTop + view.height || panes.some((pane) => {
+        if (!pane.contains(letter.node)) return false;
         const shut = getComputedStyle(document.documentElement).overflowY === "hidden";
         if (pane === document.documentElement || pane === document.body && !shut) return false;
         const p = pane.getBoundingClientRect();
