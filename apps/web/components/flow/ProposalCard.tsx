@@ -7,6 +7,7 @@ import type { FlowArea, Proposal } from "@/lib/insforge/flow/contract";
 import { clock, minutes, shift, validDay, type calendar } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { words } from "@/lib/time/words";
+import { HelpFirst } from "./HelpFirst";
 import { Area, Button, Field, Form, useFlow } from "./ui";
 
 type Cal = ReturnType<typeof calendar>;
@@ -235,6 +236,8 @@ export function ProposalCard({
   const { run, cal } = useFlow();
   const [proposal, setProposal] = useState(given);
   const [editing, edit] = useState(false);
+  // The words of the open form, for help. The fields keep their own values.
+  const [written, write] = useState("");
   const [confirmed, confirm] = useState("");
   const guard = before && confirmed !== before;
   const [now, setNow] = useState(Date.now);
@@ -254,6 +257,7 @@ export function ProposalCard({
     });
     setProposal(out.proposal);
     edit(false);
+    write("");
     if (op === "accept" && out.proposal.status === "rejected") onRefused?.(out.proposal);
     else onChange?.(out.proposal, out.savedId);
     return out;
@@ -303,6 +307,11 @@ export function ProposalCard({
       </div>
       {before && status === "pending" && <small>From before your last message</small>}
       {editing && status === "pending" ? (
+        <HelpFirst as="div" goal={written}>
+        <div style={{ display: "contents" }} onInput={event => write(
+          [...event.currentTarget.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input[type="text"]')]
+            .map(field => field.value).join("\n")
+        )}>
         <Form
           label={before && !guard ? "Confirm and save" : "Save and accept"}
           submit={(data) =>
@@ -323,8 +332,10 @@ export function ProposalCard({
               <Field key={field.name} {...field} type={type ?? "text"} defaultValue={value} />
             )
           )}
-          <Button onClick={() => edit(false)}>Cancel</Button>
+          <Button onClick={() => { edit(false); write(""); }}>Cancel</Button>
         </Form>
+        </div>
+        </HelpFirst>
       ) : (
         <>
           {changed && <Words label="Before">{text(payload.before)}</Words>}

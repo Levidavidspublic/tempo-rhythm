@@ -1,10 +1,12 @@
 import { type MouseEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Help, ReplyHelp, useHelpGate, type Warning } from "@/components/coach-crisis/Help";
+import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
+import { HelpFirst } from "./HelpFirst";
 import { ProposalCard } from "./ProposalCard";
-import { Area, Button, Form, Select, To } from "./ui";
+import { usePlannerText } from "./Pages";
+import { Area, Button, Form, Select, To, useFlow } from "./ui";
 
 function Finished({ steps }: { steps: PlanStep[] }) {
   const [shown, show] = useState(false);
@@ -52,40 +54,12 @@ const agentWords = { waiting: "Not started", running: "Working", stopped: "Stopp
 const stateOf = (part: Job) => (part.asking ? "Needs your yes" : agentWords[part.status]);
 const words = (step?: PlanStep) => (typeof step === "string" ? step : step?.text);
 
-/** The start of a job and of a team. Help stands in front of the form, and nothing is sent while it does. */
-export function HelpFirst({ goal: name = "goal", className, children }: { goal?: string; className?: string; children: ReactNode }) {
-  const gate = useHelpGate();
-  const returnTo = useRef<HTMLElement | null>(null);
-  const [help, setHelp] = useState<Warning>();
-  return (
-    <section
-      className={className}
-      onInput={() => { gate.reset(); setHelp(undefined); }}
-      onSubmitCapture={(event) => {
-        if (!(event.target instanceof HTMLFormElement)) return;
-        const data = new FormData(event.target);
-        const goal = String(data.get(name));
-        const doneWhen = String(data.get("doneWhen") ?? "");
-        const warning = gate.read(doneWhen, [goal], goal);
-        if (warning) {
-          event.preventDefault();
-          event.stopPropagation();
-          const form = event.target;
-          returnTo.current = form.querySelector("input:focus, textarea:focus") ?? form.querySelector("textarea");
-          setHelp(warning);
-        }
-      }}
-    >
-      {help && <Help hint={help.hint} close={() => { gate.close(help); setHelp(undefined); returnTo.current?.focus(); }} />}
-      {children}
-    </section>
-  );
-}
-
 /** One goal for the two agents of a room. Every goal gets a key, so sending it again never makes a second team. */
 export function TeamForm({ start }: { start: (input: Record<string, unknown>) => Promise<unknown> }) {
   const [rooms, setRooms] = useState<Room[]>();
-  const key = useRef("");
+  // The key stays with the unsent words, so a second try after a reload makes no second team.
+  const draft = usePlannerText("team:" + useFlow().uid, "", "", { room: "", key: "" });
+  const goal = draft.title.value;
   useEffect(() => {
     let here = true;
     callFlow<{ rooms: Room[] }>("jobs", "team_rooms").then(
@@ -99,7 +73,7 @@ export function TeamForm({ start }: { start: (input: Record<string, unknown>) =>
   if (!rooms) return null;
   const ready = rooms.filter((room) => room.ready);
   return (
-    <HelpFirst goal="teamGoal" className="team-form">
+    <HelpFirst goal={goal} limits={[500]} className="team-form">
       <h2>One goal, two agents</h2>
       {ready.length === 0 ? (
         <>
@@ -110,30 +84,26 @@ export function TeamForm({ start }: { start: (input: Record<string, unknown>) =>
         </>
       ) : (
         <Form
-          clear
           label="Plan it for two"
           submit={(data) => {
-            key.current ||= crypto.randomUUID();
+            const key = draft.fields.key || crypto.randomUUID();
+            draft.change({ key, room: String(data.get("room")) });
             return start({
               goal: data.get("teamGoal"),
               room: data.get("room"),
-              key: key.current,
+              key,
               timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             });
           }}
-          after={() => {
-            key.current = "";
-          }}
+          after={draft.clear}
         >
           <Area
             label="What should they work on?"
             rows={2}
             name="teamGoal"
             required
-            maxLength={500}
-            onChange={() => {
-              key.current = "";
-            }}
+            value={goal}
+            onChange={(e) => draft.writeTitle(e.target.value, { key: "" })}
           />
           <Select
             label="Which room?"
@@ -141,10 +111,10 @@ export function TeamForm({ start }: { start: (input: Record<string, unknown>) =>
             items={Object.fromEntries(
               ready.map(({ id, title, agents }) => [id, `${title}: ${agents.map((a) => `${a.name}, ${a.role}`).join(" and ")}`])
             )}
-            onChange={() => {
-              key.current = "";
-            }}
+            value={ready.some(({ id }) => id === draft.fields.room) ? draft.fields.room : ready[0].id}
+            onChange={(e) => draft.change({ room: e.target.value, key: "" })}
           />
+          {draft.notice}
           <p className="quiet">Each agent gets its own part. Check the plan first: nothing starts before your yes.</p>
         </Form>
       )}

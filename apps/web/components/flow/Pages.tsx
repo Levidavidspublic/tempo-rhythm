@@ -5,6 +5,9 @@ import { parseTempoBlocks, projectPageText } from "@tempo/utils";
 import { Eye, FileText, LayoutTemplate } from "lucide-react";
 import { Blocks, PageLinks } from "./editor/Blocks";
 import { PageCoach } from "./editor/PageCoach";
+import { HelpFirst } from "./HelpFirst";
+import { Help } from "@/components/coach-crisis/Help";
+import { findDanger } from "@/lib/ai/help-scan";
 import { dateWords, taskDay } from "@/lib/projects/board";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { useEffect, useRef, createContext, useContext, useLayoutEffect, useMemo, useState } from "react";
@@ -539,6 +542,7 @@ export function MarkdownEditor({
   });
   const plain = parseTempoBlocks(body).every(part => part.kind === "markdown");
   const [winner, found] = useState<Note>();
+  const [refusedHelp, warnHelp] = useState(false);
   const dayTasks = period === "daily" && date && tasks && <DayTasks date={date} tasks={tasks} />;
   if (conflict) {
     return (
@@ -600,7 +604,10 @@ export function MarkdownEditor({
   function save(next: string, nextTitle = title) {
     let target = { title: nextTitle, body: next };
     let needsChoice = false;
+    warnHelp(false);
     run(async () => {
+      // A page without a title is refused. The words of the page are read before that.
+      if (!nextTitle.trim() && findDanger(next)) warnHelp(true);
       let base = saved;
       for (let attempt = 0; ; attempt++) {
         const input = taskInput(target.body, target.title, base);
@@ -608,7 +615,10 @@ export function MarkdownEditor({
           JSON.stringify({ ...input, op: note ? "save_tasks" : "create_week" })
         ).length > 512 * 1024;
         warn(oversized);
-        if (oversized) return fail("validation");
+        if (oversized) {
+          if (findDanger(target.title + "\n" + target.body)) warnHelp(true);
+          return fail("validation");
+        }
         try {
           return await persist(target.body, target.title, input);
         } catch (error) {
@@ -672,6 +682,8 @@ export function MarkdownEditor({
       {failed && <p role="alert">Couldn’t refresh this page. Reload to try again.</p>}
       {dayTasks}
       {tooLong && <p role="alert">This page is too long to save in one go. Your draft is still here. Copy some text to another page, then try saving again.</p>}
+      <HelpFirst as="div" goal={title === saved.title ? "" : title}>
+      {refusedHelp && <Help close={() => warnHelp(false)} />}
       <div className="editor-head">
         <Field
           label="Title"
@@ -692,6 +704,7 @@ export function MarkdownEditor({
           </Button>
         </div>
       </div>
+      </HelpFirst>
       {(title !== saved.title || body !== saved.body) && (
         <output data-page-draft="">
           {kept ? "Kept in this tab, not sent yet" : "Unsaved changes. Keep this tab open."}
@@ -710,15 +723,15 @@ export function MarkdownEditor({
         dirty={body !== saved.body || title !== saved.title || !!inline}
         onText={text => { set(text); markSaved({ title, body: text }); }} />}
       {!preview && (
+        <HelpFirst as="div" goal={inline} limits={[500]}>
         <div className="line">
           <Field
             label="Inline task"
-            maxLength={500}
             value={inline}
             onChange={(e) => write(e.target.value)}
           />
           <Button
-            disabled={!inline.trim()}
+            disabled={!inline.trim() || inline.length > 500}
             onClick={() => {
               set(`${body}\n${tempoFence(newTaskBlock(inline.trim()))}\n`);
               write("");
@@ -727,6 +740,7 @@ export function MarkdownEditor({
             Insert
           </Button>
         </div>
+        </HelpFirst>
       )}
       {note && !period && note.pageType !== "project" && (
         <div className="line">

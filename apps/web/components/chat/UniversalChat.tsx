@@ -10,7 +10,7 @@ import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { AnswerText, Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type AnswerMeta,
@@ -250,6 +250,8 @@ export type UniversalChatViewProps = {
   cards?: ReactNode;
   /** Shown instead of the composer's Send, for a message that must not go to an AI. */
   help?: ReactNode;
+  /** The person closed the advice. `help` is only the two numbers then. */
+  folded?: boolean;
 };
 
 /** What one answer asks the person to decide. `proposals` is null when the cards could not be made. */
@@ -309,9 +311,10 @@ export function UniversalChatView(props: UniversalChatViewProps) {
   const inputId = useId();
   const wasHelping = useRef(false);
   useEffect(() => {
-    if (wasHelping.current && !props.help) document.getElementById(inputId)?.focus();
-    wasHelping.current = !!props.help;
-  }, [inputId, props.help]);
+    const asking = !!props.help && !props.folded;
+    if (wasHelping.current && !asking) document.getElementById(inputId)?.focus();
+    wasHelping.current = asking;
+  }, [inputId, props.help, props.folded]);
   const { turns, busy, error, notice, input } = props;
   const fileRef = useRef<HTMLInputElement>(null);
   return (
@@ -435,7 +438,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               className="tp-btn tp-btn--primary tp-btn--sm"
               type="submit"
               style={{ marginInlineStart: "auto" }}
-              disabled={busy || !input.trim() || !!props.help}
+              disabled={busy || !input.trim() || (!!props.help && !props.folded)}
             >
               {t("uc.send")}
             </button>
@@ -780,7 +783,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
   const gate = useHelpGate();
   const worried = gate.read(input, earlier);
-  const helping = worried && dismissed !== input
+  // Closed, the numbers stay above the message as long as its words do.
+  const folded = !!worried && !worried.hint && dismissed === input;
+  const helping = folded ? <HelpLines /> : worried && dismissed !== input
     ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput("", "reset"); }} />
     : help?.(input, () => setInput("", "reset"));
   function stopForHelp() {
@@ -993,8 +998,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         uploading={uploading}
         onUpload={(file) => void upload(file)}
         cards={!practice && cards?.(cardState)}
-        inlineHelp={typing ? helping : null}
-        help={typing ? null : helping}
+        inlineHelp={typing || folded ? helping : null}
+        help={typing || folded ? null : helping}
+        folded={folded}
       />
     );
 
@@ -1050,6 +1056,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           embedded={embedded}
           cards={cards?.(cardState)}
           help={helping}
+          folded={folded}
         />
       </div>
     </div>

@@ -20,6 +20,7 @@ import { useNowledge } from "./Nowledge";
 import { Drafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { SkillCoach } from "./Skills";
+import { TooLong } from "./TooLong";
 import { Button, Field, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
 
@@ -160,6 +161,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       show({ firstStep: doseSentence("emergency", text || title), minutes: 1, alone: true, askNext: "" });
       return;
     }
+    if (text.length > 1000) return;
     const submitted = revision.current;
     setBusy(true);
     warn("");
@@ -242,9 +244,9 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
             ref={field}
             label="What is in the way? (optional)"
             value={text}
-            maxLength={1000}
             onChange={(e) => { gate.reset(); close(false); write(e.target.value); }}
           />
+          <TooLong text={text} limit={1000} />
           <Button className="primary" type="submit" disabled={busy}>
             I’m stuck
           </Button>
