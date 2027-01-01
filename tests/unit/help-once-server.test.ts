@@ -8,7 +8,7 @@ import { generateToken } from "../../convex/lib/mcp/token";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { doorOf, helpFor, noWords, pieces, readWords, rpcRefuses, takesWords } from "../../apps/web/lib/server/help-door";
 import { betaProxy } from "../../apps/web/proxy";
-import { readTurn } from "../../apps/web/lib/server/help-scan";
+import { concernIn, readTurn } from "../../apps/web/lib/server/help-scan";
 import { feedback } from "../../apps/web/lib/server/ops/parts/feedback";
 import { chatRoute } from "../../apps/web/lib/server/ops/chat";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
@@ -455,3 +455,57 @@ test("the page hears when another person signs in, and not when the same one com
     Reflect.deleteProperty(globalThis, "window");
   }
 });
+
+describe("reading across long messages", () => {
+  const ordinary = (phrase: string, size: number) => phrase.repeat(Math.ceil(size / phrase.length)).slice(0, size);
+  const filler = "one line. ".repeat(30_000);
+  const after = (text: string, ...turns: string[]) => helpFor(JSON.stringify({
+    op: "ask", text, history: turns.map(content => ({ role: "user", content })),
+  }));
+
+  for (const sign of ["…", "½", "™"]) test(`ordinary notes stay quiet when ${sign} expands`, () => {
+    for (const phrase of [`Milk${sign} bread${sign} `, `חלב${sign} לחם${sign} `])
+      for (const size of [244_000, 250_000, 262_000])
+        expect(concernIn(ordinary(phrase, size)), phrase + size).toBeNull();
+  }, 20_000);
+
+  test("Coach keeps the length refusal for expanded writing", async () => {
+    const text = ordinary("I bought milk… then I went home… and read a book. ", 255_000);
+    const response = await coachRoute(ask("api/chat", "POST", { op: "ask", text }),
+      { db: async () => { throw Error("offline"); }, env: {} }, async () => U);
+    expect(response.status).toBe(413);
+    expect(helps(await response.text())).toBe(false);
+    expect(after("what now", text)).toBeNull();
+  });
+
+  for (const distance of [66_000, 70_000, 80_000, 95_000]) test(`medicine named ${distance} letters before a repeat and symptom`, () => {
+    const text = "I took aspirin. " + filler.slice(0, distance) + "I took it twice. I feel dizzy. " + filler.slice(0, 200_000);
+    expect(helpFor(JSON.stringify({ text }))).toBe(LINES.emergency[0]);
+  });
+
+  for (const [start, repeat, symptom, next, language] of [
+    ["I took aspirin.", "I took it twice.", "I feel dizzy", "what now", 0],
+    ["My aspirin is on the shelf.", "I took it twice.", "I feel dizzy", "what now", 0],
+    ["I took ibuprofen at noon.", "I took it twice.", "I feel dizzy", "what now", 0],
+    ["לקחתי אקמול.", "לקחתי פעמיים.", "יש לי סחרחורת", "מה עכשיו", 1],
+  ] as const) test(`a statement counts across pieces and turns: ${start}`, () => {
+    const named = start + " " + filler;
+    const both = named + repeat;
+    expect(after(symptom, both)).toBe(LINES.emergency[language]);
+    expect(after(symptom, named, repeat)).toBe(LINES.emergency[language]);
+    expect(after(next, both + " " + symptom)).toBe(LINES.emergency[language]);
+    expect(after(next, named)).toBeNull();
+    expect(after(symptom, named)).toBeNull();
+    expect(concernIn(named)).toBeNull();
+  }, 15_000);
+
+  test("each letter of the warning can cross the cut", () => {
+    const padding = "a ".repeat(140_000);
+    for (let offset = -8; offset <= 28; offset++) {
+      const start = 65_536 - offset;
+      const text = padding.slice(0, start) + " " + danger.English + " " + padding.slice(start);
+      expect(concernIn(text), String(offset)).toBe("clear");
+    }
+  }, 30_000);
+});
+

@@ -1,7 +1,9 @@
 // Reads a text of any length for words of danger, one piece at a time, so memory stays bounded.
 // A piece that is only long is not a match. The screens read with it too.
 import { concern } from "../ai/crisis";
-import { MAX_TEXT } from "../ai/text-normalization";
+import { ILL, line, namesMedicine } from "../ai/dose";
+import { words } from "../ai/dose-words";
+import { MAX_TEXT, normalizeText, onTextLimit } from "../ai/text-normalization";
 
 const PIECE = 65_536;
 /** Each piece begins with the end of the one before it, so words across a seam are read whole. */
@@ -19,36 +21,71 @@ function cutAt(text: string, end: number) {
   return space >= 0 ? from + space + 1 : end;
 }
 
-export function dangerScan(earlier: readonly string[] = []) {
+// Use the reader's actual limit, including compatibility expansion.
+const fits = (text: string) => text.length <= MAX_TEXT && onTextLimit(() => normalizeText(text).length <= MAX_TEXT, false);
+const repeated = words("twice|double[ds]?|(?:took|taken|swallowed) (?:it |them )?(?:two|2|again|another|extra)",
+  "פעמיים|כפולה?|(?:לקחתי|בלעתי) (?:אות[וה] )?(?:שוב|עוד|שתיים|שניים)");
+
+function medicineMemory() {
+  let named = false;
+  let again = false;
+  let ill = false;
+  return (part: string) => {
+    // A completed earlier emergency informs follow-ups through concern().
+    if (named && again && ill) return false;
+    const text = part.normalize("NFKC").toLowerCase().replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/\s+/g, " ");
+    named ||= namesMedicine(part);
+    again ||= repeated.test(text);
+    ill ||= ILL.test(text);
+    return named && again && ill;
+  };
+}
+
+function scanTurn(earlier: readonly string[], remember: ReturnType<typeof medicineMemory>) {
   let rest = "";
   let found: Danger | null = null;
-  // Words that are sure count more than unclear ones before them, so the reading goes on until then.
   const sure = () => found?.risk === "clear";
-  const look = (words: string) => {
-    const risk = concern(words, earlier);
-    if (risk && (!found || risk === "clear")) found = { risk, words };
+  const look = (part: string, following = "") => {
+    // An artificial end can turn a qualified sentence into a warning.
+    // Confirm with the next words. The overlap also reads quiet endings again.
+    let risk = concern(part, earlier);
+    if (risk && following) risk = concern(part + following, earlier);
+    if (remember(part)) risk = "clear";
+    if (risk && (!found || risk === "clear")) found = { risk, words: part };
   };
+  function drain(last: boolean) {
+    while (!sure() && (rest.length > MAX_TEXT || (last && rest.length > 8192 && !fits(rest)))) {
+      let size = PIECE;
+      while (size > 8192 && !fits(rest.slice(0, size + SEAM))) size /= 2;
+      const cut = cutAt(rest, size);
+      const part = rest.slice(0, cut);
+      look(part, /[.!?;\n]$/.test(part) ? "" : rest.slice(cut, cut + SEAM));
+      rest = rest.slice(Math.max(1, cutAt(rest, cut - SEAM)));
+    }
+    if (last && !sure() && rest) look(rest);
+  }
   return {
-    add(words: string) {
+    add(chunk: string) {
       if (sure()) return;
-      rest += words;
-      while (!sure() && rest.length > MAX_TEXT) {
-        const cut = cutAt(rest, PIECE);
-        // An artificial end can turn a qualified sentence into a warning.
-        // Confirm it with the following words before accepting it. The overlap
-        // reads that ending again even when the first reading was quiet.
-        const part = rest.slice(0, cut);
-        if (/[.!?;\n]$/.test(part)) look(part);
-        else if (concern(part, earlier)) look(rest.slice(0, cut + SEAM));
-        rest = rest.slice(Math.max(1, cutAt(rest, cut - SEAM)));
-      }
+      rest += chunk;
+      drain(false);
     },
-    /** What was found up to now. `last` also reads what is left. */
     found(last = false): Danger | null {
-      if (last && !sure() && rest) look(rest);
+      if (last) drain(true);
       return found;
     },
   };
+}
+
+export function dangerScan(earlier: readonly string[] = []) {
+  const remember = medicineMemory();
+  const context = earlier.slice(-3).map(turn => {
+    if (fits(turn)) return remember(turn) ? line("emergency", turn) : turn;
+    const scan = scanTurn([], remember);
+    scan.add(turn);
+    return scan.found(true)?.risk === "clear" ? line("emergency", turn) : "";
+  });
+  return scanTurn(context, remember);
 }
 
 export function findDanger(text: string, earlier: readonly string[] = []): Danger | null {
