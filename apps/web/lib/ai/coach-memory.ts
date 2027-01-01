@@ -168,7 +168,7 @@ export function splitMemory(answer: string | string[], memories: readonly Fact[]
       const literal = bare(content).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       if (!literal) return;
       const quote = new RegExp(`(?<![\\p{L}\\p{N}])${literal.replace(/\s+/g, "\\s+")}(?![\\p{L}\\p{N}])`, "iu");
-      const exact = new RegExp(`${content.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u");
+      const exact = new RegExp(`(?<![\\p{L}\\p{N}])${content.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u");
       const turn = sources.find(t => exact.test(t) || quote.test(t));
       if (!turn) return;
       const span = exact.test(turn) ? content : quote.exec(turn)?.[0];
