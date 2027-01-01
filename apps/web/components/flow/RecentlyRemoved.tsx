@@ -7,31 +7,31 @@ type Pages = Awaited<ReturnType<Backend["recentlyRemovedPages"]>>;
 
 export function RecentlyRemoved() {
   const { client, uid, rows, run } = useFlow();
-  const [open, show] = useState(false);
+  const [request, load] = useState(0);
   const [pages, set] = useState<Pages | "error">();
-  const [attempt, retry] = useState(0);
   useEffect(() => {
-    if (!open) return;
+    if (!request) return;
     let active = true;
+    const live = new Set(rows.notes.map(note => note._id));
     set(undefined);
     void client.recentlyRemovedPages(uid).then(
-      result => { if (active) set(result); },
+      result => { if (active) set(result.filter(page => !live.has(page.id))); },
       () => { if (active) set("error"); }
     );
     return () => { active = false; };
-  }, [open, client, uid, rows.notes, attempt]);
+  }, [request, client, uid, rows.notes]);
   useEffect(() => {
-    if (!open || !Array.isArray(pages) || !pages.length) return;
+    if (!request || !Array.isArray(pages) || !pages.length) return;
     const until = Math.min(...pages.map(page => page.at + undoWindow));
     const timer = setTimeout(() => set(pages.filter(page => page.at + undoWindow > Date.now())), Math.max(0, until - Date.now()));
     return () => clearTimeout(timer);
-  }, [open, pages]);
+  }, [request, pages]);
   return (
-    <details onToggle={event => show(event.currentTarget.open)}>
+    <details onToggle={event => load(event.currentTarget.open ? 1 : 0)}>
       <summary>Recently removed</summary>
       <p>You can restore a page for five minutes after removing it.</p>
-      {open && (pages === "error" ? (
-        <p role="alert">Couldn’t load removed pages. <Button onClick={() => retry(attempt + 1)}>Try again</Button></p>
+      {request > 0 && (pages === "error" ? (
+        <p role="alert">Couldn’t load removed pages. <Button onClick={() => load(request + 1)}>Try again</Button></p>
       ) : !pages ? <output>Loading…</output> : !pages.length ? <p>No recently removed pages.</p> :
         pages.map(({ id, title, at }) => (
           <div className="row" key={id}>
