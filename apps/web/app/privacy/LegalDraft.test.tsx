@@ -91,6 +91,7 @@ for (const { page, other, ids } of [
       if (page === "terms") {
         expect(html).toContain("Once your account is approved, you can delete it in Settings → Privacy.");
         expect(html).toContain("The only admin account can’t be deleted this way.");
+        expect(html).toContain("When it opens to everyone, there are three plans.");
         return;
       }
       expect(html.includes("InsForge stores what is listed above.")).toBe(backend === "insforge");
