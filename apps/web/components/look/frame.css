@@ -302,6 +302,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     [data-feedback] { display: block; width: 100%; }
     :focus-visible { outline: 3px solid var(--look-accent); outline-offset: -3px; }
     /* A window that starts in the menu stays when the menu has gone. */
+    .day-about { margin: 8px 0 0; padding: 10px 12px 0; font-size: 1rem; border-block-start: 1px solid var(--look-edge); }
     dialog[open] { visibility: visible; border: 0; border-radius: 26px; box-shadow: var(--look-menu-shadow); }
     dialog :is(textarea, input[type="text"]) { border: 1px solid var(--look-ring); border-radius: var(--look-r-field); }
     .day-mood { display: block; padding: 0 2px; h2 { padding-inline: 10px; } > small { display: block; padding: 8px 10px 2px; font: 400 var(--look-note)/1.4 var(--look-text); color: var(--look-sub); } }
@@ -553,9 +554,10 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   }
 
   /* The same for the new conversation, in every window. The bar of the views would give it no height of its own. */
-  .tf[data-tempo-flow]:not(.auth) .content:has([data-reading-chat]) {
-    > fieldset, > fieldset :is(div, fieldset):has([data-reading-chat]) { display: flex; flex-direction: column; flex: 1 1 0; width: 100%; min-height: 0; }
-    [data-reading-chat] { flex: 1 1 0; width: 100%; height: auto; }
+  .tf[data-tempo-flow]:not(.auth) .content:has([data-reading-chat], .coach-space .coach-contacts) {
+    > fieldset, > fieldset :is(div, fieldset):has(.coach-space) { display: flex; flex-direction: column; flex: 1 1 0; width: 100%; min-height: 0; }
+    .coach-space { flex: 1 1 0; width: 100%; height: auto; }
+    .coach-space > .coach-controls:not(#_) { flex: 1 1 0; }
     @media (height > 600px) { [data-reading-chat] { min-height: 0; } }
   }
 

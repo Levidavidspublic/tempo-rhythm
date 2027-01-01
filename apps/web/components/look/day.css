@@ -235,6 +235,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     @media (min-width: 640px) { border-radius: var(--look-r-sheet); padding: 26px 28px; }
     @media (max-width: 639px) { border-start-start-radius: 28px; border-start-end-radius: 28px; }
     [data-slot="dialog-title"] { font: 440 1.75rem/1.15 var(--look-title); letter-spacing: -0.01em; color: var(--look-ink); }
+    [data-slot="dialog-header"] > button[data-variant]:not(#_) { min-height: 48px; margin-inline-end: -12px; padding: 0 14px; font: 600 1rem/1 var(--look-text); color: var(--look-accent); background: none; border: 0; border-radius: 24px; box-shadow: none; &:hover { background: var(--look-wash); } }
   }
   .tf [data-slot="dialog-content"] {
     :is(label, .look-field > label) { font-size: 1rem !important; font-weight: 600; color: var(--look-soft); }

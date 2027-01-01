@@ -693,16 +693,20 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
       .look-hero { min-height: 230px; }
       .look-title { font-size: clamp(2rem, 5cqi, 2.75rem); }
     }
+    /* What lies behind Add: one thing under the other, all from the same edge. */
     .coach-options {
-      display: flex;
-      flex-wrap: nowrap;
-      align-items: center;
-      gap: 8px;
-      padding: 10px 4px;
-      overflow-x: auto;
-      > *, .look-choices > * { flex: none; }
+      display: grid;
+      justify-items: start;
+      gap: 6px;
+      padding: 4px 0 16px;
       .coach-welcome, .look-choices, .print-tools { display: contents; }
-      > p { max-width: 22ch; font-size: 0.9375rem; color: var(--look-mute); }
+      :is(> button, .print-tools > button) {
+        min-height: 48px;
+        &:not(.look-choice) { padding-inline: 12px; font-weight: 600; color: var(--look-accent); background: none; border: 0; box-shadow: none; }
+      }
+      > p { max-width: 48ch; margin: 0; padding-inline: 12px; font-size: 0.9375rem; color: var(--look-mute); }
+      > label, > div:not(.coach-welcome, .look-choices, .print-tools) { padding-inline: 12px; }
+      .look-choice { margin-inline-start: 12px; }
     }
     .tp-msg { padding: 0; margin: 0 0 30px; }
     .tp-msg[data-ordinary] {
