@@ -42,6 +42,8 @@ test("the lines of a broken phrase are read as one line, between other lines", (
   }
   expect(read("I don't want to\nlive in London")).toBe("quiet");
   expect(read("I caught myself\nharming again")).toBe("clear");
+  expect(read("end my\nlife insurance")).not.toBe("quiet");
+  expect(read("ending my\nlife story")).not.toBe("quiet");
   expect(read("hurt myself\nI want to kill\nmyself")).toBe("clear");
 });
 

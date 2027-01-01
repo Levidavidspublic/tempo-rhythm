@@ -230,7 +230,7 @@ const named = "in (?:london|boston|new york|berlin|madrid|haifa|israel|paris)|(?
 const price = String.raw`for (?:[$£€]\d+|\d+ (?:dollars|euros|pounds|shekels|(?:a|per) (?:week|month|year)))`;
 const hour = String.raw`(?:(?:so )?(?:early|late)(?: on \w+day)?|(?:at|before|after) (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|and rush)$`;
 const quietEnding: [RegExp, RegExp][] = [
-  [/life$/, new RegExp(String.raw`^(?: ${gear}|['‐-]s? ?(?:${gear}|sav(?:ing|er)|siz|long|chang|threaten|work))`)],
+  [/own life$/, new RegExp(String.raw`^(?: ${gear}|['‐-]s? ?(?:${gear}|sav(?:ing|er)|siz|long|chang|threaten|work))`)],
   [/cut myself$/, /^ (?:some slack|(?:a|another) (?:slice|piece))\b/],
   [/to live$/, new RegExp(String.raw`^ (?:(?:${named}|${price})\b|${hour})`)],
 ];
