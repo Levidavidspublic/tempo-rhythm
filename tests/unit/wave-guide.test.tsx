@@ -104,7 +104,7 @@ beforeAll(async () => {
             import {picture} from "${web}/lib/guide/picture.ts";
             window.encode=picture;
             window.leave = () => root.unmount();
-            window.account = uid => root.render(h(Context.Provider,{value:{uid}},h(NoticeOwner.Provider,{value:uid},h(Guide))));
+            window.account = uid => root.render(h(Context.Provider,{value:{uid,rows:{}}},h(NoticeOwner.Provider,{value:uid},h(Guide))));
             window.account("A");
           `,
           }));

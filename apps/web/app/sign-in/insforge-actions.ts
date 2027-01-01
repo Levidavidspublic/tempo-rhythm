@@ -4,6 +4,7 @@ import { clearAuthCookies, createAuthActions, getAccessTokenCookieName } from "@
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import { type AgentSignIn, signInAgentAccount } from "../../lib/access/agent";
+import { arrive, hasAccount, keepStatement } from "../../lib/access/age";
 import { type Attempt, allowed, visitorAddress } from "../../lib/access/attempts";
 import { accessRpc, serverWork } from "../../lib/access/db";
 import { startSession, deadlineCookie } from "../../lib/access/renew";
@@ -40,8 +41,15 @@ async function counted(attempt: Attempt, rawEmail: unknown): Promise<boolean | n
   return email ? allowed(attempt, email, visitorAddress(await visitorHeaders())) : null;
 }
 
-/** The answer never says whether the email is known. */
-export async function requestInsforgeOtp(email: unknown) {
+/** Every request without the statement takes at least this long, so its time does not tell what the answer keeps quiet. */
+const QUIET_MS = 1_500;
+
+/**
+ * The answer never says whether the email is known. A code can make an account, so an email without one gets a code
+ * only with the statement "I am at least 13 years old", and only when that statement is kept. Without it nothing is
+ * sent, and the answer stays the same.
+ */
+export async function requestInsforgeOtp(email: unknown, stated: unknown = false) {
   if (getSurface() === "invite-beta") {
     try {
       if ((await counted("code", email)) === false) return { status: "limited" } as const;
@@ -49,6 +57,31 @@ export async function requestInsforgeOtp(email: unknown) {
       // Uncounted, it could be asked without end. So no code is sent.
       return { status: "unavailable" } as const;
     }
+  }
+  if (DATA_BACKEND !== "insforge") return otpActions.requestCode(email);
+  if (stated === true) {
+    const address = typeof email === "string" ? normalizeSignInEmail(email) : null;
+    if (!address) return { status: "invalid-email" } as const;
+    try {
+      await keepStatement(address);
+    } catch {
+      return { status: "unavailable" } as const;
+    }
+    return otpActions.requestCode(address);
+  }
+  const quiet = new Promise<void>((done) => setTimeout(done, QUIET_MS));
+  const answer = await withoutStatement(email);
+  await quiet;
+  return answer;
+}
+
+async function withoutStatement(rawEmail: unknown): ReturnType<typeof otpActions.requestCode> {
+  const email = typeof rawEmail === "string" ? normalizeSignInEmail(rawEmail) : null;
+  if (!email) return { status: "invalid-email" };
+  try {
+    if (!(await hasAccount(email))) return { status: "requested" };
+  } catch {
+    return { status: "unavailable" };
   }
   return otpActions.requestCode(email);
 }
@@ -71,7 +104,7 @@ type Verification = {
   receiptMissing?: true;
 };
 
-export async function verifyInsforgeOtp(email: unknown, code: unknown): Promise<Verification> {
+export async function verifyInsforgeOtp(email: unknown, code: unknown, stated: unknown = false): Promise<Verification> {
   // A code that has the wrong shape is refused without asking anyone, so only real tries are counted.
   if (getSurface() === "invite-beta" && typeof code === "string" && /^\d{6}$/.test(code.trim())) {
     try {
@@ -82,16 +115,22 @@ export async function verifyInsforgeOtp(email: unknown, code: unknown): Promise<
     }
   }
   const result = await otpActions.verifyCode(email, code);
-  if (result.status === "verified" && getSurface() === "invite-beta") {
-    startSession(await cookies());
+  if (result.status === "verified") {
+    const beta = getSurface() === "invite-beta";
+    if (beta) startSession(await cookies());
     // Read back the session issued by the SDK. Never approve based on the submitted email.
     const token = (await cookies()).get(getAccessTokenCookieName());
     if (token) {
       const session = new NextRequest(process.env.NEXT_PUBLIC_INSFORGE_URL!);
       session.cookies.set(token);
       const identity = await readInsforgeEntryIdentity(session);
-      await approveBetaTester(identity);
-      await admitPreapproved(identity);
+      // An account without the statement waits, also when an admin said yes. Without an answer from the database it waits too.
+      const settled = !!identity && (await arrive(identity.user.id, identity.user.email, stated === true));
+      if (!beta) return result;
+      if (settled) {
+        await approveBetaTester(identity);
+        await admitPreapproved(identity);
+      }
       if (identity && await isAccessAdmin(identity)) {
         try {
           const receipt = await accessRpc("coach_receipt", { kind: "email", ref: identity.user.id });

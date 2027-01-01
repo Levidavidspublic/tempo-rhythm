@@ -1,13 +1,20 @@
 import type { NextRequest } from "next/server";
 import { wholeSentences } from "../ai/cut";
 import { talkOf, withoutMedicine } from "../ai/dose";
-import { conversationRoute } from "../ai/crisis";
+import { conversationRoute, emergencyAnswer } from "../ai/crisis";
+import { LINES } from "../ai/dose-lines";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
-import { chatOp, chatRoute, liveProvider, MAX_CHARS, parseHistory, type ChatDeps } from "./ops/chat";
+import { chatOp, chatRoute, helpFirst, helpReply, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
-import { readBodyLimited } from "./read-body";
+import { readTurn } from "./help-scan";
+
+const MAX_BODY = 256 * 1024;
+/** A larger message is refused, but still read for words of danger: whole with its history up to here... */
+const MAX_KEEP = 2 * 1024 * 1024;
+/** ...and piece by piece, without keeping it, up to here. Beyond that nobody reads it, and the refusal always carries the help line. */
+const MAX_READ = { person: 8 * 1024 * 1024, nobody: 1024 * 1024 };
 
 const reasons = ["timeout", "rate_limited", "auth", "bad_request", "bad_response", "no_provider", "unavailable"] as const;
 
@@ -102,30 +109,57 @@ function interruptible(provider: ProviderDeps, stop: AbortSignal, asked: string,
   };
 }
 
+/** Asks for the old chat and the list of models once, so what was found readable cannot fail a moment later. */
+function readOnce(db: Rpc): Rpc {
+  const kept = new Map<string, Awaited<ReturnType<Rpc>>>();
+  return async (name, args) => {
+    if (!(name === "chat_thread" && args.op === "open") && !(name === "ai_key" && args.op === "list")) return db(name, args);
+    const key = JSON.stringify([name, args]);
+    const out = kept.get(key) ?? await db(name, args);
+    kept.set(key, out);
+    return out;
+  };
+}
+
 export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadlineMs?: number } = { db: rpc, env: process.env }, identity = owner) {
   if (new URL(request.url).searchParams.get("area") === "self") return chatRoute(request, deps.db, identity, deps);
   const started = Date.now();
   let model = "unselected";
   const log = (place: string, code: string) =>
     console.warn(JSON.stringify({ place, code, model, elapsedMs: Date.now() - started }));
+  let beside: { help?: string } = {};
   const fail = (status: number, place: string, code: string, error: string) => {
     log(place, code);
-    return reply({ code, error }, status);
+    return reply({ code, error, ...beside }, status);
   };
   if (request.headers.get("x-tempo-session") !== "1" || request.headers.get("sec-fetch-site") === "cross-site" ||
     !request.headers.get("content-type")?.startsWith("application/json"))
     return fail(403, "access", "request", "Reload this page before sending.");
   const u = await identity(request).catch(() => null);
-  if (!u) return fail(403, "access", "session", "Sign in again to send your message.");
-  const raw = await readBodyLimited(request, 256 * 1024).catch(() => null);
-  if (!raw) return fail(413, "input", "bad_input", "Send a shorter message.");
-  let a: Input;
+  // Without a session the body is read only for words of danger.
+  const { raw, danger, unread } = await readTurn(request, u ? MAX_KEEP : MAX_BODY, u ? MAX_READ.person : MAX_READ.nobody);
+  // A refusal and no answer: the line stands in its own field, so a screen does not take it for an alarm.
+  if (unread) beside = { help: LINES.emergency[/^he\b/i.test(request.headers.get("accept-language") ?? "") ? 1 : 0] };
+  let a: Input = {};
+  let readable = false;
   try {
-    a = JSON.parse(raw);
-    if (!a || typeof a !== "object" || Array.isArray(a)) throw Error();
+    const body = JSON.parse(raw ?? "");
+    if (body && typeof body === "object" && !Array.isArray(body)) {
+      a = body;
+      readable = true;
+    }
   } catch {
-    return fail(400, "input", "bad_input", "Reload this page and send again.");
+    // Refused below.
   }
+  // Help comes before every refusal, and then nothing is saved.
+  const found = a.op === "ask" ? helpFirst(a) : null;
+  const help = found?.reply ?? (danger && helpReply(a, danger.words));
+  const refuse = (status: number, place: string, code: string, error: string) =>
+    help ? reply(help) : fail(status, place, code, error);
+  if (!u) return refuse(403, "access", "session", "Sign in again to send your message.");
+  if (!raw || Buffer.byteLength(raw) > MAX_BODY || Number(request.headers.get("content-length")) > MAX_BODY)
+    return refuse(413, "input", "bad_input", "Send a shorter message.");
+  if (!readable) return fail(400, "input", "bad_input", "Reload this page and send again.");
   if (a.op !== "ask") {
     try {
       const result = await chatOp(u, a, deps);
@@ -136,7 +170,11 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   }
   const text = typeof a.text === "string" ? a.text.trim() : "";
   if (!text || text.length > MAX_CHARS || (a.chatId != null && !isChatId(a.chatId)))
-    return fail(400, "input", "bad_input", "Write a message of up to 8,000 characters in an open chat.");
+    return refuse(400, "input", "bad_input", "Write a message of up to 8,000 characters in an open chat.");
+  if (help) {
+    deps = { ...deps, db: readOnce(deps.db) };
+    if (await refusesChoice(u, a, deps)) return reply(help);
+  }
   // Never log a model string supplied in the body, even for an invalid selection.
   model = a.model && a.model !== DEFAULT_MODEL_ID && a.model !== deps.env.TEMPO_DEFAULT_MODEL
     ? "personal" : deps.env.TEMPO_DEFAULT_MODEL || "unset";
@@ -146,6 +184,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   } }).catch(() => null);
   const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
   if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
+    if (help) return reply(help);
     // Use browser context only for fixed help when storage is unavailable.
     const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
     const fixed = conversationRoute(text, talk.words).own;
@@ -209,11 +248,12 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
         return { status, body: { ...out, error, chatId, ...(code === "no_provider" && { retryable: false }) } };
       }
       if ("text" in out) {
-        if (!out.saved) log("answer", "save");
+        if (!out.saved && !emergencyAnswer(out.text)) log("answer", "save");
         if (out.modelFailed) log("provider", "empty");
       }
       return { status: 200, body: out };
     } catch {
+      if (help && found?.risk === "clear" && !request.signal.aborted) return { status: 200, body: help };
       if (deadline.aborted && !request.signal.aborted) {
         log("answer", "timeout");
         return { status: 504, body: { code: "timeout", chatId, error: "The coach took too long. Try a shorter question or choose Fast." } };

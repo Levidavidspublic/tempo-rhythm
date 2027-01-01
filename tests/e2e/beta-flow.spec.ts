@@ -20,7 +20,7 @@ test("switching accounts discards the previous workspace and ignores late restor
   page.on("request", (r) => requests.push(r.url()));
   await page.evaluate(() => {
     const original = window.fetch;
-    const workspaceReads = { gone_ticket: 0, needs_you: 0, seen: 0, settings: 0 };
+    const workspaceReads = { age: 0, gone_ticket: 0, needs_you: 0, seen: 0, settings: 0 };
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     Object.assign(window, { workspaceReads });
     window.fetch = (url, init) => {
@@ -41,6 +41,10 @@ test("switching accounts discards the previous workspace and ignores late restor
         if (url === "/api/flow/access" && init.body === JSON.stringify({ op: "gone_ticket" })) {
           workspaceReads.gone_ticket++;
           return Promise.resolve(Response.json({}));
+        }
+        if (url === "/api/flow/access" && JSON.parse(String(init.body)).op === "age") {
+          workspaceReads.age++;
+          return Promise.resolve(Response.json({ ask: false }));
         }
         if (url === "/api/rooms" && init.body === JSON.stringify({ op: "needs_you" })) {
           workspaceReads.needs_you++;
@@ -72,7 +76,7 @@ test("switching accounts discards the previous workspace and ignores late restor
   await paint();
   expect(await alice.isVisible()).toBe(true);
   expect(await aliceAdmin.isVisible()).toBe(true);
-  expect(await page.evaluate("window.workspaceReads")).toEqual({ gone_ticket: 1, needs_you: 1, seen: 1, settings: 1 });
+  expect(await page.evaluate("window.workspaceReads")).toEqual({ age: 1, gone_ticket: 1, needs_you: 1, seen: 1, settings: 1 });
 
   await page.evaluate("void window.switchOwner()");
   const firstBea = await page.waitForFunction((previous) => {
@@ -95,7 +99,7 @@ test("switching accounts discards the previous workspace and ignores late restor
   expect(text.match(/Approvals[^\n]*/g)).toEqual([adminName]);
   expect(await admin.isVisible()).toBe(true);
   expect(await admin.evaluate((button, original) => button === original, beaAdmin)).toBe(true);
-  expect(await page.evaluate("window.workspaceReads")).toEqual({ gone_ticket: 2, needs_you: 2, seen: 2, settings: 2 });
+  expect(await page.evaluate("window.workspaceReads")).toEqual({ age: 2, gone_ticket: 2, needs_you: 2, seen: 2, settings: 2 });
   expect(errors).toEqual([]);
   expect(requests).toEqual([]);
   console.log("PASS beta-flow.spec.ts: switching accounts discards the previous workspace and ignores late restores");

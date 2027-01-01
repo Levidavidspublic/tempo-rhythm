@@ -36,7 +36,7 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, fallbackStep, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
+import { concern, conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
 import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
@@ -77,6 +77,7 @@ import {
   type SourceChip,
   searchContext,
 } from "../../sources/search";
+import { findDanger } from "../../ai/help-scan";
 import { readBodyLimited } from "../read-body";
 import { owner, type Rpc, reply, rpc } from "./connect";
 import { flowRoute, flowSql, propose } from "./flow/proposals";
@@ -148,33 +149,72 @@ export async function listModels(u: string, deps: ChatDeps): Promise<ModelOption
 
 /** Past turns from the browser. Only user and assistant roles, newest 20, each cut to MAX_CHARS. */
 export function parseHistory(input: unknown): ChatMessage[] {
-  return checkedHistory(input, "") ?? [];
+  return (checkedHistory(input, "") ?? []).map(shortened);
+}
+
+function chosenTurns(input: unknown): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  if (!Array.isArray(input)) return out;
+  for (let i = input.length - 1; i >= 0 && out.length < MAX_TURNS; i--) {
+    const item = input[i];
+    if (!item || typeof item !== "object") continue;
+    const { role, content } = item as Record<string, unknown>;
+    if ((role !== "user" && role !== "assistant") || typeof content !== "string" || !content.trim()) continue;
+    out.push({ role, content });
+  }
+  return out.reverse();
+}
+
+/** What a model gets of a long turn. The whole turn is screened first. */
+function shortened(turn: ChatMessage): ChatMessage {
+  const { content } = turn;
+  if (content.length <= MAX_CHARS) return turn;
+  return { ...turn, content: namesMedicine(content) ? HIDDEN_TURN : content.slice(0, MAX_CHARS) };
 }
 
 // Only the selected turns belong to this request. Charge the original text
-// before screening or shortening it. Never send a partial history on refusal.
+// before screening it. The turns come back whole: words of danger can stand at
+// the end of a long one. Never send a partial history on refusal.
 function checkedHistory(input: unknown, current: string): ChatMessage[] | null {
   if (!Array.isArray(input) || !input.length) return [];
   return onTextLimit(() => {
     const count = textAllowance();
     count(current);
-    const out: ChatMessage[] = [];
-    for (let i = input.length - 1; i >= 0 && out.length < MAX_TURNS; i--) {
-      const item = input[i];
-      if (!item || typeof item !== "object") continue;
-      const { role, content } = item as Record<string, unknown>;
-      if ((role !== "user" && role !== "assistant") || typeof content !== "string" || !content.trim()) continue;
-      count(content);
-      out.push({ role, content });
-    }
-    // Screen long turns before cutting them, only after the entire selected
-    // history fits. Save the original spelling, never the counting view.
-    return out.reverse().map(turn => {
-      const { content } = turn;
-      if (content.length <= MAX_CHARS) return turn;
-      return { ...turn, content: namesMedicine(content) ? HIDDEN_TURN : content.slice(0, MAX_CHARS) };
-    });
+    const turns = chosenTurns(input);
+    // The newest turn first, so the count ends as early as it can.
+    for (const { content } of turns.toReversed()) count(content);
+    return turns;
   }, null);
+}
+
+/** The fixed help answer beside a request that is refused. Nothing is saved and no model is asked. */
+export function helpReply(a: Record<string, unknown>, words: string) {
+  return {
+    text: markedAnswer("help", words), chatId: null, saved: false, sources: [], artifact: null,
+    ...(a.cards === true ? { proposals: [], forget: [] } : {}),
+    meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast" as const, byok: false },
+    intensityApplied: true,
+  };
+}
+
+/**
+ * Words of danger in a message, whatever else is wrong with the request. `maybe` is what a writing field also asks about.
+ * It reads the message and the turns before it whole, at any length.
+ */
+export function helpFirst(a: Record<string, unknown>) {
+  if (typeof a.text !== "string") return null;
+  const { words } = talkOf(chosenTurns(a.history), (turn) => turn.content, (turn) => turn.role === "user");
+  const danger = findDanger(a.text.trim(), words);
+  return danger && { risk: danger.risk, reply: helpReply(a, danger.words) };
+}
+
+/** True when the chosen model or the old chat would be refused. It only reads, so a refused question is never stored. */
+export async function refusesChoice(u: string, a: Record<string, unknown>, deps: ChatDeps): Promise<boolean> {
+  const [models, chat] = await Promise.all([
+    typeof a.model === "string" && a.model && a.model !== DEFAULT_MODEL_ID ? listModels(u, deps) : null,
+    isChatId(a.chatId) ? openChat(u, a.chatId, deps, false).catch(() => null) : undefined,
+  ]);
+  return chat === null || (!!models && !models.some((m) => m.id === a.model));
 }
 
 export function liveProvider(db: Rpc, env: ChatDeps["env"]): ProviderDeps {
@@ -332,6 +372,27 @@ export async function chatOp(
   a: Record<string, unknown>,
   deps: ChatDeps
 ): Promise<ChatReply> {
+  if (a.op !== "ask") return answerOp(u, a, deps);
+  // Help comes before every refusal: length, id, model, an old chat that is gone, a budget or a failure.
+  // An answer has read the message itself, so only what would be refused is read here.
+  try {
+    const out = await answerOp(u, a, deps);
+    if (!("code" in out)) return out;
+    const help = helpFirst(a);
+    // A provider that fails is no refusal: the screen shows the way to help beside that message.
+    return help && (help.risk === "clear" || out.code !== "provider") ? help.reply : out;
+  } catch (e) {
+    const help = helpFirst(a);
+    if (help?.risk === "clear") return help.reply;
+    throw e;
+  }
+}
+
+async function answerOp(
+  u: string,
+  a: Record<string, unknown>,
+  deps: ChatDeps
+): Promise<ChatReply> {
   if (a.op === "models") return { models: await listModels(u, deps) };
   if (a.op === "threads" || a.op === "open" || a.op === "archive" || a.op === "unarchive")
     return historyOp(u, a, deps);
@@ -376,13 +437,13 @@ export async function chatOp(
   const mixed = !chatId && !privateTalk && Array.isArray(prior) &&
     prior.some(turn => turn && typeof turn === "object" && isPrivate(turn));
   const checked = checkedHistory(prior, text);
-  let history = checked ?? [];
+  let history = (checked ?? []).map(shortened);
   const guard = retiredGuard(() => flowSql(deps.db, "flow_coach", u, "retired", {}));
   // Only what the person wrote, also in turns that the AI no longer gets.
   const theirs = history.filter((turn) => turn.role === "user").map((turn) => turn.content);
   const isPerson = (turn: ChatMessage) => turn.role === "user";
-  const talk = talkOf(history, (turn) => turn.content, isPerson);
-  const about = new Set([...talk.byTempo].map((turn) => turn.content));
+  const talk = talkOf(checked ?? [], (turn) => turn.content, isPerson);
+  const about = new Set([...talk.byTempo].map((turn) => shortened(turn).content));
   history = mixed ? [] : (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => isPerson(turn) ? !about.has(turn.content) : !emergencyAnswer(turn.content));
   const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
 
@@ -533,9 +594,12 @@ export async function chatOp(
     try {
       got = await send().catch(ofMark);
     } catch (e) {
-      if (e instanceof NoticeRequired) return { error: e.message, code: "first_words" };
-      if (e instanceof BudgetError) return { error: e.message, code: "budget" };
-      return { error: plainError(e), code: "provider" };
+      const refused = e instanceof NoticeRequired ? "first_words" as const : e instanceof BudgetError ? "budget" as const : null;
+      if (!refused) return { error: plainError(e), code: "provider" };
+      // Help instead of the refusal. It is kept like every answer, so the question does not stay alone.
+      if (!concern(text, talk.words)) return { error: (e as Error).message, code: refused };
+      fallback = markedAnswer("help", text);
+      got = "";
     }
     // The person named no medicine, but the answer did. So the AI gets one more try, in one request.
     if (got && hasWords(got.came) && !got.safe) {

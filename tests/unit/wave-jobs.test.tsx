@@ -29,7 +29,7 @@ import { parsePlan } from "../../apps/web/lib/harness/coach";
 
 test("Jobs asks for a goal and offers a plan first", () => {
   const html = renderToStaticMarkup(
-    createElement(Context.Provider, { value: {} as View }, createElement(Jobs))
+    createElement(Context.Provider, { value: { rows: {} } as View }, createElement(Jobs))
   );
   expect(html).toContain("What can I work on?");
   expect(html).toContain("Plan this job");

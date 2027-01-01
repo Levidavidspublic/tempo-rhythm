@@ -200,6 +200,7 @@ Runtime (server only, names the web app reads):
 - `POLAR_SUCCESS_URL`
 - `WHOP_WEBHOOK_SECRET`
 - `TEMPO_SURFACE` — set `app` for the full app. If unset and `VERCEL_ENV` is `production`, the surface is coming-soon and `/sign-in` is 404.
+- `TEMPO_BETA_OPEN_PAGES` — only with `TEMPO_SURFACE=invite-beta`. Exactly `1` opens `/sign-up`, `/features`, `/download`, `/helpers`, `/changelog`, `/coming-soon` and `/sitemap.xml` to visitors. Anything else, or unset, sends them to sign-in and hides the link to sign-up.
 - `PORT` — Hostinger sets this. Do not set it yourself unless you are proving the bundle locally.
 
 Never set on the bundle or on Hostinger:

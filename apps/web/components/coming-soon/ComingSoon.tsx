@@ -2,20 +2,17 @@ import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./coming-soon.css";
 import "./export.generated.css";
 import "./sections/launch.css";
-import "../marketing-pages/night.css";
-import "./look.css";
 import { headers } from "next/headers";
-import { Button } from "@/components/ui/button";
 import { requestSurface, type Surface } from "@/lib/surface";
 import { ComingSoonEffects } from "./ComingSoonEffects";
 import { Closing } from "./sections/Closing";
+import { Compare } from "./sections/Compare";
 import { Defs } from "./sections/Defs";
 import { Demo } from "./sections/Demo";
 import { Fibre } from "./sections/Fibre";
 import { Footer } from "./sections/Footer";
 import { Header } from "./sections/Header";
 import { Hero } from "./sections/Hero";
-import { Inside } from "./sections/Inside";
 import { Keynote } from "./sections/Keynote";
 import { LaunchPage } from "./sections/LaunchPage";
 import { Metronome } from "./sections/Metronome";
@@ -26,7 +23,15 @@ import { WaitlistForm } from "./WaitlistForm";
 const TRIAL_LABEL = "Start your $1 trial";
 const TRIAL_TERMS = "$1 today, a 21-day trial, then $10 a month.";
 
-function BetaSignIn({ enabled, byCode = false }: { enabled: boolean; byCode?: boolean }) {
+const BETA_LINKS = [
+  ["#demo", "See it work"],
+  ["/about", "About"],
+  ["/about/amit", "About me"],
+  ["/pricing", "Pricing"],
+  ["/contact", "Contact"],
+] as const;
+
+function BetaSignIn({ enabled, magicLink = false }: { enabled: boolean; magicLink?: boolean }) {
   if (enabled) {
     return (
       <a
@@ -39,9 +44,9 @@ function BetaSignIn({ enabled, byCode = false }: { enabled: boolean; byCode?: bo
     );
   }
   return (
-    <Button type="button" className="tf-beta" disabled>
-      {byCode ? "Beta tester? Sign in with a code by email" : "Beta tester? Sign in"}
-    </Button>
+    <button type="button" className="tf-beta" disabled>
+      {magicLink ? "Beta tester? Sign in with a magic link" : "Beta tester? Sign in"}
+    </button>
   );
 }
 
@@ -63,7 +68,28 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
   const launch = beta || surface === "launch-only";
   const nav = launch ? (
     <nav aria-label="Main">
-      <a href="#demo">See it work</a>
+      {beta ? (
+        <>
+          {/* launch.css shows the row of links on wide screens and the menu on narrow ones. */}
+          {BETA_LINKS.map(([href, label]) => (
+            <a key={href} href={href} className="tf-wide-link">
+              {label}
+            </a>
+          ))}
+          <details className="tf-menu">
+            <summary>Menu</summary>
+            <div className="tf-menu-links">
+              {BETA_LINKS.map(([href, label]) => (
+                <a key={href} href={href}>
+                  {label}
+                </a>
+              ))}
+            </div>
+          </details>
+        </>
+      ) : (
+        <a href="#demo">See it work</a>
+      )}
       <BetaSignIn enabled={beta} />
     </nav>
   ) : trialHref ? (
@@ -84,9 +110,8 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
           display: "inline-flex",
           alignItems: "center",
           minHeight: "44px",
-          boxSizing: "border-box",
-          padding: "8px 16px",
-          borderRadius: "22px",
+          padding: "0 16px",
+          borderRadius: "999px",
           background: "var(--tp-ink)",
           color: "var(--tp-ground)",
           textDecoration: "none",
@@ -100,7 +125,7 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
 
   const note = launch ? (
     <>
-      <BetaSignIn enabled={beta} byCode /> · No spam, ever.
+      <BetaSignIn enabled={beta} magicLink /> · No spam, ever.
     </>
   ) : trialHref ? (
     <>
@@ -124,11 +149,10 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
         display: "inline-flex",
         alignItems: "center",
         minHeight: "48px",
-        boxSizing: "border-box",
-        padding: "8px 22px",
-        borderRadius: "24px",
-        border: "1.5px solid var(--tf-on-band)",
-        color: "var(--tf-on-band)",
+        padding: "0 22px",
+        borderRadius: "999px",
+        border: "1.5px solid var(--tp-ground)",
+        color: "var(--tp-ground)",
         fontWeight: "600",
         textDecoration: "none",
       }}
@@ -159,14 +183,22 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
         <Metronome />
         <Demo />
         <Pledge launchOnly={launch} />
-        <Inside />
+        <Compare />
         <Closing trial={closingAction} />
         <Footer>
           {launch && (
             <nav aria-label="Footer">
               {beta ? <a href="/privacy">Privacy</a> : <span>Privacy</span>}
               {beta ? <a href="/terms">Terms</a> : <span>Terms</span>}
-              <span>Contact</span>
+              {beta ? <a href="/about">About</a> : null}
+              {beta ? <a href="/about/amit">About me</a> : null}
+              {beta ? <a href="/pricing">Pricing</a> : null}
+              {beta ? <a href="/contact">Contact</a> : <span>Contact</span>}
+              {beta ? (
+                <a href="https://github.com/Levidavidspublic/tempo-rhythm" target="_blank" rel="noopener noreferrer">
+                  Open source on GitHub
+                </a>
+              ) : null}
             </nav>
           )}
         </Footer>

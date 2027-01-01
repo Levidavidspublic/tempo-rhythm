@@ -19,6 +19,8 @@ import { checkTime as checkPlacement } from "@/lib/insforge/flow/operations";
 import { callToday } from "../flow/Plan";
 import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
+import { leftSince } from "@/lib/self/discard";
+import { opens } from "@/lib/self/look";
 import { words } from "@/lib/time/words";
 import {
   datesFor,
@@ -152,7 +154,7 @@ function recoveredEvent(uid: string, day: string) {
       const raw = localStorage.getItem(key);
       if (!raw) continue;
       const edit: ReturnType<SessionDrafts["pages"]["get"]> = JSON.parse(raw);
-      if (edit?.fields?.start === day && typeof edit.title === "string" &&
+      if (opens(uid, edit?.session) && edit?.fields?.start === day && typeof edit.title === "string" &&
           typeof edit.base?.title === "string" && typeof edit.inline === "string" &&
           typeof edit.body === "string" && typeof edit.base.body === "string" &&
           Object.values(edit.fields).every(value => typeof value === "string")) {
@@ -294,9 +296,9 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       if (!isNew && !row) {
         if (saved.fields?.start && saved.title.trim()) {
           let kept = false;
-          if (!mock) {
+          if (!mock && !leftSince(uid, drafts.session)) {
             try {
-              localStorage.setItem(removedKey(uid, saved.fields.start) + uuid(), JSON.stringify(saved));
+              localStorage.setItem(removedKey(uid, saved.fields.start) + uuid(), JSON.stringify({ ...saved, session: drafts.session }));
               kept = true;
             } catch { /* Fall back to the original tab draft and exit warning. */ }
           }

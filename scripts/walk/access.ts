@@ -275,6 +275,7 @@ async function main() {
 		HOME: root,
 		NEXT_TELEMETRY_DISABLED: "1",
 		TEMPO_SURFACE: "invite-beta",
+		TEMPO_BETA_OPEN_PAGES: "1",
 		BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 		NEXT_PUBLIC_DATA_BACKEND: "insforge",
 		NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,
@@ -512,9 +513,11 @@ async function main() {
 			if (status !== 403) throw Error(`closed ${path} ${status}`);
 		}
 		const access = (page: Page, op: string, input: Record<string, unknown> = {}) => post(page, "/api/flow/access", { ...input, op });
+		const statement = (page: Page) => page.getByRole("checkbox", { name: "I am at least 13 years old.", exact: true });
 		async function code(page: Page, email: string, path = "/sign-up") {
 			await page.goto(beta + path);
 			await types(page, page.locator("input[type=email]"), email);
+			if (path === "/sign-up") await statement(page).press("Space");
 			await button(page, "Request sign-in code").click();
 			await page.locator("#otp-code").waitFor();
 			await types(page, page.locator("#otp-code"), local.inbox.get(email)!);
@@ -571,6 +574,182 @@ async function main() {
 			await expect(admin).toHaveURL(beta + "/admin/approvals");
 		}
 		const line = (email: string) => admin.locator(".access-list li").filter({ hasText: email });
+
+		const young = await person();
+		const sent = (email: string) => local.inbox.has(email);
+		const statementOf = async (email: string) =>
+			(await db`select s.confirmed_at from age_statements s join auth.users x on x.id=s.user_id where x.email=${email}`)[0];
+		const phones = async (page: Page) => {
+			for (const phone of ["101", "1201"]) {
+				const link = page.getByRole("link", { name: phone, exact: true }).first();
+				await link.scrollIntoViewIfNeeded();
+				await expect(link).toHaveAttribute("href", "tel:" + phone);
+				await link.click({ trial: true });
+			}
+		};
+		const look = (page: Page, name: string) =>
+			page.screenshot({ path: join(output, `${width}-look-${name}.png`), mask: [page.locator("#otp-code")] });
+		await step("no account without the statement", young, async () => {
+			const email = mail("young");
+			await young.goto(beta + "/sign-up");
+			const field = young.locator("input[type=email]");
+			await expect(field).toBeEnabled();
+			await expect(statement(young)).not.toBeChecked();
+			await phones(young);
+			await types(young, field, email);
+			await young.keyboard.press("Enter");
+			await young.getByRole("alert").filter({ hasText: "Tick this box to create an account." }).waitFor();
+			await expect(statement(young)).toBeFocused();
+			await expect(statement(young)).toHaveAccessibleDescription(/13 or older/);
+			await phones(young);
+			await look(young, "sign-up-refused");
+			// A changed page that says no gets the usual answer, and no code.
+			await young.route("**/sign-up", (route) => {
+				const words = route.request().postData();
+				if (route.request().method() !== "POST" || !words) return route.fallback();
+				assert.match(words, /,true\]$/);
+				return route.fallback({ postData: words.replace(/,true\]$/, ",false]") });
+			});
+			await young.keyboard.press("Space");
+			await expect(statement(young)).toBeChecked();
+			// Another address takes the statement away. It is given again for this one.
+			await field.fill(mail("somebody-else"));
+			await expect(statement(young)).not.toBeChecked();
+			await field.fill(email);
+			await statement(young).press("Space");
+			await field.press("Enter");
+			await young.locator("#otp-code").waitFor();
+			assert(!sent(email));
+			await young.unroute("**/sign-up");
+		});
+		await step("sign-in makes no account and points to sign-up", young, async () => {
+			const email = mail("newcomer");
+			await young.goto(beta + "/sign-in");
+			await expect(young.getByText("Create your account first.")).toBeVisible();
+			await phones(young);
+			await types(young, young.locator("input[type=email]"), email);
+			await button(young, "Request sign-in code").click();
+			await young.locator("#otp-code").waitFor();
+			assert(!sent(email));
+			await phones(young);
+			await look(young, "no-code");
+			await young.reload();
+			await young.getByRole("heading", { name: "Request a new code" }).waitFor();
+			await phones(young);
+			await look(young, "after-reload");
+			await young.goto(beta + "/sign-in");
+			await types(young, young.locator("input[type=email]"), email);
+			await button(young, "Request sign-in code").click();
+			await young.locator("#otp-code").waitFor();
+			await young.getByRole("link", { name: "create your account" }).click();
+			await young.getByRole("heading", { name: "Create your account" }).waitFor();
+			await code(young, email);
+			await waiting(young).waitFor();
+			await phones(young);
+			const open = createHmac("sha256", service).update(`tempo:age-signup:${email}`).digest("hex");
+			assert.equal((await db`select 1 from age_signups where key=${open}`).length, 0);
+			const row = await statementOf(email);
+			assert(row?.confirmed_at && Math.abs(Date.now() - row.confirmed_at.getTime()) < 60_000);
+			assert.equal(await statementOf(mail("young")), undefined);
+		});
+		await step("pages and help need no account", await person(), async () => {
+			const page = made.at(-1)!;
+			await page.goto(beta + "/terms");
+			await expect(page.getByText("Draft of 31 December 2026")).toBeVisible();
+			await expect(page.getByText("Tempo is made for adults. You must be at least 13 years old to use it.")).toBeVisible();
+			await expect(page.getByText(/laws of Israel.*part of the draft/)).toBeVisible();
+			await page.goto(beta + "/privacy");
+			await expect(page.getByText("Draft of 31 December 2026")).toBeVisible();
+			await expect(page.getByText(/not meant for children under 13/)).toBeVisible();
+			await page.goto(beta + "/contact");
+			await expect(page.locator('a[href="tel:101"]')).toBeVisible();
+			await expect(page.locator('a[href="tel:1201"]')).toBeVisible();
+		});
+		const before = await person();
+		await step("someone from before is asked once and can close it", before, async () => {
+			const user = await local.add(mail("before"));
+			await db`update account_gate set approval_status='approved',created_at=1 where user_id=${user.id}`;
+			await code(before, user.email, "/sign-in");
+			await named(before, "Before");
+			// Typing the name counts as writing, so the question waits for the next visit.
+			await before.reload();
+			const ask = before.getByRole("region", { name: /at least 13 years old to use it/ });
+			await ask.waitFor();
+			// It has its own place: the page, its header and the menu below are whole.
+			const box = async (page: Locator) => (await page.boundingBox())!;
+			const strip = await box(ask);
+			const desk = await box(before.locator(".tf"));
+			assert(desk.y === 0 && Math.abs(desk.y + desk.height - strip.y) < 1.5);
+			assert(Math.abs(strip.y + strip.height - before.viewportSize()!.height) < 1.5 && strip.height < 260);
+			const menu = before.locator(width === 390 ? ".dock" : ".rail");
+			const clear = async () => {
+				const [bar, below] = [await box(menu), await box(ask)];
+				assert(bar.y + bar.height <= below.y + 1);
+			};
+			await clear();
+			await before.locator(".content > fieldset[aria-busy=false]").waitFor();
+			await look(before, "question");
+			await before.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+			await clear();
+			for (const name of ["I am at least 13 years old", "Close this question"]) {
+				await ask.getByRole("button", { name, exact: true }).scrollIntoViewIfNeeded();
+				await ask.getByRole("button", { name, exact: true }).click({ trial: true });
+			}
+			await look(before, "question-200");
+			await before.evaluate(() => { document.documentElement.style.fontSize = ""; });
+			// Writing makes it leave for this visit. It is not an answer.
+			const field = before.locator(".content :is(input:not([type=checkbox]), textarea)").first();
+			await field.focus();
+			await expect(ask).toHaveCount(0);
+			assert.equal(await statementOf(user.email), undefined);
+			await before.reload();
+			await ask.waitFor();
+			// Any first screen asks, not only Today.
+			await before.goto(beta + "/tasks");
+			await before.locator(".tf[data-screen=tasks]").waitFor();
+			await ask.waitFor();
+			await clear();
+			const close = ask.getByRole("button", { name: "Close this question" });
+			await close.focus();
+			await before.keyboard.press("Enter");
+			await expect(ask).toHaveCount(0);
+			await expect(before.locator("#flow-content")).toBeFocused();
+			await expect.poll(async () => (await statementOf(user.email))?.confirmed_at).toBe(null);
+			const asked = before.waitForResponse((r) => r.request().postDataJSON()?.op === "age");
+			await before.reload();
+			assert.deepEqual(await (await asked).json(), { ask: false });
+			await expect(ask).toHaveCount(0);
+		});
+		const adult = await person();
+		await step("someone from before confirms, also after a failed save", adult, async () => {
+			const user = await local.add(mail("adult"));
+			await db`update account_gate set approval_status='approved',created_at=1 where user_id=${user.id}`;
+			await adult.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+			await code(adult, user.email, "/sign-in");
+			await named(adult, "Adult");
+			// Typing the name counts as writing, so the question waits for the next visit.
+			await adult.reload();
+			const ask = adult.getByRole("region", { name: /at least 13 years old to use it/ });
+			const yes = ask.getByRole("button", { name: "I am at least 13 years old", exact: true });
+			await yes.waitFor();
+			await adult.route("**/api/flow/access", (route) =>
+				route.request().postDataJSON()?.op === "age_confirm" ? route.fulfill({ status: 503, json: { error: "unavailable" } }) : route.fallback());
+			await yes.click();
+			await expect(ask.getByRole("alert")).toContainText("We couldn’t save that.");
+			const again = ask.getByRole("button", { name: "Try again", exact: true });
+			await expect(again).toBeFocused();
+			await look(adult, "question-dark");
+			await adult.unroute("**/api/flow/access");
+			await again.press("Enter");
+			await expect(ask).toHaveCount(0);
+			assert((await statementOf(user.email))?.confirmed_at);
+			// Another account's screen cannot answer for this one.
+			assert.equal((await access(adult, "age_close", { id: boss.id })).data.error, "stale");
+			assert.equal((await access(young, "age", { id: boss.id })).status, 403);
+			await adult.reload();
+			await adult.locator("[data-screen=today] fieldset[aria-busy=false]").waitFor();
+			await expect(ask).toHaveCount(0);
+		});
 
 		const stranger = await person();
 		keep.add(stranger);
@@ -717,6 +896,7 @@ async function main() {
 				for (let i = 0; i < 8; i++) {
 					await many.goto(beta + "/sign-up");
 					await types(many, many.locator("input[type=email]"), email);
+					await statement(many).check();
 					await button(many, "Request sign-in code").click();
 					const refused = many.getByRole("alert").filter({ hasText: "a lot of tries" });
 					await many.locator("#otp-code").or(refused).waitFor();
@@ -734,6 +914,7 @@ async function main() {
 			assert.equal((await db`update access_attempts set tries=40 where bucket='code' and key=${address} returning 1`).length, 1);
 			await many.goto(beta + "/sign-up");
 			await types(many, many.locator("input[type=email]"), mail("other"));
+			await statement(many).check();
 			await button(many, "Request sign-in code").click();
 			await many.getByRole("alert").filter({ hasText: "a lot of tries" }).waitFor();
 			assert(!local.inbox.has(mail("other")));
@@ -1194,7 +1375,7 @@ async function main() {
 			assert.deepEqual(await rowsOf(gone.id), {});
 		});
 		await step("the same email opens nothing of the old account", twin, async () => {
-			await code(twin, gone.email, "/sign-in");
+			await code(twin, gone.email);
 			await waiting(twin).waitFor();
 			assert.notEqual(local.users.get(gone.email)!.id, gone.id);
 			assert.equal((await rowsOf(local.users.get(gone.email)!.id)).tasks, undefined);
