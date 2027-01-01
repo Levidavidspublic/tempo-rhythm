@@ -647,6 +647,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     }
     .look-bubble .look-face { width: 52px !important; height: 52px !important; }
   }
+  /* biome-ignore lint/correctness/noUnknownMediaFeatureName: a real one of Media Queries 5 */
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
     .look-glass { background: var(--look-glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
   }

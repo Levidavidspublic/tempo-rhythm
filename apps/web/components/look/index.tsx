@@ -296,6 +296,7 @@ export function Month({ value, choose, locale = "en-GB", min, max, weekStart = 0
         <Quiet aria-label="Month after" onClick={() => move(shiftMonth(at, 1))}><ChevronRight aria-hidden="true" size={20} /></Quiet>
       </div>
       {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: a month is a grid of days */}
+      {/* biome-ignore lint/a11y/useSemanticElements: it is a table already, and its days are moved through with arrows */}
       <table ref={grid} role="grid" aria-label={title} onKeyDown={keys}>
         <thead>
           <tr>{weeks[0].map((day) => (
