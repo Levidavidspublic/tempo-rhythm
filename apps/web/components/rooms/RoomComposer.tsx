@@ -234,9 +234,10 @@ export function RoomComposer({
     <RoomComposerView
       quiet={quiet}
       help={
-        // The numbers stand there from the first word of danger until the last one is gone, also while a message goes out.
+        // For an ambiguous draft the writing contacts already show both numbers.
+        // Show the advice on Send, or immediately if Send is unavailable or the warning is clear.
         value.trim() &&
-        warning && (
+        warning && (!warning.hint || pressed || busy) && (
           <Help
             hint={warning.hint}
             folded={closed}
