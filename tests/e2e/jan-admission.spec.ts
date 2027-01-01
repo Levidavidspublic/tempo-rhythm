@@ -4,6 +4,7 @@ import { chromium, expect, test, type BrowserContext, type Page } from "@playwri
 import { practice } from "../../apps/web/lib/insforge/flow/practice";
 import { betaSignOutPath } from "../../apps/web/lib/surface";
 import { firstUse } from "../../scripts/walk/first-words";
+import { appStyles } from "./jan-help-page";
 
 const origin = "http://localhost:3000";
 const email = "reader@example.invalid";
@@ -899,6 +900,16 @@ test("words stay through the cover and go with a chosen sign-out, with help in r
 			for (const link of await links.all()) await link.click({ trial: true });
 		}
 	};
+	/** With the keyboard over the page: each number is whole in the part that can be seen, with nothing over it, before any scrolling. */
+	const inSight = async (tab: Page, when: string) => {
+		await tab.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+		expect.soft(await tab.evaluate(() => ["101", "1201"].map((number) => [...document.querySelectorAll(`a[href="tel:${number}"]`)].some((link) => {
+			const box = link.getBoundingClientRect();
+			const view = visualViewport!;
+			return box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.top >= view.offsetTop && box.bottom <= view.offsetTop + view.height &&
+				[box.top + 2, box.bottom - 2].every((y) => link.contains(document.elementFromPoint(box.x + box.width / 2, y)));
+		}))), when).toEqual([true, true]);
+	};
 	const stored = (tab: Page) => tab.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
 	const gone = async (tab: Page) => {
 		await expect(field(tab)).toHaveCount(0);
@@ -927,6 +938,34 @@ test("words stay through the cover and go with a chosen sign-out, with help in r
 		await expect(field(tab)).toHaveValue(unsent);
 		await help(tab);
 	}
+
+	// The same way with the keyboard over the page. What fits above it depends on every style of the app.
+	await page.addStyleTag({ content: await appStyles() });
+	for (const colorScheme of ["light", "dark"] as const) for (const size of [100, 200]) {
+		const when = (what: string) => `${what}, ${colorScheme}, text ${size} %`;
+		await page.emulateMedia({ colorScheme });
+		await page.evaluate((percent) => {
+			document.documentElement.style.fontSize = `${percent}%`;
+			Object.defineProperty(visualViewport!, "height", { configurable: true, value: 420 });
+			visualViewport!.dispatchEvent(new Event("resize"));
+		}, size);
+		await field(page).focus();
+		await inSight(page, when("before"));
+		const back = account.hold();
+		await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+		await gone(page);
+		await inSight(page, when("on the cover"));
+		back();
+		await expect(field(page)).toHaveValue(unsent);
+		await expect(field(page)).toBeFocused();
+		await inSight(page, when("after the return"));
+		await page.evaluate(() => {
+			document.documentElement.style.fontSize = "";
+			Reflect.deleteProperty(visualViewport!, "height");
+			visualViewport!.dispatchEvent(new Event("resize"));
+		});
+	}
+	await page.emulateMedia({ colorScheme: null });
 
 	// The second tab is under the cover again while the first one leaves.
 	const late = account.hold();

@@ -111,18 +111,19 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
         pane.scrollTop += Math.min(box.top - top - 2, Math.max(0, box.bottom - edge + 2));
       }
     };
-    // Moving the alert into the grid changes the available editor height.
-    const observer = pane && new ResizeObserver(() => fit());
+    // Moving the alert into the grid changes the available editor height. A page that was away and is attached again
+    // had no height meanwhile, so it is measured anew, also where there is no pane.
+    const observer = new ResizeObserver(() => fit());
     pane?.addEventListener("touchstart", touch, { passive: true });
     pane?.addEventListener("touchend", touch);
     pane?.addEventListener("touchcancel", touch);
     quick?.addEventListener("focusin", fit);
-    if (pane && observer) observer.observe(pane);
+    observer.observe(pane ?? parent);
     fit();
     view?.addEventListener("resize", fit);
     view?.addEventListener("scroll", fit);
     return () => {
-      observer?.disconnect();
+      observer.disconnect();
       pane?.removeEventListener("touchstart", touch);
       pane?.removeEventListener("touchend", touch);
       pane?.removeEventListener("touchcancel", touch);

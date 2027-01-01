@@ -8,7 +8,8 @@ import { expect, type Page } from "@playwright/test";
 let bundle: string;
 let globals: string;
 
-export async function prepare() {
+/** The styles of the whole app, as the root layout loads them. */
+export async function appStyles() {
   const web = resolve("apps/web");
   const load = createRequire(resolve(web, "package.json"));
   const from = resolve(web, "app/globals.css");
@@ -16,9 +17,13 @@ export async function prepare() {
     .process(readFileSync(from), { from });
   // Include local fonts with the fixture. The first Hebrew glyph would otherwise
   // fetch a font mid-test. Keep the counter strict for every browser request.
-  globals = String(styles.css).replace(/\.\.\/fonts\/([\w/-]+\.woff2)/g, (_, file) =>
+  return String(styles.css).replace(/\.\.\/fonts\/([\w/-]+\.woff2)/g, (_, file) =>
     "data:font/woff2;base64," + readFileSync(resolve(web, "fonts", file)).toString("base64")
   ) + readFileSync("packages/ui/src/theme/tempo-flow-tokens.css", "utf8");
+}
+
+export async function prepare() {
+  globals = await appStyles();
   bundle = execFileSync("bun", ["tests/e2e/jan-help-bundle.ts"], {
     encoding: "utf8", maxBuffer: 32 * 1024 * 1024,
   });
