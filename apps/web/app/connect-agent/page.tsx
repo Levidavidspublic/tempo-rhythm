@@ -10,6 +10,8 @@ import { concern } from "@/lib/ai/crisis";
 import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
 import { clearTabState, tabStateStore } from "@/lib/tab-state";
 
+const AgentKeys = process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_CONNECT === "1"
+  ? dynamic(() => import("@/lib/parts/agent-connect/AgentKeys")) : null;
 const Remote = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1" ? dynamic(() => import("@/lib/parts/ways/RemoteTools")) : null;
 
 const sources = {
@@ -229,7 +231,8 @@ function Composer({
   );
 }
 
-function Activity({ link, refresh, ask }: { link: Link; refresh: () => void; ask: Ask }) {
+function Activity({ link, refresh, ask, person, denied }: {
+  person?: string; denied: (help?: boolean) => void; link: Link; refresh: () => void; ask: Ask }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [ended, setEnded] = useState(false);
@@ -328,6 +331,8 @@ function Activity({ link, refresh, ask }: { link: Link; refresh: () => void; ask
         {link.rights.join(", ") || "Assigned work only"} ·{" "}
         {ended || link.stopped ? "Stopped" : "Ends " + new Date(link.expires).toLocaleString()}
       </p>
+      {active && AgentKeys && person && <AgentKeys owner={person} link={link.id} rights={link.rights}
+        denied={denied} event={latest.find(e => e.kind === "send" || e.kind === "reply")?.id} />}
       <p>Last seen · {link.seen ? new Date(link.seen).toLocaleString() : "Never"}</p>
       {active && (
         <>
@@ -679,7 +684,7 @@ function Agents({ restart, help }: { restart: (helping?: boolean) => void; help:
       <div hidden={!sure}>
         {Remote && person && <Remote owner={person} denied={denied} />}
         {links.map((link) => (
-          <Activity key={link.id} link={link} refresh={refresh} ask={ask} />
+          <Activity person={person} denied={denied} key={link.id} link={link} refresh={refresh} ask={ask} />
         ))}
       </div>
       {next && (
