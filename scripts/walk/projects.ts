@@ -835,6 +835,7 @@ export const steps: AreaStep[] = [
       await walk.flow("tasks");
       await expect(page.getByRole("button", { name: "Buy tape " + width, exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Buy tape " + width, exact: true }).click();
+      if (look) await page.getByText("Project, energy and more", { exact: true }).click();
       await expect(page.getByText(/In progress|Doing now/).first()).toBeVisible();
       const [again] = await rows`select status from tasks where user_id = ${user.id} and title = ${"Buy tape " + width}`;
       assert.equal(again.status, "in_progress");

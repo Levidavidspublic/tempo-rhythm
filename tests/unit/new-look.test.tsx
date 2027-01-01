@@ -372,6 +372,30 @@ test("on a phone the sun comes up below the words, and the name of the app gives
   });
 }, 60_000);
 
+test("the guide opens from the menu behind the person and takes no line of the page", async () => {
+  const guide = await serveFixture(join(look, "frame.fixture.tsx"), ["NEWLOOK", "WELCOME"]);
+  try {
+    for (const width of [1280, 390]) await at(guide.url, width, async (page) => {
+      await open(page, "/tasks");
+      const line = page.getByRole("button", { name: "What can I do here?", exact: true });
+      const room = () => page.evaluate(() => {
+        const head = document.querySelector(".page-head")?.getBoundingClientRect().bottom ?? 0;
+        return (document.querySelector("#flow-content > fieldset")?.getBoundingClientRect().top ?? 0) - head;
+      });
+      expect(await line.count()).toBe(0);
+      expect(Math.abs(await room())).toBeLessThan(2);
+      await page.locator(".look-person-button").click();
+      await line.click();
+      await page.locator("dialog[open]").waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("dialog[open]").waitFor({ state: "detached" });
+      expect(Math.abs(await room())).toBeLessThan(2);
+    });
+  } finally {
+    guide.stop();
+  }
+}, 60_000);
+
 test("nothing of the frame lies over a help number", async () => {
   const places = [["/tasks", "textarea, input:not([type=hidden], [type=date], [type=checkbox])"], ["/coach", "textarea"]];
   // The low window is a phone with its keyboard open.

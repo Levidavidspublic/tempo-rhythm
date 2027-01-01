@@ -95,7 +95,7 @@ export const steps: AreaStep[] = [
 		name: "Calendar: add an event",
 		async run(w) {
 			await open(w, "calendar");
-			await w.button("New").click();
+			await w.button(look ? "New event" : "New").click();
 			const sheet = w.page.getByRole("dialog", { name: look ? "New event" : undefined });
 			if (look) {
 				await sheet.getByLabel("What is it", { exact: true }).fill("Dentist");

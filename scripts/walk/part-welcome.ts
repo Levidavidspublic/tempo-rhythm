@@ -104,6 +104,7 @@ try {
     await click("Later");
     await open("/tasks");
     await expect(page.locator("[data-task]").filter({hasText:"Write a letter"})).toHaveCount(1);
+    if (process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1") await page.locator(".look-person-button").click();
     await click("What can I do here?");
     await click("Show me the buttons");
     await expect(page.locator("[data-welcome] aside output")).not.toHaveText("End of tour");
@@ -116,6 +117,7 @@ try {
     await click("Next button");
     await click("End tour");
     await open("/today");
+    if (process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1") await page.locator(".look-person-button").click();
     await click("What can I do here?");
     await click("My first steps");
     await expect(field).toHaveValue("לפתוח דף חדש");

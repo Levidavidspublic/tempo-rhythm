@@ -10,7 +10,6 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -498,8 +497,9 @@ export function MessageBox({ editor, sendDisabled, value, onChange, onSend, onSt
 }
 /** The face of a figure. Decoration: its name stands beside it in words. */
 export function Face({ name, size = 76 }: { name: string; size?: number }) {
-  const [src, show] = useState("/people/" + name + ".webp");
-  useEffect(() => show(portrait(name)), [name]);
+  // The address comes from the style sheet, so it is only known on the page. Until then the circle is empty, never a broken picture.
+  const [src, show] = useState<string>();
+  useLayoutEffect(() => show(portrait(name)), [name]);
   return <img className="look-face" src={src} alt="" width={size} height={size} style={{ width: size, height: size }} />;
 }
 /** What a figure says, with at most two answers. */

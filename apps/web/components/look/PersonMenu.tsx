@@ -5,7 +5,7 @@ import { useNewLook } from "./mark";
 
 const useSlotEffect = typeof window === "undefined" ? () => undefined : useLayoutEffect;
 /** A place in the menu behind the person. A part that lives elsewhere puts itself there with a portal. */
-export type Slot = "feeling" | "modes" | "feedback";
+export type Slot = "feeling" | "modes" | "guide" | "feedback";
 export function useLookSlot(name: Slot) {
   const on = useNewLook();
   const [slot, set] = useState<Element | null>(null);
@@ -77,6 +77,7 @@ export function PersonMenu({ name, initials, leave, exit, go, more, waiting, cou
           {more && item("More", <Ellipsis aria-hidden="true" size={19} />, more, undefined, true)}
         </div>
         <div className="look-person-group">
+          <div data-look-slot="guide" />
           <div data-look-slot="feedback" />
           {item(leave, <LogOut aria-hidden="true" size={19} />, exit)}
         </div>

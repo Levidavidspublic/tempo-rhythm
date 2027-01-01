@@ -347,6 +347,9 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   .tf[data-tempo-flow][data-zen-theme] .topbar .look-person[data-open="true"] .look-person-panel { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
   @media (min-width: 921px) { .tf[data-zen-theme] .look-person-panel [data-phone], .tf[data-zen-theme] .look-person-panel .look-person-group:not(:has(> :not([data-phone]))) { display: none !important; } }
 
+  /* The door of the guide is in the menu, so its place above the page takes no room. */
+  .tf[data-tempo-flow]:not(.auth) .content > :has(> [data-welcome]), .content [data-welcome]:not(:has(> aside)) { margin: 0; padding: 0; min-height: 0; }
+
   /* ---- The bar of the simple and the full view ---- */
   .tf[data-tempo-flow][data-zen-theme] .mode-bar:not([data-bar="hidden"]) {
     flex: none;

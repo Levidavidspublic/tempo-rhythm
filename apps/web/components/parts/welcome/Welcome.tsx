@@ -1,5 +1,6 @@
 "use client";
 
+import { Launcher } from "./Launcher";
 import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useEffect, useRef, useState } from "react";
 import { TooLong } from "../../flow/TooLong";
@@ -227,7 +228,8 @@ export default function Welcome({ requested, busy, flow }: {
   const choice = stage in choices ? choices[stage as keyof typeof choices] : undefined;
   const missing = (stage === "step" && !task) || (stage === "try" && !step);
   return <div data-welcome="" className={styles.wrap}>
-    <Button ref={launcher} className="link welcome-link" onClick={() => show("menu")}>What can I do here?</Button>
+    <Launcher button={launcher} open={() => show("menu")}
+      plain={<Button ref={launcher} className="link welcome-link" onClick={() => show("menu")}>What can I do here?</Button>} />
     {panel === "tour" && <aside ref={tour} className={styles.tour} aria-label="Tour">
       <output>{target ? <>Try the outlined button · <bdi>{target}</bdi></> : "End of tour"}</output>
       {target && <Button onClick={() => point(index + 1)}>Next button</Button>}

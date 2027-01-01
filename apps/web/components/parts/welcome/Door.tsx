@@ -1,4 +1,5 @@
 import styles from "./welcome.module.css";
+import { Launcher } from "./Launcher";
 import { lazy, Suspense, useState } from "react";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
 import { usePlannerText } from "../../flow/Pages";
@@ -25,9 +26,9 @@ export function WelcomeDoor({ today, busy }: { today: boolean; busy: boolean }) 
   return (
     <div className={styles.entry}>
       {!today && !asked ? (
-        <Button className="link welcome-link" style={{ fontSize: "1.125rem" }} onClick={() => ask(true)}>
+        <Launcher open={() => ask(true)} plain={<Button className="link welcome-link" style={{ fontSize: "1.125rem" }} onClick={() => ask(true)}>
           What can I do here?
-        </Button>
+        </Button>} />
       ) : (
         <Suspense fallback={null}>
           <Welcome busy={busy} requested={asked} flow={sharedFlow()} />
