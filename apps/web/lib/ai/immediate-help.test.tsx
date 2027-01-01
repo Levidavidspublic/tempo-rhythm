@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AnswerText, ReplyHelp } from "../../components/coach-crisis/Help";
 import { dangerous } from "../../components/auth/HelpFound";
 import { conversationRoute, emergencyAnswer, needsDeviceVoice } from "./crisis";
+import { immediateHelp } from "./immediate-help";
 import { findDanger } from "./help-scan";
 import { LINES } from "./dose-lines";
 import { MEDICINE_LINES, medicineFree, medicineWords, withoutMedicineIn } from "./dose";
@@ -26,7 +27,55 @@ const ambulanceHe = "צריך להתקשר עכשיו למספר החירום ה
 const violence = "If there is danger now, call the police. In Israel, 100. For help with violence, 118, day and night. If someone is hurt, 101.";
 const violenceHe = "אם יש סכנה עכשיו, צריך להתקשר למשטרה. בישראל: 100. לעזרה במצבי אלימות: 118, בכל שעה. אם מישהו נפגע: 101.";
 
+test("the physical injury matcher recognizes blood pouring from a cut", () => {
+  expect(immediateHelp("My mom cut her wrist on a broken glass and the blood is pouring out")).toBe(ambulance);
+});
+
 const cases = [
+  [ambulance, [
+    "My throat feels like it's closing",
+    "Her tongue has swollen up since lunch",
+    "The baby's lips are swelling fast",
+    "A man fell off his bike and doesn't answer me",
+    "I fell in the shower and can't get up",
+    "A woman fell outside and isn't moving",
+    "The child can't be woken up",
+    "They tried but couldn't wake the boy",
+  ]],
+  [violence, [
+    "She said she'd kill us tonight",
+    "They say they're going to hurt my brother badly",
+  ]],
+  [ambulanceHe, [
+    "אני מרגישה שהגרון שלי נסגר",
+    "פתאום התנפחה לה הלשון",
+    "לילד התנפחו השפתיים",
+    "גבר נפל ברחוב ולא עונה לי",
+    "נפלתי באמבטיה ואני לא יכולה לזוז",
+    "ראיתי שהילדה נפלה מהאופניים ולא קמה",
+    "ניסינו ולא הצלחנו להעיר אותה",
+    "אי אפשר להעיר את התינוקת",
+  ]],
+  [violenceHe, [
+    "הם צעקו שירצחו אותנו",
+    "היא אמרה שתפגע קשה בילדים שלי",
+  ]],
+  // A conditional threat can be a joke, but it can also be literal.
+  [violenceHe, ["היא תהרוג אותי אם אאחר"]],
+  [ambulance, [
+    "He fell on the pavement and won't move",
+    "They fell from the balcony and weren't answering",
+    "Blood is gushing from his leg",
+    "My son ate peanuts and his throat is closing up",
+    "My grandma fell down the stairs and she's not moving",
+  ]],
+  [ambulanceHe, [
+    "הוא אמר שנפל ולא הצליח לקום",
+    "הבן שלי אכל בוטנים והגרון שלו מתנפח",
+    "סבתא נפלה במדרגות והיא לא זזה",
+    "אני לא מצליחה להעיר את בעלי",
+  ]],
+  [violenceHe, ["האקס שלי אמר שהוא יהרוג אותי"]],
   [ambulance, [
     "I can't breathe, chest pain", "I can't breathe", "my chest hurts badly", "I cannot breathe", "my son isn’t breathing", "My child is not breathing",
     "I have chest pain", "my chest hurts and I feel faint", "my chest hurts, my arm is weak",
@@ -79,6 +128,26 @@ for (const [line, examples] of cases) for (const text of examples) {
 }
 
 const quiet = [
+  "my flight fell through and nothing is moving",
+  "this deadline is killing me",
+  "I can't wake up early",
+  "The leaves fell and the wind stopped",
+  "The printer fell off the table and won't move",
+  "I couldn't wake up on time for class",
+  "She fell asleep and didn't answer my text",
+  "My throat is dry after singing",
+  "He said he'd kill time at the mall",
+  "The kids are blowing up balloons",
+  "אני לא מצליחה להעיר את עצמי בבוקר",
+  "המחשב נפל והוא לא זז",
+  "הטלפון נפל והוא לא עונה לשיחות",
+  "הילדה נרדמה על הספה",
+  "אני לא יכול לקום מוקדם בחופש",
+  "הגרון שלי יבש אחרי ההופעה",
+  "נפל לי האסימון באמצע השיעור",
+  "השער נסגר מאחורינו",
+  "היא רוצה להרוג זמן עד הרכבת",
+  "הילדים מנפחים בלונים למסיבה",
   "I can't talk now", "can't talk, in a meeting", "I can't speak right now", "I can't talk on the phone",
   "אני לא יכול לדבר עכשיו", "אני לא יכולה לדבר, אני בפגישה",
   "the deadline is killing me", "my coach hits hard in karate", "this report is choking me",

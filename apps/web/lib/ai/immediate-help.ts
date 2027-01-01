@@ -21,9 +21,15 @@ const violence = [
   /\b(?:i am|i'm|im|we are|we're|is|are|feel) (?:in (?:immediate )?danger(?! of failing\b)|(?:not safe|unsafe) (?:at home|here|with))\b/,
   new RegExp(String.raw`\b(?:afraid|scared|terrified|frightened) (?:to (?:go|come|return) (?:back )?home|of (?:${person}|someone|somebody|my ex))\b`),
   /\b(?:he|she|they|someone|husband|wife|ex|partner|dad|mom) ?(?:'s |is |are |will |wants? to |'ll )?(?:going to |gonna )(?:kill|hurt|hit) me\b/,
-  new RegExp(String.raw`\b${subject}(?:'ll| will| wants? to| is going to| are going to) (?:kill|hurt|hit|shoot|stab) ${person}\b`),
+  new RegExp(String.raw`\b(?:${subject}|man|woman|guy)(?:'ll| will| wants? to| would|'d|(?:'s|'re|'m| is| are| am| was| were) (?:going to|gonna)| threatened to) (?:kill|hit|shoot|stab|murder|(?:really |seriously |badly )?hurt) ${victim}\b`),
 ];
+// Keep a fall close to its consequence. A dropped device can also stop moving.
+const fall = /\b(?<!(?:phone|printer|computer|laptop|screen|tablet|watch|toy) )(?:fell|fallen|falls)\b(?! (?:through|asleep|behind)\b)/;
+const afterFall = /\b(?:not|(?:is|are|was|were|does|do|did|wo|ca|could|would)n'?t|cannot) (?:mov(?:e|ing)|answer(?:ing)?|respond(?:ing)?|get(?:ting)? up)\b/;
 const body = [
+  new RegExp(`${fall.source}[^.!?]{0,60}${afterFall.source}`),
+  /\bblood (?:is |was |keeps )?(?:pouring|gushing|spurting|streaming)\b|\b(?:pouring|gushing|spurting) blood\b/,
+  /\b(?:throat|tongue|lips?)(?:'s| is| are| was| were| has| have| feels like it(?:'s| is))? (?:suddenly |really |very )?(?:closing|closed up|swelling|swelled|swollen|(?:starting|started) to (?:swell|close))\b|\bswollen (?:tongue|throat|lips?)\b/,
   /\b(?:i'm|im|am|is|are|'s|'re|was|were) drowning\b(?! in (?:work|paperwork|e?mails?|debt|tasks?|meetings?)\b)/,
   /\b(?:(?:got|had|received) an? electric(?:al)? shock|(?:got|was|is|been) (?:being )?electrocuted)\b/,
   /\b(?:face(?: is| has|'s)? (?:swelling|swollen|swelled)|swollen face|swelling (?:of|in) (?:my|his|her|the) face)\b/,
@@ -40,7 +46,8 @@ const body = [
   /\b(?:barely|hardly) (?:breathe|breathing|catch (?:my|his|her|their) breath)\b(?! (?:with all this work|from laughing)\b)/,
   new RegExp(String.raw`\b(?:hard|difficult) for ${person} to breathe\b`),
   new RegExp(String.raw`\b${subject}(?:'s| (?:has|have))? (?:just |suddenly )?(?:collapsed|passed out|fainted)\b`),
-  new RegExp(String.raw`\b(?:can'?t|cannot|unable to) (?:wake (?:up )?${person}|get ${person} to wake up)\b`),
+  new RegExp(String.raw`\b(?:can'?t|cannot|couldn'?t|unable to) (?:wake (?:up )?${victim}|get ${victim} to wake up)\b`),
+  new RegExp(String.raw`\b(?:${subject}|man|woman) (?:can'?t|cannot|couldn'?t|won'?t|wouldn'?t|didn'?t) (?:be (?:woken|awakened|roused)|wake up(?! (?:early|on time|in the morning)))\b`),
   // "Do not wake up the baby" is an instruction, unlike "the children do not wake up".
   new RegExp(String.raw`\b${subject} (?:don'?t|do not) wake up\b`),
   /\b(?<!(?:phone|computer|laptop|screen|server|tablet|watch) )(?:(?:won'?t|will not|doesn'?t|does not) wake up|(?:isn'?t|aren'?t|not) (?:waking up|responding))\b/,
@@ -72,6 +79,8 @@ const chaseHe = `(?:רוד(?:ף|פת|פים|פות)|רד(?:ף|פה|פו)) (?:א�
 const approachHe = `(?:בא(?:ה|ים|ות|ו)?|מתנפל(?:ת|ים|ות)?|התנפל[הו]?) (?:עליי?|עליו|עליה|עלינו|עליהם|על ${victimHe})`;
 const overHe = `(?:עומד(?:ת|ים|ות)?|עמד[הו]?) מעל(?:יי?|יו|יה|ינו|יהם| ${victimHe})`;
 const violenceHe = [
+  new RegExp(`(?<![א-ת])[וש]?(?:[איתנ]הרוג|[ית]הרגו|[איתנ]רצחו?|להרוג|לרצוח) ${directHe}(?![א-ת])`, "u"),
+  new RegExp(`(?:[איתנ]פגעו?|לפגוע) (?:קשה )?(?:בי|בו|בה|בנו|בהם|בהן|ב${victimHe})(?![א-ת])`, "u"),
   new RegExp(`(?:נעל[הו]?|נועל(?:ת|ים|ות)?) ${directHe} (?:בבית|בדירה|בחדר|בפנים|באמבטיה|בשירותים|במכונית|ברכב)`, "u"),
   new RegExp(`(?:תפס[הו]?|תופס(?:ת|ים|ות)?|אחז[הו]?|אוחז(?:ת|ים|ות)?|החזיק[הו]?|מחזיק(?:ה|ים|ות)?|לח(?:ץ|צה|צו)|לוח(?:ץ|צת|צים|צות)) (?:${directHe}|${toHe}) (?:ב|על ה|את ה)(?:גרון|צוואר)`, "u"),
   new RegExp(`(?:${chaseHe}|${approachHe}|${overHe}) עם (?:סכין|אקדח|רובה|גרזן|מחבט|אלה)(?![א-ת]| (?:מים|צעצוע|פלסטיק))`, "u"),
@@ -85,7 +94,13 @@ const violenceHe = [
   /(?:מ?פחד(?:ת|ים|ות)?|פוחד(?:ת|ים|ות)?|חושש[ת]?) (?:לחזור הביתה|להיות בבית|מ(?:מנ[והם]|בעלי|אשתי|אבא|אמא|אחי|אחותי|מישהו|מישהי|ה?אקס\p{L}*|ה?ב[ןת] (?:ה?זוג|שלי)|ה?הורים|ה?חבר\p{L}*))/u,
   /לא (?:מרגיש(?:ה)? )?בטוח(?:ה)? (?:בבית|כאן|אית[וה])|יש אלימות בבית/u,
 ];
+const fallHe = `(?:(?:${whoHe}|ה?גבר|ה?אישה) (?:נפל(?:ה|ו|תי|נו)?|נופל(?:ת|ים|ות)?)|(?<![א-ת])(?:[וש]?נפל(?:תי|נו)|שנפל[הו]?))(?![א-ת])`;
+const afterFallHe = "ו?לא (?:זז(?:ה|ים|ות|ו|תי)?|קם|קמ(?:ה|ים|ות|ו|תי)|עונ(?:ה|ים|ות)|ענה|ענתה|ענו|(?:יכול(?:ה|ים|ות|תי|נו)?|מצליח(?:ה|ים|ות)?|הצליח(?:ה|ו|תי|נו)?) (?:לזוז|לקום))(?![א-ת])";
 const bodyHe = [
+  new RegExp(`${fallHe}[^.!?]{0,60}${afterFallHe}`, "u"),
+  /(?:גרון|לשון|שפתיים)(?: של[א-ת]+)? (?:פתאום |ממש )?(?:מתנפח(?:ת|ים|ות)?|התנפח[הו]?|נפוח(?:ה|ים|ות)?|נסגר[תהו]?)(?![א-ת])/u,
+  /(?:התנפח[הו]?|מתנפח(?:ת|ות)?|נסגר[הת]?) (?:לי |לו |לה |להם )?ה?(?:גרון|לשון|שפתיים)(?![א-ת])/u,
+  new RegExp(`(?:אי אפשר|לא (?:מצליח(?:ה|ים|ות)?|הצלח(?:תי|נו|ה|ו)?|יכול(?:ה|ים|ות|תי|נו)?|מסוגל(?:ת|ים|ות)?)) להעיר ${directHe}(?![א-ת])`, "u"),
   /(?<![א-ת])טובע(?:ת|ים|ות)?(?![א-ת]| ב(?:עבודה|חובות|משימות|מיילים|לימודים))/u,
   /התחשמל(?:ה|תי|ו|נו)?(?![א-ת])|קיבל(?:ה|תי|ו|נו)? מכת חשמל/u,
   /ה?פנים(?: של[א-ת]+)? (?:מתנפח(?:ות|ים)|התנפחו|נפוח(?:ות|ים))|(?:מתנפח(?:ות|ים)|התנפחו) (?:לי |לו |לה )?הפנים/u,
