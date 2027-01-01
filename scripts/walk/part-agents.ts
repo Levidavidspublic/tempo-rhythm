@@ -15,7 +15,7 @@ const title = (w: AreaWalk) => "Water the herbs " + w.width;
 const crew = async ({ rows }: AreaWalk, u: string | null, h: string | null, op: string, a: object) =>
   (await rows`select public.crew(${u}::uuid,${h},${op},${JSON.stringify(a)}::text::jsonb) as out`)[0].out;
 const open = async ({ rows, user }: AreaWalk) =>
-  (await rows`select id,state,cents from public.crew_tasks where uid=${user.id} and state in ('review','working','waiting','return')`) as { id: string; state: string; cents: number }[];
+  (await rows`select id,state,(brief->>'cents')::int as cents from public.crew_tasks where uid=${user.id} and state in ('review','working','waiting','return')`) as { id: string; state: string; cents: number }[];
 
 async function sheet(w: AreaWalk) {
   await w.flow("tasks");
@@ -33,7 +33,16 @@ async function numbers(page: Page, where = page.locator("body")) {
   }
 }
 
-export const steps: AreaStep[] = [
+/** Everything here is invented, so the whole reason of a failure may be shown. */
+const told = (step: AreaStep): AreaStep => ({ ...step, run: async (w) => {
+  try { await step.run(w); } catch (error) {
+    console.error(w.width, step.name, String(error instanceof Error ? error.stack : error).replaceAll(/\x1b\[[0-9;]*m/g, "").slice(0, 1800));
+    await picture(w.page, w.width + "-failed-" + steps.findIndex(({ name }) => name === step.name));
+    throw error;
+  }
+} });
+
+export const steps: AreaStep[] = ([
   {
     name: "the page with all agents",
     async run(w) {
@@ -68,7 +77,7 @@ export const steps: AreaStep[] = [
         await numbers(page);
         await words.fill("");
       }
-      expect(await open(w)).toEqual([]);
+      expect((await open(w)).length).toBe(0);
       await dialog.getByLabel("Which agent").selectOption({ label: agent(w) });
       await words.fill("Write down the first step");
       await picture(page, width + "-give");
@@ -130,10 +139,10 @@ export const steps: AreaStep[] = [
       await flow("agents");
       await expect(part.getByRole("button", { name: "Start Garden " + width })).toBeVisible();
       await tick();
-      expect(await open(w)).toEqual([]);
+      expect((await open(w)).length).toBe(0);
       const runs = await rows`select state from public.workflow_runs where user_id=${user.id}`;
       expect(runs.every(({ state }: { state: string }) => state === "stopped")).toBe(true);
       await picture(page, width + "-stopped");
     },
   },
-];
+] satisfies AreaStep[]).map(told);
