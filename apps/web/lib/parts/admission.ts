@@ -69,6 +69,7 @@ export const admissions: readonly Admission[] = [
   route("OFFLINE", "/offline/worker", "POST", "approved"),
   route("ROADMAP", "/roadmap", "GET", "public"),
   route("ROADMAP", "/api/roadmap", "POST", "personal"),
+  route("HOBBY", "/api/flow/hobby", "POST", "personal"),
   route("ADDONS", "/addons", "GET", "approved"),
   route("STYLE", "/style", "GET", "approved"),
 ];
