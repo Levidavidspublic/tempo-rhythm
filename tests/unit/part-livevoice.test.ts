@@ -61,7 +61,7 @@ test("only a tap fetches the voice, a reload reuses it and help stops the shared
     createRoot(document.querySelector("main")).render(<LocaleProvider><NoticeOwner.Provider value="one">
       <div id="settings">{VoicePlayer && <VoicePlayer />}</div>
       <div id="answer"><ReadAloudButton id="one" text="First line. Second line." /></div>
-      <Guide uid="one" lang="en" still go={()=>{}} />
+      {!location.search && <Guide uid="one" lang="en" still go={()=>{}} />}
     </NoticeOwner.Provider></LocaleProvider>);
   `;
   const bundle = Bun.spawnSync([process.execPath, "-e", `
@@ -71,7 +71,7 @@ test("only a tap fetches the voice, a reload reuses it and help stops the shared
       plugins:[{name:"fixture",setup(build) {
         build.onResolve({filter:/voice-fixture/},()=>({path:process.cwd()+"/voice-fixture.tsx"}));
         build.onLoad({filter:/voice-fixture/},()=>({loader:"tsx",contents}));
-        build.onLoad({filter:/livevoice[/]pack[.]json$/},()=>({loader:"json",contents:JSON.stringify({sha256:"${sha256}",mb:1})}));
+        build.onLoad({filter:/livevoice[/]pack[.]json$/},()=>({loader:"json",contents:JSON.stringify({sha256:"${sha256}",bytes:${source.length},mb:1})}));
         build.onLoad({filter:/[.]css$/},()=>({loader:"js",contents:""}));
       }}]});
     if(!out.success) throw Error(out.logs.join());
@@ -80,7 +80,8 @@ test("only a tap fetches the voice, a reload reuses it and help stops the shared
   if (!bundle.success) throw Error(bundle.stderr.toString());
   const browser = await launchChrome({ args: ["--autoplay-policy=no-user-gesture-required"] });
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
     page.setDefaultTimeout(8000);
     await page.addInitScript(() => {
       const state = window as unknown as { opened: number };
@@ -95,7 +96,7 @@ test("only a tap fetches the voice, a reload reuses it and help stops the shared
     const outputs = () => page.evaluate(() => (window as unknown as { opened: number }).opened);
     let downloads = 0;
     const external: string[] = [];
-    await page.route("**/*", route => {
+    await context.route("**/*", route => {
       const request = route.request(), url = new URL(request.url());
       if (url.origin !== "https://voice.invalid") {
         external.push(url.origin);
@@ -120,6 +121,23 @@ test("only a tap fetches the voice, a reload reuses it and help stops the shared
     expect(downloads).toBe(0);
     expect(await outputs()).toBe(0);
     expect(await answer.innerText()).toContain("plain voice");
+    // A partial response that never finishes must be cancellable from the answer.
+    await page.evaluate((bytes) => {
+      const original = window.fetch;
+      window.fetch = async (_, options) => {
+        window.fetch = original;
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(Math.ceil(bytes / 2)));
+            options?.signal?.addEventListener("abort", () => controller.error(Error("cancelled")));
+          },
+        }));
+      };
+    }, source.length);
+    await download.click();
+    await answer.getByText(/50%/).waitFor();
+    await answer.getByRole("button", { name: "Cancel download" }).click();
+    await download.waitFor();
     await download.click();
     const play = answer.getByRole("button", { name: "Read aloud" });
     await play.waitFor();
@@ -151,9 +169,27 @@ test("only a tap fetches the voice, a reload reuses it and help stops the shared
     await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<a href="tel:101">101</a>'));
     await guide.locator("mark").waitFor({ state: "detached" });
     await play.waitFor();
+    const other = await context.newPage();
+    await page.goto("https://voice.invalid/?windows");
+    await other.goto("https://voice.invalid/?windows");
+    const second = other.locator("#answer");
+    await second.getByRole("button", { name: "Read aloud" }).waitFor();
+    await play.click();
+    await marked.waitFor();
+    // Hold this line until interrupted, even if the background page renders slowly.
+    await answer.getByText("Pause", { exact: true }).evaluate(button => button.click());
+    await answer.getByText("Resume", { exact: true }).waitFor();
+    await second.getByRole("button", { name: "Read aloud" }).click();
+    await second.locator("mark").waitFor();
+    await marked.waitFor({ state: "detached", timeout: 1000 });
+    await other.close();
     await settings.getByText("Delete downloaded voice").click();
     await download.waitFor();
     expect(await page.evaluate(() => caches.keys())).not.toContain("tempo-english-voice");
+    await page.route("**/livevoice/*.js", route => route.fulfill({ status: 404 }), { times: 1 });
+    await download.click();
+    await answer.getByText(/isn’t available to download/).waitFor();
+    expect(await answer.innerText()).toContain("plain voice");
     await page.evaluate(() => Object.defineProperty(navigator, "deviceMemory", { value: 1 }));
     await download.click();
     await settings.getByText(/enough memory/).waitFor();

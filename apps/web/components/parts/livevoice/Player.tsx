@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { back, initial, ordinary, pause, removeVoice, snapshot, speed, start, subscribe, unlock } from "@/lib/parts/livevoice";
+import { back, cancelDownload, initial, ordinary, pause, removeVoice, snapshot, speed, start, subscribe, unlock } from "@/lib/parts/livevoice";
 import pack from "@/lib/parts/livevoice/pack.json";
 
 type Props = {
@@ -22,6 +22,7 @@ const messages = {
   ready: "The English voice is ready on this device.",
   slow: "This device needs more time to speak than to play the sound. You can keep reading.",
   memory: "There isn’t enough memory for this voice. You can keep reading.",
+  unavailable: "The English voice isn’t available to download right now. You can keep reading.",
   failed: "The English voice couldn’t start. You can keep reading.",
 };
 
@@ -57,12 +58,15 @@ export default function Player({ id, playing, onRead, onDevice, deviceButton, on
           setRate(recording.playbackRate);
         }}>Speed {recording ? rate : voice.speed}×</button>
       </> : !playing && <>
-        {!deviceOnly && (settings || !ready) && <output>{messages[voice.status]}</output>}
+        {!deviceOnly && (settings || !ready) && <output>{waiting && voice.progress !== undefined
+          ? `Downloading the English voice · ${voice.progress}%` : messages[voice.status]}</output>}
+        {!deviceOnly && waiting && !voice.saved &&
+          <button type="button" className={button} onClick={cancelDownload}>Cancel download</button>}
         {!deviceOnly && !ready && !waiting && voice.status !== "memory" &&
           <button type="button" className={button} onClick={() => void start(true)}>
             {voice.saved ? "Try the voice again" : `Download voice · ${pack.mb} MB`}
           </button>}
-        {settings && (voice.saved || waiting) && <button className={button} type="button" onClick={() => void removeVoice()}>
+        {settings && voice.saved && <button className={button} type="button" onClick={() => void removeVoice()}>
           {waiting ? "Cancel and remove voice" : "Delete downloaded voice"}
         </button>}
         {!settings && !deviceOnly && ready && <button type="button" className={button} onClick={() => { unlock(); onRead?.(); }}>Read aloud</button>}

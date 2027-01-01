@@ -44,8 +44,9 @@ export async function verified(blob: Blob, hash: string) {
 }
 
 type State = {
-  status: "absent" | "loading" | "ready" | "slow" | "memory" | "failed";
+  status: "absent" | "loading" | "ready" | "slow" | "memory" | "unavailable" | "failed";
   saved: boolean;
+  progress?: number;
   id?: string;
   line?: string;
   paused: boolean;
@@ -111,11 +112,24 @@ async function prepare(attempt: Attempt) {
     update({ status: "memory", saved: !!response });
     return;
   }
-  update({ status: "loading", saved: !!response });
+  update({ status: "loading", saved: !!response, progress: response ? undefined : 0 });
   const saved = !!response;
   response ??= await fetch(address, { cache: "no-store", mode: "same-origin", redirect: "error", signal });
-  if (!response.ok) throw Error();
-  const blob = await response.blob();
+  if (!response.ok) {
+    if (!signal.aborted) update({ status: "unavailable", progress: undefined });
+    return;
+  }
+  let received = 0;
+  const body = !saved && response.body ? new Response(response.body.pipeThrough(new TransformStream({
+    transform(chunk: Uint8Array, stream) {
+      received += chunk.length;
+      const progress = Math.min(100, Math.floor(100 * received / pack.bytes));
+      if (!signal.aborted && progress !== state.progress) update({ progress });
+      stream.enqueue(chunk);
+    },
+  }), { signal })) : response;
+  const blob = await body.blob();
+  signal.throwIfAborted();
   if (!await verified(blob, pack.sha256)) {
     await cache.delete(address);
     if (!signal.aborted) update({ saved: false });
@@ -124,7 +138,7 @@ async function prepare(attempt: Attempt) {
   signal.throwIfAborted();
   if (!saved) await cache.put(address, new Response(blob));
   signal.throwIfAborted();
-  update({ saved: true });
+  update({ saved: true, progress: undefined });
   const gpu = (await devicePlan()).speak === "webgpu";
   signal.throwIfAborted();
   const candidate = gpu ? await probe(blob, true, signal).catch(() => undefined) : undefined;
@@ -170,6 +184,13 @@ export function start(download = false) {
     if (loading === attempt) loading = undefined;
   });
   return attempt.done;
+}
+
+export function cancelDownload() {
+  if (!loading || state.saved) return;
+  loading.controller.abort();
+  loading = undefined;
+  update({ status: "absent", progress: undefined });
 }
 
 export async function removeVoice() {
