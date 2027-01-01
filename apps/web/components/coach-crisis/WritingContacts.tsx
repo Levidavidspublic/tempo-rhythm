@@ -420,6 +420,9 @@ export function WritingContacts() {
       if (!row.current) {
         const help = seen(root, helpText, view, node);
         const taken = [...seen(root, controls, view, node), ...help];
+        // An ordinary conversation can scroll under a stationary link. Reserve its reading area as well.
+        if (!card && field.closest("[data-reading-chat]"))
+          taken.push(...seen(root, "[data-reading-chat] .coach-scroll", view, node));
         if (!reading) place = freePlace([...taken, ...seen(root, readingText, view, node)], view, box, width, height) ??
           freePlace(taken, view, box, width, height);
         if (!place) {
