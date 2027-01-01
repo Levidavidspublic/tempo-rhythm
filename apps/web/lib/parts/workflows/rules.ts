@@ -102,6 +102,7 @@ export const holdWords: Record<NonNullable<Run["hold"]>, string> = {
   helper: "Tempo’s helper paused. Open Jobs to go on.",
 };
 export const refusals: Record<Refusal, string> = {
+  past: "Choose a time that is still ahead.",
   validation: "Give it a name and 1 to 10 steps, each in one short sentence.",
   session: "Someone else is signed in now. Reload this page.",
   approval: "Sign in with an approved account to use workflows.",
