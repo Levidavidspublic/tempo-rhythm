@@ -163,7 +163,7 @@ section here. Add the entry in the same PR that adds the dependency.
 - Used by: apps/web/package.json
 - Notes: Markdown grammar with the GFM extensions (tables, task lists, strikethrough).
 
-### @kyutai/pocket-tts
+### pocket-tts
 
 - Version: 4.0.1, model english_2026-10
 - License: CC-BY-4.0 (model), MIT (tool)

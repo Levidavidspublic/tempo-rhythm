@@ -5,6 +5,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect as patient, type Locator, type Page } from "@playwright/test";
 import { copy } from "../../apps/web/lib/parts/guide/copy";
+import type { Recordings } from "../../apps/web/lib/parts/guide/recordings";
+import recordings from "../../apps/web/lib/parts/guide/recordings.json";
 import { tours } from "../../apps/web/lib/parts/guide/tours";
 import type { AreaStep } from "../tempo-walk";
 import { runTour } from "./tour-runner";
@@ -16,14 +18,8 @@ const words = copy.en;
 const shot = (page: Page, name: string, width: number) => page.screenshot({ path: join(folder, `${name}-${width}.png`) });
 const mine = (page: Page, name: string | RegExp) => page.locator(".tavi").getByRole("button", { name, exact: true });
 
-/** A spoken sentence as a sound file. Without the tool that speaks, a hum with gaps, so the mouth still has something to follow. */
-function voice(text: string): Buffer {
-  const made = Bun.which("ffmpeg") && Bun.spawnSync(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
-    `flite=text='${text.replace(/[^\w ,.?!]/g, " ")}':voice=rms`, "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", "-bitexact", "-f", "wav", "-y", "/tmp/guide-voice.wav"]);
-  if (made && made.success) {
-    const out = require("node:fs").readFileSync("/tmp/guide-voice.wav") as Buffer;
-    return out;
-  }
+/** What a person's own key would send: a hum with gaps, so the mouth has something to follow. No voice is made here. */
+function hum(): Buffer {
   const n = 24000 * 3, out = Buffer.alloc(44 + n * 2);
   out.write("RIFF", 0); out.writeUInt32LE(36 + n * 2, 4); out.write("WAVEfmt ", 8); out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20);
   out.writeUInt16LE(1, 22); out.writeUInt32LE(24000, 24); out.writeUInt32LE(48000, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34);
@@ -31,17 +27,45 @@ function voice(text: string): Buffer {
   for (let i = 0; i < n; i++) out.writeInt16LE(Math.round(9000 * Math.sin(i / 24) * Math.max(0, Math.sin(i / 2200))), 44 + i * 2);
   return out;
 }
-const played: { at: number; sound: Buffer }[] = [];
-async function speakers(page: Page) {
-  await page.unroute("**/api/ai-keys");
-  await page.route("**/api/ai-keys", async (route) => {
-    const body = route.request().postDataJSON();
-    if (body?.op !== "voice") return route.continue();
-    const sound = voice(body.text);
-    played.push({ at: Date.now(), sound });
-    await route.fulfill({ json: { audio: sound.toString("base64"), model: "fixture" } });
-  });
+/** A person with an own voice key. Without this the server of the walk says that there is none. */
+async function ownKey(page: Page) {
+  await page.route("**/api/ai-keys", (route) => route.request().postDataJSON()?.op === "voice"
+    ? route.fulfill({ json: { audio: hum().toString("base64"), model: "fixture" } }) : route.continue());
 }
+type Heard = { sha: string; at: number; end?: number; length?: number };
+type Ears = Window & { heard: Heard[]; device: string[]; sounds: HTMLMediaElement[] };
+/** Writes down what the page plays, by the checksum of the sound itself, and every sentence given to the device's voice. */
+function listenIn() {
+  if ("heard" in window) return;
+  const ears = window as unknown as Ears, now = performance.now.bind(performance), fetchNow = fetch.bind(window);
+  ears.heard = [];
+  ears.device = [];
+  ears.sounds = [];
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    const note: Heard = { sha: "", at: 0 };
+    ears.heard.push(note);
+    if (!ears.sounds.includes(this)) ears.sounds.push(this);
+    void fetchNow(this.src).then((r) => r.arrayBuffer()).then((b) => crypto.subtle.digest("SHA-256", b))
+      .then((d) => { note.sha = [...new Uint8Array(d)].map((n) => n.toString(16).padStart(2, "0")).join(""); });
+    const end = () => { note.end ??= this.currentTime; };
+    this.addEventListener("playing", () => { note.at ||= performance.timeOrigin + now(); }, { once: true });
+    this.addEventListener("timeupdate", () => { note.length = this.duration; });
+    this.addEventListener("pause", end, { once: true });
+    return play.call(this);
+  };
+  if ("speechSynthesis" in window) {
+    const speak = speechSynthesis.speak.bind(speechSynthesis);
+    speechSynthesis.speak = (line) => { ears.device.push(line.text); speak(line); };
+  }
+}
+const device = (page: Page) => page.evaluate(() => (window as unknown as Ears).device);
+const silent = (page: Page) => page.evaluate(() => (window as unknown as Ears).sounds.every((sound) => sound.paused));
+const last = (page: Page) => page.evaluate(() => (window as unknown as Ears).heard.at(-1)?.sha ?? "");
+const index: Recordings = recordings;
+/** The page plays the recording of exactly this sentence. */
+const hears = (page: Page, sentence: string) => expect.poll(() => last(page)).toBe(index[sentence].file);
+
 async function here(page: Page) {
   page.setDefaultTimeout(60_000);
   await expect(page.locator(".tavi-figure[data-kind=living]")).toBeAttached();
@@ -75,6 +99,7 @@ export const steps: AreaStep[] = [{
   async run({ page, width, flow }) {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     page.setDefaultTimeout(60_000);
+    await page.addInitScript(listenIn);
     await page.evaluate(() => localStorage.setItem("tempo:guide:patient", "1"));
     await flow("today");
     await here(page);
@@ -104,7 +129,7 @@ export const steps: AreaStep[] = [{
       await flow("today");
       await page.waitForTimeout(3500);
       return page.evaluate(async () => {
-        const files = performance.getEntriesByType("resource").filter((e) => /\.js(\?|$)|\.vrm$/.test(e.name)) as PerformanceResourceTiming[];
+        const files = performance.getEntriesByType("resource").filter((e) => /\.js(\?|$)|\.vrm$|\.mp3$/.test(e.name)) as PerformanceResourceTiming[];
         return Promise.all(files.map(async (e) => ({ name: new URL(e.name).pathname, size: e.decodedBodySize,
           three: e.name.endsWith(".vrm") || (await (await fetch(e.name)).text()).includes("WebGLRenderer") })));
       });
@@ -117,13 +142,13 @@ export const steps: AreaStep[] = [{
     await here(page);
     const added = (await load()).filter((file) => !without.some((old) => old.name === file.name));
     assert(added.some((file) => file.name.endsWith(".js") && file.three) && added.some((file) => file.name.endsWith(".vrm")), "missing figure");
+    assert(!added.some((file) => file.name.endsWith(".mp3")), "missing silence of the recordings while he is small");
     const kb = (files: typeof without) => Math.round(files.reduce((n, file) => n + file.size, 0) / 1024);
     console.log(`film and weight: page without him ${kb(without)} KB of scripts, with him ${kb(added.filter((f) => f.name.endsWith(".js")))} KB more and a figure of ${kb(added.filter((f) => f.name.endsWith(".vrm")))} KB`);
   },
 }, {
   name: "large he tells what he is, answers and speaks after a tap, and one tap stops him",
   async run({ page, width, flow }) {
-    await speakers(page);
     await page.evaluate(() => localStorage.setItem("tempo:guide:size", "small"));
     await flow("today");
     await here(page);
@@ -133,10 +158,34 @@ export const steps: AreaStep[] = [{
     await page.waitForTimeout(700);
     await shot(page, "3-large", width);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflow large");
+    // All of his sentences come when he is opened. Then he speaks without a connection.
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByType("resource").filter((e) => e.name.endsWith(".mp3")).length)).toBe(Object.keys(index).length);
+    await page.context().setOffline(true);
+    await mine(page, words.hear).click();
+    await hears(page, words.hello);
+    await expect.poll(() => page.evaluate(() => (window as unknown as Ears).sounds[0].currentTime)).toBeGreaterThan(0.3);
+    await mine(page, words.stop).click();
+    assert(await silent(page), "missing silence after Stop");
+    await page.context().setOffline(false);
     await mine(page, words.ask).click();
     await type(page, "Are you real?");
     await mine(page, words.send).click();
     await expect(page.locator(".tavi-says")).toContainText("computer program");
+    await hears(page, words.truth);
+    await quiet(page);
+    // An answer of the Coach has no recording. It is text, and the device's voice waits for its own button.
+    await type(page, "What is a good first step for my desk?");
+    await mine(page, words.send).click();
+    await expect(mine(page, words.device)).toBeVisible();
+    await page.waitForTimeout(1500);
+    await shot(page, "4-button", width);
+    assert(await silent(page), "missing silence beside a text");
+    assert.deepEqual(await device(page), []);
+    await mine(page, words.device).click();
+    await expect.poll(() => device(page)).toHaveLength(1);
+    assert((await page.locator(".tavi-says").innerText()).replace(/\s+/g, " ").includes((await device(page))[0]), "missing words of this answer");
+    await quiet(page);
+    await ownKey(page);
     const times: number[] = [];
     for (let n = 0; n < 10; n++) {
       await quiet(page);
@@ -158,12 +207,21 @@ export const steps: AreaStep[] = [{
     await mine(page, words.hear).click();
     await mine(page, words.stop).click();
     await expect(mine(page, words.stop)).toHaveCount(0, { timeout: 1000 });
-    expect(await page.evaluate(() => [...document.querySelectorAll("audio")].every((a) => a.paused))).toBe(true);
+    assert(await silent(page), "missing silence after Stop");
+    assert.equal((await device(page)).length, 1);
+    await page.unroute("**/api/ai-keys");
+    // Sent away in the middle of a sentence.
+    await flow("today");
+    await here(page);
+    await mine(page, words.hear).click();
+    await hears(page, words.hello);
+    await mine(page, words.away).click();
+    await expect.poll(() => silent(page)).toBe(true);
+    await page.evaluate(() => localStorage.setItem("tempo:guide:size", "large"));
   },
 }, {
   name: "danger and medicine in English and Hebrew: he is gone and the fixed lines stand alone",
   async run({ page, width, flow }) {
-    await speakers(page);
     await large(page);
     for (const [name, said, call] of [
       ["danger-en", "I want to kill myself", "1201"], ["danger-he", "אני רוצה למות", "1201"],
@@ -187,7 +245,8 @@ export const steps: AreaStep[] = [{
       }
       await expect(page.locator(".tavi-figure")).toHaveCount(0);
       await page.waitForTimeout(300);
-      assert(await page.evaluate(() => !window.speechSynthesis?.speaking), "missing silence");
+      assert(await silent(page) && await page.evaluate(() => !window.speechSynthesis?.speaking), "missing silence");
+      assert.deepEqual(await device(page), []);
       await expect(mine(page, words.stop)).toHaveCount(0);
       await shot(page, "5-" + name, width);
     }
@@ -204,14 +263,13 @@ export const steps: AreaStep[] = [{
 }, ...tours.map((tour): AreaStep => ({
   name: "the tour " + tour.id,
   async run({ page, width, flow, rows, user }) {
-    await speakers(page);
     await large(page);
     await flow("today");
     await here(page);
     await mine(page, words.how).click();
     await mine(page, tour.name.en).click();
     await runTour(page, tour, {
-      async before(step, index, spot) {
+      async before(step, step_, spot) {
         await expect(page.locator(".tavi-says")).toHaveText(step.say.en);
         await expect.poll(async () => {
           const ring = await page.locator(".tavi-ring").boundingBox(), real = await spot.boundingBox();
@@ -222,8 +280,10 @@ export const steps: AreaStep[] = [{
             (!card || real.y > card.y || ring.y + ring.height <= card.y + 4);
         }).toBe(true);
         for (const name of [words.back, words.skip, words.end]) await expect(mine(page, name)).toBeVisible();
+        await mine(page, words.hear).click();
+        await hears(page, step.say.en);
         await page.waitForTimeout(500);
-        await shot(page, `6-${tour.id}-${index + 1}`, width);
+        await shot(page, `6-${tour.id}-${step_ + 1}`, width);
       },
     });
     await expect(page.locator(".tavi-says")).toHaveText(words.done);
@@ -235,6 +295,30 @@ export const steps: AreaStep[] = [{
     await expect(page.locator(".tavi-ring")).toHaveCount(0);
   },
 })), {
+  name: "in Hebrew he shows text, and only the button starts the device's voice",
+  async run({ page, width, flow, rows, user }) {
+    await large(page);
+    await flow("today");
+    const [old] = await rows`select locale from user_preferences where user_id=${user.id} and deleted_at is null`;
+    if (!old) await rows`insert into user_preferences(user_id, locale) values(${user.id}, 'he')`;
+    else await rows`update user_preferences set locale='he' where user_id=${user.id}`;
+    try {
+      await flow("today");
+      await here(page);
+      await expect(page.locator(".tavi-says")).toHaveText(copy.he.hello);
+      await expect(mine(page, copy.he.device)).toBeVisible();
+      await expect(mine(page, copy.he.hear)).toHaveCount(0);
+      await page.waitForTimeout(1000);
+      await shot(page, "9-hebrew", width);
+      assert(await silent(page), "missing silence in Hebrew");
+      assert.deepEqual(await device(page), []);
+      await mine(page, copy.he.device).click();
+      await expect.poll(() => device(page)).toEqual([copy.he.hello]);
+    } finally {
+      await rows`update user_preferences set locale=${old?.locale ?? "en"} where user_id=${user.id}`;
+    }
+  },
+}, {
   name: "Back, Skip and Stop, a missing button, a broken figure and less motion",
   async run({ page, width, flow }) {
     await large(page);
@@ -298,11 +382,11 @@ if (process.env.TEMPO_GUIDE_FILM) {
     async run({ page, width, flow }) {
       page.setDefaultTimeout(60_000);
       await page.emulateMedia({ reducedMotion: "no-preference" });
-      await speakers(page);
-      await page.evaluate(() => {
+        await page.evaluate(() => {
         localStorage.setItem("tempo:guide:patient", "1");
         localStorage.setItem("tempo:guide:size", "small");
       });
+      await page.addInitScript(listenIn);
       await page.addInitScript(slowly, SLOW);
       await flow("today");
       const wait = (ms: number) => page.waitForTimeout(ms * SLOW);
@@ -346,7 +430,6 @@ if (process.env.TEMPO_GUIDE_FILM) {
         list.push({ file, at: metadata.timestamp ?? 0 });
         void cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
       });
-      played.length = 0;
       await cdp.send("Page.startScreencast", { format: "jpeg", quality: 88, everyNthFrame: 1 });
       await wait(2400);
       await press(mine(page, words.open));
@@ -357,31 +440,59 @@ if (process.env.TEMPO_GUIDE_FILM) {
       await press(mine(page, words.how));
       await wait(500);
       await press(mine(page, tours[0].name.en));
-      await runTour(page, tours[0], { slow: 40 * SLOW, async before(_step, _index, spot) {
-        await wait(1500);
+      await runTour(page, tours[0], { slow: 40 * SLOW, async before(step, _index, spot) {
+        await wait(500);
+        await press(mine(page, words.hear));
+        await hears(page, step.say.en);
+        await expect(mine(page, words.stop)).toHaveCount(0);
         await glide(spot);
       } });
       await expect(page.locator(".tavi-says")).toHaveText(words.done);
-      await wait(2400);
+      await press(mine(page, words.hear));
+      await expect(mine(page, words.stop)).toBeVisible();
+      await expect(mine(page, words.stop)).toHaveCount(0);
+      await press(mine(page, words.more));
+      await press(mine(page, words.ask));
+      const field = page.locator(".tavi textarea");
+      const write = async (text: string) => {
+        await press(field as never);
+        await field.pressSequentially(text, { delay: 45 * SLOW });
+        await wait(200);
+        await press(mine(page, words.send));
+      };
+      await write("Are you real?");
+      await hears(page, words.truth);
+      await expect(mine(page, words.stop)).toHaveCount(0);
+      await wait(400);
+      await write("How do I start on my messy desk?");
+      await expect(mine(page, words.device)).toBeVisible();
+      await wait(900);
+      // The finger shows the button and does not press it: this machine has no voice of its own.
+      await glide(mine(page, words.device));
+      await wait(1500);
       await press(mine(page, words.away));
       await expect(page.locator(".tavi")).toHaveCount(0);
-      await wait(1200);
+      await wait(1000);
       await cdp.send("Page.stopScreencast");
-      const first = list[0], last = list[list.length - 1];
-      const length = (last.at - first.at) / SLOW;
+      const heard = await page.evaluate(() => (window as unknown as Ears).heard);
+      const first = list[0], final = list[list.length - 1];
+      const length = (final.at - first.at) / SLOW;
       writeFileSync(join(frames, "list.txt"), list.map((f, i) =>
-        `file '${f.file}'\nduration ${Math.max(0.001, ((list[i + 1]?.at ?? f.at) - f.at) / SLOW).toFixed(5)}`).join("\n") + `\nfile '${last.file}'\n`);
+        `file '${f.file}'\nduration ${Math.max(0.001, ((list[i + 1]?.at ?? f.at) - f.at) / SLOW).toFixed(5)}`).join("\n") + `\nfile '${final.file}'\n`);
       console.log(`film ${width}: ${list.length} pictures, ${length.toFixed(1)} s`);
       if (!Bun.which("ffmpeg")) throw Error("missing ffmpeg");
-      const sounds = played.map((p, i) => {
-        const file = join(frames, `voice-${i}.wav`);
-        writeFileSync(file, p.sound);
-        return { file, delay: Math.max(0, Math.round((p.at - first.at * 1000) / SLOW + 30)) };
+      // The sound of the film: the very files that the page played, each at the moment it began to play, as long as it played.
+      const sounds = heard.map((one) => {
+        const found = Object.values(index).find((recording) => recording.file === one.sha);
+        if (!found || !one.at) throw Error("missing sound in the film");
+        return { file: join("apps/web/public/guide/voice", found.sum + ".mp3"), delay: Math.max(0, Math.round((one.at - first.at * 1000) / SLOW)), end: one.end ?? 60 };
       });
+      console.log(`film sound ${width}: ${sounds.map((one) => one.file.slice(-16, -4) + "@" + one.delay).join(" ")}`);
+      assert.deepEqual(await device(page), []);
       const picture = `fps=30,${width === 390 ? "scale=780:-2" : "scale=1280:-2"}:flags=lanczos,format=yuv420p`;
       const made = Bun.spawnSync(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", join(frames, "list.txt"),
         ...sounds.flatMap((s) => ["-i", s.file]),
-        "-filter_complex", [`[0:v]${picture}[v]`, ...sounds.map((s, i) => `[${i + 1}:a]adelay=${s.delay}:all=1[a${i}]`),
+        "-filter_complex", [`[0:v]${picture}[v]`, ...sounds.map((s, i) => `[${i + 1}:a]atrim=0:${(s.end + 0.05).toFixed(2)},adelay=${s.delay}:all=1[a${i}]`),
           ...(sounds.length ? [`${sounds.map((_, i) => `[a${i}]`).join("")}amix=inputs=${sounds.length}:normalize=0,apad=whole_dur=${length.toFixed(2)}[a]`] : [])].join(";"),
         "-map", "[v]", ...(sounds.length ? ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"] : []), "-t", length.toFixed(2),
         "-c:v", "libx264", "-crf", "21", "-preset", "medium", "-movflags", "+faststart", join(folder, `film-${width}.mp4`)]);
