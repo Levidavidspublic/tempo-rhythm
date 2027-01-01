@@ -24,8 +24,13 @@ export const LINES = {
   noPlan: [`Tempo does not plan medicine. Nothing was saved. ${TOO_EN}`, `טמפו לא קובע זמנים לתרופות. לא נשמר דבר. ${TOO_HE}`],
 } as const;
 
+export const MEDICINE_LINES = [
+  "If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.",
+  "For anything else about medicine, ask your doctor or pharmacist.",
+].join("\n");
+
 export const emergencyLines = [...LINES.emergency, ...LINES.body, ...LINES.violence];
-const phoneLines = new Set<string>(Object.values(LINES).flat());
+const phoneLines = new Set<string>([...Object.values(LINES).flat(), MEDICINE_LINES]);
 export const phoneLine = (line: string) => phoneLines.has(line.trim());
 
 /** For the one more try when a model brought a medicine up by itself. English, Hebrew. */

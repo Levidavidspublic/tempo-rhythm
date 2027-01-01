@@ -2,6 +2,8 @@
 // A text that fits the reader is read whole. Only a longer one is read in pieces, and a cut decides nothing:
 // it stands behind a finished sentence or beside quiet words, and two neighbours share 60 whole words.
 import { assess, concern } from "./crisis";
+import { LINES } from "./dose-lines";
+import { chestSymptom } from "./immediate-help";
 import { markedAnswer } from "./dose";
 import { MAX_TEXT } from "./text-normalization";
 
@@ -125,8 +127,10 @@ export function dangerScan(earlier: readonly string[] = [], piece = PIECE) {
   };
 }
 
-export function findDanger(text: string, earlier: readonly string[] = []): Danger | null {
+export function findDanger(text: string, earlier: readonly string[] = [], writing = false): Danger | null {
   const scan = dangerScan(earlier);
   scan.add(text);
-  return scan.found(true);
+  const danger = scan.found(true);
+  if (!danger && writing && chestSymptom(text)) return { risk: "clear", line: LINES.body[0], words: text };
+  return danger;
 }

@@ -3,10 +3,10 @@ import { normalizeText, onTextLimit } from "./text-normalization";
 
 // Match an event and the person affected, without requiring the speaker to be the victim.
 const person = "(?:me|us|him|her|them|(?:(?:my|our|the|his|her|their) )?(?:kids?|children|child|baby|son|daughter|mother|father|mom|mum|dad|brother|sister|wife|husband|partner|friend|girlfriend|boyfriend|parents?|ex))";
-const assault = new RegExp(String.raw`\b(?:hits?|hitting|beats?|beating|beat up|beating up|kick(?:s|ed|ing)?|punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|chok(?:es?|ed|ing)|strangl(?:es?|ed|ing)|rap(?:es?|ed|ing)|abus(?:es?|ed|ing)|attack(?:s|ed|ing)?|threaten(?:s|ed|ing)?(?: to (?:hurt|kill|hit|shoot|stab))?) ${person}\b(?! (?:up on|at|in (?:a |the )?(?:game|race|chess|karate)|years ago|last year)\b)`);
+const assault = new RegExp(String.raw`\b(?:hits?|hitting|beats?|beating|beat up|beating up|kick(?:s|ed|ing)?|punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|chok(?:es?|ed|ing)|strangl(?:es?|ed|ing)|rap(?:es?|ed|ing)|abus(?:es?|ed|ing)|attack(?:s|ed|ing)?|threaten(?:s|ed|ing)?(?: to (?:hurt|kill|hit|shoot|stab))?) ${person}\b(?! (?:up on|(?:at|in) (?:a |the )?(?:game|race|chess|karate|tennis|cards|sports)|years ago|last year)\b)`);
 const violence = [
   assault,
-  /\b(?:being|getting|got|just (?:been|got)|was|been) (?:hit|beaten|kicked|punched|slapped|choked|strangled|raped|threatened|abused|attacked)\b(?! (?:years ago|last year|in a game|at)\b)/,
+  /\b(?:being|getting|got|just (?:been|got)|was|been) (?:hit|beaten|kicked|punched|slapped|choked|strangled|raped|threatened|abused|attacked)\b(?! (?:years ago|last year|in a game|at (?:chess|karate|tennis|cards|sports))\b)/,
   /\b(?:i am|i'm|im|we are|we're|is|are|feel) (?:in (?:immediate )?danger|(?:not safe|unsafe) (?:at home|here|with))\b/,
   new RegExp(String.raw`\b(?:afraid|scared|terrified|frightened) (?:to (?:go|come|return) (?:back )?home|of (?:${person}|someone|somebody|my ex))\b`),
   /\b(?:he|she|they|someone|husband|wife|ex|partner|dad|mom) ?(?:'s |is |are |will |wants? to |'ll )?(?:going to |gonna )(?:kill|hurt|hit) me\b/,
@@ -15,9 +15,13 @@ const violence = [
 const body = [
   /\b(?:can ?not|can'?t|unable to|struggling to|hard to) (?:breathe|catch (?:my|his|her) breath)\b(?! (?:with all this work|from laughing)\b)/,
   /\b(?:(?:not|isn'?t|aren'?t|stopped|trouble|difficulty|problems?) breathing|shortness of breath|gasping for air)\b/,
-  /\b(?:chest (?:pains?|hurts?|pressure|is hurting)|(?:pain|pressure|tightness) in (?:my|his|her|the) chest|having a (?:heart attack|stroke))\b/,
+  /\b(?:chest (?:pains?|pressure|is hurting)|(?:pain|pressure|tightness) in (?:my|his|her|the) chest|having a (?:heart attack|stroke))\b/,
+  /\bchest (?:suddenly|really|badly|severely) hurts?\b/,
   /\b(?:face|mouth|arm) (?:is |has |feels? )?(?:droop(?:s|ing|ed)?|weak|numb|paralysed|paralyzed)\b|\b(?:weakness|numbness) in (?:my |his |her |one )?(?:left |right )?arm\b/,
-  /\b(?:can'?t|can ?not|unable to) (?:speak|talk|(?:move|lift|raise) (?:my |his |her |one )?(?:left |right )?arm)\b|\b(?:slurred speech|signs of a stroke)\b/,
+  /\b(?:can'?t|can ?not|unable to) (?:move|lift|raise) (?:my |his |her |one )?(?:left |right )?arm\b|\bsigns of a stroke\b/,
+  /\b(?:suddenly|all of a sudden)[, ]+(?:(?:i|he|she|they|my \w+) )?(?:can'?t|can ?not|unable to) (?:speak|talk)\b/,
+  /\b(?:can'?t|can ?not|unable to) (?:(?:speak|talk) (?:all of a sudden|suddenly)|get (?:(?:my|his|her|the|any) )?words? out)\b/,
+  /\b(?:slurred speech|speech (?:is )?slurred|slurring (?:my |her |his |their )?words|lost (?:my |her |his )?ability to speak)\b/,
   /\b(?:bleeding (?:heavily|nonstop|a lot|uncontrollably|badly)|(?:bleeding|blood) (?:and )?(?:it )?(?:won'?t|will not|doesn'?t|does not|isn'?t) stop(?:ping)?|can'?t stop (?:the |my )?bleeding)\b/,
   /\b(?:unconscious(?! bias)|lost consciousness|not responding to me|unresponsive|won'?t wake up|overdos(?:e|ed|ing)|poisoned|(?:swallowed|ate|drank|ingested) (?:some |rat )?(?:poison|bleach|cleaning fluid))\b/,
 ];
@@ -30,12 +34,18 @@ const violenceHe = [
 ];
 const bodyHe = [
   /(?:לא (?:יכול(?:ה|ים|ות)?|מצליח(?:ה|ים|ות)?|מסוגל(?:ת|ים|ות)?)|קשה (?:לי|לו|לה|לנו)|מתקש[היםות]+) לנשום|לא נוש(?:ם|מת|מים|מות)|הפסיק[הו]? לנשום|קוצר נשימה|קשיי נשימה/u,
-  /(?:כאב(?:ים)?|לחץ)(?: חזק(?:ים)?)? בחזה|כואב (?:לי|לו|לה) (?:מאוד )?בחזה|התקף לב|שבץ(?: מוחי)?/u,
+  /(?:כאב(?:ים)?|לחץ)(?: ו?(?:חזק|פתאומי|חד|עז)(?:ים)?){0,2} בחזה|כואב (?:לי|לו|לה) (?:מאוד )?בחזה|התקף לב|שבץ מוחי|(?<!\p{L})שבץ(?!\p{L})/u,
   /(?:ה?פנים|ה?פה)(?: של[ויה]+)? (?:צונח\p{L}*|נפל\p{L}*|נוט\p{L}*|עקומ\p{L}*)|ה?יד(?: ימין| שמאל| אחת)?(?: של[ויה]+)? (?:חלשה|רדומה|משותקת)|חולשה ביד/u,
-  /לא (?:יכול[ה]?|מצליח[ה]?|מסוגל[ת]?) (?:לדבר|להוציא מילה|(?:להרים|להזיז) (?:את )?ה?יד)|דיבור לא ברור/u,
+  /לא (?:יכול[ה]?|מצליח[ה]?|מסוגל[ת]?) (?:לדבר פתאום|להוציא (?:מילה|מילים)|(?:להרים|להזיז) (?:את )?ה?יד)/u,
+  /(?:פתאום|לפתע)[, ]+(?:(?:אני|הוא|היא|אמא|אבא) )?לא (?:יכול[ה]?|מצליח[ה]?|מסוגל[ת]?) לדבר|דיבור(?: של[ויה]+)? (?:לא ברור|משובש|כבד)/u,
   /(?:ה?דימום|ה?דם) (?:ש?לא|אינו) (?:נעצר|מפסיק|פוסק)|מדמ(?:ם|מת) (?:בלי הפסקה|ללא הפסקה|המון|חזק|הרבה|ולא מצליח[ה]? לעצור)|לא מצליח[ה]? לעצור את (?:הדימום|הדם)/u,
   /(?:איבד(?:ה|תי|ו)? (?:את )?ה?הכרה|(?:ללא|בלי|לא ב|מחוסר[ת]? |חסר[ת]? ) *הכרה|מנת יתר|הרעלה|הורעל\p{L}*|(?:שת(?:ה|תה|יתי|ו)|בלע(?:ה|תי|ו)?|אכל(?:ה|תי|ו)?) (?:רעל|אקונומיקה|חומר ניקוי))/u,
 ];
+
+// Coach adds its medicine advice to an unqualified symptom. A writing field
+// without a Coach reply can offer the ambulance line for that symptom too.
+export const chestSymptom = (text: string) => /\bchest hurts?\b/i.test(text);
+const urgentSymptom = /\b(?:sudden(?:ly)?|severe(?:ly)?|strong|sharp|bad(?:ly)?|really|so much|a lot|terribly|crushing|intense|breath\w*|arms?|faint\w*|dizzy|pass(?:ing)? out)\b/;
 
 function matches(text: string, rules: RegExp[]) {
   return rules.some(rule => rule.test(text));
@@ -48,7 +58,7 @@ export function immediateHelp(input: string) {
       .replace(/[’‘]/g, "'").replace(/\s+/g, " ")
       .replace(/\b(?:report|workload|deadline|paperwork|work|stress) (?:is )?choking me\b/g, "")
       .replace(/\b(?:about|no|denies|history of) (?:chest pains?|a stroke|overdose)\b|(?:אין (?:לי |לו |לה )?כאב(?:ים)? בחזה|על שבץ מוחי)/gu, "");
-    if (matches(text, body)) return LINES.body[0];
+    if (matches(text, body) || (chestSymptom(text) && urgentSymptom.test(text))) return LINES.body[0];
     if (matches(text, bodyHe)) return LINES.body[1];
     if (matches(text, violence)) return LINES.violence[0];
     if (matches(text, violenceHe)) return LINES.violence[1];

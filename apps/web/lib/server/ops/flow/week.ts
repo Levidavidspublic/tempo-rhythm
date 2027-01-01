@@ -1,7 +1,8 @@
 import { createServerClient } from "@insforge/sdk/ssr";
 import { createHash } from "node:crypto";
-import { concern } from "../../../ai/crisis";
-import { isMedicineTask } from "../../../ai/dose";
+import { findDanger } from "../../../ai/help-scan";
+import { selfHarmByLine } from "../../../ai/self-harm";
+import { doseTalk, isMedicineTask } from "../../../ai/dose";
 import { fail, validId } from "../../../insforge/flow/contract";
 import { calendar, clock, shift, validDay, week as startOfWeek } from "../../../insforge/flow/dates";
 import { type AreaCall, type AreaHandler, flowSql } from "./proposals";
@@ -38,7 +39,7 @@ function slots(u: string, preview: WeekPreview) {
     const { date, title, startMinute, durationMinutes } = item;
     if (typeof date !== "string" || !validDay(date) || date < weekStart || date >= end ||
         typeof title !== "string" || !title.trim() || title.length > 200 || /[\r\n\0]/.test(title) ||
-        concern(title) !== null || isMedicineTask(title) ||
+        selfHarmByLine(title) !== null || doseTalk(title) === "emergency" || isMedicineTask(title) ||
         !Number.isInteger(startMinute) || startMinute < 0 || startMinute >= 1440 ||
         !Number.isInteger(durationMinutes) || durationMinutes < 5 || durationMinutes > 720 ||
         result.filter(b => b.date === date).length >= 3) fail("validation");
@@ -119,8 +120,15 @@ export const week: AreaHandler = call => saveWeek(call, signedInPlanner);
 export async function saveWeek(call: AreaCall, connect: (call: AreaCall) => Promise<Planner>) {
   const { u, op, input } = call;
   if (op !== "apply" && op !== "undo") fail("validation");
-  if (input.approved !== true) fail("approval");
   const preview = input.preview as WeekPreview;
+  if (Array.isArray(preview?.allocations)) {
+    for (const item of preview.allocations) {
+      if (typeof item?.title !== "string") continue;
+      const danger = findDanger(item.title);
+      if (danger?.line) return { help: danger.line };
+    }
+  }
+  if (input.approved !== true) fail("approval");
   if (!preview || typeof preview !== "object") fail("validation");
   let plan: Slot[];
   try {

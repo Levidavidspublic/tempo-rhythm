@@ -3,7 +3,7 @@ import { checkSize, MAX_TEXT, normalizeText, onTextLimit } from "./text-normaliz
 import { hasPhrase, inOrder } from "./word-scan";
 import type { ChatMessage } from "./provider";
 import { immediateHelp } from "./immediate-help";
-import { emergencyLines, holdsMark, LINES, MORE, QUOTED_TEXT } from "./dose-lines";
+import { emergencyLines, holdsMark, LINES, MEDICINE_LINES, MORE, QUOTED_TEXT } from "./dose-lines";
 import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, DOSE_NAMES, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
@@ -315,10 +315,7 @@ function medicineFollowUp(t: string, earlier: readonly string[]) {
   return t.endsWith("?") && length(t) <= 6 && namesMedicine(earlier.at(-1) ?? "");
 }
 export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: string };
-export const MEDICINE_LINES = [
-  "If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.",
-  "For anything else about medicine, ask your doctor or pharmacist.",
-].join("\n");
+export { MEDICINE_LINES };
 
 const fixed = Object.values(LINES).flat();
 const symptom = (text: string) => onTextLimit(() => readings(text).some(t => ILL.test(t)), true);

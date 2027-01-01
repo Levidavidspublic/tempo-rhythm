@@ -790,7 +790,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [typing, setTyping] = useState(false);
   const [dismissed, dismiss] = useState<string>();
   const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
-  const gate = useHelpGate(coachField);
+  const gate = useHelpGate(coachField, true);
   const worried = gate.read(input, earlier);
   // Closed, the numbers stay above the message as long as its words do.
   const folded = !!worried && !worried.hint && dismissed === input;

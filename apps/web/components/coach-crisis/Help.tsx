@@ -14,7 +14,7 @@ const suffix = "\n" + MEDICINE_LINES;
 const originalAnswer = (text: string) => text.endsWith(suffix) ? text.slice(0, -suffix.length) : text;
 
 function MedicineLines() {
-  return <span lang="en" dir="ltr" style={{ display: "block", whiteSpace: "pre-line" }}>{MEDICINE_LINES}</span>;
+  return <span lang="en" dir="ltr" style={{ display: "block", whiteSpace: "pre-line" }}><LinkedLine line={MEDICINE_LINES} /></span>;
 }
 
 /** A model reply can follow a fixed line. Only the fixed line gets links. */
@@ -29,15 +29,15 @@ export function AnswerText({ text, sources }: { text?: string | null; sources?: 
 export type Warning = { key: string; line?: string; hint?: string };
 
 /** A dismissal belongs to one draft. An emergency always blocks another send. */
-export function useHelpGate(also?: (text: string) => boolean) {
+export function useHelpGate(also?: (text: string) => boolean, coachReply = false) {
   const [allowed, allow] = useState<string>();
   // A screen draws more often than its words change, and a long text takes time to read.
   const last = useRef<{ of: string; risks: ReturnType<typeof findDanger>[] }>(undefined);
   function read(text: string, earlier: readonly string[] = [], other?: string): Warning | null {
     const key = JSON.stringify([text, other]);
     const of = key + JSON.stringify(earlier.slice(-3));
-    if (last.current?.of !== of) last.current = { of, risks: [findDanger(text, earlier),
-      ...(other ? [findDanger(other), findDanger(other + "\n" + text)] : [])] };
+    if (last.current?.of !== of) last.current = { of, risks: [findDanger(text, earlier, !coachReply),
+      ...(other ? [findDanger(other, [], !coachReply), findDanger(other + "\n" + text, [], !coachReply)] : [])] };
     const parts = last.current.risks;
     const clear = parts.find(part => part?.risk === "clear");
     if (clear) return { key, line: clear.line };

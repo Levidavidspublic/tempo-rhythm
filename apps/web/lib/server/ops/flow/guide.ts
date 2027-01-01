@@ -6,6 +6,7 @@ import {
   estimateUsd,
   rpcLedger,
 } from "../../../ai/budget";
+import { findDanger } from "../../../ai/help-scan";
 import { conversationRoute } from "../../../ai/crisis";
 import { leaveMedicine, markedAnswer, saysMedicine } from "../../../ai/dose";
 import { MarkError } from "../../../ai/dose-lines";
@@ -316,8 +317,10 @@ export function makeGuide(deps?: ProviderDeps): AreaHandler {
         return fail("validation");
       return flowSql(db, "flow_guide", u, op, { id: input.id });
     }
-    if (!available) return fail("unavailable");
     const { ask, picture, done, current = null } = input;
+    const danger = typeof ask === "string" ? findDanger(ask) : null;
+    if (danger?.line) return ownReply(danger.line);
+    if (!available) return fail("unavailable");
     if (
       typeof ask !== "string" ||
       !ask.trim() ||

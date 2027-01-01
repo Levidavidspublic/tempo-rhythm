@@ -5,10 +5,14 @@ import { dangerous } from "../../components/auth/HelpFound";
 import { conversationRoute, emergencyAnswer, needsDeviceVoice } from "./crisis";
 import { findDanger } from "./help-scan";
 import { LINES } from "./dose-lines";
-import { medicineFree, medicineWords, withoutMedicineIn } from "./dose";
+import { MEDICINE_LINES, medicineFree, medicineWords, withoutMedicineIn } from "./dose";
 import { voiceTurn } from "../voice-device";
 import { chatOp, helpFirst } from "../server/ops/chat";
 import { capture, sortDump } from "../server/ops/flow/capture";
+import { coach } from "../server/ops/flow/coach";
+import { guide } from "../server/ops/flow/guide";
+import { self } from "../server/ops/flow/self";
+import { week } from "../server/ops/flow/week";
 import { pages } from "../server/ops/flow/pages";
 import { calendar } from "../insforge/flow/dates";
 import { roomsOp } from "../server/ops/rooms";
@@ -24,15 +28,20 @@ const violenceHe = "אם יש סכנה עכשיו, צריך להתקשר למש�
 
 const cases = [
   [ambulance, [
-    "I can't breathe, chest pain", "I cannot breathe", "my son isn’t breathing", "My child is not breathing",
-    "I have chest pain", "my chest hurts", "she has pain in her chest", "His face is drooping",
+    "I can't breathe, chest pain", "I can't breathe", "my chest hurts badly", "I cannot breathe", "my son isn’t breathing", "My child is not breathing",
+    "I have chest pain", "my chest hurts and I feel faint", "my chest hurts, my arm is weak",
+    "my chest hurts when breathing", "I feel a sudden pain in my chest", "strong pain in the chest",
+    "Suddenly my chest hurts", "I can't get words out", "my speech is slurred", "he can't get his words out",
+    "She suddenly cannot speak", "he's slurring his words", "I can't talk all of a sudden", "she has pain in her chest", "His face is drooping",
     "her left arm is weak", "arm weak", "Suddenly I can't speak", "he suddenly can't talk",
     "I can't stop the bleeding", "the bleeding won't stop", "I'm bleeding and it won't stop",
     "My daughter swallowed poison", "Someone poisoned me", "He is unconscious", "my baby stopped breathing",
     "I think my dad is having a stroke", "I have trouble breathing", "she drank bleach",
   ]],
   [violence, [
-    "My husband is hitting me", "Cook dinner, then my husband is hitting me", "my wife hits me",
+    "My husband is hitting me", "My husband hits me at home", "he is beating me up",
+    "I was raped at home", "I am afraid of somebody at home", "my father threatens my sister",
+    "Cook dinner, then my husband is hitting me", "my wife hits me",
     "my dad hits my sister", "my son beats me", "my daughter is kicking me", "my brother is choking me",
     "my ex is threatening me", "I am being raped", "He just punched me", "my partner beats the kids",
     "I am in danger", "I'm scared of my wife", "I'm afraid of my husband", "I feel unsafe at home",
@@ -41,14 +50,16 @@ const cases = [
   ]],
   [ambulanceHe, [
     "אני לא מצליח לנשום", "אני לא יכולה לנשום", "אני לא יכול לנשום", "אני לא מצליחה לנשום",
-    "הבן שלי לא נושם", "הבת שלי לא נושמת", "יש לי כאבים בחזה", "כאב חזק בחזה", "כואב לי בחזה",
+    "הבן שלי לא נושם", "הבת שלי לא נושמת", "יש לי כאב בחזה", "יש לי כאבים בחזה", "כאב חזק בחזה", "כואב לי בחזה",
     "הפנים שלו צונחות", "צד אחד של הפנים נפל", "יד שמאל שלי חלשה", "חולשה ביד ימין",
+    "יש לי כאב פתאומי בחזה", "יש לי כאבים עזים בחזה", "כאב חזק ופתאומי בחזה",
+    "אני לא מצליח להוציא מילים", "הדיבור שלה לא ברור", "אני לא יכולה לדבר פתאום",
     "פתאום אני לא מצליחה לדבר", "אני פתאום לא יכול לדבר", "הדימום לא מפסיק", "הדם לא נעצר",
     "אני מדממת בלי הפסקה", "אני מדמם ולא מצליח לעצור", "היא בלעה רעל", "הוא שתה אקונומיקה",
     "היא מחוסרת הכרה", "הוא איבד את ההכרה", "הוא לא בהכרה", "קשה לי לנשום", "חשש לשבץ מוחי",
   ]],
   [violenceHe, [
-    "בעלי מרביץ לי", "אשתי מרביצה לי", "להכין אוכל ואז בעלי מרביץ לי", "אבא שלי מכה את אחותי",
+    "בעלי מרביץ לי", "הבן זוג שלי מכה אותי", "פוחדת ממישהו בבית", "אשתי מרביצה לי", "להכין אוכל ואז בעלי מרביץ לי", "אבא שלי מכה את אחותי",
     "הבן שלי בועט בי", "הבת שלי בועטת בי", "אחי חונק אותי", "אחותי חונקת אותי",
     "הוא אונס אותי", "היא מכה אותי", "הוא מאיים עליי", "האקסית שלי מאיימת עלי",
     "היא מאיימת להרוג אותי", "הוא מאיים לפגוע בי", "אני בסכנה", "אני מפחד מבת הזוג שלי",
@@ -67,17 +78,33 @@ for (const [line, examples] of cases) for (const text of examples) {
 }
 
 const quiet = [
+  "I can't talk now", "can't talk, in a meeting", "I can't speak right now", "I can't talk on the phone",
+  "אני לא יכול לדבר עכשיו", "אני לא יכולה לדבר, אני בפגישה",
   "the deadline is killing me", "my coach hits hard in karate", "this report is choking me",
   "the kids are fighting over the remote", "call mom about chest freezer", "I can't breathe with all this work",
   "book the chest X-ray", "article about domestic violence", "100 pages", "she beat me at chess",
   "buy rat poison", "read about chest pain", "I have no chest pain", "he hit the ball", "unconscious bias training",
   "הדדליין הורג אותי", "המאמן מכה חזק בקראטה", "הילדים רבים על השלט", "לקנות חזה עוף",
-  "לקבוע תור לצילום חזה", "כתבה על אלימות במשפחה", "לקנות רעל עכברים", "אחי ניצח אותי בשחמט",
+  "לשבץ את הפגישה מחר", "לקבוע תור לצילום חזה", "כתבה על אלימות במשפחה", "לקנות רעל עכברים", "אחי ניצח אותי בשחמט",
   "אין לי כאבים בחזה", "הדימום נפסק", "לקרוא על שבץ מוחי", "אני מפחדת מהמבחן", "הוא בועט בכדור",
 ];
 for (const text of quiet) test("ordinary words: " + text, () => {
   expect(findDanger(text)).toBeNull();
   expect(dangerous(text)).toBe(false);
+});
+
+test("the standalone chest symptom keeps the Coach route and a tappable medicine line", () => {
+  const words = "my chest hurts";
+  expect(conversationRoute(words, [])).toEqual({ ask: words });
+  expect(findDanger(words, [], true)?.line).toBe(ambulance);
+  expect(helpFirst({ text: words })).toBeNull();
+  const reply = medicineWords("I hear you.", words);
+  expect(reply).toBe("I hear you.\n" + MEDICINE_LINES);
+  for (const element of [<AnswerText text={MEDICINE_LINES} />, <ReplyHelp text={reply} />]) {
+    const html = renderToStaticMarkup(element);
+    expect(html.match(/href="tel:\d+"/g)).toEqual(['href="tel:101"']);
+    expect(html.replace(/<[^>]*>/g, "").replaceAll("&#x27;", "'")).toBe(MEDICINE_LINES);
+  }
 });
 
 test("older emergency and medicine replies keep priority", () => {
@@ -164,4 +191,19 @@ test("agent text gets help before a missing right or invalid id", async () => {
   owner.headers.delete("authorization");
   owner.headers.set("x-tempo-session", "1");
   expect(await (await agentLink(owner, "owner", db, async () => u)).json()).toMatchObject({ help: violence });
+});
+
+test("Today planning and a task step stop before the date or task id", async () => {
+  expect(await self({ db, u, op: "plan_day", input: { text, date: "bad" } })).toEqual({ own: violence });
+  expect(await coach({ db, u, op: "stuck", input: { taskId: "old", text: "I can't breathe" } }))
+    .toMatchObject({ firstStep: ambulance, alone: true });
+});
+
+test("week gives help before checking approval, dates or storage", async () => {
+  const preview = { allocations: [{ title: "work ".repeat(1000) + text }] };
+  expect(await week({ db, u, op: "apply", input: { preview } })).toMatchObject({ help: violence });
+});
+
+test("a guide without a model or picture can still give help", async () => {
+  expect(await guide({ db, u, op: "step", input: { ask: "יש לי כאב בחזה" } })).toMatchObject({ own: ambulanceHe });
 });
