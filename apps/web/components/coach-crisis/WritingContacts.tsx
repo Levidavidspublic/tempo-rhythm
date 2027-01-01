@@ -440,6 +440,8 @@ export function WritingContacts() {
       style={{ position: "fixed", inset: "auto", width: "max-content", whiteSpace: "nowrap", margin: 0, padding: 2, zIndex: 1000,
         background: "Canvas", color: "CanvasText", border: "1px solid", borderRadius: 8, pointerEvents: "auto" }}>
       {needed && ["101", "1201"].map((number, i) => <a key={number} href={"tel:" + number}
+        // The field keeps the focus. Without it the row can go before the press has ended, and nobody is called.
+        onMouseDown={event => event.preventDefault()}
         aria-label={number + (i ? " emotional support in Israel" : " emergency in Israel")}
         style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minHeight: 44,
           minWidth: 60, whiteSpace: "nowrap", fontSize: "1.25rem", color: "LinkText", textDecoration: "underline" }}>
