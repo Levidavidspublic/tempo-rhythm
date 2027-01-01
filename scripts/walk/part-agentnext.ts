@@ -142,9 +142,13 @@ export const steps: AreaStep[] = [{
     await one(walk, "dentist-agents", "Codex can’t do this one", "OK, back to me");
     // Words of danger that come back from a person bring the help numbers first.
     await walk.rows`update agent_letters set words='I want to kill myself' where kind='send' and link in (select id from agent_links where user_id=${walk.user.id})`;
-    await walk.flow("today");
-    await expect(walk.page.locator('a[href="tel:101"]').first()).toBeVisible();
-    await expect(walk.page.locator('a[href="tel:1201"]').first()).toBeVisible();
-    await clean(walk);
+    try {
+      // Help stands on this page, so it is opened without the walk's own rule that no alert is there.
+      await walk.page.goto(walk.beta + "/today");
+      await expect(walk.page.locator('a[href="tel:101"]').first()).toBeVisible();
+      await expect(walk.page.locator('a[href="tel:1201"]').first()).toBeVisible();
+    } finally {
+      await clean(walk);
+    }
   },
 }];

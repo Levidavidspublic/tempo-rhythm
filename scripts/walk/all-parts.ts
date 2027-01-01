@@ -169,6 +169,16 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
+		name: "Calm: a guided pause counts down",
+		async run(w) {
+			await open(w, "breathwork");
+			const calm = w.page.locator(".calm");
+			for (const name of ["Guided pause", "1 min", "Start pause"]) await calm.getByRole("button", { name, exact: true }).click();
+			await expect(calm.getByRole("timer")).toHaveText(/^0:5[0-8]$/, { timeout: 8000 });
+			await calm.getByRole("button", { name: "Finish", exact: true }).click();
+		},
+	},
+	{
 		name: "Agents: one thing on top, the list with Stop, and a wish kept as a task",
 		async run(w) {
 			await w.rows`update account_gate set user_type='paid' where user_id=${w.user.id}`;
