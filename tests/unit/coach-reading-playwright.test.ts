@@ -85,6 +85,8 @@ for (const fresh of [true, false]) test("Coach reading and writing, new look " +
       expect(await page.locator(".look-message:visible").count()).toBe(fresh ? 1 : 0);
       const height = (await thread.boundingBox())!.height;
       if (fresh) {
+        await button("New chat").click({ trial: true });
+        await button("Your chats").click({ trial: true });
         await button("Add").click();
         await check(button("New chat")).toBeVisible();
         await check(button("Add a file")).toBeVisible();

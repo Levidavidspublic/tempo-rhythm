@@ -796,6 +796,13 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
     }
   }
   .side-coach [data-reading-chat] { height: calc(100dvh - 138px); }
+  @media (min-width: 921px) {
+    /* The account controls normally share the title row. Keep them above chat actions. */
+    main:has(.content [data-reading-chat]) {
+      > .topbar { position: relative; }
+      > .content { padding-block-start: 0; }
+    }
+  }
   @media (max-width: 920px) {
     .content:has([data-reading-chat]) > fieldset { padding: 6px 12px 12px; }
     .content [data-reading-chat] { height: calc(100dvh - 156px - env(safe-area-inset-bottom)); gap: 4px; }
