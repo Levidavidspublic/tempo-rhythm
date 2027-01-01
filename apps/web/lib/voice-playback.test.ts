@@ -472,8 +472,10 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     await obstacle.fill("Keep the original");
     await page.evaluate(() => {
       const save = Storage.prototype.setItem;
+      // A write that fails is tried once more at once. Here both fail.
+      let fails = 2;
       Storage.prototype.setItem = function() {
-        Storage.prototype.setItem = save;
+        if (!--fails) Storage.prototype.setItem = save;
         throw new DOMException("Quota exceeded", "QuotaExceededError");
       };
     });
