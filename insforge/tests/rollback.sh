@@ -48,7 +48,7 @@ undo() {
     self-chain.sql) slug=self_2-chain.sql ;;
     self-check.sql) slug=self_3-check.sql ;;
     today-by-day.sql|coach-answers.sql|task-reminders.sql) slug=$name ;;
-    finished-time.sql|calendar-pairs.sql|work-hours.sql|repeat-events.sql|calendar-restore-agent.sql) slug=$name ;;
+    finished-time.sql|calendar-pairs.sql|work-hours.sql|repeat-events.sql|calendar-restore-agent.sql|reminder-move.sql) slug=$name ;;
     agent-links.sql|connected-accounts.sql|account-reconnect.sql|connect-retry.sql|account-retry.sql|personal-display.sql) slug=${name//-/_} ;;
     access-remove-address.sql) slug=access_remove_address.sql ;;
     dashboards.sql|two-edits.sql) ;;
