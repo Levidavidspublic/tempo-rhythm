@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Help } from "../../../coach-crisis/Help";
 import { Button, Context, type View } from "../../../flow/ui";
 import type { Row } from "../../../../lib/insforge/flow/contract";
@@ -29,6 +29,13 @@ function Make({ text, origin, thread, id, folded, view }: Message & { view: View
   const once = useRef("");
   const busy = useRef(false);
   const anchor = "give/" + thread + "/" + id;
+  useEffect(() => {
+    if (location.hash !== "#" + anchor) return;
+    const target = document.getElementById(anchor);
+    const group = target?.parentElement?.closest("details");
+    if (group) group.open = true;
+    target?.scrollIntoView({ block: "center" });
+  }, [anchor]);
   function make() {
     const task = fromMessage(text, origin, thread, id);
     if (!task || busy.current) return;
@@ -50,10 +57,10 @@ function Make({ text, origin, thread, id, folded, view }: Message & { view: View
   const action = saved
     ? <Button className="link" onClick={() => view.go("tasks", saved)}>Open task</Button>
     : <Button className="link" onClick={make}>Make it a task</Button>;
-  return <span id={anchor}>
+  return <div id={anchor}>
     {folded && !saved ? <details><summary>More</summary>{action}</details> : action}
     {error && <small role="status">Couldn’t confirm the save. Try again.</small>}
-  </span>;
+  </div>;
 }
 
 export function Give({ task, edited }: { task: Task; edited: boolean }) {
