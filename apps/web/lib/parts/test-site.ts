@@ -1,4 +1,4 @@
-export const testBackend = "";
+export const testBackend = "https://x6g5k3tt.eu-central.insforge.app";
 // Keep in sync with productionBackend in scripts/factory/hostinger-release.mjs.
 const productionBackend = "https://2idj6qn3.eu-central.insforge.app";
 
