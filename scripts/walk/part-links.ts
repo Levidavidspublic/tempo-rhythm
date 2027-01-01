@@ -129,6 +129,13 @@ export const steps: AreaStep[] = ([
       await rows`insert into public.conversations(id,user_id,title,created_at,updated_at) values(${chat},${user.id},${"Morning " + width},${now},${now})`;
       await rows`insert into public.messages(id,user_id,conversation_id,role,content,created_at,updated_at)
         values(${crypto.randomUUID()},${user.id},${chat},'user',${"Help me start @Waltz " + width},${now},${now})`;
+      await flow("coach");
+      await page.getByRole("button", { name: "Continue last chat" }).click();
+      const said = page.locator('.tp-msg[data-role="user"]');
+      await expect(said.getByRole("button", { name: "Waltz " + width, exact: true })).toBeVisible();
+      await picture(page, width + "-coach-said");
+      await said.getByRole("button", { name: "Waltz " + width, exact: true }).click();
+      await expect(page.getByText("Mentioned in 2 places")).toBeVisible();
       await flow("habits/" + of(w).habit);
       await unfold(page, "Mentioned in 2 places", "Morning " + width, width + "-habit-mentioned");
       await page.getByRole("button", { name: "Waltz " + width, exact: true }).click();
