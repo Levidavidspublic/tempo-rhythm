@@ -156,7 +156,9 @@ const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallow
 const MODIFIER_EN = "(?!(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\\b)[\\w-]+";
 const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
 const TOOK_WORD = new RegExp(String.raw`\b(?:${TOOK_EN})\b`);
-const COUNT = String.raw`(?<![\d.])0*(?:[5-9]|[1-9]\d+)(?:\.\d+)?`;
+// A group like 123 can start its own count. Only carry groups like 000
+// forward, so a long number before a unit isn't rescanned from every comma.
+const COUNT = String.raw`(?<![\d.])(?:[1-9]\d{0,2}(?:[, ]0\d{2})+|0*(?:[5-9]|[1-9]\d+))(?:\.\d+)?`;
 const AFTER = new RegExp(`\\b(?:too (?:many|much)|(?:more|extra)(?: \\S+){0,8}? than(?! an? (?:hour|minute|day))|(?:(?:a lot|lots|loads|a ton|tons|plenty|handful|half|all|any)(?: of)?|many|every|whole|entire|full|empty)(?: ${MODIFIER_EN}){0,3}? (?:${MED_EN}|${BOX_EN})|(?:an?|the|my) (?:\\w+ )?${BOX_EN} of|(?:two|three|\\d+) (?:\\w+ )?${BOX_EN}s|(?:${COUNT}|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)(?![ -]?(?:${UNIT_EN}|${ML_EN})\\b)(?: times|(?: of (?:the|my|those|these))?(?: ${MODIFIER_EN}){0,2} (?:${MED_EN})))\\b`, "u");
 function much(t: string) {
   if (WHOLE.test(t)) return true;
