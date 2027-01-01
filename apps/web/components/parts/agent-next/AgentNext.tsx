@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MakeTask } from "../agent-give/Door";
 import { AnswerText, Help } from "../../coach-crisis/Help";
 import { Button, useFlow } from "../../flow/ui";
+import { MEDICINE_LINES } from "../../../lib/ai/dose";
 import { concern } from "../../../lib/ai/crisis";
 import { ask, type Command, NextError } from "../../../lib/parts/agent-next/client";
 import { arrange, doors, type Item, line, mainWords, name, needsYou, type Saved, says } from "../../../lib/parts/agent-next/model";
@@ -222,7 +223,8 @@ function Lines({ lines, rest }: { lines: Item[]; rest: number }) {
 
 /** Tempo's own fixed help keeps its phone links. Nothing else in an agent's words can be pressed. */
 function Words({ text }: { text: string }) {
-  return fixedWords(text) ? <AnswerText text={text} /> : text;
+  if (!fixedWords(text)) return text;
+  return <><AnswerText text={text} />{text !== MEDICINE_LINES && text.endsWith(MEDICINE_LINES) && <AnswerText text={MEDICINE_LINES} />}</>;
 }
 function Said({ text }: { text: string }) {
   const letters = Array.from(text);

@@ -112,12 +112,13 @@ export const steps: AreaStep[] = [{
     await rows`update outreach_settings set timezone=${zone},quiet_from=${quiet[0]}::time,quiet_to=${quiet[1]}::time where user_id=${user.id}`;
     const notice = () => rows`select state,sent_at,body from coach_outreach where user_id=${user.id} and once_key like 'agentnext:%'`;
     for (const at of [now, now + minute, now + 2 * minute]) expect((await walk.tick(at)).data.ok).toBe(true);
-    expect([...(await notice())]).toMatchObject([{ state: "waiting", sent_at: null }]);
+    // Nothing lies ready at night, so nothing could go out if the switch went off.
+    expect(await notice()).toHaveLength(0);
     await walk.flow("today");
     const card = await one(walk, "late-today", "Codex has a question for you", "Answer it");
     await expect(card).toContainText("This can wait until the morning.");
     // The morning: one notice, once, without the agent's words.
-    for (const at of [now + 9 * 60 * minute, now + 9 * 60 * minute + minute]) await walk.tick(at);
+    for (const n of [0, 1, 2]) await walk.tick(now + (9 * 60 + n) * minute);
     const sent = await notice();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ state: "sent", body: "One of your agents needs a word from you." });

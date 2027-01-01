@@ -35,7 +35,17 @@ begin
  assert (select jsonb_object_agg(x->>'about',x->>'kind') from jsonb_array_elements(out->'items') x)
    ='{"Plan the trip":"question","Read the news":"result","Book the dentist":"stuck"}', out::text;
  assert agent_next(b,'read','{}')->'items'='[]', 'another person sees nothing';
- -- Two need the person, and one notice goes, once.
+ -- In the quiet hours, in a pause, nothing is queued. Then two need the person, and one notice goes, once.
+ update outreach_settings set quiet_from=((to_timestamp(t/1000.0) at time zone 'UTC')-interval '1 hour')::time,
+   quiet_to=((to_timestamp(t/1000.0) at time zone 'UTC')+interval '1 hour')::time where user_id=u;
+ perform agent_next(srv,'tick',f);
+ assert not exists(select from coach_outreach where user_id=u), 'queued in the quiet hours';
+ assert (agent_next(u,'read','{}')->>'quiet')::boolean;
+ update outreach_settings set quiet_from=((to_timestamp(t/1000.0) at time zone 'UTC')+interval '3 hours')::time,
+   quiet_to=((to_timestamp(t/1000.0) at time zone 'UTC')+interval '4 hours')::time,paused_until=t+1000 where user_id=u;
+ perform agent_next(srv,'tick',f);
+ assert not exists(select from coach_outreach where user_id=u), 'queued in a pause';
+ update outreach_settings set paused_until=null where user_id=u;
  perform agent_next(srv,'tick',f); perform agent_next(srv,'tick',f);
  select count(*) into n from coach_outreach where user_id=u and once_key like 'agentnext:%';
  assert n=1, 'notices: '||n;
@@ -52,7 +62,6 @@ begin
    quiet_to=((to_timestamp(t/1000.0) at time zone 'UTC')+interval '1 hour')::time where user_id=u;
  perform reach_person(u,t+60000);
  assert (select state='waiting' from coach_outreach where user_id=u and once_key like 'agentnext:%'), 'sent in the quiet hours';
- assert (agent_next(u,'read','{}')->>'quiet')::boolean;
  -- Later and back. A question does not end by looking at it.
  select x->>'key' into k from jsonb_array_elements(out->'items') x where x->>'kind'='question';
  assert agent_next(u,'seen',jsonb_build_object('key',k))->>'error'='missing';

@@ -146,7 +146,11 @@ begin
           -- Answered before the notice could go out. Then it never goes.
           update public.coach_outreach set held=true,quiet_at=null,updated_at=stamp
             where user_id=person.id and once_key like 'agentnext:%' and state='waiting' and (not held or quiet_at is not null);
-        elsif new_n>0 then
+        elsif new_n>0 and not exists(select from public.outreach_settings s where s.user_id=person.id
+            and (coalesce(s.paused_until,0) > stamp or public.reach_quiet(
+              (to_timestamp(stamp/1000.0) at time zone coalesce(s.timezone,'UTC'))::time,s.quiet_from,s.quiet_to)))
+            and not public.quiet_overlap(person.id,stamp,stamp+1,'Reminders') then
+          -- In the quiet hours nothing is even queued. A notice that lies ready would still go after the switch is off.
           -- One notice is enough for all that wait.
           if not exists(select from public.coach_outreach where user_id=person.id and once_key like 'agentnext:%'
               and ((state='waiting' and (not held or quiet_at is not null)) or (state='sent' and sent_at > stamp-64800000))) then
