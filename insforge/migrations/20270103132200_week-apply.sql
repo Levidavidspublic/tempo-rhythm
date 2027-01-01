@@ -37,3 +37,37 @@ begin
 end $$;
 revoke execute on function public.flow_apply_week(uuid,jsonb,jsonb,jsonb) from public, anon;
 grant execute on function public.flow_apply_week(uuid,jsonb,jsonb,jsonb) to authenticated;
+
+-- Keep the identity of the inserted assistant message through both save paths.
+do $$
+declare
+  edit record;
+  body text;
+begin
+  for edit in
+    select * from (values
+      ('public.chat_thread_history(uuid,text,jsonb)'::regprocedure,
+       $old$ cid uuid;$old$,
+       $new$ cid uuid;
+ answer_id uuid;$new$),
+      ('public.chat_thread_history(uuid,text,jsonb)'::regprocedure,
+       $old$now_ms+1,now_ms+1);$old$,
+       $new$now_ms+1,now_ms+1) returning id into answer_id;$new$),
+      ('public.chat_thread_history(uuid,text,jsonb)'::regprocedure,
+       $old$return jsonb_build_object('id',cid);$old$,
+       $new$return jsonb_build_object('id',cid,'message_id',answer_id);$new$),
+      ('public.chat_thread(uuid,text,jsonb)'::regprocedure,
+       $old$'question',question.id,'answer',answer.content$old$,
+       $new$'question',question.id,'answer',answer.content,'message_id',answer.id$new$),
+      ('public.chat_extras(uuid,text,jsonb)'::regprocedure,
+       $old$order by created_at desc,id desc limit 1;$old$,
+       $new$and id=(a->>'message_id')::uuid;$new$)
+    ) as edits(fn, original, replacement)
+  loop
+    body := pg_get_functiondef(edit.fn);
+    if length(body)-length(replace(body,edit.original,'')) <> length(edit.original) then
+      raise exception 'Unexpected definition of %', edit.fn;
+    end if;
+    execute replace(body,edit.original,edit.replacement);
+  end loop;
+end $$;
