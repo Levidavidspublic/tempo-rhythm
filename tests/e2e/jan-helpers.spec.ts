@@ -264,6 +264,7 @@ for (const width of [390, 1280]) {
             expect(box.y + box.height).toBeLessThanOrEqual(card!.y);
           }
           expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+          await page.screenshot({ path: test.info().outputPath(`sign-in-${size}.png`), fullPage: true });
         }
         // A new person says the age here, unless a page for new accounts is open and named.
         const asks = process.env.NEXT_PUBLIC_DATA_BACKEND !== "insforge" || !openPages;

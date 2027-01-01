@@ -23,7 +23,8 @@ export function SignInCard({
   children: ReactNode;
 }) {
   return (
-    <div className="tp-auth-stack">
+    // One column that never grows with a long button, so that large text cannot push the help line off the screen.
+    <div className="tp-auth-stack grid-cols-1">
       <HelpNow />
       <div className="tp-auth-card" data-component="AuthCard" data-live-paint="">
         {/* Outside the app shell, so the card brings the icon sprite itself. */}
