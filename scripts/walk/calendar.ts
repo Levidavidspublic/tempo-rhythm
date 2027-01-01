@@ -183,8 +183,7 @@ async function checkPicker(page: Page, width: number, theme: string) {
 	);
 }
 
-// The new look has other buttons, so it has steps of its own. Without its switch these run as before.
-export const steps: AreaStep[] = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? newLook : [
+const steps: AreaStep[] = [
 	{
 		name: "five views, persisted moves and placement",
 		async run({ page, rows, user, other, width, flow }) {
@@ -2595,3 +2594,7 @@ for (const step of steps) {
 		}
 	};
 }
+
+// The new look has other buttons, so it has steps of its own. Without its switch these run as before.
+const walked = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? newLook : steps;
+export { walked as steps };
