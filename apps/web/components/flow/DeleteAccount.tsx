@@ -125,7 +125,7 @@ function Question({
   );
 }
 
-const executorNotice = "If you had connected Executor, a locked key to end that connection can stay up to 24 hours. Then it is gone too.";
+const executorNotice = "If you had connected Executor, a locked key to end that connection can stay until that is done. A key older than 24 hours is erased when the next cleanup runs.";
 
 /** On Settings, Privacy. Practice has no account of its own. */
 export function DeleteAccount() {

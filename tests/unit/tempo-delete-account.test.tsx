@@ -675,7 +675,7 @@ test("the button is where the privacy page says it is, and practice has none", (
   const file = readFileSync(join(import.meta.dir, "../../apps/web/components/flow/DeleteAccount.tsx"), "utf8");
   expect(file).toContain("Your email address can stay on the list of people who asked to join. Write to us to remove it.");
   const page = readFileSync(join(import.meta.dir, "../../apps/web/app/privacy/page.tsx"), "utf8");
-  const notice = "If you had connected Executor, a locked key to end that connection can stay up to 24 hours. Then it is gone too.";
+  const notice = "If you had connected Executor, a locked key to end that connection can stay until that is done. A key older than 24 hours is erased when the next cleanup runs.";
   expect(draw(false)).toContain(notice);
   expect(page).toContain(notice);
   expect(page).toContain(`${routes.settings.en} → ${routes.privacy.en} → Delete my account. Tempo asks you once.`);

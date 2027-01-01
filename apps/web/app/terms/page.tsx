@@ -73,7 +73,7 @@ const en: LegalDoc = {
       heading: "Not therapy, not an emergency service",
       blocks: [
         "Tempo is a coach, not a therapist or counselor. It doesn't diagnose or treat any condition, and it is not an emergency service.",
-        "When a message to the coach or a brain dump contains clear words of danger, in English or in Hebrew, Tempo doesn't answer with AI. It shows these help lines instead:",
+        "When a message to the coach or a brain dump contains clear words of danger, in English or in Hebrew, Tempo doesn't answer with AI. It shows these help lines instead. The check can miss words.",
         [
           "In Israel, call 101 for an emergency.",
           "In Israel, call 1201 for emotional support.",
@@ -107,8 +107,9 @@ const en: LegalDoc = {
       heading: "Your account",
       blocks: [
         [
-          "You sign in with a six-digit code sent to your email. Anyone who can read that email can sign in as you, so keep it safe.",
-          "You can delete your account at any time in Settings → Privacy. The privacy page says what happens then.",
+          (DATA_BACKEND === "insforge" ? "You sign in with a six-digit code sent to your email." : "You sign in with a link sent to your email.") +
+            " Anyone who can read that email can sign in as you, so keep it safe.",
+          "Once your account is approved, you can delete it in Settings → Privacy. The only admin account can’t be deleted this way. While you wait for approval, you have no settings screen yet. The privacy page says what you can do then, and what deleting does.",
         ],
       ],
     },

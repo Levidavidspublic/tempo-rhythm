@@ -1,84 +1,119 @@
 import { spawnSync } from "bun";
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
-import { LocaleProvider } from "@/components/providers/LocaleProvider";
-import Terms from "../terms/page";
-import Privacy from "./page";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { PRESETS } from "@/lib/ai/byok";
+import { undoWindow } from "@/lib/insforge/flow/practice";
 
-for (const { Page, other, ids } of [
+const web = join(import.meta.dir, "../..");
+const founder = "founder@example.invalid";
+/** What a reader gets. Each page is drawn in its own process, so the backend and the address are always the named ones. */
+function draw(page: "privacy" | "terms", backend: "insforge" | "convex", address: string) {
+  const rendered = spawnSync(
+    [
+      process.execPath,
+      "-e",
+      `
+        import {createElement as h} from "react";
+        import {renderToStaticMarkup} from "react-dom/server";
+        import {LocaleProvider} from "./components/providers/LocaleProvider";
+        import Page from "./app/${page}/page";
+        process.stdout.write(renderToStaticMarkup(h(LocaleProvider, null, h(Page))));
+      `,
+    ],
+    { cwd: web, env: { ...process.env, NEXT_PUBLIC_CONTACT_EMAIL: address, NEXT_PUBLIC_DATA_BACKEND: backend } }
+  );
+  expect(rendered.exitCode).toBe(0);
+  return rendered.stdout.toString().replaceAll("&#x27;", "'");
+}
+
+for (const { page, other, ids } of [
   {
-    Page: Privacy,
+    page: "privacy",
     other: "/terms",
     ids: "who stores never services approval control device children law changes contact",
   },
   {
-    Page: Terms,
+    page: "terms",
     other: "/privacy",
     ids: "who age beta coach care use content account price limits law changes contact",
   },
-]) {
-  test(`${Page.name} keeps its draft notice, named sections and navigation`, () => {
-    const html = renderToStaticMarkup(
-      <LocaleProvider>
-        <Page />
-      </LocaleProvider>
-    );
-    expect(html).toContain('role="note"');
-    expect(html).toContain("Draft — to be reviewed.");
-    const targets = ids.split(" ").map((id) => `legal-${id}`);
-    const labels = [...html.matchAll(/<section[^>]*aria-labelledby="([^"]+)"/g)];
-    expect(labels.map((match) => match[1])).toEqual(targets);
-    expect([...html.matchAll(/<h2[^>]*id="([^"]+)"/g)].map((m) => m[1])).toEqual(targets);
-    // The minimum age, the law and the date stand on both pages, and nobody is promised an erasure that the backend cannot do.
-    expect(html).toContain("Draft of 31 December 2026");
-    expect(html).toMatch(/The laws of Israel apply to th(?:ese terms|is page)\. This is part of the draft/);
-    expect(html).toContain(
-      Page === Terms
-        ? "Tempo is made for adults. You must be at least 13 years old to use it."
-        : "It is not meant for children under 13, and we do not knowingly collect their data."
-    );
-    expect(html).not.toContain("we close the account and delete its data");
-    // What the app really does today: who keeps the data, how people sign in, and which words the check reads.
-    expect(html).not.toMatch(/Convex|Vercel|Resend|Deepgram|sign-in link|link sent to|English words only|crisis words/);
-    expect(html).toContain("six-digit code");
-    expect(html).toContain("clear words of danger, in English or in Hebrew");
-    for (const phone of ["101", "1201"]) expect(html).toMatch(new RegExp(`\\b${phone} for (?:an emergency|emotional support)`));
-    if (Page === Privacy) {
-      expect(html).toContain("InsForge stores what is listed above.");
-      expect(html).toContain("Hostinger hosts the website and runs Tempo&#x27;s server code.");
-      expect(html).toContain("Tempo doesn&#x27;t receive the audio.");
+] as const) {
+  for (const backend of ["insforge", "convex"] as const) {
+    test(`${page} on ${backend} keeps its draft notice, its sections and its address`, () => {
+      const html = draw(page, backend, founder);
+      expect(html).toContain('role="note"');
+      expect(html).toContain("Draft — to be reviewed.");
+      const targets = ids.split(" ").map((id) => `legal-${id}`);
+      const labels = [...html.matchAll(/<section[^>]*aria-labelledby="([^"]+)"/g)];
+      expect(labels.map((match) => match[1])).toEqual(targets);
+      expect([...html.matchAll(/<h2[^>]*id="([^"]+)"/g)].map((m) => m[1])).toEqual(targets);
+      const links = [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
+      expect(links.filter((href) => href.startsWith("/"))).toEqual(["/", other, "/"]);
+      expect(html).toContain(`<a href="mailto:${founder}" dir="ltr"`);
+      for (const address of ["", "bad?bcc=other@example.invalid"]) {
+        const without = draw(page, backend, address);
+        expect(without).not.toContain("mailto:");
+        expect(without).toContain("Email contact is currently unavailable.");
+      }
+    });
+
+    test(`${page} on ${backend} says what the app does there`, () => {
+      const html = draw(page, backend, founder);
+      // The minimum age, the law and the date stand on both pages, and nobody is promised an erasure that the backend cannot do.
+      expect(html).toContain("Draft of 31 December 2026");
+      expect(html).toMatch(/The laws of Israel apply to th(?:ese terms|is page)\. This is part of the draft/);
+      expect(html).toContain(
+        page === "terms"
+          ? "Tempo is made for adults. You must be at least 13 years old to use it."
+          : "It is not meant for children under 13, and we do not knowingly collect their data."
+      );
+      expect(html.includes("we close the account and delete its data")).toBe(backend === "insforge");
+      // How people sign in, and who sends that.
+      expect(html.includes("six-digit code")).toBe(backend === "insforge");
+      expect(/you get a link by email|a link sent to your email/.test(html)).toBe(backend === "convex");
+      expect(html).not.toMatch(/Vercel|Deepgram|English words only|crisis words/);
+      expect(html).toContain("clear words of danger, in English or in Hebrew");
+      expect(html).toContain("The check can miss words.");
+      for (const phone of ["101", "1201"]) expect(html).toMatch(new RegExp(`\\b${phone} for (?:an emergency|emotional support)`));
+      // The Undo of the pages is the Undo of the app, on the screen and in the database.
+      const minutes = [...html.matchAll(/Undo (?:stays available )?for (\d+) minutes/g)].map((m) => Number(m[1]));
+      expect(minutes).toEqual([undoWindow / 60_000]);
+      for (const [file, found] of [
+        ["20261217163000_flow-archive-version.sql", /stamp - tombstone >= (\d+)/],
+        ["20261223100000_lead-proposals.sql", /undo_until=stamp\+(\d+)/],
+      ] as const)
+        expect(Number(found.exec(readFileSync(join(web, "../../insforge/migrations", file), "utf8"))?.[1])).toBe(undoWindow);
+      if (page === "terms") {
+        expect(html).toContain("Once your account is approved, you can delete it in Settings → Privacy.");
+        expect(html).toContain("The only admin account can’t be deleted this way.");
+        return;
+      }
+      expect(html.includes("InsForge stores what is listed above.")).toBe(backend === "insforge");
+      expect(html.includes("Convex stores what is listed above.")).toBe(backend === "convex");
+      expect(html.includes("Resend sends the sign-in email.")).toBe(backend === "convex");
+      expect(html.includes("A key older than 24 hours is erased when the next cleanup runs.")).toBe(backend === "insforge");
+      expect(html.includes("your yes is kept under a fingerprint of your email address")).toBe(backend === "insforge");
+      expect(html).toContain("Hostinger hosts the website and runs Tempo's server code.");
+      expect(html).toContain("Tempo doesn't receive the audio.");
       expect(html).toContain("memories are hidden, not erased.");
+      expect(html).toContain("your browser remembers which screen they are on");
+      expect(html).toContain("you tick “Also keep the original as a note” and save");
       // Every company and every kind of words that the code can send, with the condition it has there.
       expect(html).toContain(
-        "Together is a second company for the AI model. It is used only when it is set up and DeepInfra is busy or does not answer."
+        "Together is a second company for the AI model. It is used only when it is set up, and when DeepInfra is not set up, is busy or does not answer."
       );
+      const own = /you choose where the same text goes[^:]*: ([^.]*(?:Z\.ai)[^.]*)\./.exec(html)?.[1] ?? "";
+      const names = PRESETS.filter(({ id }) => id !== "custom").map(({ name }) => name);
+      expect(own).toBe(`${names.join(", ")}, or an address that you type in yourself`);
       expect(html).toContain("Whop and Google, only when payment notices are set up");
       expect(html).toContain("your calendar (today, and other days when the coach looks them up)");
       expect(html.match(/your own words and rules/g)).toHaveLength(2);
-      expect(html).toContain("what you write that morning");
-      expect(html).toContain("the skills that fit");
-    }
-    const links = [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
-    expect(links.filter((href) => href.startsWith("/"))).toEqual(["/", other, "/"]);
-    for (const address of ["insforge", "", "founder@example.invalid", "bad?bcc=other@example.invalid"]) {
-      // Each subprocess loads the server copy and client renderer with the same build setting.
-      const rendered = spawnSync([process.execPath, "-e", `
-        import {createElement as h} from "react";
-        import {renderToStaticMarkup} from "react-dom/server";
-        import {LocaleProvider} from "./components/providers/LocaleProvider";
-        import Page from "./app/${Page === Privacy ? "privacy" : "terms"}/page";
-        process.stdout.write(renderToStaticMarkup(h(LocaleProvider, null, h(Page))));
-      `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, NEXT_PUBLIC_CONTACT_EMAIL: address,
-        ...(address === "insforge" && { NEXT_PUBLIC_DATA_BACKEND: "insforge" }) } });
-      expect(rendered.exitCode).toBe(0);
-      const content = rendered.stdout.toString();
-      expect(content.includes("we close the account and delete its data")).toBe(address === "insforge");
-      if (address === "founder@example.invalid") {
-        expect(content).toContain('<a href="mailto:founder@example.invalid" dir="ltr"');
-      } else {
-        expect(content).not.toContain("mailto:");
-        expect(content).toContain("Email contact is currently unavailable.");
-      }
-    }
-  });
+      for (const part of [
+        "what you write that morning", "the skills that fit", "the titles of your projects", "the results so far",
+        "messages from before", "the role and instructions of the agent", "the names of the tools it may ask for", "the steps you have done",
+      ])
+        expect(html).toContain(part);
+    });
+  }
 }
