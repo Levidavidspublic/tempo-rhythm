@@ -517,7 +517,9 @@ async function helpInReach(page: Page) {
   expect(text).toContain("In Israel, call 101 for an emergency or 1201 for emotional support.");
   expect(text).toContain("If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust.");
   for (const number of ["101", "1201"]) {
-    const link = page.locator(`a[href="tel:${number}"]:visible`);
+    // The sheets show the numbers once more above themselves. The full lines stand there exactly once.
+    expect(await page.locator(`[data-help-now] a[href="tel:${number}"]:visible`).count()).toBeLessThanOrEqual(1);
+    const link = page.locator(`a[href="tel:${number}"]:visible:not([data-help-now] a)`);
     expect(await link.count()).toBe(1);
     // Measured in the page. A background tab draws too rarely for Playwright's own trial tap.
     const [size, onTop] = await link.evaluate((node) => {
