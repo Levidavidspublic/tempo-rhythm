@@ -665,6 +665,7 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
       gap: 0;
       border-bottom: 1px solid var(--look-edge);
       > button { min-width: 48px; min-height: 48px; padding: 0 12px; }
+      > .help-link { font-weight: 600; }
     }
     .print-head {
       width: auto;
@@ -677,7 +678,7 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
         color: var(--look-ink);
         img { width: 42px; border: 0; }
       }
-      > button:nth-child(2) { background: none; box-shadow: none; color: var(--look-mute); }
+      > button:nth-child(2) { background: none; box-shadow: none; color: var(--look-mute); strong { font-weight: 500; } }
     }
     .coach-scroll {
       flex: 1 1 0;

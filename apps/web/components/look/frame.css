@@ -13,9 +13,11 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   .print-dusk { display: none; }
   .look-disc { width: clamp(132px, 12vw, 168px); top: 126px; left: 79vw; transform: none; }
   .look-moon { display: none; }
-  &:is([data-theme="dark"], :has(.tf[data-zen-theme="dark"])) { .look-moon { display: inline; } .look-sun { display: none; } }
+  --look-disc: var(--look-sun);
+  &:is([data-theme="dark"], :has(.tf[data-zen-theme="dark"])) { --look-disc: var(--look-moon); .look-moon { display: inline; } .look-sun { display: none; } }
   &:has(.tf[dir="rtl"]) .look-disc { left: 21vw; }
-  @media (max-width: 920px) { .look-disc { width: 92px; top: 168px; left: 80vw; } &:has(.tf[dir="rtl"]) .look-disc { left: 20vw; } }
+  /* On a phone a title can be as wide as the window. There the sun only comes up behind the paper, below the words. */
+  @media (max-width: 920px) { .look-disc { display: none; } }
 
   /* ---- Old names, new values. A screen that only uses the names changes with them. ---- */
   .tf[data-tempo-flow] {
@@ -549,7 +551,27 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     }
   }
 
+  /* The same for the new conversation, in every window. The bar of the views would give it no height of its own. */
+  .tf[data-tempo-flow]:not(.auth) .content:has([data-reading-chat]) {
+    > fieldset, > fieldset :is(div, fieldset):has([data-reading-chat]) { display: flex; flex-direction: column; flex: 1 1 0; width: 100%; min-height: 0; }
+    [data-reading-chat] { flex: 1 1 0; width: 100%; height: auto; }
+    @media (height > 600px) { [data-reading-chat] { min-height: 0; } }
+  }
+
+  /* ---- The two numbers beside a field: the place, the size and the words are those of before, only the paint is new. ---- */
+  [data-writing-contacts] {
+    color: var(--look-ink) !important;
+    background: var(--look-card) !important;
+    border-color: var(--look-ring) !important;
+    border-radius: 25px !important;
+    box-shadow: var(--look-pill-shadow);
+    font-family: var(--look-text);
+    a { color: var(--look-accent) !important; font-weight: 650; text-underline-offset: 3px; }
+  }
+
   /* ---- On a phone ---- */
+  /* The numbers may stand where the name of the app is. Then the name gives way. */
+  @media (max-width: 920px) { &:has([data-writing-contacts]:popover-open) .topbar .print-wordmark { visibility: hidden; } }
   @media (max-width: 920px) {
     .tf[data-tempo-flow]:not(.auth) {
       main { display: flex; min-height: 0; height: 100%; }
@@ -561,7 +583,8 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       .topbar .seal { width: 28px; height: 28px; }
       .topbar .look-pill .phone-find.phone-find { display: grid; }
       .content { padding: 0; scroll-padding-block: 12px; }
-      .content > .page-head { margin: 0; padding: 2px 20px 18px; column-gap: 12px; time.display { flex: 1 0 auto; } .help-link { order: 0; margin-inline-end: -10px; } h1 { flex: 1 0 100%; } h1, h1.display { font-size: clamp(1.75rem, 1.2rem + 2.4vw, 2.25rem) !important; } }
+      .content > .page-head { position: relative; margin: 0; padding: 2px 20px 24px; column-gap: 12px;
+        &::after { content: ""; position: absolute; inset-block-end: 0; inset-inline-end: 44px; width: 84px; height: 21px; background: radial-gradient(circle 46px at 50% 46px, var(--look-disc) 45.3px, transparent 46px); pointer-events: none; } time.display { flex: 1 0 auto; } .help-link { order: 0; margin-inline-end: -10px; } h1 { flex: 1 0 100%; } h1, h1.display { font-size: clamp(1.75rem, 1.2rem + 2.4vw, 2.25rem) !important; } }
       
       .content > fieldset { padding: 22px 18px 36px; border-start-start-radius: 28px; border-start-end-radius: 28px; }
       &[data-screen="calendar"] .content > fieldset { padding-inline: 8px; }
