@@ -95,7 +95,7 @@ function StepHelp({ failure }: { failure: boolean }) {
 function useStuck(active: boolean, key: string, persist: (key: string, value: string) => void) {
   const { client, uid, id } = useFlow();
   const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
-  const [tasksFailed, setTasksFailed] = useState(false);
+  const [failedAttempt, setFailedAttempt] = useState<number>();
   const [attempt, retryTasks] = useState(0);
   const [taskId, pick] = useState(id);
   const drafts = useContext(Drafts);
@@ -128,7 +128,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
     client.list(uid, "tasks").then(
       (rows) => {
         if (!live) return;
-        setTasksFailed(false);
+        setFailedAttempt(undefined);
         setTasks(
           rows
             .filter((t) => t.status === "todo" || t.status === "in_progress")
@@ -139,7 +139,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
             )
         );
       },
-      () => { if (live) setTasksFailed(true); }
+      () => { if (live) setFailedAttempt(attempt); }
     );
     return () => {
       live = false;
@@ -238,7 +238,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       {!step && <h2>Stuck on something?</h2>}
       {!step || naming ? (
         <form onSubmit={begin}>
-          {tasksFailed && <p role="alert">Couldn’t load tasks. <Button onClick={() => retryTasks(n => n + 1)}>Try again</Button></p>}
+          {failedAttempt === attempt && <p role="alert">Couldn’t load tasks. <Button onClick={() => retryTasks(n => n + 1)}>Try again</Button></p>}
           {tasks.length > 0 && (
             <TaskChoice tasks={tasks} value={taskId}
               choose={id => { gate.reset(); close(false); invalidate(); pick(id); }} />

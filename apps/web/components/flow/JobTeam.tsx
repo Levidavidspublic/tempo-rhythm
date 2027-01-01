@@ -57,23 +57,22 @@ const words = (step?: PlanStep) => (typeof step === "string" ? step : step?.text
 /** One goal for the two agents of a room. Every goal gets a key, so sending it again never makes a second team. */
 export function TeamForm({ start }: { start: (input: Record<string, unknown>) => Promise<unknown> }) {
   const [rooms, setRooms] = useState<Room[]>();
-  const [failed, setFailed] = useState(false);
+  const [failedAttempt, setFailedAttempt] = useState<number>();
   const [attempt, retry] = useState(0);
   // The key stays with the unsent words, so a second try after a reload makes no second team.
   const draft = usePlannerText("team:" + useFlow().uid, "", "", { room: "", key: "" });
   const goal = draft.title.value;
   useEffect(() => {
     let here = true;
-    setFailed(false);
     callFlow<{ rooms: Room[] }>("jobs", "team_rooms").then(
       (out) => here && setRooms(out.rooms),
-      () => here && setFailed(true)
+      () => here && setFailedAttempt(attempt)
     );
     return () => {
       here = false;
     };
   }, [attempt]);
-  if (failed) return <p role="alert">Couldn’t load rooms. <Button onClick={() => retry(n => n + 1)}>Try again</Button></p>;
+  if (failedAttempt === attempt) return <p role="alert">Couldn’t load rooms. <Button onClick={() => retry(n => n + 1)}>Try again</Button></p>;
   if (!rooms) return <output>Loading rooms…</output>;
   const ready = rooms.filter((room) => room.ready);
   return (
