@@ -424,3 +424,54 @@ test("a look in the address is only shown, never kept", async () => {
     await browser.close();
   }
 }, 30000);
+
+test("the phone topbar keeps the whole logo and 44px buttons reachable at 320, 360 and 390", async () => {
+  const seen = await openPhone(async page => {
+    await page.evaluate(() => window.reviewFixture.open("/today"));
+    await page.locator(".topbar .brand .seal").waitFor();
+    const results = [];
+    for (const width of [320, 360, 390]) for (const dir of ["ltr", "rtl"]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(dir => document.querySelector(".tf")!.setAttribute("dir", dir), dir);
+      const data = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        const bar = document.querySelector(".topbar")!.getBoundingClientRect();
+        const brand = document.querySelector(".topbar .brand")!.getBoundingClientRect();
+        const seal = document.querySelector(".topbar .brand .seal")!.getBoundingClientRect();
+        const buttons = [...document.querySelectorAll<HTMLElement>(".topbar button")]
+          .filter(button => button.checkVisibility())
+          .map(button => {
+            const r = button.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return {
+              w: Math.round(r.width),
+              h: Math.round(r.height),
+              inside: r.left >= 0 && r.right <= vw && r.top >= 0,
+              hit: !!hit && button.contains(hit),
+              top: Math.round(r.top),
+            };
+          });
+        return {
+          vw,
+          overflow: document.documentElement.scrollWidth > vw,
+          sealWhole: seal.width >= 24 && seal.height >= 24 && seal.left >= brand.left && seal.right <= brand.right && seal.left >= 0 && seal.right <= vw,
+          brandEdge: document.querySelector(".tf")!.getAttribute("dir") === "rtl" ? vw - brand.right <= 8 : brand.left <= 8,
+          barHeight: Math.round(bar.height),
+          minSize: Math.min(...buttons.map(b => Math.min(b.w, b.h))),
+          allInside: buttons.every(b => b.inside && b.hit),
+          oneRowAt360Plus: vw < 360 || new Set(buttons.map(b => b.top)).size === 1,
+        };
+      });
+      results.push({ label: `${width}/${dir}`, ...data });
+    }
+    return results;
+  }, "FEEDBACK", "MODES", "LOOKS");
+  for (const row of seen) {
+    expect(row.overflow, row.label).toBe(false);
+    expect(row.sealWhole, row.label).toBe(true);
+    expect(row.brandEdge, row.label).toBe(true);
+    expect(row.minSize, row.label).toBeGreaterThanOrEqual(44);
+    expect(row.allInside, row.label).toBe(true);
+    expect(row.oneRowAt360Plus, row.label).toBe(true);
+  }
+}, 60000);

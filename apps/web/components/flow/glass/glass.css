@@ -1525,6 +1525,7 @@ html[data-look="glass"] {
     }
     & .seal {
       background: url("../art/tempo-seal.svg") center/contain no-repeat;
+      border-radius: 6px;
       box-shadow: none;
     }
     & .mascot {
@@ -2168,12 +2169,43 @@ html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) .coach
 @media (max-width: 430px) {
   html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar {
     gap:0;
+    row-gap:4px;
     padding-inline:2px;
-    & .brand {padding-inline:0}
+    & .brand {
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      width:32px;
+      height:32px;
+      padding:3px;
+      border-radius:10px;
+      margin-inline-end:auto;
+      margin-inline-start:0;
+    }
+    & .seal {width:26px;height:26px;flex:none}
     & .status {display:none}
     & .print-controls {gap:0}
-    & .phone-find:not([aria-label]) { min-width:max-content; padding-inline:6px; border-radius:24px; }
+    & button.avatar {width:44px;height:44px}
+    & [data-feedback] button.feedback-launch {min-width:44px;min-height:44px;padding:0}
+    & .phone-find:not([aria-label]) {
+      min-width:max-content;
+      padding-inline:4px;
+      gap:4px;
+      font-size:1rem;
+      border-radius:24px;
+    }
     & button {padding-inline:2px}
+  }
+  html[data-look=glass] .tf[data-tempo-flow][data-zen-theme][dir="rtl"] .topbar .brand {
+    margin-right:0;
+    margin-left:auto;
+  }
+}
+@media (max-width: 356px) {
+  html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar {
+    justify-content:flex-start;
+    padding-inline:4px;
+    & .print-controls {gap:4px}
   }
 }
 
