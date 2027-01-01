@@ -38,6 +38,7 @@ import {
   readSplit,
   readSteps,
   sameCaptureThing,
+  sortDump,
 } from "../../apps/web/lib/server/ops/flow/capture";
 import { launchChrome } from "./launch-chrome";
 
@@ -397,6 +398,23 @@ describe("reading the AI's answer", () => {
     expect(items[0].title).toBe("Call");
     expect(items[1].title).toBe("a".repeat(199));
   });
+});
+
+test("too much counts in a brain dump only when it is the whole text, never as one line beside others", async () => {
+  for (const said of ["I took too much last night", "לקחתי יותר מדי ליתיום"]) {
+    const asked: string[] = [];
+    const ctx = { cal, today: "2027-01-04", projects: [] };
+    const ask = (rest: string) => { asked.push(rest); return '{"items":[]}'; };
+    const alone = await sortDump(said, ctx, ask);
+    expect(asked).toEqual([]);
+    expect(alone.items[0].why).toContain("101");
+    for (const text of [`${said}\nIt was full of books`, `Buy milk\n${said}\nCall Dana`, `- Buy milk\n- ${said}`, `${said}. The bag was heavy.`, `Pack the car - ${said} - call Dana`]) {
+      asked.length = 0;
+      const { items } = await sortDump(text, ctx, ask);
+      expect([text, asked.length, items]).toEqual([text, 1, []]);
+      expect(asked[0]).toContain(said);
+    }
+  }
 });
 
 describe("break_down", () => {
