@@ -281,6 +281,8 @@ function Living({ lang, still: asked, go }: GuideProps) {
         if (dialog) home.prepend(holder);
         else home.append(holder);
       }
+      // The window hid everything beside it from screen readers, his buttons as well. Now he stands inside.
+      if (dialog) for (const el of holder.querySelectorAll("[data-aria-hidden]")) el.removeAttribute("aria-hidden");
     };
     settle();
     if (!tour.on) return;

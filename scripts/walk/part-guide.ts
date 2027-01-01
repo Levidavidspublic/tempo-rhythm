@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect as patient, type Page } from "@playwright/test";
+import { expect as patient, type Locator, type Page } from "@playwright/test";
 import { copy } from "../../apps/web/lib/parts/guide/copy";
 import { tours } from "../../apps/web/lib/parts/guide/tours";
 import type { AreaStep } from "../tempo-walk";
@@ -198,7 +198,8 @@ export const steps: AreaStep[] = [{
     await expect(page.locator('a[href="tel:1201"]').filter({ visible: true }).first()).toBeVisible();
     await expect(page.locator(".tavi-corner")).toBeHidden();
     await shot(page, "5-danger-coach", width);
-    await page.locator("[data-component=Composer] textarea").fill("").catch(() => {});
+    await page.getByRole("button", { name: "Clear text", exact: true }).filter({ visible: true }).first().click();
+    await expect(page.locator("[data-component=Composer] textarea")).toHaveValue("");
   },
 }, ...tours.map((tour): AreaStep => ({
   name: "the tour " + tour.id,
@@ -256,7 +257,8 @@ export const steps: AreaStep[] = [{
     await flow("today");
     await here(page);
     await page.mouse.move(1, 1);
-    await page.waitForTimeout(1500);
+    // His greeting smile goes after three seconds.
+    await page.waitForTimeout(4500);
     const still = page.locator(".tavi-figure");
     const one = await still.screenshot();
     await page.waitForTimeout(1300);
@@ -265,78 +267,123 @@ export const steps: AreaStep[] = [{
   },
 }];
 
-if (process.env.TEMPO_GUIDE_FILM === "1") steps.push({
-  name: "the film",
-  async run({ page, width, flow }) {
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    await speakers(page);
-    await page.evaluate(() => localStorage.setItem("tempo:guide:size", "small"));
-    await flow("today");
-    // A dot where the finger is.
-    await page.evaluate(() => {
-      const dot = document.createElement("div");
-      dot.style.cssText = "position:fixed;z-index:999;width:26px;height:26px;margin:-13px;border-radius:50%;background:#d9722f99;border:2px solid #fff;pointer-events:none;left:50%;top:40%;transition:transform .15s";
-      document.body.append(dot);
-      document.addEventListener("pointermove", (e) => { dot.style.left = e.clientX + "px"; dot.style.top = e.clientY + "px"; }, true);
-      document.addEventListener("pointerdown", () => { dot.style.transform = "scale(1.7)"; setTimeout(() => { dot.style.transform = ""; }, 200); }, true);
-    });
-    const frames = join("/tmp", "guide-film-" + width);
-    rmSync(frames, { recursive: true, force: true });
-    mkdirSync(frames);
-    const cdp = await page.context().newCDPSession(page);
-    const list: { file: string; at: number }[] = [];
-    cdp.on("Page.screencastFrame", ({ data, sessionId, metadata }) => {
-      const file = join(frames, list.length + ".jpg");
-      writeFileSync(file, Buffer.from(data, "base64"));
-      list.push({ file, at: metadata.timestamp! });
-      void cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
-    });
-    await cdp.send("Page.startScreencast", { format: "jpeg", quality: 88, everyNthFrame: 1 });
-    played.length = 0;
-    const press = async (spot: ReturnType<typeof mine>) => {
-      const box = (await spot.boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 14 });
-      await page.waitForTimeout(250);
-      await spot.click();
-    };
-    await here(page);
-    await page.waitForTimeout(2600);
-    await press(mine(page, words.open));
-    await page.waitForTimeout(1100);
-    await press(mine(page, words.hear));
-    await expect(mine(page, words.stop)).toBeVisible();
-    await expect(mine(page, words.stop)).toHaveCount(0);
-    await press(mine(page, words.how));
-    await page.waitForTimeout(700);
-    await press(mine(page, tours[0].name.en));
-    await runTour(page, tours[0], { slow: 45, async before(_step, _index, spot) {
-      await page.waitForTimeout(1500);
-      const box = (await spot.boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 14 });
-      await page.waitForTimeout(300);
-    } });
-    await expect(page.locator(".tavi-says")).toHaveText(words.done);
-    await page.waitForTimeout(2200);
-    await press(mine(page, words.away));
-    await expect(page.locator(".tavi")).toHaveCount(0);
-    await page.waitForTimeout(1300);
-    await cdp.send("Page.stopScreencast");
-    const text = list.map((f, i) => `file '${f.file}'\nduration ${Math.max(0.001, (list[i + 1]?.at ?? f.at + 0.5) - f.at).toFixed(4)}`).join("\n") + `\nfile '${list.at(-1)!.file}'\n`;
-    writeFileSync(join(frames, "list.txt"), text);
-    console.log(`film ${width}: ${list.length} pictures, ${(list.at(-1)!.at - list[0].at).toFixed(1)} s`);
-    if (!Bun.which("ffmpeg")) throw Error("missing ffmpeg");
-    const sounds = played.flatMap((p, i) => {
-      const file = join(frames, `voice-${i}.wav`);
-      writeFileSync(file, p.sound);
-      return [{ file, delay: Math.max(0, Math.round(p.at - list[0].at * 1000 + 60)) }];
-    });
-    const size = width === 390 ? "scale=780:-2" : "scale=1280:-2";
-    const done = Bun.spawnSync(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", join(frames, "list.txt"),
-      ...sounds.flatMap((s) => ["-i", s.file]),
-      ...(sounds.length ? ["-filter_complex", sounds.map((s, i) => `[${i + 1}:a]adelay=${s.delay}:all=1[a${i}]`).join(";") +
-        `;${sounds.map((_, i) => `[a${i}]`).join("")}amix=inputs=${sounds.length}:normalize=0,apad[a];[0:v]fps=30,${size}:flags=lanczos,format=yuv420p[v]`, "-map", "[v]", "-map", "[a]", "-shortest", "-c:a", "aac", "-b:a", "128k"]
-        : ["-vf", `fps=30,${size}:flags=lanczos,format=yuv420p`]),
-      "-c:v", "libx264", "-crf", "21", "-preset", "medium", "-movflags", "+faststart", join(folder, `film-${width}.mp4`)]);
-    if (!done.success) throw Error("missing film " + done.stderr.toString().slice(0, 300));
-  },
-});
+/**
+ * A machine without a graphics card draws about six pictures a second. So the page lives four times slower while it is
+ * filmed: its clock, its timers, its voice and its movements. The film is played at the right speed again.
+ */
+const SLOW = 4;
+function slowly(k: number) {
+  const now = performance.now.bind(performance), day = Date.now.bind(Date), began = day();
+  const frame = requestAnimationFrame.bind(window), later = setTimeout.bind(window), often = setInterval.bind(window);
+  performance.now = () => now() / k;
+  Date.now = () => began + (day() - began) / k;
+  window.requestAnimationFrame = (call) => frame(() => call(performance.now()));
+  Object.assign(window, {
+    setTimeout: (call: TimerHandler, ms = 0, ...rest: unknown[]) => later(call, ms * k, ...rest),
+    setInterval: (call: TimerHandler, ms = 0, ...rest: unknown[]) => often(call, ms * k, ...rest),
+  });
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    this.playbackRate = 1 / k;
+    return play.call(this);
+  };
+}
+if (process.env.TEMPO_GUIDE_FILM) {
+  const film: AreaStep = {
+    name: "the film",
+    async run({ page, width, flow }) {
+      page.setDefaultTimeout(60_000);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await speakers(page);
+      await page.evaluate(() => {
+        localStorage.setItem("tempo:guide:patient", "1");
+        localStorage.setItem("tempo:guide:size", "small");
+      });
+      await page.addInitScript(slowly, SLOW);
+      await flow("today");
+      const wait = (ms: number) => page.waitForTimeout(ms * SLOW);
+      // A dot where the finger is.
+      await page.evaluate(() => {
+        const dot = document.createElement("div");
+        dot.style.cssText = "position:fixed;z-index:999;width:26px;height:26px;margin:-13px;border-radius:50%;background:#d9722f99;border:2px solid #fff;pointer-events:none;left:50%;top:40%;transition:transform .15s";
+        document.body.append(dot);
+        document.addEventListener("pointermove", (e) => { dot.style.left = e.clientX + "px"; dot.style.top = e.clientY + "px"; }, true);
+        document.addEventListener("pointerdown", () => { dot.style.transform = "scale(1.7)"; setTimeout(() => { dot.style.transform = ""; }, 200); }, true);
+      });
+      const frames = join("/tmp", "guide-film-" + width);
+      rmSync(frames, { recursive: true, force: true });
+      mkdirSync(frames);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Animation.enable");
+      await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 / SLOW });
+      let finger = { x: width / 2, y: 340 };
+      const glide = async (spot: Locator) => {
+        const box = await spot.boundingBox();
+        if (!box) throw Error("missing place for the finger");
+        const to = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        for (let i = 1; i <= 16; i++) {
+          const part = (1 - Math.cos(Math.PI * i / 16)) / 2;
+          await page.mouse.move(finger.x + (to.x - finger.x) * part, finger.y + (to.y - finger.y) * part);
+          await wait(28);
+        }
+        finger = to;
+        await wait(180);
+      };
+      const press = async (spot: Locator) => {
+        await glide(spot);
+        await spot.click();
+      };
+      await here(page);
+      await page.mouse.move(finger.x, finger.y);
+      const list: { file: string; at: number }[] = [];
+      cdp.on("Page.screencastFrame", ({ data, sessionId, metadata }) => {
+        const file = join(frames, list.length + ".jpg");
+        writeFileSync(file, Buffer.from(data, "base64"));
+        list.push({ file, at: metadata.timestamp ?? 0 });
+        void cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
+      });
+      played.length = 0;
+      await cdp.send("Page.startScreencast", { format: "jpeg", quality: 88, everyNthFrame: 1 });
+      await wait(2400);
+      await press(mine(page, words.open));
+      await wait(900);
+      await press(mine(page, words.hear));
+      await expect(mine(page, words.stop)).toBeVisible();
+      await expect(mine(page, words.stop)).toHaveCount(0);
+      await press(mine(page, words.how));
+      await wait(500);
+      await press(mine(page, tours[0].name.en));
+      await runTour(page, tours[0], { slow: 40 * SLOW, async before(_step, _index, spot) {
+        await wait(1500);
+        await glide(spot);
+      } });
+      await expect(page.locator(".tavi-says")).toHaveText(words.done);
+      await wait(2400);
+      await press(mine(page, words.away));
+      await expect(page.locator(".tavi")).toHaveCount(0);
+      await wait(1200);
+      await cdp.send("Page.stopScreencast");
+      const first = list[0], last = list[list.length - 1];
+      const length = (last.at - first.at) / SLOW;
+      writeFileSync(join(frames, "list.txt"), list.map((f, i) =>
+        `file '${f.file}'\nduration ${Math.max(0.001, ((list[i + 1]?.at ?? f.at) - f.at) / SLOW).toFixed(5)}`).join("\n") + `\nfile '${last.file}'\n`);
+      console.log(`film ${width}: ${list.length} pictures, ${length.toFixed(1)} s`);
+      if (!Bun.which("ffmpeg")) throw Error("missing ffmpeg");
+      const sounds = played.map((p, i) => {
+        const file = join(frames, `voice-${i}.wav`);
+        writeFileSync(file, p.sound);
+        return { file, delay: Math.max(0, Math.round((p.at - first.at * 1000) / SLOW + 30)) };
+      });
+      const picture = `fps=30,${width === 390 ? "scale=780:-2" : "scale=1280:-2"}:flags=lanczos,format=yuv420p`;
+      const made = Bun.spawnSync(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", join(frames, "list.txt"),
+        ...sounds.flatMap((s) => ["-i", s.file]),
+        "-filter_complex", [`[0:v]${picture}[v]`, ...sounds.map((s, i) => `[${i + 1}:a]adelay=${s.delay}:all=1[a${i}]`),
+          ...(sounds.length ? [`${sounds.map((_, i) => `[a${i}]`).join("")}amix=inputs=${sounds.length}:normalize=0,apad=whole_dur=${length.toFixed(2)}[a]`] : [])].join(";"),
+        "-map", "[v]", ...(sounds.length ? ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"] : []), "-t", length.toFixed(2),
+        "-c:v", "libx264", "-crf", "21", "-preset", "medium", "-movflags", "+faststart", join(folder, `film-${width}.mp4`)]);
+      if (!made.success) throw Error("missing film " + made.stderr.toString().slice(0, 300));
+    },
+  };
+  if (process.env.TEMPO_GUIDE_FILM === "only") steps.length = 0;
+  steps.push(film);
+}

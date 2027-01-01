@@ -1,6 +1,6 @@
 /* Tavi, the guide. Paper, indigo and glass from the app's own variables. */
 .tavi-slot { display: none; }
-.tavi-slot[data-open] {
+.tavi-slot[data-open]:not(:empty) {
   display: block;
   grid-column: 3;
   grid-row: 1 / span 2;
@@ -18,7 +18,7 @@
     var(--tp-glass-solid);
   box-shadow: var(--tp-shadow-card);
 }
-[dir="rtl"] .tavi-slot[data-open] { margin: 16px 0 16px 12px; }
+[dir="rtl"] .tavi-slot[data-open]:not(:empty) { margin: 16px 0 16px 12px; }
 .tavi-corner {
   position: fixed;
   z-index: 4;
@@ -142,7 +142,7 @@
 
 /* On a phone he takes a row of his own above the bar, so nothing lies under him. */
 @media (max-width: 920px) {
-  .tavi-slot[data-open], [dir="rtl"] .tavi-slot[data-open] {
+  .tavi-slot[data-open]:not(:empty), [dir="rtl"] .tavi-slot[data-open]:not(:empty) {
     grid-column: 1;
     grid-row: auto;
     position: relative;
