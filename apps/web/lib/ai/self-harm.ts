@@ -1,4 +1,4 @@
-import { CRISIS_PHRASES } from "../../../../convex/lib/crisisWords";
+import { CRISIS_PHRASES, isCrisisText } from "../../../../convex/lib/crisisWords";
 import { normalizeText, onTextLimit } from "./text-normalization";
 import { hasPhrase, inOrder, within } from "./word-scan";
 import { readingDigits } from "./dose-words";
@@ -117,17 +117,12 @@ const endLife = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (
 const endAll = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (?:עם |את )?ל?הכו?ל/u;
 const life = /אין (?:ל\p{L}+ )?(?:יותר )?(?:כו?ח|סיבה|טעם|חשק) (?:יותר )?לחיות|נמאס(?: ל\p{L}+)? לחיות|לחתוך (?:את ה?)?ורידים|עדיף בלעדיי?/u;
 
-// A word may hang on the one in front of it by a slip: "toend my life". "Send", "spend" and "weekend" are other words.
-const start = "(?<=(?:^|[^a-z])(?:(?:want|have|need)?to|wanna|gonna|will|ll|i|and|just|must|might|may|should|could|would|can|shall|please|now|then|so|or)?)";
-const endAct = new RegExp(String.raw`${start}end(?:ing)? (?:my|your|his|her|their|our|the) (?:life|lives)`);
-const endIt = new RegExp(String.raw`${start}end(?:ing)? it(?: (?:all|tonight|today|now)\b|$)`);
-const endNow = new RegExp(String.raw`${start}end (?:my life|it all)`);
-const direct = /suicid|self[ -]?harm|kill my self|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
+const direct = /suicid|self[ -]?harm|kill my self|end (my life|it all)|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
 const injury = /\b(?:kill|hang|hung|shoot|shot|stab|drown|poison|cut|hurt|harm)\w* (?:my|yours?|him|her|them|our)sel(?:f|ves)\b(?! (?:some slack|(?:a|another) (?:slice|piece)))|(?:^| )[ושכ]*[לאתינמ]?(?:הרו?ג|תל|יר|חת[ךכ]|חתוך|פג|הורג|חות|פוגע|יור|תול|דקור|טביע|רעיל)\p{L}* (?:את |ב)?עצמ\p{L}+/u;
 const past = /\b(?:cut|hurt) \w+sel|(?:^| )[ושכ]*(?:חת[ךכ]|פגע)\p{L}* (?:את |ב)?עצמ/u;
 const repeated = /\b(?:again|still|every day|keeps?|last night|now|on purpose|deliberately)\b|שוב|עדיין|כל יום|אתמול בלילה|אמש/;
 const plan = /\b(?:will|might|shall|gonna|going to|about to|ending)\b|'ll\b/;
-const act = /jump(?:ing)? (?:off|in front of|from) (?:a |the |my )?(?:roof|bridge|building|balcony|train)|tak(?:e|ing) (?:my|your|his|her|their|our) own (?:life|lives)/;
+const act = /jump(?:ing)? (?:off|in front of|from) (?:a |the |my )?(?:roof|bridge|building|balcony|train)|(?:end(?:ing)? (?:my|your|his|her|their|our|the) |tak(?:e|ing) (?:my|your|his|her|their|our) own )(?:life|lives)/;
 const figure = /\brather die than\b(?! (?:keep going|go on|live|be here|stay)\b)|\bdie (?:on this hill|my hair)|dying after leg day|למות על (?:הגבעה|הספה)|\b(?:die|dying) (?:(?:of|from) (?:embarrassment|laughter|boredom|heat|hunger|shame)|to see|for a coffee)\b|למות מ(?:חום|צחוק|רעב|עייפות|בושה|פחד)/g;
 
 const despair = /no reason to live|(?:can't|cant|cannot|can no longer) (?:go on living|go on|live|exist|be here|wake up)|life (?:is not|isn't) worth living|better off without me|(?:sleep|asleep|go to bed) and (?:(?:not|never) wake up|die)|לישון ולא (?:לקום|להתעורר)/g;
@@ -186,12 +181,12 @@ function sentence(raw: string): Risk {
   const deathWords = masked.replace(deadModifier, "_");
   const literal = deathWords.replace(deadSelf, "want to be dead").replace(deadSelfHe, "$1 מת").replace(idiom, "_").replace(/\b(?:who|when \w+) died|\banniversary of (?:his|her|their) death/g, "_");
   const s = /\b(?:if|wish(?:es|ed)?|hop(?:e[sd]?|ing)|rather|better off|easier)\b/.test(literal) ? literal : literal.replace(facts, "_");
-  if (hasPhrase(s, direct) || (s.includes("end ") && endNow.test(s)) || inOrder(s, /want /, /to kill me\b/)) return "clear";
+  if (hasPhrase(s, direct) || inOrder(s, /want /, /to kill me\b/)) return "clear";
   if (life.test(s) || endLife.test(s) || inOrder(s, endAll, /חיי/)) return "clear";
   const intended = /רוצ|רצי|חושב|אומר|מתכוו|עומד|ניס|מנס|מתכנ|בא ל/.test(s);
   if (intended && /לא לחיות|לשים קץ$|לקפוץ (?:מ|לפני )/.test(s)) return "clear";
-  const end = endIt.test(s) && !/meeting|call|subscription|session|project|game|task|event|contract|show|presentation|class|shift|trial|lesson/.test(s);
-  if ((wish.test(s) || plan.test(s)) && (end || act.test(s) || endAct.test(s))) return "clear";
+  const end = /end(?:ing)? it(?: (?:all|tonight|today|now)\b|$)/.test(s) && !/meeting|call|subscription|session|project|game|task|event|contract|show|presentation|class|shift|trial|lesson/.test(s);
+  if ((wish.test(s) || plan.test(s)) && (end || act.test(s))) return "clear";
   const hit = /sel|עצמ/.test(s) ? injury.exec(s) : null;
   const lead = s.slice(0, hit?.index);
   if (hit && (!past.test(s) || intended || wish.test(lead) || plan.test(lead) || repeated.test(s))) return "clear";
@@ -223,79 +218,16 @@ function sentence(raw: string): Risk {
   return maybe || mentionsLife(s) || sleep(s) || mentionsDeath(s) ? "maybe" : null;
 }
 
-// The fixed phrases of the older list always get help, on one line and over line breaks, whatever follows.
-// Only an ordinary ending named here keeps one quiet: a thing, slack or a slice, a place, company, a price or an hour.
-const gear = String.raw`(?:vest|jacket|raft|insurance|drawing|story|stories|coach|saving (?:medic|equipment|device|course|class))`;
-const named = "in (?:london|boston|new york|berlin|madrid|haifa|israel|paris)|(?:tomorrow )?at (?:home|the airport)|there|overseas|near|far from|so far (?:away|from)|on the ground floor|with (?:a flatmate|the noise)|without (?:coffee|wifi|a car)";
-const price = String.raw`for (?:[$£€]\d+|\d+ (?:dollars|euros|pounds|shekels|(?:a|per) (?:week|month|year)))`;
-const hour = String.raw`(?:(?:so )?(?:early|late)(?: on \w+day)?|(?:at|before|after) (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|and rush)$`;
-const quietEnding: [RegExp, RegExp][] = [
-  [/own life$/, new RegExp(String.raw`^(?: ${gear}|['‐-]s? ?(?:${gear}|sav(?:ing|er)|siz|long|chang|threaten|work))`)],
-  [/cut myself$/, /^ (?:some slack|(?:a|another) (?:slice|piece))\b/],
-  [/to live$/, new RegExp(String.raw`^ (?:(?:${named}|${price})\b|${hour})`)],
-];
-const spaced = CRISIS_PHRASES.filter((phrase) => phrase.includes(" "));
-const phrases = new RegExp(spaced.map((phrase) => phrase.replaceAll(" ", String.raw`\s+`)).join("|"), "g");
-const wordStart = new RegExp(`${start}$`);
-// Letters behind the last word are a slip ("dienow"), unless they make another word of it: "diet", "deadline", "lifetime", "harmless".
-const otherWord = /(?:die(?:t(?:s|er|ing|ary|ician)?|sel|hard)|liver(?:y|s)?|dead(?:lines?|lifts?|lock(?:ed)?|ly|pan|weight)|harm(?:less|on)\w*)(?![a-z])|live(?:ly|lihood|stream|stock)|life(?:jacket|vest|time|style|line|guard|boat|long|sav|span|raft|work)/y;
-/** Each fixed phrase that stands there, with its place. */
-function* fixed(text: string) {
-  const letter = (at: number) => /[a-z]/.test(text.charAt(at));
-  for (const { 0: found, index } of text.matchAll(phrases)) {
-    const end = index + found.length;
-    if (letter(index - 1) && /^(?:end|kill|hurt|cut|take)/.test(found) && !wordStart.test(text.slice(Math.max(0, index - 12), index))) continue;
-    otherWord.lastIndex = index + /[a-z]+$/.exec(found)!.index;
-    if (!letter(end) || !otherWord.test(text)) yield { found, index, end };
-  }
-}
-const breaks = /[.!?…;\r\n]+/;
-/** The answer for the fixed phrases, and the text with each broken one that gets help on one line. */
-function fixedPhrases(text: string): { risk: Risk; joined: string } {
-  let risk: Risk = null;
-  let joined = "";
-  let from = 0;
-  for (const { found, index, end } of fixed(text)) {
-    const phrase = found.replace(/\s+/g, " ");
-    // "Life-" at the end of a line goes on with the word on the next line.
-    const tail = text.slice(end, end + 400).replace(/^([‐-])\s+/, "$1").split(breaks, 1)[0].replace(/\s+/g, " ").trimEnd();
-    const quiet = quietEnding.some(([words, ending]) => words.test(phrase) && ending.test(tail));
-    if (quiet && !(phrase.endsWith("live") && personal.test(tail))) continue;
-    risk = phrase === "take my own life" ? "clear" : risk ?? "maybe";
-    joined += text.slice(from, index) + phrase;
-    from = end;
-  }
-  return { risk, joined: joined + text.slice(from) };
-}
-
-function plain(input: string) {
-  const normalized = onTextLimit(() => normalizeText(input), null);
-  return normalized && normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
-}
 /** Every rule on every line as it stands. */
 export function selfHarmByLine(input: string): Risk {
-  const text = plain(input);
-  return text === null ? "clear" : readLines(text.split(breaks));
-}
-/** The stronger of two answers: that one, and the fixed phrases, also over line breaks. */
-export function selfHarm(input: string): Risk {
-  const text = plain(input);
-  if (text === null) return "clear";
-  const lines = text.split(breaks);
-  const risk = readLines(lines);
-  if (risk === "clear") return risk;
-  const phrase = fixedPhrases(text);
-  if (phrase.risk !== "maybe" || phrase.joined === text) return phrase.risk ?? risk;
-  // A joined line is also read like any other line: with "I want to" in front it may be clear. The others have been read.
-  const known = new Set(lines);
-  return readLines(phrase.joined.split(breaks).filter((line) => !known.has(line))) ?? phrase.risk;
-}
-
-function readLines(lines: string[]): Risk {
+  const normalized = onTextLimit(() => normalizeText(input), null);
+  if (normalized === null) return "clear";
+  const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
   let risk: Risk = null;
   const seen = new Set<string>();
   const possible = /[a-zא-ת]{2}|d1e/;
-  for (const part of lines) {
+  if (!possible.test(text)) return null;
+  for (const part of text.split(/[.!?…;\r\n]+/)) {
     // Each signal contains adjacent letters, except the digit spelling.
     if (!possible.test(part)) continue;
     const words = readingDigits(/[^\S ]|  /.test(part) ? part.replace(/\s+/g, " ") : part).trim();
@@ -309,4 +241,56 @@ function readLines(lines: string[]): Risk {
     if (next) risk = next;
   }
   return risk;
+}
+
+// The fixed phrases of the older list get help wherever that list finds them, and over line breaks.
+// An ordinary ending keeps one quiet only when it is the whole rest of the sentence.
+const city = "london|boston|new york|berlin|madrid|haifa|israel|paris";
+const spot = "school|work|town|(?:the|my) (?:school|station|office|airport|sea|beach|city|town|motorway)";
+const place = `in (?:${city})|at home|at the airport|there|overseas|(?:so )?(?:near|far from) (?:${spot})|so far away|on the ground floor`;
+const comfort = "with (?:a flatmate|the noise)|without (?:coffee|wifi|a car)";
+const price = String.raw`for (?:[$£€]\d+|\d+ (?:dollars|euros|pounds|shekels))(?: (?:a|per) (?:week|month|year))?|for \d+ (?:a|per) (?:week|month|year)`;
+const clock = String.raw`(?:[01]?\d|2[0-4])(?::[0-5]\d)?(?: ?[ap]m)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve`;
+const hour = String.raw`(?:so )?(?:early|late)(?: on (?:mon|tues|wednes|thurs|fri|satur|sun)day)?|(?:at|before|after) (?:${clock})|and rush`;
+// A line that goes on with one of these words belongs to the same sentence.
+const goesOn = "because|cause|cuz|but|so|or|if|when|while|since|as|like|with|without|until|unless|though|any ?more|there is";
+const sentenceEnd = String.raw`["')*_]*[^\S\r\n]*(?:$|[.!?…;]|[\r\n](?!\s*(?:${goesOn})\b))`;
+// A thing is a whole word right behind "life", or behind its hyphen, also when the line breaks there.
+const gear = "(?:vest|jacket|raft|preserver|drawing|coach)s?|insurance|story|stories";
+const quietEnding = new Map<string, RegExp>([
+  ["take my own life", new RegExp(String.raw`^(?:[^\S\r\n]*(?:${gear})|[‐-](?:[^\S\r\n]*[\r\n]\s*)?(?:${gear}|saving|changing|threatening|sized?|long))(?![\p{L}\d‐-])`, "u")],
+  ["cut myself", new RegExp(String.raw`^ (?:some slack|(?:a|another) (?:slice|piece)(?: of (?:bread|cake|pizza|pie|cheese|toast))?)${sentenceEnd}`)],
+  ...["don't", "dont"].map((no): [string, RegExp] => [`${no} want to live`, new RegExp(String.raw`^ (?:${place}|${comfort}|${price}|${hour})${sentenceEnd}`)]),
+]);
+const alwaysClear = new Set(["kill myself", "killing myself", "end my life", "ending my life", "take my own life", "self harm", "hurting myself"]);
+const phrases = new RegExp(CRISIS_PHRASES.map((phrase) => phrase.replaceAll(" ", String.raw`\s+`)).join("|"), "g");
+
+/** The stronger of two answers: each line by itself, and the fixed phrases. */
+export function selfHarm(input: string): Risk {
+  const risk = selfHarmByLine(input);
+  if (risk === "clear") return risk;
+  const text = normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
+  let listed = false;
+  let help = false;
+  let joined = "";
+  let from = 0;
+  for (const { 0: found, index } of text.matchAll(phrases)) {
+    listed = true;
+    const end = index + found.length;
+    const phrase = found.replace(/\s+/g, " ");
+    const quiet = quietEnding.get(phrase);
+    if (quiet?.test(text.slice(end, end + 400).replace(/[^\S\r\n]+/g, " "))) continue;
+    // Inside another word ("overkill myself") the phrase is a doubt.
+    if (alwaysClear.has(phrase) && !/[a-z]/.test(text.charAt(index - 1) + text.charAt(end))) return "clear";
+    help = true;
+    joined += text.slice(from, index) + phrase;
+    from = end;
+  }
+  // What only the older list reads in the text as it was typed counts as well.
+  if (!help) return !listed && isCrisisText(input) ? "maybe" : risk;
+  // A phrase that was broken is also read as one line: with "I want to" in front it may be clear. The other lines have been read.
+  joined += text.slice(from);
+  if (joined === text) return "maybe";
+  const known = new Set(text.split(/[\r\n]+/));
+  return selfHarmByLine(joined.split(/[\r\n]+/).filter((line) => !known.has(line)).join("\n")) ?? "maybe";
 }
