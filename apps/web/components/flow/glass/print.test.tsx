@@ -326,3 +326,28 @@ test("help numbers that come and go with the focus start no animation again", as
     await browser.close();
   }
 });
+
+test("a window keeps its place when the help numbers go while the page still comes in", async () => {
+  const { chromium } = await import("@playwright/test");
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "no-preference" });
+    for (const [screen, host] of [["chat", '<div id="flow-content">'], ["today", '<div><div class="today-main">']]) {
+      await page.setContent("<p></p>");
+      await page.setContent(`<html data-look="glass" style="--water-arrive:20s;--water-spring:linear"><div class="tf" data-tempo-flow data-screen="${screen}" style="padding-inline-start:220px">${host}
+        <div role="dialog" data-slot="dialog-content" style="position:fixed;left:50%;top:50%"><button>Chat</button></div></div></div><a href="tel:101">101</a></html>`);
+      await page.addStyleTag({ path: import.meta.dir + "/glass.css" });
+      const [pressed, released] = await page.evaluate(async () => {
+        const place = () => { const { x, y } = document.querySelector("button")!.getBoundingClientRect(); return [x, y].join(); };
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const before = place();
+        document.querySelector("a")!.replaceWith();
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return [before, place()];
+      });
+      expect(released, screen).toBe(pressed);
+    }
+  } finally {
+    await browser.close();
+  }
+});
