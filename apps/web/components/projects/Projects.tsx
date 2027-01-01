@@ -39,6 +39,7 @@ import {
   Field,
   Form,
   Missing,
+  Problem,
   To,
   useFlow,
   value,
@@ -58,9 +59,11 @@ const VIEW_WORDS: Record<ViewName, string> = {
 function useProjectState() {
   const { mock, uid } = useFlow();
   const [state, setState] = useState(() => (mock ? mockSnapshot() : { extras: {}, versions: {}, resting: {}, noteVersions: {} }));
+  const [failed, setFailed] = useState(false);
   const reload = () => {
     if (mock) {
       setState(mockSnapshot());
+      setFailed(false);
       return Promise.resolve();
     }
     return loadExtras(uid, mock).then(setState);
@@ -68,17 +71,28 @@ function useProjectState() {
   useEffect(() => {
     if (mock) {
       setState(mockSnapshot());
+      setFailed(false);
       return;
     }
-    void loadExtras(uid, mock).then(setState);
+    let current = true;
+    void loadExtras(uid, mock).then(
+      (next) => {
+        if (!current) return;
+        setState(next);
+        setFailed(false);
+      },
+      () => { if (current) setFailed(true); },
+    );
+    return () => { current = false; };
   }, [mock, uid]);
-  return { ...state, reload, live: liveStore(uid, mock) };
+  return { ...state, failed, retry: () => void reload().then(() => setFailed(false), () => setFailed(true)), reload, live: liveStore(uid, mock) };
 }
 
 /** The projects list, one project, and its four views. */
 export function ProjectsArea({ tasks }: { tasks: Task[] }) {
   const { screen, rows, id } = useFlow();
   const hold = useProjectState();
+  if (hold.failed) return <Problem action={{ label: "Try again", onClick: hold.retry }} />;
   const projects = rows.notes.filter((n) => n.pageType === "project");
   if (screen === "projects") return <ProjectList projects={projects} tasks={tasks} hold={hold} />;
   const project = projects.find((p) => p._id === id);
@@ -184,6 +198,7 @@ function OneProject({
   const [view, setView] = useState<ViewName>(() => start ?? readView(project._id));
   const [note, setNote] = useState("");
   const [stuck, setStuck] = useState("");
+  const [stepFailed, setStepFailed] = useState(false);
   const [wantAdd, setWantAdd] = useState(false);
   const addTask = () => {
     setView("list");
@@ -216,7 +231,7 @@ function OneProject({
         : column === "doing"
           ? { status: "in_progress" as const, waitingFor: null }
           : column === "waiting"
-            ? { status: task.status === "done" ? ("todo" as const) : task.status, waitingFor: waitingFor || "someone" }
+            ? { status: task.status === "done" ? ("todo" as const) : task.status, waitingFor: waitingFor || hold.extras[task._id]?.waitingFor || "someone" }
             : { status: "todo" as const, waitingFor: null };
     run(async () => {
       try {
@@ -267,30 +282,34 @@ function OneProject({
           <p>
             <b>Next small step:</b> <bdi>{next.title}</bdi>
           </p>
+          {stepFailed && <p role="alert">Couldn’t get a step. Try “I’m stuck” again.</p>}
           {stuck && <p>{stuck}</p>}
           <div className="line">
             <Button
               className="primary"
-              onClick={() =>
+              onClick={() => {
+                if (focus) return go("tracking");
                 run(async () => {
                   await saveTask(hold.live, next._id, versionOf(next), {
                     status: "in_progress",
                     waitingFor: null,
                   });
-                  if (!focus) setFocus({ taskId: next._id, label: next.title, startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
+                  setFocus({ taskId: next._id, label: next.title, startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
                   go("tracking");
-                })
-              }
+                });
+              }}
             >
-              Start
+              {focus ? "Open current timer" : "Start"}
             </Button>
             <Button
               onClick={() =>
                 run(async () => {
                   try {
                     const step = await askForStep(next._id);
+                    setStepFailed(false);
                     setStuck(step.firstStep);
                   } catch {
+                    setStepFailed(true);
                     setStuck("Write down one thing you need to begin.");
                   }
                 })

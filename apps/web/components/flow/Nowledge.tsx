@@ -56,7 +56,7 @@ export function useNowledge() {
         </blockquote>
       ))}
       {result?.matches?.length === 0 && <p>No matching memories.</p>}
-      {!result?.canSave && (
+      {!busy && result?.canSave === false && (
         <p className="quiet">
           Coach can’t save to Nowledge yet. A save tool must be available in Executor.
         </p>

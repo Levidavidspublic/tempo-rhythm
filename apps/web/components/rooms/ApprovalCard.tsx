@@ -75,7 +75,7 @@ export type ApprovalCardProps = {
   /** Show "In <room>" / "Task: <title>" (the Needs-you list). */
   showWhere?: boolean;
   primary?: boolean;
-  onDecide: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
+  onDecide: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit, acknowledged?: boolean) => void;
   /** A brief card holds words the person typed, so it must stay in sight, also when it has left the list. */
   onKeep?: (id: string, keep: boolean) => void;
 };
@@ -255,7 +255,7 @@ export function useDecisions(onSettled: () => void) {
   const [outcome, setOutcome] = useState<Record<string, CardOutcome>>({});
   const inFlight = useRef(new Set<string>());
   const decide = useCallback(
-    async (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => {
+    async (item: NeedsYouItem, decision: Decision, edit?: BriefEdit, acknowledged?: boolean) => {
       const key = `${item.kind}:${item.id}`;
       // One request per card: a second tap while the first runs does nothing.
       if (inFlight.current.has(key)) return;
@@ -279,6 +279,7 @@ export function useDecisions(onSettled: () => void) {
           id: item.id,
           decision,
           edit,
+          ...(acknowledged && { acknowledged: true }),
           revision: item.revision,
         });
         const refused = item.brief && BRIEF_REFUSALS[String(out.error)];

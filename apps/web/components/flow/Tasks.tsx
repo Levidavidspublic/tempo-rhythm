@@ -447,7 +447,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
         setListMode(true);
       }}>Start a list</Button>}
       {listMode && !draft.includes("\n") &&
-        <Button className="link" onClick={() => setListMode(false)}>One task</Button>}
+        <Button className="link" onClick={() => { text.change({ plan: "" }); setListMode(false); }}>One task</Button>}
     </div>
     </>
   );
