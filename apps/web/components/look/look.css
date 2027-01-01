@@ -1,5 +1,6 @@
 @import "../../../../packages/ui/src/theme/look.css";
 @import "./frame.css";
+@import "./day.css";
 
 /* The drawing of the parts. Only under the mark of the new look; the two ids in the first line never exist,
    they only make these rules stronger than the long ones of the look before. */
@@ -88,7 +89,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     }
     .look-hero-words { align-self: start; grid-column: 1; min-width: 0; }
     .look-hero-words > p { margin: 0 0 10px; font-size: 1rem; font-weight: 500; color: rgb(255 255 255 / 0.9); }
-    .look-title { font-size: clamp(2.125rem, 1.4rem + 2.4vw, 3.25rem); line-height: 1.04; color: var(--look-hero-ink); }
+    .look-title { text-align: match-parent; font-size: clamp(2.125rem, 1.4rem + 2.4vw, 3.25rem); line-height: 1.04; color: var(--look-hero-ink); }
     .look-hero-go { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; align-self: end; }
     .look-quiet { color: var(--look-hero-ink); }
     .look-quiet:hover:not(:disabled) { background: rgb(255 255 255 / 0.13); }
@@ -256,7 +257,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   .look-rows { margin: 0; padding: 0; list-style: none; }
   .look-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 4px;
     min-height: 60px;
     margin: 0;
@@ -272,6 +273,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       min-height: var(--look-press);
       display: flex;
       align-items: center;
+      justify-content: flex-start;
       margin: 0;
       padding: 4px 8px;
       font: inherit;
@@ -287,7 +289,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     button.look-row-words:hover:not(:disabled) { background: var(--look-wash); }
     button.look-row-words:active:not(:disabled) { background: var(--look-wash-strong); }
     :disabled { color: var(--look-mute); cursor: not-allowed; }
-    .look-row-note { flex: none; max-width: 42%; font-size: var(--look-note); color: var(--look-sub); text-align: end; }
+    .look-row-note { flex: none; display: grid; align-content: center; min-height: var(--look-press); max-width: 42%; unicode-bidi: plaintext; font-size: var(--look-note); color: var(--look-sub); text-align: end; }
     &[data-done] .look-row-words { color: var(--look-mute); text-decoration: line-through; text-decoration-color: var(--look-ring); }
     &[aria-busy="true"] .look-tick i { animation: look-breathe 1.2s ease-in-out infinite; }
   }
@@ -383,7 +385,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   .look-month {
     .look-month-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .look-month-head strong { font-size: 1.25rem; }
-    .look-month-foot { display: flex; justify-content: center; padding-top: 8px; }
+    .look-month-foot { display: flex; justify-content: center; gap: 10px; padding-top: 8px; }
     table { border-collapse: collapse; border: 0; margin: 2px auto 0; }
     :is(th, td) { padding: 0; border: 0; text-align: center; background: none; }
     th { height: 30px; font-size: 0.8125rem; font-weight: 600; color: var(--look-sub); }
