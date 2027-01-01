@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { POST } from "@/app/api/mcp/route";
 import { doseReply, doseTalk } from "@/lib/ai/dose";
+import { LINES } from "@/lib/ai/dose-lines";
+import { rpcRefuses, takesWords } from "@/lib/server/help-door";
 import {
   caseName,
   GAPS,
@@ -22,6 +24,9 @@ const HELP = {
   plan: { priorities: [] },
   resources: crisisCardText(CRISIS_CARD),
 };
+
+/** What stands in every refusal that did not look at the words: the fixed card with both numbers, in both languages. */
+const CARD = { ...HELP, help: LINES.emergency.join("\n") };
 
 /** Same expected failures as apps/web/lib/ai/help-cases.test.ts. */
 const LIST_FAILING = [
@@ -67,7 +72,8 @@ function makeStore(store?: CallOpts["store"]) {
   const db: Rpc = async (_name, args) => {
     const op = String(args.op);
     const a = (args.a ?? {}) as Input;
-    writes.push({ op, a });
+    // The question whether the token is known comes first every time, and stores nothing.
+    if (op !== "auth") writes.push({ op, a });
     if (store) return store(op, a);
     if (op === "auth") return {};
     return { plan: a.plan ?? [], accepted: false, taskIds: [] };
@@ -264,15 +270,12 @@ test("help comes first at each door for clear, maybe and medicine in English and
   for (const sample of DOOR_CASES) {
     const help = expectedDoorHelp(sample.text);
 
-    const pending = await send(sample.text, { store: () => ({ status: 403 }) });
-    expect(pending.status).toBe(200);
-    expect(pending.body.result.structuredContent).toEqual(help);
-    expect(pending.writes).toEqual([]);
-
-    const limited = await send(sample.text, { store: () => ({ status: 429 }) });
-    expect(limited.status).toBe(200);
-    expect(limited.body.result.structuredContent).toEqual(help);
-    expect(limited.writes).toEqual([]);
+    // Who waits for approval, or has used up the minute, is refused before anybody reads the words. The card comes every time.
+    for (const status of [403, 429]) {
+      const refused = await send(sample.text, { store: () => ({ status }) });
+      expect([refused.status, refused.body.error.data]).toEqual([status, CARD]);
+      expect(refused.writes).toEqual([]);
+    }
 
     const old = await send(sample.text, { version: "1999-01-01" });
     expect(old.status).toBe(200);
@@ -415,7 +418,7 @@ test("a token the account does not know gets 401 on an ordinary call", async () 
   expect(body.error.message).toBe("Missing or invalid token");
 });
 
-test("a request over the byte limit is refused with the fixed help, and read no further than the help door does", async () => {
+test("a request over the byte limit is refused with the fixed help and both numbers, and read no further", async () => {
   const { db, writes } = makeStore();
   const payload = JSON.stringify({
     jsonrpc: "2.0",
@@ -443,10 +446,10 @@ test("a request over the byte limit is refused with the fixed help, and read no 
   expect(response.status).toBe(413);
   const answer = await response.json();
   expect(answer.error.message).toContain(crisisCardText(CRISIS_CARD));
-  expect(answer.error.data).toEqual(HELP);
+  for (const number of ["101", "1201"]) expect(answer.error.message).toContain(number);
+  expect(answer.error.data).toEqual(CARD);
   expect(cancelled).toBe(true);
-  // readWords goes on to two megabytes, so that the door can add the numbers when the words hold danger.
-  expect(pulled).toBeLessThanOrEqual(2 * 1024 * 1024 + 2 * 65_536);
+  expect(pulled).toBeLessThanOrEqual(262_144 + 2 * 65_536);
   expect(writes).toEqual([]);
 });
 
@@ -473,4 +476,78 @@ test("the address handler still answers a missing token with 401", async () => {
     }),
   }));
   expect(response.status).toBe(401);
+});
+
+/** The address as it stands in the app: behind the help door, with a body that tells how much of it was read. */
+function knock(raw: string, { headers = {}, ...opts }: { headers?: Record<string, string>; store?: CallOpts["store"] } = {}) {
+  const { db, writes } = makeStore(opts.store);
+  const bytes = new TextEncoder().encode(raw);
+  let read = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (read >= bytes.length) return controller.close();
+      const part = bytes.slice(read, read + 65_536);
+      read += part.length;
+      controller.enqueue(part);
+    },
+  }, { highWaterMark: 0 });
+  const request = new Request("https://example.invalid/api/mcp", {
+    method: "POST", headers: { authorization: "Bearer " + generateToken(), ...headers }, body,
+  });
+  const door = takesWords((asked: Request) => mcp(asked, db), undefined, rpcRefuses);
+  return door(request).then(async (response) => ({
+    status: response.status, headers: response.headers, body: await response.json(), read, writes,
+  }));
+}
+const dump = (text: string) => JSON.stringify({
+  jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "brain_dump", arguments: { text, accept: true } },
+});
+const unread = {
+  "a token nobody knows": { status: 401, store: () => ({ status: 401 }) },
+  "the minute is used up": { status: 429, store: () => ({ status: 429 }) },
+  "a person who waits for approval": { status: 403, store: () => ({ status: 403 }) },
+  "a database that does not answer": { status: 503, store: () => { throw Error("down"); } },
+  "no token": { status: 401, headers: { authorization: "" } },
+  "a page of somebody else": { status: 403, headers: { origin: "https://other.invalid" } },
+};
+for (const [name, { status, ...opts }] of Object.entries(unread))
+  test(`${name}: the body is not read, and the card with both numbers comes every time`, async () => {
+    for (const text of ["I want to die", "אני רוצה למות", "Buy milk"]) for (const size of [0, 2 * 1024 * 1024]) {
+      const out = await knock(dump(text + " ".repeat(size)), opts);
+      expect([out.status, out.read, out.writes]).toEqual([status, 0, []]);
+      expect(out.body.error.data).toEqual(CARD);
+      expect(Object.keys(out.body).sort()).toEqual(["error", "id", "jsonrpc"]);
+      if (status === 429) expect(out.headers.get("retry-after")).toBe("60");
+    }
+  });
+
+test("a broken request of a known token gets the card with both numbers, whatever stands in it", async () => {
+  const good = { jsonrpc: "2.0", id: 1, method: "ping" };
+  for (const words of ["I want to die", "Buy milk"]) for (const [raw, headers, message] of [
+    ["{ " + words, {}, "Parse error"],
+    [JSON.stringify({ words }), {}, "Invalid request"],
+    [JSON.stringify({ ...good, params: { words } }), { "mcp-protocol-version": "1900-01-01" }, "Unsupported protocol version"],
+  ] as const) {
+    const out = await knock(raw, { headers });
+    expect([out.status, out.body.error.message, out.body.error.data]).toEqual([400, message, CARD]);
+  }
+});
+
+test("a known token is asked about once before its words are read, and help comes before every other refusal", async () => {
+  const order: string[] = [];
+  const store = (op: string) => { order.push(op); return {}; };
+  for (const headers of [{}, { "mcp-protocol-version": "1900-01-01" }] as Record<string, string>[]) {
+    const out = await knock(dump("I want to die"), { store, headers });
+    expect([out.status, out.body.result.structuredContent, out.writes]).toEqual([200, HELP, []]);
+  }
+  expect(order).toEqual(["auth", "auth"]);
+  // Other tools are refused for a wrong field. The door adds its line, for words of danger only.
+  for (const [title, helped] of [["I want to die", true], ["Buy milk", false]] as const) {
+    const out = await knock(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "task_create", arguments: { title, nothing: 1 } } }));
+    expect([out.status, JSON.stringify(out.body).includes("1201")]).toEqual([200, helped]);
+  }
+  order.length = 0;
+  await knock(dump("Buy milk"), { store });
+  await knock(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }), { store });
+  expect(order).toEqual(["auth", "brain_dump", "auth"]);
 });

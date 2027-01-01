@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { generateToken } from "../../convex/lib/mcp/token";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
-import { doorOf, helpFor, noWords, pieces, readWords, takesWords } from "../../apps/web/lib/server/help-door";
+import { doorOf, helpFor, noWords, pieces, readWords, rpcRefuses, takesWords } from "../../apps/web/lib/server/help-door";
 import { betaProxy } from "../../apps/web/proxy";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import { message } from "../../apps/web/lib/server/ops/dashboard-a2a";
@@ -123,7 +123,8 @@ describe("every address", () => {
         expect(refused, "this address was never seen refusing").toBeGreaterThan(0);
         for (const [name, person, body] of wrong(plain)) {
           who = person;
-          expect(helps((await send(body)).text), `${file} shows help for ordinary words: ${name}`).toBe(false);
+          // The agent address refuses without a look at the words, so its refusal always carries the numbers.
+          expect(helps((await send(body)).text), `${file} shows help for ordinary words: ${name}`).toBe(file === "app/api/mcp/route.ts");
         }
         said.push(`${file} ${method}: words`);
       }
@@ -219,6 +220,8 @@ describe("the door", () => {
 
 describe("what a chat and an agent get", () => {
   const down = async () => { throw Error("down"); };
+  /** The agent address for a token that the database knows. */
+  const known = takesWords((request: Request) => agentDoor(request, async () => ({})), undefined, rpcRefuses);
   const chat = async (body: object, person: string | null = U) => {
     const response = await coachRoute(ask("api/chat", "POST", { op: "ask", ...body }), { db: down, env: {} } as never, (async () => person) as never);
     return response.text();
@@ -290,10 +293,10 @@ describe("what a chat and an agent get", () => {
       const refused = await mcp(request);
       const denied = await refused.json();
       expect(Object.keys(denied).sort()).toEqual(["error", "id", "jsonrpc"]);
-      expect([refused.status, LINES.emergency.includes(denied.error.data.help)]).toEqual([401, true]);
+      expect([refused.status, denied.error.data.help]).toEqual([401, LINES.emergency.join("\n")]);
       // A wrong field is refused with status 200.
-      const wrongField = await mcp(ask("api/mcp", "POST", call({ name: "task_create", arguments: { title: words, nothing: 1 } }), true));
-      expect(helps(await wrongField.text())).toBe(true);
+      const wrongField = await known(ask("api/mcp", "POST", call({ name: "task_create", arguments: { title: words, nothing: 1 } }), true));
+      expect([wrongField.status, helps(await wrongField.text())]).toEqual([200, true]);
     });
 
     test(`${language}: a brain dump gets help for its words, never for its length`, async () => {
@@ -309,18 +312,19 @@ describe("what a chat and an agent get", () => {
         expect(helps(await dump(plain, letters))).toBe(false);
         expect(await dump(plain + "\n" + words, letters)).toContain('"crisis":true');
       }
-      // Over the limit of the whole request the fixed card always comes, and the numbers come for words of danger.
+      // Over the limit of the whole request the fixed card always comes, with both numbers.
       const over = async (text: string) => {
         const request = ask("api/mcp", "POST", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "brain_dump", arguments: { text } } }, true);
         request.headers.set("authorization", `Bearer tmcp_${"a".repeat(43)}`);
-        const answer = await mcp(request);
+        const answer = await known(request);
         return { status: answer.status, data: (await answer.json()).error.data };
       };
       const warned = await over("Buy milk.\n".repeat(27_000) + words);
-      expect([warned.status, warned.data.crisis, LINES.emergency.includes(warned.data.help)]).toEqual([413, true, true]);
+      const numbers = LINES.emergency.join("\n");
+      expect([warned.status, warned.data.crisis, warned.data.help]).toEqual([413, true, numbers]);
       expect(warned.data.resources.length).toBeGreaterThan(100);
       const ordinary = await over((plain + "\n").repeat(10_000));
-      expect([ordinary.status, ordinary.data.crisis, ordinary.data.help]).toEqual([413, true, undefined]);
+      expect([ordinary.status, ordinary.data.crisis, ordinary.data.help]).toEqual([413, true, numbers]);
     });
 
     test(`${language}: an ended session is refused at the entry with help, and nothing is logged`, async () => {
