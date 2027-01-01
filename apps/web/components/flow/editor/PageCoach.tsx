@@ -1,5 +1,5 @@
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
@@ -24,6 +24,10 @@ export function PageCoach({
   // The request stays in this tab for this person. A reload brings it back and sends nothing.
   const draft = usePlannerText("page-coach:" + uid + ":" + (noteId ?? "new"));
   const ask = draft.title.value;
+  // The rich editor stays editable inside a disabled fieldset. Let the
+  // page reconcile the saved version with any newer draft on refresh.
+  const edited = useRef(dirty);
+  useLayoutEffect(() => { edited.current = dirty; }, [dirty]);
   const [cards, setCards] = useState<Proposal[]>([]);
   const [modelFailed, setModelFailed] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -132,6 +136,7 @@ export function PageCoach({
             onChange={(next, id) => {
               setCards((current) => current.map((card) => card.id === next.id ? next : card));
               setSaved(id);
+              if (edited.current) return;
               if (next.status === "accepted") onText?.(String(next.payload.after));
               if (next.status === "undone") onText?.(String(next.payload.before));
             }}
