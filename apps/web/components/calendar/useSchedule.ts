@@ -14,7 +14,7 @@ type Snapshot = {
   tasks: Row<"tasks">[];
   plans: Row<"day_plans">[];
 };
-function entry(row: Row<"calendar_events"> | Row<"time_blocks">): Item {
+export function entry(row: Row<"calendar_events"> | Row<"time_blocks">): Item {
   return { ...row, id: row._id, version: row.updatedAt };
 }
 export function useSchedule(from: string, to: string) {
@@ -133,6 +133,8 @@ export function useSchedule(from: string, to: string) {
   }
   return {
     data: data?.key === key ? data : undefined,
+    /** What was read last, also for other days. The new look shows it while the next days are on their way. */
+    last: data,
     busy,
     loadFailed,
     refreshing:

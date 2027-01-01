@@ -29,13 +29,13 @@ function remote(owner: string): CalendarPort {
     return response.json();
   };
 }
-type Props = { uid: string; cal: Clock; day: string; items?: Item[]; port?: CalendarPort };
+type Props = { uid: string; cal: Clock; day: string; items?: Item[]; port?: CalendarPort; /** Opened by a button outside, so the list shows at once. */ opened?: boolean };
 type Saved = View & { undo?: boolean; token?: string };
 const names = Object.fromEntries(colours.map((c) => [c, c]));
 const timeFields = { type: "number", min: 0, max: 240, required: true };
-export default function Calendars({ uid, cal, day, items, port }: Props) {
+export default function Calendars({ uid, cal, day, items, port, opened }: Props) {
   const [saved, set] = useState<Saved>();
-  const [panel, show] = useState("");
+  const [panel, show] = useState(opened ? "list" : "");
   const [pending, wait] = useState(false);
   const [message, tell] = useState("");
   const [error, fail] = useState("");
@@ -199,9 +199,9 @@ export default function Calendars({ uid, cal, day, items, port }: Props) {
           {view.warning}
         </p>
       )}
-      <Button ref={toggle} aria-expanded={!!panel} onClick={() => open(panel ? "" : "list")}>
+      {!opened && <Button ref={toggle} aria-expanded={!!panel} onClick={() => open(panel ? "" : "list")}>
         My other calendars{saved?.feeds.length ? " · " + saved.feeds.length : ""}
-      </Button>
+      </Button>}
       {saved &&
         !panel &&
         view?.events.map((e, i) => (

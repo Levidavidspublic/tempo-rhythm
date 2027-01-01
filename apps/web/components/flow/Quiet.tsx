@@ -341,7 +341,7 @@ function Editor({
   );
 }
 
-function Manage({ close }: { close: () => void }) {
+export function Manage({ close }: { close: () => void }) {
   const flow = useFlow();
   const { settings, ready, save, refresh } = useQuiet(flow);
   const [edit, set] = useState<{ index: number; base: Settings }>();
