@@ -8,6 +8,7 @@ import {
   amounts, type Ask, type Entry, examples, generalPlan, habitName, MAX_ANSWER, MAX_SUBJECT, MAX_SYLLABUS, nextItem, noAsk,
   type Saved, toSaved, type WeekAnswer, weekOver,
 } from "@/lib/parts/hobby/model";
+import { addTask } from "@/lib/projects/store";
 import { extractSource, MAX_UPLOAD_BYTES } from "@/lib/sources/extract";
 import { HelpFirst } from "../../flow/HelpFirst";
 import { Area, Button, Empty, Loading, useFlow } from "../../flow/ui";
@@ -35,7 +36,7 @@ function sorted(ask: Ask): Ask {
 }
 
 function Page() {
-  const { uid, day, client, run, go, update } = useFlow();
+  const { uid, day, client, run, go, create, update } = useFlow();
   const [draft, setDraft] = useState<Draft>(() => readDraft(uid) ?? { ask: noAsk, step: "subject" });
   const [paths, setPaths] = useState<Entry[]>();
   const [open, show] = useState<string | null>(null);
@@ -118,10 +119,8 @@ function Page() {
         await client.create(uid, "habits", { id: habit, name: habitName(plan), cadence: "daily" });
         ids.habit = habit;
         const task = uuid();
-        await client.create(uid, "tasks", {
-          id: task, title: plan.today.text, status: "todo", priority: "medium", doOn: day, timeEstimate: plan.today.minutes,
-          description: "First step for: " + plan.goal,
-        });
+        // The app's own call, because a day for a new task is not part of the general one.
+        await addTask({ mock: false, uid, id: task, title: `${plan.today.text} (${plan.today.minutes} min)`, doOn: day, create });
         ids.task = task;
         made = await savePath(uid, id, toSaved(ask, plan, !!draft.general, { goal: ids.goal, habit, task }, day));
       } catch (problem) {

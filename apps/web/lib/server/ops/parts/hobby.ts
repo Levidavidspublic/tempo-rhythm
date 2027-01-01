@@ -1,5 +1,5 @@
 // Operations of "Start something new". The path is a goal path of the roadmap part, so it uses its table and its function
-// (insforge/migrations/20270102130600_roadmap.sql): the same owner check, erasing and export.
+// (insforge/migrations/20270102130600_roadmap.sql): the same owner check, and erased with the account.
 //   path: a subject or a syllabus becomes a path. Nothing is saved.   next: one answer changes only the next week.
 //   list, save, remove: the saved paths of this person.
 import "../../../parts/hobby/fixture";
