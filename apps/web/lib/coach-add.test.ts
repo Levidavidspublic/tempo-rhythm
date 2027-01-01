@@ -1,5 +1,6 @@
 import { file, spawnSync } from "bun";
 import { expect, test } from "bun:test";
+import { errors, type Locator } from "@playwright/test";
 import { doseSentence } from "./ai/dose";
 import { launchChrome } from "../../../tests/unit/launch-chrome";
 
@@ -411,6 +412,17 @@ async function lookCoach(script: string, ask: () => Promise<object> = async () =
   };
 }
 
+/** The control is loaded after Add has opened. Watch for it, one look at once would miss it. */
+async function appears(control: Locator) {
+  try {
+    await control.first().waitFor({ state: "visible", timeout: 1500 });
+    return true;
+  } catch (error) {
+    if (error instanceof errors.TimeoutError) return false;
+    throw error;
+  }
+}
+
 for (const flag of ["", "0", "true"]) test(`the new look shows no microphone with the voice switch at "${flag}"`, async () => {
   const off = bundled(flag);
   if (!off.success) throw Error(off.stderr.toString());
@@ -419,7 +431,8 @@ for (const flag of ["", "0", "true"]) test(`the new look shows no microphone wit
     expect(await microphones.allInnerTexts()).toEqual([]);
     await button("Add").click();
     await button("Add a file").waitFor();
-    expect(await microphones.allInnerTexts()).toEqual([]);
+    expect(await appears(microphones)).toBe(false);
+    expect(await button("Add a file").isVisible()).toBe(true);
   } finally { await browser.close(); }
 }, 20000);
 
@@ -450,7 +463,11 @@ test("the new look offers no microphone while an answer is on its way", async ()
     await button("Stop").waitFor();
     expect(await microphones.allInnerTexts()).toEqual([]);
     await button("Add").click();
-    expect(await microphones.allInnerTexts()).toEqual([]);
+    await button("Add a file").waitFor();
+    expect(await appears(microphones)).toBe(false);
+    // The answer was still on its way all the time, with Add open.
+    expect(await button("Stop").isVisible()).toBe(true);
+    expect(await button("Add a file").isVisible()).toBe(true);
     answer();
     await page.getByText(reply, { exact: true }).first().waitFor({ state: "attached" });
   } finally { answer(); await browser.close(); }

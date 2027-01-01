@@ -1,7 +1,7 @@
 // Additional signed-in steps for the local tempo-walk fixture. No external model or provider.
 // From the root with the usual local walk ports, run through ../heavy:
 // TEMPO_WALK_AREAS=craft bun -e 'const {steps}=await import("./apps/web/components/flow/glass/repair.walk"); (await import("./scripts/walk/craft")).steps.unshift(...steps); await import("./scripts/tempo-walk")'
-import { expect, type Locator, type Page, type Route } from "@playwright/test";
+import { errors, expect, type Locator, type Page, type Route } from "@playwright/test";
 import { LINES } from "../../../lib/ai/dose-lines";
 
 type Walk = { page: Page; width: number; flow: (path: string) => Promise<void> };
@@ -425,7 +425,15 @@ export const steps: Step[] = [
       await page.getByRole("button", { name: "Add", exact: true }).click();
       // The look's own tools stay beside it.
       await expect(page.getByRole("button", { name: "Make a checklist", exact: true })).toBeVisible();
-      if (!on) return expect(microphones).toHaveCount(0);
+      if (!on) {
+        // The control is loaded after Add has opened. Watch for it, one look at once would miss it.
+        const appeared = await microphones.first().waitFor({ state: "visible", timeout: 1500 }).then(() => true, error => {
+          if (error instanceof errors.TimeoutError) return false;
+          throw error;
+        });
+        expect(appeared).toBe(false);
+        return expect(page.getByRole("button", { name: "Make a checklist", exact: true })).toBeVisible();
+      }
       await expect(microphones).toHaveText(["Dictate a sentence"]);
       await microphones.click();
       await expect(page.getByText(/Listening on this device/)).toBeVisible();
