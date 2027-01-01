@@ -525,6 +525,8 @@ describe("reading across long messages", () => {
     const text = danger.English;
     expect(await enter({ body: filler, picture: { text }, file: { text }, history: [{ role: "assistant", content: text }],
       messages: [{ content: text, role: "assistant" }] })).toBe(false);
+    expect(await enter({ body: filler, messages: [{ role: "ROLE_AGENT", parts: [{ text }] }],
+      parts: [{ type: "file", data: text }, { type: "image", data: text }] })).toBe(false);
     expect(await enter({ op: "ask", text: filler, report: { words: text } })).toBe(true);
     expect(await enter({ op: "ask", role: "assistant", text: filler + text })).toBe(false);
     expect(await enter({ op: "ask", text: "what now", history: [{ role: "user", content: "I took aspirin. " + filler + "I took it twice. I feel dizzy." }] })).toBe(true);
@@ -544,4 +546,3 @@ describe("reading across long messages", () => {
     }
   }, 30_000);
 });
-

@@ -62,6 +62,11 @@ export function talkHelp(text: string, history: unknown): string | null {
   return danger ? line("emergency", danger.words) : null;
 }
 
+function excluded(value: object) {
+  return ("role" in value && typeof value.role === "string" && /^(?:assistant|system|tool|agent|ROLE_AGENT)$/i.test(value.role)) ||
+    ("type" in value && typeof value.type === "string" && /^(?:file|picture|image|audio|video)$/i.test(value.type));
+}
+
 /** Everything in a body that a person writes now. Not what was said before, by anybody. */
 function* written(value: unknown, skipMessage = false): Generator<string> {
   if (typeof value === "string") {
@@ -70,7 +75,7 @@ function* written(value: unknown, skipMessage = false): Generator<string> {
   } else if (Array.isArray(value)) {
     for (const item of value) yield* written(item);
   } else if (value && typeof value === "object") {
-    if ("role" in value && ["assistant", "system", "tool"].includes(String(value.role))) return;
+    if (excluded(value)) return;
     for (const [key, item] of Object.entries(value)) {
       if (skipMessage && key === "text") continue;
       if (!/^(?:history|pictures?|images?|files?|fileData|base64|attachments?|audio|video)$/i.test(key)) yield* written(item);
@@ -88,7 +93,7 @@ export function helpFor(raw: string): string | null {
   }
   let messageRead = false;
   if (body && typeof body === "object" && "op" in body && body.op === "ask" && "text" in body && typeof body.text === "string") {
-    if ("role" in body && ["assistant", "system", "tool"].includes(String(body.role))) return null;
+    if (excluded(body)) return null;
     const help = talkHelp(body.text, "history" in body ? body.history : null);
     if (help) return help;
     messageRead = true;
