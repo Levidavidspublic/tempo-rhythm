@@ -191,6 +191,8 @@ export type BudgetOptions = {
   deps?: ProviderDeps;
   app?: string;
   feature?: string;
+  /** Static operation names only. Never derive a log label from messages. */
+  tag?: "hobby-path" | "hobby-week" | "suggest-day" | "plan-day";
   ownOnly?: boolean;
   /** Only for a job. */
   keepsMedicine?: true;
@@ -405,6 +407,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   if ((options.ownOnly && !own) || (own && !own.byok)) throw new ProviderError("no_provider");
   const most = estimateUsd(input, model);
   const paid = payFirst(deps, options.ledger, input.userId, app, most, options.feature ?? "coach", own, check);
+  const started = Date.now();
   let out: ChatOutput;
   try {
     // The own key is resolved once, so the guard and the call agree on it.
@@ -418,6 +421,12 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
     if (paid.state.refused) throw paid.state.refused;
     if (pick?.endpoint && !input.signal?.aborted) throw new KeyFailure(error);
     throw error;
+  }
+  if (out.cut && input.json) {
+    console.warn(JSON.stringify({
+      feature: options.feature ?? "coach", tag: options.tag ?? "json", event: "cut",
+      tokensOut: out.tokensOut, ms: Date.now() - started,
+    }));
   }
   const mark = markIn(out);
   if (mark) options.marked?.(mark);
