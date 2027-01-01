@@ -370,6 +370,47 @@ describe("calendars from elsewhere", () => {
   });
 });
 
+test("the words in the box are 4.5 to 1 where it lies on the sun or the moon", async () => {
+  for (const theme of ["light", "dark"]) {
+    const page = await show("");
+    await page.evaluate((night) => {
+      document.documentElement.dataset.theme = night;
+      document.querySelector(".tf")?.setAttribute("data-zen-theme", night);
+    }, theme);
+    // The figure asks something, so the box is short and stands in the middle of the disc.
+    await seen(page.locator(".cal-says .look-choice").first()).toBeVisible();
+    await page.waitForTimeout(400);
+    const box = (await say(page).boundingBox())!;
+    const disc = (await page.locator(".look-disc").boundingBox())!;
+    expect(box.x).toBeLessThan(disc.x + disc.width);
+    const ink = await say(page).evaluate((el) => getComputedStyle(el, "::placeholder").color);
+    // Only the glass, without the words on it.
+    await say(page).evaluate((el: HTMLTextAreaElement) => { el.placeholder = ""; });
+    const picture = (await page.screenshot({ clip: { x: box.x + 16, y: box.y + 14, width: Math.min(box.width - 32, 180), height: box.height - 28 } })).toString("base64");
+    const least = await page.evaluate(async ([data, words]) => {
+      const image = new Image();
+      image.src = "data:image/png;base64," + data;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const pen = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
+      const light = (at: number, dots: Uint8ClampedArray) => [0.2126, 0.7152, 0.0722].reduce((sum, part, i) => {
+        const v = dots[at + i] / 255;
+        return sum + part * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      }, 0.05);
+      pen.fillStyle = words;
+      pen.fillRect(0, 0, 1, 1);
+      const word = light(0, pen.getImageData(0, 0, 1, 1).data);
+      pen.drawImage(image, 0, 0);
+      const dots = pen.getImageData(0, 0, canvas.width, canvas.height).data;
+      let worst = 99;
+      for (let i = 0; i < dots.length; i += 4) { const under = light(i, dots); worst = Math.min(worst, Math.max(under, word) / Math.min(under, word)); }
+      return worst;
+    }, [picture, ink] as const);
+    expect([theme, least >= 4.5, least.toFixed(2)]).toEqual([theme, true, least.toFixed(2)]);
+    await page.close();
+  }
+});
+
 describe("loading and failing", () => {
   test("what is known stays, with one sentence and Try again", async () => {
     const page = await show("live&range=fail");

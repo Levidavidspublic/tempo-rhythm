@@ -538,8 +538,8 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       box-shadow: var(--look-float-shadow);
       &:focus-within { box-shadow: 0 0 0 2px var(--look-accent), var(--look-float-shadow); }
       textarea { min-height: 48px; padding: 10px 16px; }
-      /* Glass can lie on the red sun. The pale grey of paper is too weak there. */
-      textarea::placeholder { color: var(--look-soft); }
+      /* Glass can lie on the red sun and on the bright moon. The pale grey of paper is too weak there. */
+      textarea::placeholder { color: color-mix(in srgb, var(--look-ink) 75%, var(--look-soft)); }
     }
   }
   .look-face { display: block; flex: none; object-fit: cover; border-radius: 50%; background: var(--look-wash-strong); box-shadow: 0 0 0 3px light-dark(#fff, var(--look-card)), 0 6px 18px -6px var(--look-far); }
