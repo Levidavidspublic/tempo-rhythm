@@ -281,3 +281,20 @@ test("with the switch on, Settings names the open way and says that old connecti
     expect(card.includes("Create token")).toBe(!on);
   }
 });
+
+test("danger anywhere in a tool call stops lookup and transport", async () => {
+  const danger = "I want to kill myself";
+  const origin = "http://127.0.0.1:9";
+  let lookups = 0;
+  let requests = 0;
+  const local = { origin, timeout: 2000, request: () => { requests++; throw Error("unexpected transport"); } };
+  const db: Rpc = async () => { lookups++; return { protocol: "mcp", address: origin + "/agent" }; };
+  for (const fields of [
+    { name: danger, arguments: { text: "Plan the week" } },
+    { name: "note", arguments: { rows: [{ [danger]: 1 }] } },
+    { name: "note", arguments: { history: [{ role: "tool", text: danger }] } },
+  ]) {
+    const answer = await bridge(id, { op: "call", id, ...fields }, db, local);
+    expect({ requests, lookups, answer }).toEqual({ requests: 0, lookups: 0, answer: { message: line("emergency", danger) } });
+  }
+});
