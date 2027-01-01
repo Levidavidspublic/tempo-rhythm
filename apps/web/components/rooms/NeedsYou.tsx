@@ -28,7 +28,7 @@ export type NeedsYouViewProps = {
   busyOf?: (item: NeedsYouItem) => Decision | null;
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
   onDecide: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
-  onEdit?: (item: NeedsYouItem, open: boolean) => void;
+  onKeep?: (id: string, keep: boolean) => void;
   onRetry: () => void;
 };
 
@@ -81,7 +81,7 @@ export function NeedsYouView(props: NeedsYouViewProps) {
                     busy={props.busyOf?.(item) ?? null}
                     outcome={props.outcomeOf?.(item) ?? null}
                     onDecide={props.onDecide}
-                    onEdit={props.onEdit}
+                    onKeep={props.onKeep}
                   />
                 </li>
               ))}
@@ -101,6 +101,8 @@ export function NeedsYouScreen() {
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [jobsError, setJobsError] = useState(false);
   const decided = useRef(new Set<string>());
+  // Brief cards that hold typed words. They stay, also when they are answered on another device.
+  const words = useRef(new Set<string>());
   const alive = useRef(true);
 
   const load = useCallback(async () => {
@@ -111,7 +113,9 @@ export function NeedsYouScreen() {
       setItems((shown) => {
         const ids = new Set(fresh.map(keyOf));
         // Keep a decided card on screen (with its outcome) after it leaves the list.
-        const kept = shown.filter((i) => decided.current.has(keyOf(i)) && !ids.has(keyOf(i)));
+        const kept = shown.filter(
+          (i) => (decided.current.has(keyOf(i)) || words.current.has(i.id)) && !ids.has(keyOf(i))
+        );
         return [...kept, ...fresh].sort((a, b) =>
           (a.created_at ?? "").localeCompare(b.created_at ?? "")
         );
@@ -148,10 +152,7 @@ export function NeedsYouScreen() {
         decided.current.add(keyOf(item));
         void decide(item, decision, edit);
       }}
-      // Typed words stay on screen, also when the card is answered on another device.
-      onEdit={(item, open) =>
-        open ? decided.current.add(keyOf(item)) : decided.current.delete(keyOf(item))
-      }
+      onKeep={(id, keep) => void (keep ? words.current.add(id) : words.current.delete(id))}
       onRetry={() => {
         setState("loading");
         void load();

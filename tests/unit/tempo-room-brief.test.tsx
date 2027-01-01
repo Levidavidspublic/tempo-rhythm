@@ -20,7 +20,10 @@ import {
   editFromInput,
   normalizeBrief,
   parseBriefPatch,
-  refreshDraft,
+  closeForm,
+  EMPTY_FORM,
+  openForm,
+  refreshForm,
   suggestionDraft,
   suggestionWords,
 } from "../../apps/web/lib/rooms/brief";
@@ -580,23 +583,53 @@ describe("purpose and open questions wait for a yes", () => {
     ["a part that is new on the card", "purpose", undefined, undefined, "Plan", "Plan", undefined],
     ["duty asked, untouched, other", "roles", "@coach: Counts", "@coach: Counts", "@coach: Rests", "@coach: Rests", undefined],
     ["duty asked, touched, other", "roles", "@coach: Counts\n@host: Cooks", "@coach: Sings\n@host: Cooks", "@coach: Rests\n@host: Bakes", "@coach: Sings\n@host: Bakes", undefined],
-    ["duty not asked, touched, another one is", "roles", "@coach: Counts\n@host: Cooks", "@coach: Sings\n@host: Cooks", "@host: Bakes", "@host: Bakes", "@coach: Sings"],
+    ["duty not asked, touched, another one is", "roles", "@coach: Counts\n@host: Cooks", "@coach: Sings\n@host: Cooks", "@host: Bakes", "@coach: Sings\n@host: Bakes", undefined],
+    ["duty with one more space is untouched", "roles", "@coach: Counts", "@coach:  Counts", "@coach: Rests", "@coach: Rests", undefined],
+    ["duty in other spacing, same on the card", "roles", "@coach: Counts\n@host: Cooks", "coach :Counts \n@host: Eats", "@coach: Counts\n@host: Bakes", "coach :Counts \n@host: Eats", undefined],
+    ["a line that is no duty yet stays word for word", "roles", "@coach: Counts", "@coach: Counts\n  @ho  st cooks ", "@coach: Rests", "@coach: Rests\n  @ho  st cooks ", undefined],
+    ["a line that is no duty, nothing asked", "roles", "@coach: Counts", "  @ho  st cooks ", undefined, undefined, "  @ho  st cooks "],
     ["duty not asked, untouched, another one is", "roles", "@coach: Counts\n@host: Cooks", "@coach: Counts\n@host: Eats", "@host: Bakes", "@host: Eats", undefined],
     ["duty taken out stays out, a new one comes", "roles", "@coach: Counts\n@host: Cooks", "@host: Cooks", "@coach: Rests\n@host: Bakes\n@cook: Stirs", "@host: Bakes\n@cook: Stirs", undefined],
     ["no duty asked, touched", "roles", "@coach: Counts", "@coach: Sings", undefined, undefined, "@coach: Sings"],
   ] as [string, string, string?, string?, string?, string?, string?][])
     test(`a card that changed under an open form: ${cell}`, () => {
       const one = (text?: string) => (text === undefined ? {} : { [key]: text });
-      expect(refreshDraft(one(offered), one(typed), one(next))).toEqual({ draft: one(draft), left: one(left) });
+      const form = refreshForm({ ...openForm(EMPTY_FORM, one(offered)), boxes: one(typed) }, one(next));
+      expect(form.boxes).toEqual(one(draft));
+      expect(Object.values(form.unsent).flat().join("\n")).toBe(left ?? "");
     });
+
+  const openWith = (key: string, card: string, typed: string) => ({ ...openForm(EMPTY_FORM, { [key]: card }), boxes: { [key]: typed } });
+
+  test("typed words outlive a version that happens to say the same", () => {
+    for (const [key, card, typed, later] of [["purpose", "Plan", "Grow beans", "Paint"], ["questions", "A?", "Mine?", "C?"], ["roles", "@coach: Counts", "@coach: Sings", "@coach: Rests"]]) {
+      let form = refreshForm(openWith(key, card, typed), { [key]: typed });
+      form = refreshForm(form, { [key]: later });
+      expect(form.boxes?.[key as "purpose"]).toContain(typed);
+      form = refreshForm(refreshForm(form, { [key]: typed }), {});
+      expect(form.unsent[key as "purpose"]).toEqual([typed]);
+      // Asked again later: the words still stand there, and the box is the card's.
+      expect(refreshForm(form, { [key]: "New" })).toMatchObject({ boxes: { [key]: "New" }, unsent: { [key]: [typed] } });
+    }
+  });
+
+  test("after a part was saved, what was not saved is still the person's", () => {
+    let form = { ...openForm(EMPTY_FORM, { purpose: "Plan", questions: "A?" }), boxes: { purpose: "Grow beans", questions: "A?\nMine?\nYours?" } };
+    form = refreshForm(form, { purpose: "Grow beans", questions: "Mine?" }, true) as typeof form;
+    expect(form.boxes).toEqual({ purpose: "Grow beans", questions: "Mine?" });
+    form = refreshForm(form, { purpose: "Paint" }) as typeof form;
+    expect(form.boxes).toEqual({ purpose: "Grow beans" } as never);
+    expect(form.unsent.questions).toEqual(["Mine?"]);
+    expect(closeForm(form)).toMatchObject({ boxes: null, unsent: { purpose: ["Grow beans"], questions: ["Mine?"] } });
+  });
 
   test("after the refresh an untouched line counts as Tempo's, a changed one as the person's", async () => {
     const w = world({ purpose: null, open_questions: [] });
     const old = { decisions_add: [], roles: { coach: "Counts", host: "Cooks" }, questions_add: ["Who waters it?", "Which beans?"] };
     const now = { decisions_add: [], roles: { coach: "Rests", host: "Bakes" }, questions_add: ["Which day?", "Which beans?"] };
     const draftOf = (s: object) => suggestionDraft(itemFromApproval({ id: "a", room_id: ROOM, reason: "plan", payload: { briefSuggestion: s } }).brief as BriefSuggestion);
-    const typed = { roles: "@coach: Counts\n@host: Eats", questions: "Who waters it?\nWhich beans in May?" };
-    const { draft } = refreshDraft(draftOf(old), typed, draftOf(now));
+    const typed = { roles: "@coach:  Counts\n@host: Eats", questions: "Who waters it?\nWhich beans in May?" };
+    const draft = refreshForm({ ...openForm(EMPTY_FORM, draftOf(old)), boxes: typed }, draftOf(now)).boxes;
     const parsed = draftToEdit({ purpose: "", roles: "", decisions: "", questions: "", ...draft });
     if (!("edit" in parsed)) throw Error("unreadable");
     w.cards.push({ id: "00000000-0000-4000-8000-000000000995", room_id: ROOM, reason: "plan", status: "pending", payload: { revision: 2, briefSuggestion: now } });

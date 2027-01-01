@@ -76,10 +76,8 @@ export type ApprovalCardProps = {
   showWhere?: boolean;
   primary?: boolean;
   onDecide: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
-  /** A brief card: the person began or ended their own wording of it. */
-  onEdit?: (item: NeedsYouItem, open: boolean) => void;
-  /** A brief card: typed words that are not sent are still shown, so the card must stay until they are dismissed. */
-  onLeft?: (id: string, left: boolean) => void;
+  /** A brief card holds words the person typed, so it must stay in sight, also when it has left the list. */
+  onKeep?: (id: string, keep: boolean) => void;
 };
 
 export function isSettled(outcome?: CardOutcome | null) {

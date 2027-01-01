@@ -12,9 +12,12 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type BriefDraft,
   type BriefSuggestion,
+  closeForm,
   draftToEdit,
   editFromInput,
-  refreshDraft,
+  EMPTY_FORM,
+  openForm,
+  refreshForm,
   suggestionDraft,
   suggestionWords,
 } from "@/lib/rooms/brief";
@@ -52,63 +55,57 @@ export function BriefCard({
   showWhere,
   primary = true,
   onDecide,
-  onEdit,
-  onLeft,
+  onKeep,
 }: ApprovalCardProps & { suggestion: BriefSuggestion }) {
   const { t } = useLocale();
   const id = useId();
-  const [draft, setDraft] = useState<Partial<BriefDraft> | null>(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const draft = form.boxes;
   // The suggested removals the person leaves in. An emptied box for questions takes none out.
   const [takeOut, setTakeOut] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const settled = isSettled(outcome);
-  // Typed words stay in sight until all of them are saved, also when the answer came from another device.
-  const typing = draft !== null && (!settled || outcome === "already");
-  // Typed for a part that is not asked any more. Never sent, and gone only when the person dismisses it.
-  const [left, setLeft] = useState<Partial<BriefDraft>>({});
-  const hasLeft = Object.keys(left).length > 0;
+  const typing = draft !== null && !settled;
+  const unsent = PARTS.filter(([key]) => form.unsent[key]?.length);
   // `seen`: the version the person knows they answer. `based`: the one the form was last brought up to.
   const seen = useRef(item.revision);
   const based = useRef(item.revision);
-  const offered = useRef<{ draft: Partial<BriefDraft>; done: string[] }>({ draft: {}, done: [] });
+  const offered = useRef<string[]>([]);
   // True while the words in the form are those of the last tap.
   const sent = useRef(false);
   const [moved, setMoved] = useState(false);
   const waits = suggestionDraft(suggestion);
   useEffect(() => {
-    if (item.revision === based.current || draft === null || busy) return;
-    based.current = item.revision;
-    const next = { draft: suggestionDraft(suggestion), done: suggestion.questions_done };
-    const was = offered.current;
-    offered.current = next;
+    if (draft === null || busy) return;
     const answered = sent.current;
-    sent.current = false;
-    if (answered && outcome === "kept" && item.revision === (seen.current ?? 1) + 1) {
-      // Our own yes was saved in part, and nobody else came after it. All that was not saved is on the card now.
-      setDraft(next.draft);
-      setTakeOut(next.done);
-      seen.current = item.revision;
+    if (settled) {
+      // Answered here: all of it is saved. Answered elsewhere: nothing of it was sent.
+      sent.current = false;
+      setForm((now) => closeForm(answered && outcome !== "already" ? refreshForm(now, {}, true) : now));
       return;
     }
-    const fresh = refreshDraft(was.draft, draft, next.draft);
-    setDraft(fresh.draft);
-    setTakeOut((ticked) => next.done.filter((q) => !was.done.includes(q) || ticked.includes(q)));
-    setLeft((old) => {
-      const all = { ...old };
-      for (const [key] of PARTS)
-        if (fresh.left[key]) all[key] = [old[key], fresh.left[key]].filter(Boolean).join("\n");
-      return all;
-    });
+    if (item.revision === based.current) return;
+    based.current = item.revision;
+    sent.current = false;
+    const was = offered.current;
+    offered.current = suggestion.questions_done;
+    // Our own yes was saved in part, and nobody else came after it: what the card still asks was not saved.
+    const ours = answered && outcome === "kept" && item.revision === (seen.current ?? 1) + 1;
+    setForm((now) => refreshForm(now, suggestionDraft(suggestion), ours));
+    setTakeOut((ticked) =>
+      suggestion.questions_done.filter((q) => !was.includes(q) || ticked.includes(q))
+    );
     // A refused tap has told the person already. Otherwise the next tap only tells them.
-    if (answered && outcome === "changed") seen.current = item.revision;
+    if (ours || (answered && outcome === "changed")) seen.current = item.revision;
     else setMoved(true);
-  }, [item.revision, draft, busy, outcome, suggestion]);
-  const tell = useRef(onLeft);
-  tell.current = onLeft;
-  useEffect(() => tell.current?.(item.id, hasLeft), [item.id, hasLeft]);
+  }, [item.revision, draft, busy, settled, outcome, suggestion]);
+  const keep = draft !== null || unsent.length > 0;
+  const tell = useRef(onKeep);
+  tell.current = onKeep;
+  useEffect(() => tell.current?.(item.id, keep), [item.id, keep]);
   const { before, after } = suggestionWords(suggestion);
   const help = useBriefHelp(
-    [...Object.values((typing && draft) || {}), ...Object.values(left)].join("\n")
+    [...Object.values(draft ?? {}), ...unsent.flatMap(([key]) => form.unsent[key] ?? [])].join("\n")
   );
 
   const { refuse } = help;
@@ -118,14 +115,14 @@ export function BriefCard({
     if (outcome === "help" && !busy) latest.current();
   }, [outcome, busy]);
 
-  const edit = (next: Partial<BriefDraft> | null) => {
+  const edit = (next: typeof form) => {
     help.reset();
-    setDraft(next);
+    setForm(next);
     setError(null);
   };
   const type = (key: keyof BriefDraft, text: string) => {
     sent.current = false;
-    edit({ ...draft, [key]: text });
+    edit({ ...form, boxes: { ...draft, [key]: text } });
     if (key === "questions" && !text.trim()) setTakeOut([]);
   };
   const save = () => {
@@ -245,34 +242,30 @@ export function BriefCard({
           )}
         </form>
       )}
-      {hasLeft && (
-        <div className="brief-words grid gap-3" data-part="left">
+      {unsent.length > 0 && (
+        <div className="brief-words grid gap-3">
           {!typing && help.panel}
-          {PARTS.filter(([key]) => left[key]).map(([key, label]) => (
+          {unsent.map(([key, label]) => (
             <div className="tp-field" key={key}>
-              <Label className="tp-label" htmlFor={`${id}-left-${key}`}>
+              <Label className="tp-label" htmlFor={`${id}-unsent-${key}`}>
                 {t("needs.brief.notSent").replace("{part}", t(label))}
               </Label>
               <Textarea
-                id={`${id}-left-${key}`}
+                id={`${id}-unsent-${key}`}
                 dir="auto"
                 readOnly
-                rows={rowsFor(left[key] ?? "", 2)}
-                aria-describedby={`${id}-left-${key}-hint`}
-                value={left[key]}
+                rows={rowsFor(form.unsent[key]?.join("\n") ?? "", 2)}
+                aria-describedby={`${id}-unsent-${key}-hint`}
+                value={form.unsent[key]?.join("\n")}
               />
-              <span id={`${id}-left-${key}-hint`} className="tp-help">
+              <span id={`${id}-unsent-${key}-hint`} className="tp-help">
                 {t("needs.brief.notAsked")}
               </span>
               <Button
                 type="button"
                 data-action="dismiss"
                 aria-label={`${t("needs.brief.dismiss")}: ${t(label)}`}
-                onClick={() => {
-                  const { [key]: _gone, ...rest } = left;
-                  setLeft(rest);
-                  if (!typing && !Object.keys(rest).length) onEdit?.(item, false);
-                }}
+                onClick={() => setForm({ ...form, unsent: { ...form.unsent, [key]: [] } })}
               >
                 {t("needs.brief.dismiss")}
               </Button>
@@ -288,11 +281,6 @@ export function BriefCard({
       >
         {t(outcome ? OUTCOME_WORD[outcome] : "needs.brief.waiting")}
       </p>
-      {settled && typing && (
-        <Button type="button" data-action="close" onClick={() => { edit(null); onEdit?.(item, hasLeft); }}>
-          {t("needs.brief.close")}
-        </Button>
-      )}
       {!settled && (
         <div className="line">
           <Button
@@ -310,14 +298,13 @@ export function BriefCard({
             data-action="edit"
             disabled={busy !== null}
             onClick={() => {
-              edit(typing ? null : waits);
-              offered.current = { draft: waits, done: suggestion.questions_done };
+              edit(typing ? closeForm(form) : openForm(form, waits));
+              offered.current = suggestion.questions_done;
               seen.current = item.revision;
               based.current = item.revision;
               sent.current = false;
               setMoved(false);
               setTakeOut(suggestion.questions_done);
-              onEdit?.(item, !typing || hasLeft);
             }}
           >
             {t(typing ? "brief.cancel" : "needs.brief.edit")}

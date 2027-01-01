@@ -21,6 +21,162 @@ const suggestion = {
   previous: { coach: "Greets" },
 };
 
+/**
+ * Runs in the page. One person types, another window changes the card, parts are saved, the card leaves the list.
+ * The server is small but uses the real applySuggestion. After every step each typed line has to be in a box,
+ * under "Not sent", saved, or dismissed (or typed over by the same person).
+ */
+async function randomRun(from: number, to: number) {
+  const win = window as unknown as {
+    rules: { applySuggestion: (...a: unknown[]) => { fields: Record<string, unknown>; rest: object | null; empty: boolean; foreign: boolean } };
+    mountFresh: (id: string, list: boolean) => void;
+  };
+  const room = "00000000-0000-4000-8000-000000000001";
+  const counts: Record<string, number> = {};
+  const count = (what: string) => {
+    counts[what] = (counts[what] ?? 0) + 1;
+  };
+  for (let run = from; run < to; run++) {
+    let seed = run * 7919 + 17;
+    const chance = (n: number) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      return (seed >>> 8) % n;
+    };
+    let word = 0;
+    const fresh = () => `w${run}x${word++}`;
+    const live = new Map<string, string>();
+    const saved = new Set<string>();
+    const log: string[] = [];
+    const brief = { room_id: room, version: 1, purpose: "", roles: [], decisions: [], open_questions: [] } as Record<string, unknown>;
+    let card: { suggestion: Record<string, unknown>; revision: number } | null = {
+      suggestion: { purpose: "Plan", roles: { coach: "Counts", host: "Cooks" }, previous: {}, decisions_add: ["Seeds"], questions_add: ["Who?", "When?"], questions_done: [] },
+      revision: 1,
+    };
+    const id = crypto.randomUUID();
+    const note = () => {
+      const all = JSON.stringify(brief);
+      for (const w of live.keys()) if (all.includes(w)) saved.add(w);
+    };
+    const row = () => ({ id, room_id: room, reason: "plan", payload: { briefSuggestion: card?.suggestion, revision: card?.revision } });
+    const answer = (body: { op: string; decision: string; revision: number; edit?: object }) => {
+      if (body.op === "get") return { room: { id: room, title: "Garden", purpose: null }, agents: [], messages: [], brief };
+      if (body.op === "approvals") return { approvals: card ? [row()] : [] };
+      if (body.op === "needs_you")
+        return { items: card ? [{ kind: "room", id, reason: "plan", text: "", brief: card.suggestion, revision: card.revision, where: { title: "", href: null } }] : [] };
+      if (!card) return { ok: false, error: "already_decided" };
+      if (body.revision !== card.revision) return { ok: false, error: "changed" };
+      if (body.decision === "declined") {
+        card = null;
+        count("rejected");
+        return { ok: true };
+      }
+      const { fields, rest, empty, foreign } = win.rules.applySuggestion(brief, card.suggestion, body.edit);
+      if (foreign) return { ok: false, error: "changed" };
+      if (empty) return { ok: false, error: "empty" };
+      const changed = Object.keys(fields).length > 0;
+      if (rest && !changed) return { ok: false, error: "stale" };
+      Object.assign(brief, fields, { version: Number(brief.version) + 1 });
+      note();
+      count(rest ? "saved in part" : "saved");
+      card = rest ? { suggestion: rest as Record<string, unknown>, revision: card.revision + 1 } : null;
+      return { ok: true, ...(rest && { kept: true }), ...(!changed && { same: true }) };
+    };
+    window.fetch = (async (url: string, init?: { body?: string }) =>
+      String(url) === "/api/rooms"
+        ? new Response(JSON.stringify(answer(JSON.parse(init?.body ?? "{}"))), { status: 200 })
+        : new Response("{}", { status: 404 })) as never;
+    const turn = () =>
+      new Promise<void>((done) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => done();
+        port2.postMessage(0);
+      });
+    const settle = async () => {
+      for (let i = 0; i < 12; i++) await turn();
+    };
+    const look = () => document.dispatchEvent(new Event("visibilitychange"));
+    const cardOf = () => document.querySelector("[data-component=ApprovalCard]");
+    const boxes = (readOnly: boolean) =>
+      [...(cardOf()?.querySelectorAll("textarea") ?? [])].filter((box) => box.readOnly === readOnly && !box.disabled);
+    const button = (action: string) => cardOf()?.querySelector<HTMLButtonElement>(`[data-action=${action}]:not(:disabled)`);
+    const put = (box: HTMLTextAreaElement, text: string) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, text);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const check = () => {
+      const shown = [...document.querySelectorAll("textarea")].map((box) => box.value).join("\n");
+      for (const w of live.keys())
+        if (!shown.includes(w) && !saved.has(w)) throw Error(`run ${run}: ${w} is gone after ${log.join(", ")}`);
+    };
+    win.mountFresh(room, run % 3 === 2);
+    for (let i = 0; i < 50 && !cardOf(); i++) await settle();
+    for (let step = 0; step < 24; step++) {
+      const what = ["edit", "type", "type", "type", "other", "other", "echo", "save", "save", "clash", "clash", "cancel", "reject", "dismiss", "leave"][chance(15)];
+      const editing = boxes(false).length > 0;
+      if (what === "edit" && !editing) button("edit")?.click();
+      else if (what === "cancel" && editing) button("edit")?.click();
+      else if (what === "reject" && chance(2) === 0) button("decline")?.click();
+      else if (what === "save") button("approve")?.click();
+      else if (what === "type") {
+        if (!editing) button("edit")?.click();
+        await settle();
+        const box = boxes(false)[chance(Math.max(1, boxes(false).length))];
+        if (!box) continue;
+        const key = box.id.split("-").at(-1) as string;
+        const w = fresh();
+        const old = box.value;
+        const lines = old.split("\n");
+        const at = chance(lines.length + 1);
+        // One line is written over, or a new one is added. A purpose is one text.
+        if (key === "purpose") put(box, w);
+        else {
+          const line = key === "roles" ? [`@coach: ${w}`, `@host:  ${w}`, `@cook${word} : ${w}`, `half ${w}`][chance(4)] : w;
+          if (at < lines.length) lines[at] = line;
+          else lines.push(line);
+          put(box, lines.join("\n"));
+        }
+        for (const other of live.keys()) if (old.includes(other) && !box.value.includes(other)) live.delete(other);
+        live.set(w, key);
+        count("typed");
+      } else if ((what === "other" || what === "echo") && card) {
+        // Another window saved a part: some parts go, others get new words. An echo says what was typed here.
+        const typed = [...live].filter(([, key]) => key === "questions" || key === "decisions" || key === "purpose");
+        const [w, key] = (what === "echo" && typed[chance(Math.max(1, typed.length))]) || [fresh(), ""];
+        const next: Record<string, unknown> = { roles: {}, previous: {}, decisions_add: [], questions_add: [], questions_done: [] };
+        if (key === "purpose" || chance(2)) next.purpose = key === "purpose" ? w : fresh();
+        if (key === "decisions" || chance(2)) next.decisions_add = key === "decisions" ? [w] : ["Seeds", fresh()].slice(chance(2));
+        if (key === "questions" || chance(2)) next.questions_add = key === "questions" ? [w, "Who?"] : [fresh(), "When?"];
+        if (chance(2)) next.roles = [{ coach: "Rests" }, { host: fresh(), coach: "Counts" }][chance(2)];
+        if (!next.purpose && !(next.decisions_add as string[]).length && !(next.questions_add as string[]).length) next.purpose = fresh();
+        card = { suggestion: next, revision: card.revision + 1 };
+        look();
+        count(what);
+      } else if (what === "clash") {
+        // Newer words in the brief, so that the next yes can be saved only in part.
+        brief.purpose = brief.purpose ? "" : "Mine";
+        brief.version = Number(brief.version) + 1;
+      } else if (what === "dismiss") {
+        const buttons = [...(cardOf()?.querySelectorAll<HTMLButtonElement>("[data-action=dismiss]") ?? [])];
+        const one = buttons[chance(Math.max(1, buttons.length))];
+        if (!one) continue;
+        const text = one.closest(".tp-field")?.querySelector("textarea")?.value ?? "";
+        // The card may say the same words by now. Those are Tempo's: the person has let go of theirs.
+        for (const w of live.keys()) if (text.includes(w)) live.delete(w);
+        one.click();
+        count("dismissed");
+      } else if (what === "leave" && chance(6) === 0) {
+        card = null;
+        look();
+        count("left the list");
+      } else continue;
+      log.push(what);
+      await settle();
+      check();
+    }
+  }
+  return counts;
+}
+
 let browser: Browser;
 let js: string;
 let css: string;
@@ -53,7 +209,15 @@ beforeAll(async () => {
               import { LocaleProvider } from "@/components/providers/LocaleProvider";
               import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
               import { RoomScreen } from "@/components/rooms/RoomView";
-              createRoot(document.querySelector(".content")).render(
+              import { applySuggestion, suggestionOf } from "@/lib/rooms/brief";
+              window.randomRun = ${randomRun};
+              window.rules = { applySuggestion, suggestionOf };
+              window.mountFresh = (id, list) => {
+                window.root?.unmount();
+                window.root = createRoot(document.querySelector(".content"));
+                window.root.render(<LocaleProvider>{list ? <NeedsYouScreen /> : <RoomScreen id={id} />}</LocaleProvider>);
+              };
+              if (location.pathname !== "/random") createRoot(document.querySelector(".content")).render(
                 <LocaleProvider>
                   {location.pathname === "/needs-you" ? <NeedsYouScreen /> : <Room />}
                 </LocaleProvider>
@@ -151,6 +315,24 @@ async function mount(width: number, path = "/rooms", suggested: object = suggest
   };
 }
 
+test("300 random sequences: every typed line is in a box, under Not sent, saved, or was dismissed", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<!doctype html><body><div class='tf'><main><div class='content'></div></main></div></body>" })
+  );
+  await page.goto(`${origin}/random`);
+  await page.addScriptTag({ content: js, type: "module" });
+  await page.waitForFunction(() => "randomRun" in window);
+  const counts = await page.evaluate(() => (window as unknown as { randomRun: (a: number, b: number) => Promise<Record<string, number>> }).randomRun(0, 300));
+  expect(errors).toEqual([]);
+  // The run only counts when everything in it really happened.
+  for (const what of ["typed", "other", "echo", "saved in part", "saved", "rejected", "dismissed", "left the list"])
+    expect([what, (counts[what] ?? 0) > 20]).toEqual([what, true]);
+  await page.close();
+}, 120000);
+
 describe.each([390, 1280])("a change to the brief at %d", (width) => {
   test("old and new words stand side by side, or under each other on a phone", async () => {
     const t = await mount(width);
@@ -185,6 +367,8 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     await t.press("Cancel");
     await t.press("Edit");
     expect(await t.purpose.inputValue()).toBe("Plan the garden");
+    expect(await t.card.getByLabel("Not sent: Purpose", { exact: true }).inputValue()).toBe("Never mind");
+    await t.press("Dismiss: Purpose");
     await t.purpose.fill("Grow beans");
     await t.card.getByLabel("Who does what", { exact: true }).fill("");
     await t.press("Save and accept");
@@ -219,12 +403,11 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     t.room.answer = { json: { ok: false, error: "already_decided" } };
     await t.press("Save and accept");
     await t.says("This was already decided.");
-    expect(await t.purpose.inputValue()).toBe("Grow beans");
-    expect(await t.card.getByRole("button").allTextContents()).toEqual(["Close"]);
-    // Words of danger bring the numbers here as well, though nothing can be sent any more.
-    await t.purpose.fill("I want to kill myself");
-    await t.page.getByRole("link", { name: "1201", exact: true }).click({ trial: true });
-    await t.press("Close");
+    const unsent = t.card.getByLabel("Not sent: Purpose", { exact: true });
+    expect(await unsent.inputValue()).toBe("Grow beans");
+    expect(await t.purpose.count()).toBe(0);
+    expect(await t.card.getByRole("button").allTextContents()).toEqual(["Dismiss"]);
+    await t.press("Dismiss: Purpose");
     await t.card.waitFor({ state: "detached" });
     await t.close();
   });
@@ -382,6 +565,47 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     await t.close();
   });
 
+  test("three versions, the middle one says what was typed: the words stay", async () => {
+    for (const partly of [false, true]) {
+      const t = await mount(width);
+      await t.press("Edit");
+      await t.purpose.fill("Grow beans");
+      if (partly) {
+        t.room.answer = { json: { ok: true, kept: true } };
+        t.room.onSend = () => Object.assign(t.room, { suggested: rest("Grow beans"), revision: 2 });
+        await t.press("Save and accept");
+        await t.says("Saved in part.");
+      } else {
+        Object.assign(t.room, { suggested: rest("Grow beans"), revision: 2 });
+        await look(t.page);
+      }
+      await t.says("Purpose: Grow beans");
+      Object.assign(t.room, { suggested: rest("Paint the gate"), revision: 3 });
+      await look(t.page);
+      await t.says("Purpose: Paint the gate");
+      expect(await t.purpose.inputValue()).toBe("Grow beans");
+      // The card leaves the list: the newest one known stays, not the one that was there when the form was opened.
+      t.room.waiting = false;
+      await look(t.page);
+      await t.page.waitForTimeout(200);
+      await t.says("Purpose: Paint the gate");
+      expect(await t.purpose.inputValue()).toBe("Grow beans");
+      await t.close();
+    }
+  });
+
+  test("one more space in a duty is no edit, and a line that is no duty stays word for word", async () => {
+    const t = await mount(width);
+    await t.press("Edit");
+    const duties = t.card.getByLabel("Who does what", { exact: true });
+    await duties.fill("@coach:  Counts the seeds\n@ho  st cooks");
+    Object.assign(t.room, { suggested: { ...suggestion, roles: { coach: "Rests" } }, revision: 2 });
+    await look(t.page);
+    await t.says("This card changed meanwhile.");
+    expect(await duties.inputValue()).toBe("@coach: Rests\n@ho  st cooks");
+    await t.close();
+  });
+
   test("an old view says yes: refused, the present card is shown, and the next yes is for that one", async () => {
     for (const edited of [false, true]) {
       const t = await mount(width);
@@ -416,6 +640,7 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
     expect(await t.purpose.inputValue()).toBe("Grow beans");
     expect(await t.page.getByRole("textbox", { name: "Message" }).count()).toBe(0);
     await t.press("Cancel");
+    await t.press("Dismiss: Purpose");
     await t.card.waitFor({ state: "detached" });
     await t.page.getByText("This room isn't here.").waitFor();
     await t.close();
@@ -506,6 +731,7 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
       await closeHelp();
       expect(await number.count()).toBe(0);
       await root.getByRole("button", { name: "Cancel" }).click();
+      if (!own) await t.press("Dismiss: Purpose");
       await open.click();
       await box.fill(said);
       await number.waitFor();
