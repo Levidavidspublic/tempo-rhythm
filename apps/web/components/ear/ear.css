@@ -1,0 +1,107 @@
+/* `:not(#_)` lets the button win over the old rules for every button. */
+/* The microphone button and the words that belong to it. It takes the values of the shared parts. Where the older
+   look is still on, the values after the comma stand in. */
+.ear-button:not(#_), .ear-line {
+  --ear-ink: var(--look-ink, var(--tp-ink));
+  --ear-soft: var(--look-mute, var(--tp-ink-muted));
+  --ear-accent: var(--look-accent, var(--tp-accent));
+  --ear-on-accent: var(--look-on-accent, var(--tp-surface, white));
+  --ear-wash: var(--look-wash, var(--tp-accent-wash));
+  --ear-card: var(--look-card, var(--tp-surface, white));
+  --ear-edge: var(--look-edge-strong, color-mix(in srgb, var(--tp-ink) 22%, transparent));
+}
+.ear-button:not(#_) {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+  color: var(--ear-accent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ear-button:not(#_) i {
+  --ear-loud: 0;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--ear-card);
+  box-shadow: 0 0 0 1px var(--ear-edge), 0 1px 2px var(--look-near, transparent);
+  transition: background-color 160ms ease-out, box-shadow 160ms ease-out, transform 160ms ease-out;
+}
+.ear-button:not(#_) i svg { width: 21px; height: 21px; }
+.ear-button:not(#_)[data-on] i svg { width: 15px; height: 15px; }
+.ear-button:not(#_):hover:not(:disabled) i { background: var(--ear-wash); }
+.ear-button:not(#_):active:not(:disabled) i { transform: scale(0.94); }
+.ear-button:not(#_):focus-visible { outline: 3px solid var(--ear-accent); outline-offset: 0; }
+.ear-button:not(#_):disabled { cursor: default; }
+.ear-button:not(#_):disabled i { color: var(--ear-soft); box-shadow: 0 0 0 1px var(--ear-edge); opacity: 0.6; }
+.ear-button:not(#_)[data-on] { color: var(--ear-on-accent); }
+/* The ring grows with the voice, so that somebody sees they are heard. */
+.ear-button:not(#_)[data-on] i, .ear-button:not(#_)[data-on]:hover:not(:disabled) i {
+  background: var(--ear-accent);
+  box-shadow: 0 0 0 calc(2px + var(--ear-loud) * 9px) color-mix(in srgb, var(--ear-accent) 24%, transparent);
+  transition-duration: 90ms;
+}
+.ear-button:not(#_)[aria-busy="true"] i { animation: ear-wait 1.4s ease-in-out infinite; }
+@keyframes ear-wait { 50% { opacity: 0.55; } }
+
+.ear-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 4px 8px; min-width: 0; }
+.ear-field > [data-ear-line] { grid-column: 1 / -1; }
+/* A large field holds the button in its own corner, and keeps its last line free for it. */
+.ear-field:has(textarea) > .ear-button:not(#_) { grid-area: 1 / 1; justify-self: end; margin: 0 6px 6px 0; }
+.ear-field:has(textarea) > :first-child { grid-area: 1 / 1 / 2 / -1; }
+.ear-field:has(textarea) > .ear-button:not(#_) { grid-column: 2; }
+.ear-field:has(textarea) textarea:not(#_) { padding-block-end: 58px; }
+.ear-page { display: grid; gap: 8px; margin-block: 12px; }
+.quick-add > .ear-field { flex: 1 1 24rem; }
+[data-ear-line]:empty { display: none; }
+.ear-line {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 6px 4px;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--ear-ink);
+  text-align: start;
+}
+.ear-line :is(p, output, small) { margin: 0; color: inherit; }
+.ear-line small { font-size: 0.9375rem; color: var(--ear-soft); }
+.ear-offer { display: grid; justify-items: start; gap: 10px; max-width: 34rem; padding: 14px 16px; border-radius: 18px; background: var(--ear-wash); }
+.ear-go { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ear-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.ear-heard { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.ear-heard > span:last-child { color: var(--ear-soft); }
+.ear-times { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ear-times svg { color: var(--ear-accent); }
+.ear-times b { padding: 2px 12px; border-radius: 14px; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--ear-wash); }
+.ear-line progress { width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; accent-color: var(--ear-accent); appearance: none; background: var(--ear-card); }
+.ear-line progress::-webkit-progress-bar { background: var(--ear-card); }
+.ear-line progress::-webkit-progress-value { background: var(--ear-accent); border-radius: 4px; }
+.ear-line progress::-moz-progress-bar { background: var(--ear-accent); }
+
+/* The shared parts are only drawn in the new look. In the older one they get their shape here. */
+html:not([data-newlook]) .ear-line {
+  .look-lit, .look-quiet, .look-segment button {
+    min-height: 48px; padding: 8px 18px; border: 0; border-radius: 24px; font: inherit; font-weight: 600; cursor: pointer;
+    color: var(--ear-accent); background: none;
+  }
+  .look-lit, .look-segment [aria-checked="true"] { color: var(--ear-on-accent); background: var(--ear-accent); }
+  .look-segment { display: inline-flex; gap: 2px; border-radius: 24px; box-shadow: 0 0 0 1px var(--ear-edge); }
+  :is(.look-lit, .look-quiet, .look-segment button):focus-visible { outline: 3px solid var(--ear-accent); outline-offset: 2px; }
+}
+.tf[data-still="true"] .ear-button:not(#_) i { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { .ear-button:not(#_) i { animation: none !important; transition: none !important; } }
+@media (forced-colors: active) { .ear-button:not(#_) i, .ear-offer { border: 1px solid ButtonText; } }
