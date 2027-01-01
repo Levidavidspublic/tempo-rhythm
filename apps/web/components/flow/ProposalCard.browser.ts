@@ -235,6 +235,32 @@ describe.each([390, 1280])("ProposalCard at %d", (width) => {
     await t.close();
   }, 30000);
 
+  test("a stale edit keeps the form open with the typed title", async () => {
+    const t = await mount(width, trip);
+    try {
+      await t.click("Edit");
+      const title = t.card.getByLabel("Title", { exact: true });
+      await title.fill("Trip west");
+      t.refuse("stale");
+      await t.click("Save and accept");
+      await t.page.waitForFunction(() => (window as unknown as { runs: string[] }).runs.length === 1);
+      expect(await t.runs()).toEqual(["stale"]);
+      expect(t.sent).toEqual([
+        {
+          op: "proposals.accept",
+          id: trip.id,
+          payload: { title: "Trip west", startsAtMs: starts, endsAtMs: ends },
+        },
+      ]);
+      expect(await t.changes()).toEqual([]);
+      expect(await title.isVisible()).toBe(true);
+      expect(await title.inputValue()).toBe("Trip west");
+      expect(await t.buttons()).toEqual(["Cancel", "Save and accept"]);
+    } finally {
+      await t.close();
+    }
+  }, 30000);
+
   test("a refused Accept leaves the proposal waiting", async () => {
     const t = await mount(width, trip);
     t.refuse("stale");
