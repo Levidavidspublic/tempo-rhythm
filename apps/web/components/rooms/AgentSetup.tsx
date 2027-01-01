@@ -82,6 +82,7 @@ export function AgentEditor({
           <h3>{data.agent.name} in this room</h3>
           <Field
             label="Role"
+            disabled={saving}
             maxLength={200}
             value={data.agent.role}
             placeholder="For example, editor"
@@ -89,6 +90,7 @@ export function AgentEditor({
           />
           <Area
             label="Instructions"
+            disabled={saving}
             rows={3}
             maxLength={4000}
             value={data.agent.instructions}
@@ -114,7 +116,7 @@ export function AgentEditor({
                     <Checkbox
                       aria-label={`Read ${name}`}
                       checked={!!grant?.read}
-                      disabled={!canRead}
+                      disabled={saving || !canRead}
                       onCheckedChange={(on) => change(on === true, false)}
                     />
                     Read
@@ -123,7 +125,7 @@ export function AgentEditor({
                     <Label>
                       <Checkbox
                         aria-label={`Write ${name}`}
-                        disabled={!grant?.read}
+                        disabled={saving || !grant?.read}
                         checked={!!grant?.write}
                         onCheckedChange={(on) => change(true, on === true)}
                       />
@@ -211,6 +213,7 @@ export function AddAgent({
     >
       <Field
         label="Agent name"
+        disabled={saving}
         value={name}
         onChange={(e) => setName(e.target.value)}
         required
