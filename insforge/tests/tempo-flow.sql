@@ -28,6 +28,7 @@ declare
     'flow_approvals()',
     $q$flow_decide_approval(current_setting('test.other')::uuid,'revoked')$q$,
     $q$flow_write_time_block('create',gen_random_uuid(),null,'2026-03-08','Denied',0,5,0,300000,'task')$q$,
+    $q$flow_apply_week(auth.uid(),'[]','{}','{}')$q$,
     'flow_stamp()',
     -- Wave base: server-only functions. No signed-in or anonymous caller may run them.
     $q$flow_today(gen_random_uuid(),'list','{}')$q$,

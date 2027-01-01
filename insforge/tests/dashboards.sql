@@ -19,6 +19,8 @@ begin
   x:=x||jsonb_build_object('proposal',s->'id');
   if public.flow_dashboards(b,'accept',x)->>'error' is distinct from 'missing' then raise exception 'cross accept'; end if;
   r:=public.flow_dashboards(a,'accept',x);
+  assert r->>'undoable' is not distinct from 'false';
+  assert public.flow_dashboards(a,'list','{}')#>>'{boards,0,undoable}' is not distinct from 'false';
   if r->>'version' is distinct from '1' then raise exception 'accept %',r; end if;
   if public.flow_dashboards(b,'list','{}')->'boards' is distinct from '[]'::jsonb then raise exception 'cross read'; end if;
   if public.flow_dashboards(b,'save',r)->>'error' is distinct from 'stale' or
