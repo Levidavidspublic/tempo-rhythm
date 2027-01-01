@@ -1,6 +1,6 @@
 -- Keep the site's daily rounding, but count sub-cent calls at full precision for the plan.
 alter table public.ai_usage add column plan_usd numeric check (plan_usd>=0);
-alter table public.ai_usage alter column plan_usd set default nullif(current_setting('tempo.plan_usd',true),'')::numeric;
+alter table public.ai_usage alter column plan_usd set default public.transaction_note('plan_usd')::numeric;
 
 -- The existing function still owns site limits, notices, visits, settlement and personal holds.
 alter function public.ai_budget(text,jsonb) rename to ai_site_budget;
@@ -15,14 +15,13 @@ declare
   first_day date;
   next_month date;
   total numeric;
-  previous text;
+  previous jsonb;
 begin
   if op='record' and a->>'meter'='monthly' and not coalesce((a->>'byok')::boolean,false)
     and a->>'hold' is not null and (a->>'exact_usd')::numeric>0 then
-    previous:=current_setting('tempo.plan_usd',true);
-    perform set_config('tempo.plan_usd',a->>'exact_usd',true);
+    previous:=public.swap_transaction_note('plan_usd',to_jsonb((a->>'exact_usd')::numeric));
     result:=public.ai_site_budget(op,a);
-    perform set_config('tempo.plan_usd',coalesce(previous,''),true);
+    perform public.swap_transaction_note('plan_usd',previous);
     return result;
   end if;
   if op is distinct from 'reserve' or a->>'meter' is distinct from 'monthly' then
@@ -63,17 +62,16 @@ alter function public.chat_thread(uuid,text,jsonb) rename to chat_before_receipt
 create function public.chat_thread(u uuid,op text,a jsonb) returns jsonb
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare
-  previous text;
+  previous jsonb;
   result jsonb;
   saved public.messages;
   inline boolean:=op in ('save','finish') and jsonb_typeof(a->'answer_source'->'receipt')='object';
 begin
   if inline then
-    previous:=current_setting('tempo.answer_source',true);
-    perform set_config('tempo.answer_source',(a->'answer_source')::text,true);
+    previous:=public.swap_transaction_note('answer_source',a->'answer_source');
   end if;
   result:=public.chat_before_receipts(u,op,a);
-  if inline then perform set_config('tempo.answer_source',coalesce(previous,''),true); end if;
+  if inline then perform public.swap_transaction_note('answer_source',previous); end if;
   if op in ('begin','finish') and result->>'answer' is not null and (inline or a->>'receipts'='true') then
     select * into strict saved from public.messages where user_id=u and role='assistant'
       and conversation_id=(result->>'id')::uuid and coach_turn=(a->>'turn')::uuid and deleted_at is null;

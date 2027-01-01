@@ -7,7 +7,7 @@ grant insert(tempo_mode), update(tempo_mode) on public.user_preferences to authe
 alter table public.messages add column mode_receipt jsonb;
 create function public.mode_stamp() returns trigger language plpgsql set search_path=pg_catalog as $$
 begin
-  new.mode_receipt := nullif(current_setting('tempo.answer_receipt',true),'')::jsonb;
+  new.mode_receipt := public.transaction_note('answer_receipt');
   return new;
 end $$;
 revoke execute on function public.mode_stamp() from public, anon, authenticated;
@@ -16,14 +16,14 @@ create trigger mode_answer before insert on public.messages
 
 create function public.mode_thread(u uuid, op text, a jsonb) returns jsonb
 language plpgsql set search_path=pg_catalog,pg_temp as $$
-declare result jsonb;
+declare result jsonb; previous jsonb;
 begin
   if op = 'save' then
-    perform set_config('tempo.answer_receipt',jsonb_build_object(
+    previous := public.swap_transaction_note('answer_receipt',jsonb_build_object(
       'actualModel',left(a->>'actualModel',200),'costUsd', (a->>'costUsd')::numeric
-    )::text,true);
+    ));
     result := public.chat_thread(u,op,a);
-    perform set_config('tempo.answer_receipt','',true);
+    perform public.swap_transaction_note('answer_receipt',previous);
   elsif op = 'open' then
     result := public.chat_thread(u,op,a);
     if result#>>'{chat,id}' is not null then

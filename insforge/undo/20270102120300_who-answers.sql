@@ -16,3 +16,6 @@ alter table public.messages drop column answer_source;
 alter table public.room_messages drop column answer_source;
 alter table public.flow_proposals drop column answer_source;
 alter table public.harness_runs drop column answer_source;
+drop function public.swap_transaction_note(text,jsonb);
+drop function public.transaction_note(text);
+drop table public.transaction_notes;

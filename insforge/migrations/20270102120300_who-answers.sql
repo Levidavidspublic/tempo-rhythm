@@ -20,9 +20,40 @@ alter table public.room_messages add column answer_source jsonb;
 alter table public.flow_proposals add column answer_source jsonb;
 alter table public.harness_runs add column answer_source jsonb;
 
+-- Triggers and column defaults run inside older functions that do not return
+-- the inserted row id. Each caller restores the previous note before returning.
+-- On error PostgreSQL rolls back the swap along with the write.
+create table public.transaction_notes (
+  xact_id xid8 not null,
+  name text not null,
+  value jsonb not null,
+  primary key (xact_id,name)
+);
+alter table public.transaction_notes enable row level security;
+revoke all on public.transaction_notes from public,anon,authenticated;
+
+create function public.transaction_note(note_name text) returns jsonb
+language sql security definer set search_path=pg_catalog,pg_temp as $$
+  select value from public.transaction_notes where xact_id=pg_current_xact_id() and name=note_name
+$$;
+revoke execute on function public.transaction_note(text) from public,anon,authenticated;
+
+create function public.swap_transaction_note(note_name text, replacement jsonb) returns jsonb
+language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
+declare previous jsonb;
+begin
+  delete from public.transaction_notes where xact_id=pg_current_xact_id() and name=note_name
+    returning value into previous;
+  if replacement is not null then
+    insert into public.transaction_notes(xact_id,name,value) values(pg_current_xact_id(),note_name,replacement);
+  end if;
+  return previous;
+end $$;
+revoke execute on function public.swap_transaction_note(text,jsonb) from public,anon,authenticated;
+
 create function public.stamp_answer() returns trigger
 language plpgsql set search_path=pg_catalog,pg_temp as $$
-declare src jsonb:=nullif(current_setting('tempo.answer_source',true),'')::jsonb;
+declare src jsonb:=public.transaction_note('answer_source');
 begin
  if src is not null then
    new.answer_source:=case when tg_table_name='harness_runs' then jsonb_build_object('plan',src) else src end;
@@ -39,10 +70,10 @@ create trigger stamp_answer before insert on public.harness_runs for each row ex
 -- Only newly inserted rows inherit the source, even if a call returns older cards too.
 create function public.answer_write(u uuid,target text,op text,a jsonb,source jsonb) returns jsonb
 language plpgsql set search_path=pg_catalog,pg_temp as $$
-declare result jsonb; previous text:=current_setting('tempo.answer_source',true);
+declare result jsonb; previous jsonb;
 begin
  if u is null then raise insufficient_privilege; end if;
- perform set_config('tempo.answer_source',source::text,true);
+ previous:=public.swap_transaction_note('answer_source',source);
  if target='chat_thread' and op='save' then result:=public.chat_thread(u,op,a);
  elsif target='room' and op='post' then result:=public.room(u,op,a);
  elsif target='flow_today' and op='suggest_day' then result:=public.flow_today(u,op,a);
@@ -57,7 +88,7 @@ begin
    end if;
  else raise invalid_parameter_value;
  end if;
- perform set_config('tempo.answer_source',coalesce(previous,''),true);
+ perform public.swap_transaction_note('answer_source',previous);
  return result;
 end $$;
 revoke execute on function public.answer_write(uuid,text,text,jsonb,jsonb) from public,anon,authenticated;

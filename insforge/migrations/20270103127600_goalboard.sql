@@ -212,11 +212,12 @@ declare
   i goal_board.items;
   day date;
   target integer := (new.status='done')::integer;
+  ticking uuid := (public.transaction_note('goal_item')#>>'{}')::uuid;
 begin
   -- The dashboard's own tick changes its item itself.
   if target=0 and goal_board.repeats(new) then return null; end if;
   for i in select * from goal_board.items where owner_id=new.user_id and task_id=new.id and done<>target
-      and id::text is distinct from nullif(current_setting('goal_board.item',true),'')
+      and id is distinct from ticking
       order by board_id,id for update loop
     day := (clock_timestamp() at time zone goal_board.zone(new.user_id))::date;
     update goal_board.items set done=target,said=case when target=1 then 'task' end,rev=rev+1,
@@ -252,6 +253,7 @@ declare
   fresh uuid;
   mark boolean;
   old jsonb;
+  previous jsonb;
   out jsonb;
 begin
   if u is null or not public.connect_allowed(u) then return '{"error":"approval"}'; end if;
@@ -409,10 +411,10 @@ begin
         old := jsonb_build_object('task',to_jsonb(t.status),'completed',t.completed_at);
         if t.id is not null and (t.status='done')<>mark then
           stamp := greatest(stamp,t.updated_at+1);
-          perform set_config('goal_board.item',was.id::text,true);
+          previous := public.swap_transaction_note('goal_item',to_jsonb(was.id));
           update public.tasks set status=case when mark then 'done' else 'todo' end,
             completed_at=case when mark then stamp end,updated_at=stamp where user_id=u and id=t.id;
-          perform set_config('goal_board.item','',true);
+          perform public.swap_transaction_note('goal_item',previous);
           old := old||jsonb_build_object('stamp',stamp);
         end if;
       end if;
@@ -489,10 +491,10 @@ begin
       if l.what in ('tick','untick') and t.id is not null and l.before->'linked' ? 'stamp'
         and t.status is distinct from l.before#>>'{linked,task}'
         and (t.updated_at=(l.before#>>'{linked,stamp}')::bigint or not goal_board.repeats(t)) then
-        perform set_config('goal_board.item',i.id::text,true);
+        previous := public.swap_transaction_note('goal_item',to_jsonb(i.id));
         update public.tasks set status=l.before#>>'{linked,task}',completed_at=(l.before#>>'{linked,completed}')::bigint,
           updated_at=greatest(stamp,updated_at+1) where user_id=u and id=t.id;
-        perform set_config('goal_board.item','',true);
+        perform public.swap_transaction_note('goal_item',previous);
       end if;
       update goal_board.items set title=was.title,medicine=was.medicine,task_id=was.task_id,done=was.done,total=was.total,
         steps=was.steps,days=was.days,said=was.said,rev=rev+1 where owner_id=u and board_id=k and id=i.id;
