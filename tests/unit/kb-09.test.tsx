@@ -1,3 +1,4 @@
+import { waveFixtureColours } from "../../scripts/sync-colours";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -174,7 +175,7 @@ async function buildFixture() {
   const css = result.outputs.filter((file) => file.path.endsWith(".css"));
   if (!js) throw new Error("No gallery browser bundle");
   const base = ["docs/design/v3/tokens.css", "apps/web/app/tempo.css", "apps/web/app/v3/goals.css"];
-  const baseCss = (await Promise.all(base.map((file) => readFile(join(root, file), "utf8")))).join("\n").replace(/@import url\([^;]+;\s*/g, "");
+  const baseCss = waveFixtureColours((await Promise.all(base.map((file) => readFile(join(root, file), "utf8")))).join("\n")).replace(/@import url\([^;]+;\s*/g, "");
   const bundleCss = (await Promise.all(css.map((file) => file.text()))).join("\n");
   const bundleJs = await js.text();
   // The baseline source was captured before editing. It is local evidence only; CI tests the

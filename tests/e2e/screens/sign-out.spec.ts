@@ -1,22 +1,18 @@
 import { expect, test } from "@playwright/test";
 
 const storageStatePath = process.env.TEMPO_E2E_STORAGE_STATE;
-const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000";
-
-function url(path: string): string {
-  return new URL(path, baseURL).toString();
-}
 
 test.describe("sign out", () => {
   test.use({ storageState: storageStatePath });
 
-  test("sign-out button is visible", async ({ page }) => {
+  test("sign-out button is visible", async ({ page, baseURL }) => {
     test.skip(
       Boolean(process.env.PLAYWRIGHT_BASE_URL) && !storageStatePath,
       "needs TEMPO_E2E_STORAGE_STATE",
     );
 
-    await page.goto(url("/today"));
+    await page.goto("/today");
+    expect(new URL(page.url()).origin).toBe(new URL(baseURL!).origin);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   });
 
@@ -31,11 +27,11 @@ test.describe("sign out", () => {
         }
       });
 
-      await page.goto(url("/today"));
+      await page.goto("/today");
       await page.getByRole("button", { name: "Sign out" }).click();
       await expect(page).toHaveURL(/\/sign-in/);
 
-      await page.goto(url("/notes"));
+      await page.goto("/notes");
       await expect(page).toHaveURL(/\/sign-in\?next=%2Fnotes/);
 
       expect(consoleErrors).toEqual([]);

@@ -9,7 +9,7 @@ const ScreenSignIn = () => (
         <h1 className="display" style={{ fontSize: 48, marginBottom: "var(--space-4)" }}>Welcome back.</h1>
         <p className="lede" style={{ marginBottom: "var(--space-8)" }}>Your brain's operating system, where you left it.</p>
         <div className="stack-4">
-          <div className="field"><label>Email</label><input defaultValue="amit@tempoflow.app"/></div>
+          <div className="field"><label>Email</label><input type="email"/></div>
           <button className="btn btn-gradient btn-lg" style={{ width: "100%" }}><I.Mail size={16}/> Send magic link</button>
           <div className="row" style={{ gap: 12, margin: "var(--space-2) 0" }}>
             <div className="divider" style={{ flex: 1 }}/><span className="caption">or</span><div className="divider" style={{ flex: 1 }}/>

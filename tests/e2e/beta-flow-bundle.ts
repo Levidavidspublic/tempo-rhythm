@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 const result = await build({
   entrypoints: [import.meta.path],
   target: "browser",
+  // As in the app, no name of the code becomes one of the window: React has a dispatchEvent of its own.
+  format: "iife",
   define: { "process.env.NODE_ENV": '"production"' },
   plugins: [
     {
@@ -21,6 +23,14 @@ const result = await build({
           import {LiveFlow} from "../../apps/web/components/flow/Auth";
           import {LocaleProvider} from "../../apps/web/components/providers/LocaleProvider";
           import {ThemeProvider} from "../../apps/web/components/providers/ThemeProvider";
+          const original = window.fetch;
+          window.fetch = (url, init) => {
+            if (url === "/api/flow/coach") {
+              const { op, owner, version } = JSON.parse(init.body);
+              if (op === "first_words") return Promise.resolve(Response.json({ owner, version, allowed: true }));
+            }
+            return original(url, init);
+          };
           createRoot(document.body).render(
             <ThemeProvider><LocaleProvider><LiveFlow path="/settings" /></LocaleProvider></ThemeProvider>
           );
@@ -39,10 +49,22 @@ const result = await build({
           }
           export function browserAdapter() {
             const a = session("Alice"), b = session("Bea");
+            if (window.holdSave) {
+              a.client.account = async () => a.account;
+              window.writes = [];
+              a.client.updateProfile = async (_, {name}) => {
+                window.writes.push(name);
+                if (window.writes.length === 1 && await new Promise(resolve => window.finishSave = resolve))
+                  throw Error();
+                a.account.profile = {...a.account.profile, name};
+                return a.account.profile;
+              };
+            }
             let calls = 0;
             return {
               subscribe(fn) { window.switchOwner = fn; },
               async restore() {
+                if (window.holdSave) return window.locked ? {status:"signedOut"} : a;
                 if (++calls === 1) return a;
                 if (calls === 2) return new Promise(resolve => window.late = () => resolve(a));
                 return b;

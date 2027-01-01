@@ -25,6 +25,7 @@ Set the `NEXT_PUBLIC_*` names before the build, wherever it runs. Never write en
 - `TEMPO_CHECKOUT_ENABLED`
 - `BETA_FOUNDER_EMAIL`
 - `BETA_ALLOWLIST_EMAILS`
+- `TEMPO_BETA_OPEN_PAGES` (only the exact value 1 opens `/sign-up`, `/features`, `/download`, `/helpers`, `/changelog`, `/coming-soon` and `/sitemap.xml` to visitors of the beta; unset, they go to sign-in)
 - `BETA_MAX_TESTERS`
 - `TEMPO_CRON_SECRET` (later)
 
