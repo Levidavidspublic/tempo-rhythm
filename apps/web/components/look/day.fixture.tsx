@@ -1,5 +1,5 @@
 // Today and Tasks with invented tasks, in the real workspace, for tests and pictures. Nothing in the app imports it.
-// `?tasks=full|none|many` chooses the list, `?locale=he` the language. Every answer of the server is made here.
+// `?tasks=full|none|many` chooses the list, `?locale=he` the language, `?small` a day with little strength. Every answer of the server is made here.
 import { createRoot } from "react-dom/client";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
@@ -66,7 +66,7 @@ async function mount() {
   const answers: Record<string, () => Promise<unknown>> = {
     "today:open_day": async () => ({
       blocks: [], tasks: (await list(uid, "tasks")).filter((t) => t.status === "todo").slice(0, 3).map((t) => ({ id: t._id, title: t.title })),
-      plan: { date: day, timezone: zone, doneKeys: [], mood: null, mode: "normal", undoUntil: null }, load: { minutes: 47, limit: 300 },
+      plan: { date: day, timezone: zone, doneKeys: [], mood: asked.has("small") ? 1 : null, mode: asked.has("small") ? "small" : "normal", undoUntil: null }, load: { minutes: 47, limit: 300 },
     }),
     "today:proposals.list": async () => ({ proposals: [] }),
     "today:stuck": async () => ({ firstStep: "Fill the small can at the tap.", minutes: 1 }),

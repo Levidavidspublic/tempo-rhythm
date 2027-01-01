@@ -359,9 +359,9 @@ function TodayContent() {
 
   const first = state?.tasks[0];
   const target = first && rows.tasks.find((t) => t._id === first.id);
-  const step = (task: Pick<Task, "_id" | "title" | "checklist">) => (
+  const step = (task: Pick<Task, "_id" | "title" | "checklist">, small = false) => (
     <FirstStep key={day + task._id} taskId={task._id} title={task.title}
-      finish={rows.tasks.some((t) => t._id === task._id) ? () => {
+      finish={!small && rows.tasks.some((t) => t._id === task._id) ? () => {
         const saved = rows.tasks.find((t) => t._id === task._id);
         if (!saved) return;
         steady.onTick(task._id);
@@ -438,7 +438,7 @@ function TodayContent() {
       <div className="today-main today-small">
         {StartDoor ? <>{mood}<Greeting /></> : mood}
         <CoachSays resting={!first}>{word}</CoachSays>
-        {steps(first && step(target ?? { _id: first.id, title: first.title }))}
+        {steps(first && step(target ?? { _id: first.id, title: first.title }, true))}
         {AgentNext && <Safe what="your agents"><Suspense fallback={null}><AgentNext place="today" small /></Suspense></Safe>}
         {(opens || arrived.length > 0) && (
           <div className="line today-waiting">
