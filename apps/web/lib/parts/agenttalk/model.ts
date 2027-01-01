@@ -26,7 +26,10 @@ export type Line = {
   text: string;
   round: number;
 };
+/** The one job in Work together that an agent has for the message of this round. */
+export type Job = { id: string; agent: string };
 export type Chat = {
+  job?: Job;
   id: string;
   agentId: string;
   name: string;
@@ -39,6 +42,7 @@ export type Chat = {
   pending?: string;
 };
 export type Room = {
+  job?: Job;
   id: string;
   agents: Agent[];
   state: TalkState;

@@ -127,11 +127,23 @@ export const steps: AreaStep[] = ([
       await talk.getByLabel("Your words").fill("Which seeds are left?");
       await talk.getByRole("button", { name: "Close" }).click();
       await talk.getByRole("button", { name: "Send" }).click();
-      await expect(talk.getByText(agent(w) + " heard you. ", { exact: false })).toBeVisible();
+      await expect(talk.getByText("State: Waiting for an answer", { exact: true })).toBeVisible();
+      await talk.getByLabel("Your words").fill("Also check Friday");
+      const asked = async (goal: string) => {
+        const { ids } = await crew(w, null, digest(w), "inbox", {});
+        for (const id of ids as string[]) if ((await crew(w, null, digest(w), "get", { id })).brief.goal === goal) return id;
+        throw Error("the agent did not get: " + goal);
+      };
+      await crew(w, null, digest(w), "finish", { id: await asked("Which seeds are left?"), result: "Basil and mint " + width });
+      await expect(talk.getByText("Basil and mint " + width)).toBeVisible({ timeout: 15_000 });
+      await expect(talk.getByLabel("Your words")).toHaveValue("Also check Friday");
+      await talk.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(talk.getByText("State: Waiting for an answer", { exact: true })).toBeVisible();
+      await asked("Also check Friday");
       await picture(page, width + "-running");
 
-      // The task that was sent before is still on the crew's list, beside the first step of the workflow.
-      expect(Array.from(await open(w), ({ state }) => state).filter((state) => state === "working")).toEqual(["working"]);
+      // The task that was sent before is still on the crew's list, beside the first step of the workflow and the message of the talk.
+      expect(Array.from(await open(w), ({ state }) => state).filter((state) => state === "working")).toEqual(["working", "working"]);
       // As if its first step still waited for room: this is the run that used to start again after the stop.
       await rows`update public.workflow_steps set state='waiting',task=null where user_id=${user.id} and n=1 and state='working'`;
       await page.getByRole("button", { name: "Stop all jobs and repeats" }).click();
@@ -143,6 +155,8 @@ export const steps: AreaStep[] = ([
       expect((await open(w)).length).toBe(0);
       const runs = await rows`select state from public.workflow_runs where user_id=${user.id}`;
       expect(runs.every(({ state }: { state: string }) => state === "stopped")).toBe(true);
+      await talk.getByRole("button", { name: "Chat with " + agent(w) + ", No answer" }).click();
+      await expect(talk.getByText("State: No answer", { exact: true })).toBeVisible();
       await picture(page, width + "-stopped");
     },
   },

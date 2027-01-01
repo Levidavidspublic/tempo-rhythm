@@ -220,6 +220,88 @@ describe("agent talk", () => {
   });
 });
 
+/** Work together in memory: a job is prepared, handed over, answered, released or ended. */
+function crewed() {
+  const store = memory();
+  const jobs: { id: string; state: string; answer?: string; brief: Input }[] = [];
+  let conflicts = 0;
+  let connected = agents;
+  const db: Rpc = async (name, args) => {
+    if (name === "part_agenttalk_state" && args.next_body && conflicts-- > 0) return { conflict: true };
+    if (name !== "crew") return store.db(name, args);
+    const a = args.a as Input;
+    if (args.op === "list") return { agents: connected, tasks: jobs };
+    if (args.op === "offer") {
+      if (!connected.some(({ id }) => id === a.to)) return { status: 404 };
+      jobs.push({ id: crypto.randomUUID(), state: "review", brief: a });
+      return { id: jobs.at(-1)!.id, state: "review" };
+    }
+    const job = jobs.find(({ id }) => id === a.id)!;
+    if (args.op === "approve") job.state = "working";
+    if (args.op === "release") job.state = "completed";
+    if (args.op === "cancel" && job.state !== "completed") job.state = "canceled";
+    return { id: job.id, state: job.state };
+  };
+  const run = async (input: Input) => {
+    const out = await act("owner", input, db);
+    if (!("chats" in out)) throw Error(JSON.stringify(out));
+    return out;
+  };
+  return { db, jobs, run, clash: (n: number) => { conflicts = n; }, connect: (list: typeof agents) => { connected = list; },
+    answer: (text: string) => Object.assign(jobs.findLast(({ state }) => state === "working")!, { state: "return", answer: text }) };
+}
+
+describe("agents answer through Work together", () => {
+  test("a message is one job for 0 cents, and its answer comes back into the chat", async () => {
+    const { run, jobs, answer, db, clash } = crewed();
+    const id = (await run({ op: "open", agent: one })).chats[0].id;
+    clash(1);
+    expect((await run({ op: "say", id, text: "Plan today", agent: one })).chats[0].state).toBe("working");
+    // The try that lost against another tab was ended before any agent saw it.
+    expect(jobs.map(({ state }) => state)).toEqual(["canceled", "working"]);
+    expect(jobs[1].brief).toMatchObject({ to: one, goal: "Plan today", cents: 0 });
+    expect(await act("owner", { op: "say", id, text: "And Friday" }, db)).toEqual({ error: "Wait for the answer first. Your words stay here." });
+    answer("Start with the garden");
+    const [chat] = (await run({ op: "home" })).chats;
+    expect([chat.state, chat.spent, chat.lines.map(({ text }) => text)]).toEqual(["answered", 0, ["Plan today", "Start with the garden"]]);
+    expect(jobs[1].state).toBe("completed");
+    expect((await run({ op: "home" })).chats[0].lines).toHaveLength(2);
+  });
+
+  test("in a room the second agent hears the first, and a job that was ended asks nobody else", async () => {
+    const { run, jobs, answer } = crewed();
+    const id = (await run({ op: "room", agents: [one, two] })).rooms[0].id;
+    await run({ op: "start", id });
+    await run({ op: "say", id, text: "What first?" });
+    answer("The garden");
+    expect((await run({ op: "home" })).rooms[0].state).toBe("working");
+    expect(jobs[1].brief).toMatchObject({ to: two, goal: "What first?" });
+    expect(jobs[1].brief.file).toContain("Nia: The garden");
+    answer("I agree");
+    expect((await run({ op: "home" })).rooms[0].state).toBe("answered");
+    await run({ op: "say", id, text: "And then?" });
+    // What Stop all of the page does.
+    for (const job of jobs) if (job.state === "working") job.state = "canceled";
+    expect((await run({ op: "home" })).rooms[0].state).toBe("failed");
+    await run({ op: "home" });
+    expect(jobs).toHaveLength(3);
+  });
+
+  test("Stop ends the job, and without an agent nothing is sent or called working", async () => {
+    const { run, jobs, db, connect } = crewed();
+    const id = (await run({ op: "open", agent: one })).chats[0].id;
+    await run({ op: "say", id, text: "Plan today" });
+    await run({ op: "stopAll" });
+    expect(jobs[0].state).toBe("canceled");
+    const other = (await run({ op: "open", agent: two })).chats[1].id;
+    connect([agents[0]]);
+    expect(await act("owner", { op: "say", id: other, text: "Hello" }, db)).toEqual({ error: "Omar is not connected, so nothing was sent to it." });
+    expect(await act("owner", { op: "say", id: other, text: "Hello" }, db, undefined, false)).toEqual({ error: "Agents are not on here yet, so nothing was sent." });
+    expect((await run({ op: "home" })).chats[1]).toMatchObject({ state: "waiting", lines: [] });
+    expect(jobs).toHaveLength(1);
+  });
+});
+
 test("model helpers keep room hearing inside the room", () => {
   const book = emptyBook();
   const chat = openChat(book, agents[0], DEFAULT_ROUNDS, DEFAULT_CENTS);

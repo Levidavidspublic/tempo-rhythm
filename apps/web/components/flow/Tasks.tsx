@@ -88,6 +88,10 @@ export function Tasks() {
   useEffect(() => {
     if (screen === "tasks" && location.hash.startsWith("#task-")) setSelected(location.hash.slice(6));
   }, [screen]);
+  // A link to another task, pressed while one is open, turns the sheet to that task.
+  useEffect(() => {
+    if (screen === "tasks" && id) setSelected(id);
+  }, [screen, id]);
   if (screen === "dump") return <Capture />;
   if (screen === "today") return <Today />;
   const tasks = rows.tasks.slice().sort(ordered);

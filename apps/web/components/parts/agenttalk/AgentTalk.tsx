@@ -1,7 +1,7 @@
 "use client";
 
 import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MakeTask, useMessageLink } from "@/components/parts/agent-give/Door";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { talkOn } from "@/lib/parts/agenttalk/switch";
@@ -16,6 +16,7 @@ import {
   type Agent,
   type Chat,
   type Room,
+  type TalkState,
   type View,
 } from "@/lib/parts/agenttalk/model";
 import "./agenttalk.css";
@@ -34,6 +35,11 @@ async function post(body: Record<string, unknown>) {
   const data = await response.json();
   return data as View | { help: string } | { error: string };
 }
+
+/** A message is with its agent until the agent looks at its tasks. Nobody knows more, so nothing more is said. */
+const said = (state: TalkState) => state === "working" ? "Waiting for an answer" : state === "failed" ? "No answer" : wordsOf(state);
+/** What is left of the field once `sent` has arrived: everything that was typed after it. */
+const rest = (words: string, sent: string) => words.startsWith(sent) ? words.slice(sent.length).trimStart() : words;
 
 function ownerId() {
   try {
@@ -69,6 +75,12 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
   const [rounds, setRounds] = useState(DEFAULT_ROUNDS);
   const [cents, setCents] = useState(DEFAULT_CENTS);
   const [offline, setOffline] = useState(false);
+  const [sending, setSending] = useState(false);
+  const busy = useRef(false);
+  const here = useRef(place);
+  here.current = place;
+  // An answer that took longer never replaces a newer one.
+  const take = useCallback((next: View) => setView((old) => (old && old.revision > next.revision ? old : next)), []);
 
   const load = useCallback(async () => {
     try {
@@ -81,17 +93,25 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
         setNote(result.error);
         return;
       }
-      setView(result);
+      take(result);
       setOffline(false);
     } catch {
       setOffline(true);
       setNote("You are offline. The words you typed are still here.");
     }
-  }, [send]);
+  }, [send, take]);
 
   useEffect(() => {
     void load();
   }, [load]);
+  const open = !!view && [...view.chats, ...view.rooms].some(({ state }) => state === "working");
+  useEffect(() => {
+    if (!open) return;
+    const timer = setInterval(() => {
+      if (!document.hidden && !busy.current) void load();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [open, load]);
 
   useEffect(() => {
     setDraft(readDraft(owner, place));
@@ -100,6 +120,10 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
   const chat = view?.chats.find((row) => row.id === place);
   const room = view?.rooms.find((row) => row.id === place);
   const warning = gate.read(draft);
+  const talk = chat ?? room;
+  const waiting = talk?.state === "working";
+  const gone = (chat ? [{ id: chat.agentId, name: chat.name }] : room?.agents ?? [])
+    .filter(({ id }) => !view?.agents.some((agent) => agent.id === id)).map(({ name }) => name);
 
   function keep(words: string) {
     setDraft(words);
@@ -116,6 +140,13 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
       return;
     }
     if (warning && body.op === "say") return;
+    // One message at a time: a second tap never sends it twice.
+    if (body.op === "say" && busy.current) return;
+    const from = place;
+    if (body.op === "say") {
+      busy.current = true;
+      setSending(true);
+    }
     try {
       const result = await send(body);
       if ("help" in result) {
@@ -126,17 +157,23 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
         setNote(result.error);
         return;
       }
-      setView(result);
+      take(result);
       setNote("");
       setOffline(false);
       if (!keepDraft && body.op === "say") {
-        setDraft("");
-        writeDraft(owner, place, "");
+        // Only what was sent goes, and only from its own talk. Words typed meanwhile stay.
+        writeDraft(owner, from, rest(readDraft(owner, from), text));
+        if (here.current === from) setDraft((words) => rest(words, text));
       }
       return result;
     } catch {
       setOffline(true);
       setNote("The send failed. The words you typed are still here.");
+    } finally {
+      if (body.op === "say") {
+        busy.current = false;
+        setSending(false);
+      }
     }
   }
 
@@ -152,7 +189,7 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
       setHelp(danger.help);
       return;
     }
-    if (warning) return;
+    if (warning || waiting) return;
     void run({ op: "say", id: place, text: draft, agent: chat?.agentId });
   }
 
@@ -249,12 +286,12 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
         <button type="button" onClick={() => setPlace("home")}>Home</button>
         {view?.chats.map((row) => (
           <button key={row.id} type="button" onClick={() => setPlace(row.id)}>
-            Chat with {row.name}, {wordsOf(row.state)}
+            Chat with {row.name}, {said(row.state)}
           </button>
         ))}
         {view?.rooms.map((row) => (
           <button key={row.id} type="button" onClick={() => setPlace(row.id)}>
-            Room, {wordsOf(row.state)}
+            Room, {said(row.state)}
           </button>
         ))}
       </nav>
@@ -278,9 +315,14 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
             aria-describedby="agenttalk-state"
           />
           <p id="agenttalk-state">
-            State: {wordsOf((chat ?? room)!.state)}. Round {limits.usedRounds} of {limits.maxRounds}. Spent {limits.spent} of {limits.maxCents} cents.
+            State: {said((chat ?? room)!.state)}. Round {limits.usedRounds} of {limits.maxRounds}. Spent {limits.spent} of {limits.maxCents} cents.
           </p>
-          <button type="submit">Send</button>
+          {gone.length ? <p>{gone.join(", ")} {gone.length === 1 ? "is" : "are"} not connected and cannot answer here. Your words stay here.</p>
+            : waiting ? <p>Your message is with the agent. It answers when it looks at its tasks. After an hour without an answer this ends. What you write now stays here.</p>
+            : <>
+              <p>The agent gets it as a task for 0 cents and answers here, which can take a while.</p>
+              <button type="submit" aria-disabled={sending}>{sending ? "Sending…" : "Send"}</button>
+            </>}
         </form>
       ) : null}
 
@@ -295,7 +337,7 @@ function ChatPane({ chat, onStop }: { chat: Chat; onStop: () => void }) {
   return (
     <section aria-label={"Chat with " + chat.name}>
       <h2>Chat with {chat.name}</h2>
-      <p>State: {wordsOf(chat.state)}</p>
+      <p>State: {said(chat.state)}</p>
       <ol>
         {chat.lines.map((row, index) => (
           <li key={row.id} className="line">
@@ -324,7 +366,7 @@ function RoomPane({
   return (
     <section aria-label="Room">
       <h2>Room</h2>
-      <p>State: {wordsOf(room.state)}</p>
+      <p>State: {said(room.state)}</p>
       <p>Agents: {room.agents.map((agent: Agent) => agent.name).join(", ")}</p>
       {!room.started ? (
         <button type="button" onClick={onStart}>

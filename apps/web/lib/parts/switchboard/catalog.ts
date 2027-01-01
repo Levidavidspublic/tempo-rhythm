@@ -64,7 +64,7 @@ export const parts: readonly Part[] = [
   row(null, "Offline", "NEXT_PUBLIC_TEMPO_PART_OFFLINE", account, false, "Save a task offline and reconnect.", pending),
   row(null, "Help voice", "NEXT_PUBLIC_TEMPO_PART_HELP_VOICE", account, false, "Play a help line and check the phone numbers.", pending),
   row(null, "All agents", "NEXT_PUBLIC_TEMPO_PART_AGENTROOM", account, false, "Open Agents and read the list.", pending, ["NEXT_PUBLIC_TEMPO_CREW", "TEMPO_AGENT_TOOLS"]),
-  row(null, "Agent talk", "NEXT_PUBLIC_TEMPO_PART_AGENTTALK", account, false, "Open one chat and one room, then stop.", pending, ["NEXT_PUBLIC_TEMPO_CREW", "AI_PROVIDER", "NODE_ENV"]),
+  row(null, "Agent talk", "NEXT_PUBLIC_TEMPO_PART_AGENTTALK", account, false, "Open one chat and one room, then stop.", pending, ["NEXT_PUBLIC_TEMPO_CREW"]),
   row(null, "Send a task", "NEXT_PUBLIC_TEMPO_PART_SENDTASK", account, false, "Give one item to a connected agent and accept the result.", pending, ["NEXT_PUBLIC_TEMPO_CREW"]),
   row(null, "Workflows", "NEXT_PUBLIC_TEMPO_PART_WORKFLOWS", account, false, "Save two steps, start them and stop.", pending, ["NEXT_PUBLIC_TEMPO_CREW"]),
   row(null, "Roadmap", "NEXT_PUBLIC_TEMPO_PART_ROADMAP", account, false, "Save a path and reopen it.", pending),
