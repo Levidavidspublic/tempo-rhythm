@@ -12,7 +12,8 @@ export async function signOutButton(root: Page | Locator) {
 
 /** With the new look the rest of the top bar lies in the menu behind the person. Without it there is nothing to open. */
 export async function openPersonMenu(root: Page | Locator) {
-  await root.locator(".topbar .avatar").waitFor();
+  // In the old look some views have no profile button, so only the new look is waited for.
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1") await root.locator(".look-person-button").waitFor();
   const person = root.locator(".look-person-button");
   if (await person.count() && await person.getAttribute("aria-expanded") === "false") await person.click();
 }

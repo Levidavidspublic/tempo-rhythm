@@ -538,6 +538,17 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     &:focus-visible { outline: 2px solid var(--look-accent); outline-offset: 0; }
   }
 
+  /* The Coach fills the window and only the messages scroll, so Send and Help never end under the dock or the edge.
+     A help card, and a low window with its keyboard open, let the whole page scroll instead. */
+  @media (height > 600px) {
+    .tf[data-tempo-flow]:not(.auth) .content:has(.coach-space:not([data-reading-chat])):not(:has(section[role="alert"])) {
+      > fieldset { padding-block-end: 16px; }
+      > fieldset, > fieldset :is(div, fieldset):has(.coach-space), .coach-space { display: flex; flex-direction: column; flex: 1 1 0; height: auto; min-height: 0; }
+      .coach-scroll { flex: 1 1 0; min-height: 100px; overflow-y: auto; }
+      .coach-space > :not(.coach-scroll) { flex: none; }
+    }
+  }
+
   /* ---- On a phone ---- */
   @media (max-width: 920px) {
     .tf[data-tempo-flow]:not(.auth) {

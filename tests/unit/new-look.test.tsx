@@ -6,20 +6,21 @@ import { daysOf, greeting, nameOf, readTime, shiftMonth } from "../../apps/web/c
 
 const look = join(import.meta.dir, "../../apps/web/components/look");
 type Served = Awaited<ReturnType<typeof serveFixture>>;
-let browser: Browser, bench: Served, menu: Served, frame: Served, before: Served;
+let browser: Browser, bench: Served, menu: Served, frame: Served, before: Served, plain: Served;
 beforeAll(async () => {
   const { chromium } = await import("@playwright/test");
-  [browser, bench, menu, frame, before] = await Promise.all([
+  [browser, bench, menu, frame, before, plain] = await Promise.all([
     chromium.launch(),
     serveFixture(join(look, "bench.fixture.tsx"), ["NEWLOOK"]),
     serveFixture(join(look, "menu.fixture.tsx"), ["NEWLOOK", "FEEDBACK"]),
     serveFixture(join(look, "frame.fixture.tsx"), ["NEWLOOK", "MODES"]),
     serveFixture(join(look, "frame.fixture.tsx"), ["MODES"]),
+    serveFixture(join(look, "frame.fixture.tsx"), ["NEWLOOK"]),
   ]);
 }, 60_000);
 afterAll(async () => {
   await browser?.close();
-  for (const served of [bench, menu, frame, before]) served?.stop();
+  for (const served of [bench, menu, frame, before, plain]) served?.stop();
 });
 
 async function at<T>(url: string, width: number, check: (page: Page) => Promise<T>) {
@@ -294,6 +295,21 @@ test("the frame: title readable on the print, paper to the end, nothing wider th
       return { apart, ink, paper: !!foot?.closest("fieldset, .content") };
     });
     expect([path, width, seen]).toEqual([path, width, { apart: true, ink: "rgb(255, 255, 255)", paper: true }]);
+  }))));
+}, 60_000);
+
+test("Send and Help of the Coach stand in the window, with and without the views in the menu", async () => {
+  await Promise.all([frame, plain].flatMap(({ url }, at0) => [[1280, 900], [390, 844], [390, 700]].map(([width, height]) => at(url, width, async (page) => {
+    await page.setViewportSize({ width, height });
+    await open(page, "/coach");
+    await page.locator("[data-component=Composer] textarea").fill("Plan one thing");
+    const free = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-component=Composer] button")]
+      .filter((button) => /^(Send|Help is available)$/.test(button.ariaLabel ?? button.textContent ?? ""))
+      .map((button) => {
+        const box = button.getBoundingClientRect();
+        return [0.1, 0.5, 0.9].every((y) => button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height * y)));
+      }));
+    expect([at0, width, height, free]).toEqual([at0, width, height, [true, true]]);
   }))));
 }, 60_000);
 
