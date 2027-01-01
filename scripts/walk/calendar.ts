@@ -2595,6 +2595,6 @@ for (const step of steps) {
 	};
 }
 
-// The new look has other buttons, so it has steps of its own. Without its switch these run as before.
-const walked = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? newLook : steps;
+// The new look has steps of its own, and then does everything the look before did.
+const walked = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? [...newLook, ...steps] : steps;
 export { walked as steps };

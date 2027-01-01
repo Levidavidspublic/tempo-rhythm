@@ -1773,5 +1773,5 @@ const before: AreaStep[] = [
   },
   ...domainSteps,
 ];
-// In the new look the buttons of these steps stand elsewhere. It has steps of its own.
-export const steps = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? freshSteps : before;
+// The new look has steps of its own, and then does everything the look before did.
+export const steps = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? [...freshSteps, ...before] : before;

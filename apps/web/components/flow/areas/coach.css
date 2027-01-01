@@ -713,18 +713,19 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
       .look-title { font-size: clamp(2rem, 5cqi, 2.75rem); }
     }
     fieldset.line { display: flex; flex-flow: row wrap; gap: 0 20px; > legend { margin-bottom: 4px; } > label { flex: none; justify-content: flex-start; } }
-    /* What lies behind Add: one thing under the other, all from the same edge. */
+    /* What lies behind Add: from the left, as many in a row as there is room for. */
     .coach-options {
-      display: grid;
-      justify-items: start;
-      gap: 6px;
+      display: flex;
+      flex-flow: row wrap;
+      align-items: center;
+      gap: 6px 10px;
       padding: 4px 0 16px;
       .coach-welcome, .look-choices, .print-tools { display: contents; }
       > button, .print-tools > button {
         min-height: 48px;
         &:not(.look-choice) { padding-inline: 12px; font-weight: 600; color: var(--look-accent); background: none; border: 0; box-shadow: none; }
       }
-      > p { max-width: 48ch; margin: 0; padding-inline: 12px; font-size: 0.9375rem; color: var(--look-mute); }
+      > p { flex: 1 0 100%; max-width: 48ch; margin: 0; padding-inline: 12px; font-size: 0.9375rem; color: var(--look-mute); }
       > label, > div:not(.coach-welcome, .look-choices, .print-tools) { padding-inline: 12px; }
       .look-choice { margin-inline-start: 12px; }
     }
@@ -749,7 +750,14 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
       .look-rows { flex: 1 0 100%; width: 100%; }
       .look-row { min-height: 48px; }
       .look-choice, .coach-expand { align-self: start; }
-      &[data-shortened] .tp-msg__text:not(:has(a, button, mark)) {
+      /* Read more stands right under the words, before the tools. */
+      &[data-shortened] [data-slot="message-content"] {
+        > div:has(> .tp-msg__text) { display: contents; }
+        > *, > div > * { order: 2; }
+        .tp-msg__text { order: 0; -webkit-mask-image: linear-gradient(#000 calc(100% - 2.4em), transparent); mask-image: linear-gradient(#000 calc(100% - 2.4em), transparent); }
+        > .coach-expand { order: 1; }
+      }
+      &[data-shortened] .tp-msg__text {
         display: -webkit-box;
         -webkit-line-clamp: 10;
         -webkit-box-orient: vertical;
@@ -825,7 +833,7 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
         .look-quiet > span { display: none; }
         textarea[data-slot] { min-width: 0; padding-inline: 4px; }
         .look-message-go { grid-column: -2; }
-        button:has(.help-suffix) { max-width: 8em; }
+        button:has(.help-suffix) { max-width: none; flex-wrap: nowrap; white-space: nowrap; font: 500 0.9375rem/1.2 var(--look-text); }
       }
       /* With large letters there is no room for two names. Who answers is behind Add. */
       @container (max-width: 15rem) { .print-head > button:nth-child(2) { display: none; } }

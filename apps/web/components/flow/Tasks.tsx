@@ -690,19 +690,23 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
       {...text.field("status")}
     />
   );
-  const rest = <>
-    {look && !mock && open(task) && <TaskReminder taskId={task._id} draftGate={gate} showingHelp={!!warning} />}
-    {look && repeats && <Quiet onClick={() => showRhythm(true)}><Repeat2 aria-hidden="true" size={18} /><span>Tasks that come back</span></Quiet>}
+  const letters = <>
     <CallPage task={task} title={workPageTitle("Call", task)} />
     <WorkPage task={task} kind="Call" />
     <MailDraft task={task} title={workPageTitle("Email", task)} />
     <WorkPage task={task} kind="Email" />
+  </>;
+  const rest = <>
+    {look && !mock && open(task) && <TaskReminder taskId={task._id} draftGate={gate} showingHelp={!!warning} />}
+    {look && repeats && <Quiet onClick={() => showRhythm(true)}><Repeat2 aria-hidden="true" size={18} /><span>Tasks that come back</span></Quiet>}
+    {!look && letters}
     {!look && <Button className="link" onClick={() => run(() => drop(task._id), close)}>Drop task</Button>}
     {!mock && <Agents task={task._id} />}
     <TaskOwner task={task} edited={text.title.value !== task.title || text.description.value !== (task.description ?? "")} />
     <Mentioned kind="task" id={task._id} />
     {(!look || connecting) && <SendTask kind="task" id={task._id} />}
-    {!mock && <BreakDown task={task} />}
+    {!look && !mock && <BreakDown task={task} />}
+    {look && <details className="task-more"><summary>More</summary><div className="stack">{letters}{!mock && <BreakDown task={task} />}</div></details>}
     {look && <Quiet danger onClick={() => run(() => drop(task._id), close)}><Trash2 aria-hidden="true" size={18} /><span>Remove this task</span></Quiet>}
   </>;
   if (look && rhythm) return <Sheet close={close} label="Tasks that come back">

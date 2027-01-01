@@ -539,7 +539,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   .tf[data-tempo-flow] :is(.content, .side-coach) :is(textarea, input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="file"]), select):not(.look-input, .look-message *) {
     color: var(--look-ink);
     background: var(--look-card);
-    border: 1px solid var(--look-ring);
+    border: 1px solid color-mix(in srgb, var(--look-ring) 62%, transparent);
     border-radius: var(--look-r-field);
     box-shadow: none;
     &:focus-visible { outline: 2px solid var(--look-accent); outline-offset: 0; }

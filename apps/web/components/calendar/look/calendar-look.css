@@ -53,7 +53,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
   .cal-line { display: flex; flex: none; align-items: center; gap: 2px 6px; min-height: 56px; padding-inline: 12px 4px; }
   .cal-sum { margin: 0; font-weight: 500; color: var(--look-mute); white-space: nowrap; }
   .cal-key { display: flex; gap: 14px; margin: 0; margin-inline-start: 14px; padding: 0; list-style: none; font-size: var(--look-note); font-weight: 500; color: var(--look-mute);
-    li { display: inline-flex; align-items: center; gap: 5px; } }
+    li { display: inline-flex; align-items: center; gap: 5px; svg { color: var(--word, currentColor); } } }
   .cal-sum + .cal-key { padding-inline-start: 16px; border-inline-start: 1px solid var(--look-edge-strong); }
   .cal-acts { display: flex; flex: 0 1 auto; align-items: center; gap: 2px; margin: 0; margin-inline-start: auto; padding: 0; background: none; border: 0; > * { white-space: nowrap; } button.help-link[data-variant]:not(.text, .primary) { min-height: 48px; padding: 0 12px; font: 600 1rem/1.3 var(--look-text); color: var(--look-accent); text-decoration: none; background: none; border: 0; border-radius: 24px; &:hover { background: var(--look-wash); } } }
   .cal-acts .look-quiet { font-size: 1rem; padding-inline: 12px; }
@@ -132,6 +132,8 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
   .cal-slot[data-size]:not([data-wide]) .cal-when { display: none; }
   /* Two beside each other in a week: the name takes the width, the sign stands below it. */
   .cal-slot[data-narrow]:not([data-size]) .cal-event { padding: 5px 5px 5px 6px; b { flex: none; font-size: 0.875rem; } .cal-name { flex-direction: column; gap: 2px; } .cal-when, small { display: none; } }
+  /* A narrow event says its name. The sign is the first thing that can go: the name is read out with its kind. */
+  :is(.cal-slot[data-narrow], .cal-slot[data-size]:not([data-wide])) .cal-event { .cal-sign { display: none; } .cal-name { min-width: 0; overflow: hidden; } b { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: clip; font-size: 0.8125rem; line-height: 1.2; letter-spacing: -0.01em; overflow-wrap: anywhere; } }
   .cal-slot[data-before] .cal-event { border-start-start-radius: 3px; border-start-end-radius: 3px; }
   .cal-slot[data-after] .cal-event { border-end-start-radius: 3px; border-end-end-radius: 3px; }
   /* A short event is higher to the finger than to the eye, where nothing else is. */
@@ -175,6 +177,9 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
   .cal-rest { position: relative; margin-top: 2px; padding: 2px 8px; font: 550 0.875rem/1.3 var(--look-text); color: var(--look-accent); background: none; border: 0; border-radius: 8px; cursor: pointer; &:hover { background: var(--look-wash); } }
   .cal-dots { display: flex; gap: 3px; justify-content: center; height: 10px; i { width: 8px; height: 8px; border-radius: 50%; background: var(--word, var(--look-accent)); } small { font-size: 0.75rem; line-height: 10px; color: var(--look-sub); } }
 
+  /* While a yes is asked for, that is the lit button. New waits beside it, calm. */
+  .cal-new:has(.cal-says .look-choice[data-lead]) .cal-add { color: var(--look-accent); background: var(--look-wash-strong); box-shadow: none; }
+
   /* ---- Windows ---- */
   [role="dialog"]:has(.cal-card, .cal-when-fields, .cal-loose, .cal-others, .cal-do, .cal-note) {
     padding: 22px 26px 26px; color: var(--look-ink); font: 400 var(--look-body)/1.45 var(--look-text); background: var(--look-paper) linear-gradient(180deg, var(--look-paper), var(--look-paper-foot)); border: 0; border-radius: var(--look-r-sheet); box-shadow: var(--look-menu-shadow);
@@ -191,6 +196,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
     h4 { margin: 0 0 10px; font: 600 1rem/1.3 var(--look-text); color: var(--look-soft); .look-choices + & { margin-top: 18px; } }
     :is(.cal-nudge, .cal-kinds) { padding-top: 16px; border-top: 1px solid var(--look-edge); }
     .look-choices { gap: 12px 10px; }
+    .cal-nudge .look-choice { color: var(--look-accent); font-weight: 600; background: var(--look-wash); box-shadow: none; &:hover:not(:disabled) { background: var(--look-wash-strong); } }
     .cal-nudge .look-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); > .look-quiet { grid-column: 1 / -1; justify-self: start; margin: -4px 0 -8px -14px; } }
     .look-choice svg { color: var(--look-accent); }
     .cal-kinds .look-choice[aria-pressed="true"] svg { color: inherit; }
@@ -211,7 +217,10 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
     .cal-new { min-height: max(600px, 42rem); }
     main:has(> .mode-bar:not([data-bar="hidden"])) .cal-top { margin-inline-end: 0; }
   }
-  @media (max-width: 1400px) { .cal-key { display: none; } .cal-title { font-size: 1.9375rem; } }
+  /* What does not fit beside the count goes away whole, never half. */
+  .cal-key { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-height: 1.6em; overflow: hidden; row-gap: 1em; }
+  @media (max-width: 1180px) { .cal-key { display: none; } }
+  @media (max-width: 1400px) { .cal-title { font-size: 1.9375rem; } }
   @media (max-width: 1180px) and (min-width: 921px) { .cal-top { flex-wrap: wrap; > .look-segment { margin-inline-start: 0; } } .cal-talk { flex-wrap: wrap; } .cal-says { max-width: calc(100% - 84px); } }
   @media (max-width: 920px) {
     /* An open window stands above the dock. */
@@ -223,6 +232,8 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
     .cal-steps button { min-width: 44px; }
     .cal-talk { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px 8px; padding: 10px 12px 12px; > .look-face { width: 44px !important; height: 44px !important; grid-row: 2; } &[data-calm] .cal-says { display: none; } }
     .cal-says { grid-column: 1 / -1; max-width: none; grid-row: 1; .look-bubble > div { min-height: 0; padding: 10px 12px 12px 16px; border-end-start-radius: 7px; } }
+    /* The figure stands beside what it says, and the box has the whole line under both. */
+    .cal-talk:not([data-calm]) { > .look-face { grid-row: 1; align-self: end; } .cal-says { grid-column: 2; } .cal-say { grid-column: 1 / -1; } }
     .cal-say { grid-row: 2; grid-column: 2; min-width: 0; > .look-message { min-height: 56px; padding: 4px; textarea { font-size: max(16px, var(--look-body)); } } }
     .cal-sheet { padding: 4px 8px 0; border-radius: 28px 28px 0 0; min-height: 380px; }
     .cal-line { min-height: 52px; padding-inline: 6px 2px; }

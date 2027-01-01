@@ -327,7 +327,8 @@ export function Month({ value, choose, locale = "en-GB", min, max, weekStart = 0
         <thead>
           <tr>{weeks[0].map((day) => (
             <th key={day} scope="col" abbr={new Date(day + "T12:00").toLocaleDateString(locale, { weekday: "long" })}>
-              {new Date(day + "T12:00").toLocaleDateString(locale, { weekday: right ? "narrow" : "short" })}
+              <span className="look-weekday">{new Date(day + "T12:00").toLocaleDateString(locale, { weekday: right ? "narrow" : "short" })}</span>
+              <span className="look-weekday-narrow" aria-hidden="true">{new Date(day + "T12:00").toLocaleDateString(locale, { weekday: "narrow" })}</span>
             </th>
           ))}</tr>
         </thead>
