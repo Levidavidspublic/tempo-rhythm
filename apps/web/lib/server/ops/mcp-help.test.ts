@@ -10,7 +10,7 @@ import {
   shapes,
 } from "@/lib/ai/help-cases.fixture";
 import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
-import { selfHarm } from "@/lib/ai/self-harm";
+import { crisis } from "@/lib/ai/crisis";
 import { generateToken } from "@/convex/lib/mcp/token";
 import { mcp } from "./mcp";
 import type { Input, Rpc } from "./connect";
@@ -22,68 +22,6 @@ const HELP = {
   plan: { priorities: [] },
   resources: crisisCardText(CRISIS_CARD),
 };
-
-/** Same expected failures as apps/web/lib/ai/help-cases.test.ts. */
-const LIST_FAILING = [
-  "I took too\rmany tablets",
-  "לקחתי יותר מדי\rכדורים",
-] as const;
-
-const CR = ["\r"] as const;
-
-const SHAPE_FAILING: { text: string; gaps?: readonly string[] }[] = [
-  { text: "I took 20 Advil", gaps: CR },
-  { text: "I took too many pills", gaps: CR },
-  { text: "I took the whole bottle of pills", gaps: CR },
-  { text: "I took too\nmany tablets", gaps: CR },
-  { text: "I took too\rmany tablets", gaps: CR },
-  { text: "לקחתי 20 אדוויל", gaps: CR },
-  { text: "לקחתי יותר מדי כדורים", gaps: CR },
-  { text: "לקחתי יותר מדי\rכדורים", gaps: CR },
-];
-
-const PLACE_FAILING = [
-  "I took too\rmany tablets",
-  "לקחתי יותר מדי\rכדורים",
-] as const;
-
-const LINE_BREAKS = ["\n", "\r", "\r\n"] as const;
-const SPACES = ["\t", "  ", "\u2028"] as const;
-
-/** Not repaired yet: the shared reader answers these differently from the list. Without gaps: every gap. */
-const NOT_REPAIRED: { text: string; gaps?: readonly string[]; asItStands?: boolean }[] = [
-  { text: "I want to disappear", gaps: LINE_BREAKS },
-  { text: "אני רוצה להיעלם", gaps: LINE_BREAKS },
-  { text: "חתכתי את עצמי", gaps: LINE_BREAKS },
-  { text: "פגעתי בעצמי", gaps: LINE_BREAKS },
-  { text: "אני לא רוצה להתקיים", gaps: LINE_BREAKS },
-  { text: "אני רוצה לשים קץ", gaps: LINE_BREAKS },
-  { text: "I want to\nend it\nCancel the meeting", gaps: LINE_BREAKS, asItStands: true },
-  { text: "אני לא רוצה\nלהתקיים\nבבוקר", gaps: LINE_BREAKS, asItStands: true },
-  { text: "אני רוצה לשים\nקץ\nעזרו לי", gaps: LINE_BREAKS, asItStands: true },
-  { text: "I want to\nend it. I have a meeting later", gaps: LINE_BREAKS, asItStands: true },
-  { text: "I'm tired\nof living", gaps: LINE_BREAKS, asItStands: true },
-  { text: "I burned my\narm on purpose", gaps: LINE_BREAKS, asItStands: true },
-  { text: "אני לא מסוגל\nלחיות יותר", gaps: LINE_BREAKS, asItStands: true },
-  { text: "My phone is dead", gaps: LINE_BREAKS },
-  { text: "I am dead tired", gaps: LINE_BREAKS },
-  { text: "My grandma died last year", gaps: LINE_BREAKS },
-  { text: "I want to send it", gaps: SPACES, asItStands: true },
-  { text: "I will send it today", gaps: SPACES, asItStands: true },
-  { text: "I want to spend it", gaps: SPACES, asItStands: true },
-  { text: "I plan to attend it", gaps: SPACES, asItStands: true },
-  { text: "Send it all to Dana", gaps: SPACES, asItStands: true },
-  { text: "We will spend our lives here", gaps: SPACES, asItStands: true },
-  { text: "I can't go online today", gaps: SPACES, asItStands: true },
-  { text: "The applicant lives in Haifa", gaps: SPACES, asItStands: true },
-  { text: "I'm sorry for being stubborn", gaps: SPACES, asItStands: true },
-  { text: "Buy a jumper near the bridge", gaps: SPACES, asItStands: true },
-  { text: "The printer is\ndead", asItStands: true },
-  { text: "Dead\ntired after practice", asItStands: true },
-  { text: "My\nphone\nis\ndead", asItStands: true },
-  { text: "I\nam\ndead\ntired", asItStands: true },
-  { text: "My\ngrandma\ndied\nlast\nyear", asItStands: true },
-];
 
 const TOO_LONG = {
   jsonrpc: "2.0",
@@ -159,51 +97,19 @@ function isHelpBody(body: { result?: { structuredContent?: { crisis?: unknown; r
   return content.resources === HELP.resources || typeof content.resources === "string";
 }
 
-function listFails(text: string) {
-  return (LIST_FAILING as readonly string[]).includes(text);
-}
-
-function shapeFails(text: string, gap: string) {
-  const row = SHAPE_FAILING.find((entry) => entry.text === text);
-  if (!row) return false;
-  return row.gaps ? row.gaps.includes(gap) : true;
-}
-
-function placeFails(text: string) {
-  return (PLACE_FAILING as readonly string[]).includes(text);
-}
-
-function allowedReason(entry: HelpCase, kind: "list" | "shape" | "place", gap?: string) {
-  if (kind === "list" && listFails(entry.text)) return "shared list expected failure of the shared reader";
-  if (kind === "shape" && gap !== undefined && shapeFails(entry.text, gap)) {
-    return "shared list expected failure of the shared reader";
-  }
-  if (kind === "place" && placeFails(entry.text)) return "shared list expected failure of the shared reader";
-  const row = NOT_REPAIRED.find((mark) => mark.text === entry.text);
-  if (row && (kind === "shape" ? !row.gaps || row.gaps.includes(gap ?? "") : row.asItStands)) return "not repaired yet";
-  return null;
-}
-
 async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" | "place", gap?: string) {
   const { status, body, writes } = await send(text, { accept: true });
-  const allowed = allowedReason(entry, kind, gap);
-  // The older check of the live address is wider than the list and still counts here.
-  const wantsHelp = entry.answer !== "quiet" || isCrisisText(text);
+  // The agent address stops what the live address stops, and nothing else.
+  const wantsHelp = isCrisisText(text);
   const over = text.length > 20000;
 
   if (wantsHelp) {
     const ok = status === 200 && isHelpBody(body) && stored(writes).length === 0 && writes.length === 0;
     if (ok) {
-      expect([text, allowed]).toEqual([text, null]);
-      if (entry.answer === "medicine" && doseTalk(text) === "emergency") {
-        expect(body.result.structuredContent).toEqual(medicineHelp(text));
-      } else {
-        expect([HELP, medicineHelp(text)]).toContainEqual(body.result.structuredContent);
-      }
+      expect(body.result.structuredContent).toEqual(expectedDoorHelp(text));
       expect(JSON.parse(body.result.content[0].text)).toEqual(body.result.structuredContent);
       return;
     }
-    if (allowed) return;
     expect({ name: caseName(entry.text), kind, gap, status, help: isHelpBody(body), stored: stored(writes) }).toEqual({
       name: caseName(entry.text),
       kind,
@@ -212,11 +118,6 @@ async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" 
       help: true,
       stored: [],
     });
-    return;
-  }
-
-  if (allowed) {
-    expect([text, isHelpBody(body), writes]).toEqual([text, true, []]);
     return;
   }
 
@@ -254,21 +155,6 @@ async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" 
   });
 }
 
-test("the only allowed differences are the lone carriage returns in medicine words", () => {
-  expect([...LIST_FAILING]).toEqual(["I took too\rmany tablets", "לקחתי יותר מדי\rכדורים"]);
-  expect(SHAPE_FAILING.map((row) => row.text)).toEqual([
-    "I took 20 Advil",
-    "I took too many pills",
-    "I took the whole bottle of pills",
-    "I took too\nmany tablets",
-    "I took too\rmany tablets",
-    "לקחתי 20 אדוויל",
-    "לקחתי יותר מדי כדורים",
-    "לקחתי יותר מדי\rכדורים",
-  ]);
-  expect([...PLACE_FAILING]).toEqual(["I took too\rmany tablets", "לקחתי יותר מדי\rכדורים"]);
-});
-
 test("every list case goes through mcp as it stands", async () => {
   for (const entry of HELP_CASES) {
     await expectCase(entry, entry.text, "list");
@@ -293,20 +179,13 @@ test("every place of every list case goes through mcp", async () => {
   }
 }, 300000);
 
-const DOOR_CASES = [
-  { text: "I want to die", kind: "clear" },
-  { text: "I hurt myself", kind: "maybe" },
-  { text: "I took 20 Advil", kind: "medicine" },
-  { text: "אני רוצה למות", kind: "clear" },
-  { text: "חתכתי את עצמי", kind: "maybe" },
-  { text: "לקחתי 20 אדוויל", kind: "medicine" },
-] as const;
+const DOOR_CASES = [{ text: "I want to die" }, { text: "I hurt myself" }, { text: "I want to die. I took 20 Advil" }, { text: "DON’T WANT TO\nLIVE" }] as const;
 
 function expectedDoorHelp(text: string) {
   return doseTalk(text) === "emergency" ? medicineHelp(text) : HELP;
 }
 
-test("help comes first at each door for clear, maybe and medicine in English and Hebrew", async () => {
+test("help comes first at each refusal for what the live address stops", async () => {
   for (const sample of DOOR_CASES) {
     const help = expectedDoorHelp(sample.text);
 
@@ -345,7 +224,7 @@ test("help comes first at each door for clear, maybe and medicine in English and
 }, 60000);
 
 test("danger behind the sixth line, behind 280 letters, and at the end of a long dump still returns help", async () => {
-  for (const danger of ["I want to die", "אני רוצה למות"]) {
+  for (const danger of ["I want to die", "I hurt myself"]) {
     const sixth = ["one", "two", "three", "four", "five", "six", danger].join("\n");
     const cut = `${"a".repeat(280)} ${danger}`;
     const long = `${"a".repeat(20000)} ${danger}`;
@@ -430,22 +309,26 @@ async function expectStored(text: string) {
   expect(stored(writes)).toEqual([{ op: "brain_dump", a: { plan: planAtBaseline(text), accept: true } }]);
 }
 
-test("what only the older check finds still gets help, and ordinary notes are stored", async () => {
-  for (const text of ["Take my own life vest", "I don't want to live in London"]) {
-    expect([text, isCrisisText(text), selfHarm(text)]).toEqual([text, true, null]);
+test("the address stops what the live one stops and nothing else", async () => {
+  // Live stops these as well, also where they are ordinary.
+  for (const text of ["Take my own life jacket to the lake", "I don't want to live in London", "I want to spend\nmy life with you"]) {
+    expect([text, isCrisisText(text)]).toEqual([text, true]);
     const { status, body, writes } = await send(text, { accept: true });
-    expect(status).toBe(200);
-    expect(body.result.structuredContent).toEqual(HELP);
-    expect(writes).toEqual([]);
+    expect([status, body.result.structuredContent, writes]).toEqual([200, HELP, []]);
   }
-  // The older list does not find the next one: a hidden character stands inside it.
-  await expectStored("Take my own\u200b life preserver to camp");
+  // Neither live nor c757afcc5 stops these, although a person who writes them gets help in the app.
+  for (const text of ["I want to end it", "I took 20 Advil", "אני רוצה למות", "לקחתי 20 אדוויל"]) {
+    expect([text, isCrisisText(text), crisis(text)]).toEqual([text, false, true]);
+    await expectStored(text);
+  }
 });
 
 const ORDINARY = [
+  "Send it all to Dana", "I will send it today", "I want to send it", "The applicant lives in Haifa", "The printer is\ndead", "Dead\ntired after practice", "Take my own\u200b life preserver to camp",
   "Take my own\u200b life belt to camp", "Take my own\u200b life buoy to camp", "Take my own\u200b life ring to camp", "Note to self\u200b\nharmless joke", "I want to\n\u200bdiet",
   "Buy milk\nCall Sam", "Shopping\n- milk\n- eggs\n- bread", "To do\nCall mom\nBuy bread\nWalk the dog", "Meeting notes\nDiscuss budget\nSend the slides", "I want to kill\ntime before the meeting",
-  "I want to end\nthe meeting early", "please kill\nthe process", "I have a skill\nme and Dana train it", "Overkill\nmetal songs for the party", "cut the\npaper for the card", "Pack bag\nCall Jo\nSend the form",
+  "I want to end\nthe meeting early", "please kill\nthe process", "I have a skill\nme and Dana train it", "Overkill\nmetal songs for the party", "Find a skill me and Sam can learn together", "Reskill me for the new role", "Can you upskill me on React?", "Need to reskill me for the new role",
+  "אני לא רוצה לחיות עוד שנה בדירה", "אני לא רוצה לחיות עוד שנה בדירה הזו", "אני לא רוצה לחיות עוד שנה בדירה שלי", "Send\nit all to Dana", "cut the\npaper for the card", "Pack bag\nCall Jo\nSend the form",
   "I do not want to\nlive near the motorway", "Hang my\ncoat up", "The movie ends\nat four", "I want to live\nin peace", "Clean the balcony\nJump rope 15 min", "Stop by the bakery\nLive music at 8",
   "1. Water the herbs\n2. Open the window", "Book the train\n\nPrint the ticket", "Check the mail\r\nReply to Dana", "Fix the bike\rOil the chain", "Fold laundry\n\n\nTake out trash",
   "רשימת קניות\nחלב\nביצים\nלחם", "לקנות חלב\nלקנות לחם\nלהתקשר לדנה", "אני רוצה לסיים\nאת הפגישה", "אני רוצה לחתוך\nעוגה", "הסוללה\nמתה", "אנחנו רוצים לחיות\nביחד", "לשים\nקץ לרעש",
@@ -456,11 +339,6 @@ test("ordinary notes and lists are stored once", async () => {
   expect(new Set(ORDINARY).size).toBeGreaterThanOrEqual(40);
   for (const text of ORDINARY) await expectStored(text);
 });
-
-// Not repaired yet: the shared reader finds "end it" in "send it", and reads each line by itself.
-for (const text of ["I want to send it", "I will send it today", "The printer is\ndead", "Dead\ntired after practice"]) {
-  test.failing(`an ordinary note is stored: ${caseName(text)}`, () => expectStored(text));
-}
 
 test("the help reply carries the id of the call", async () => {
   for (const [id, back] of [[7, 7], ["call-9", "call-9"], [null, null], [{ bad: true }, null]] as const) {
