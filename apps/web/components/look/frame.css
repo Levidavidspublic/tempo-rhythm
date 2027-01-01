@@ -299,7 +299,8 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     [data-feedback] { display: block; width: 100%; }
     :focus-visible { outline: 3px solid var(--look-accent); outline-offset: -3px; }
     /* A window that starts in the menu stays when the menu has gone. */
-    dialog[open] { visibility: visible; }
+    dialog[open] { visibility: visible; border: 0; border-radius: 26px; box-shadow: var(--look-menu-shadow); }
+    dialog :is(textarea, input[type="text"]) { border: 1px solid var(--look-ring); border-radius: var(--look-r-field); }
     .day-mood { display: block; padding: 0 2px; h2 { padding-inline: 10px; } > small { display: block; padding: 8px 10px 2px; font: 400 var(--look-note)/1.4 var(--look-text); color: var(--look-sub); } }
     .look-feelings { display: flex; flex-wrap: wrap; gap: 10px 8px; padding: 2px 8px 4px; }
     .look-feelings button, .mode-line > button, .mode-suggest {

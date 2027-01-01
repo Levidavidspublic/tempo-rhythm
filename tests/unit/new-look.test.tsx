@@ -402,3 +402,20 @@ test("the keyboard goes all the way through the bar and its menu", async () => {
     expect(await person.evaluate((el) => [el === document.activeElement, el.ariaExpanded])).toEqual([true, "false"]);
   });
 }, 30_000);
+
+test("only an exact 1 puts the mark on the document", async () => {
+  const marked = (value?: string) => {
+    const run = Bun.spawnSync([process.execPath, "-e", `
+      import { mock } from "bun:test";
+      import { createElement } from "react";
+      import { renderToStaticMarkup } from "react-dom/server";
+      mock.module("next/navigation", () => ({ usePathname: () => "/today" }));
+      const { LookDocument } = await import("${join(look, "../../lib/front-look.ts")}");
+      console.log(renderToStaticMarkup(createElement(LookDocument, { backend: "b", inviteBeta: false, className: "c" }, null)));
+    `], { cwd: join(look, "../.."), env: { ...process.env, NEXT_PUBLIC_TEMPO_PART_NEWLOOK: value } });
+    return run.stdout.toString().trim() || run.stderr.toString();
+  };
+  expect(marked("1")).toBe('<html lang="en" dir="ltr" data-backend="b" data-look="glass" data-newlook="" class="c"><head></head></html>');
+  for (const value of [undefined, "", "0", "true", "11"])
+    expect(marked(value)).toBe('<html lang="en" dir="ltr" data-backend="b" data-look="glass" class="c"><head></head></html>');
+});

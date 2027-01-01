@@ -11,3 +11,5 @@ html:has(.bench), html:has(.bench) body { height: auto; overflow: auto; margin: 
 .bench-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px; }
 .bench h3 { font-size: 1.375rem; }
 .bench .look-card p { margin: 6px 0 0; }
+/* The bench brings its own paper, so the sheet round it is not drawn. */
+html[data-newlook][data-look="glass"]:not(#_#_#_) .tf:has(.bench) :is(.content, .content > fieldset) { padding: 0; background: none; box-shadow: none; overflow: visible; }

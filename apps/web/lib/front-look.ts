@@ -1,6 +1,5 @@
 "use client";
 
-import { newLook } from "../components/look/mark";
 import { createContext, createElement, type ReactNode, useState } from "react";
 
 /** These pages stay as they are on the live site. The new look begins behind the sign-in. The start page itself has no
@@ -30,7 +29,8 @@ export function LookDocument({ backend, inviteBeta, className, children }: {
     dir: "ltr",
     "data-backend": backend,
     "data-look": glass ? "glass" : "paper",
-    ...(newLook && { "data-newlook": "" }),
+    // Only an exact 1 is on.
+    ...(process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && { "data-newlook": "" }),
     className,
     suppressHydrationWarning: true,
   }, createElement(InitialGlass.Provider, { value: glass }, children));
