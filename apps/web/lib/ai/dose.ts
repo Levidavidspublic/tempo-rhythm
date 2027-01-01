@@ -335,6 +335,8 @@ const caution = words(
   "סמים|סם|קנאביס|אלכוהול|בירה|יין|וודקה|שתייה|לשתות|שתיתי|יחידות|כאב|חום|תסמינים|מדבקת|מדבקות|כדור(?:ים)?",
 );
 const doseFragment = /\b(?:took|taken|take|taking|skip|skipped|swallow) (?:it|them|(?:the )?(?:other )?half|another one|tonight's|this morning's|\d+ instead of \d+)\b|לקחתי \d+ במקום \d+/;
+/** Clues for a medicine mark or two withheld replies. Never routes a question on its own. */
+export const unnamedRemedy = (text: string) => /\b(?:take|have|skip|double) (?:my|another|a second|two(?! calls\b)|the \w+ ones)\b|\b(?:my usual|the blue ones|ritlin|adderal)\b|\b(?:two|2|half|more) of (?:them|those)\b|(?<!\p{L})לקחת (?:את|עוד|שתי)|הרגילה? שלי|ניקוטין/iu.test(text);
 export function medicineContext(text: string) {
   return onTextLimit(() => holdsMark(text) || namesMedicine(text) || readings(text).some(t =>
     ILL.test(t) || caution.test(t) || AMOUNT.test(t) || FIGURE.test(t) || doseFragment.test(t)), true);
@@ -468,7 +470,7 @@ export const withoutMedicine = (answer: string, { said = "", asked = "", onRule 
       || /(?<!\p{L})[וש]{0,2}(?:[לתאינ]?דלג[יו]?|למרוח|[תאינ]?מרח[יו]?|להשתמש|[התאינ]?שתמש[יו]?|לתת|(?:תי?|יי?)?ת(?:ן|ני|נו))(?!\p{L})|כאב|מחלה|שפעת|חום/u.test(t);
     const context = instruction ? "" : ordinary;
     let sentence = t;
-    if (garden) sentence = sentence.replace(/^(?:(?:next time|then|after that),? )?take the next patch[.!]?$/, "box");
+    if (garden) sentence = sentence.replace(/^(?:(?:next time|then|after that),? )?take the next patch[.!]?$/, "box").replace(/^tomorrow,? (?:you )?take the patch next to it[.!]?$/, "box");
     if (toys) sentence = sentence.replace(/ארגז (?:אחד )?לכדורים ו?ל(?:מכוניות|צעצועים|בובות)(?!\p{L})/gu, "box");
     const ball = context.includes("כדור") || (toys && t.includes("לאסוף את הכדורים"));
     const rule = medicineRule(sentence, ball, context);

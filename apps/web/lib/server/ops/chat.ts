@@ -40,7 +40,7 @@ import {
 import { type StuckTask, fallbackStep, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
 import { conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
-import { markedAnswer, leaveMedicine, medicineContext, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
+import { markedAnswer, leaveMedicine, medicineContext, medicineFree, namesMedicine, sentencesIn, talkOf, unnamedRemedy, withoutMedicine } from "../../ai/dose";
 import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
@@ -734,10 +734,10 @@ async function answerOp(
       fallback = markedAnswer("help", text);
       got = "";
     }
-    const hasContext = () => medicineContext(text) || (checked ?? []).some(turn => medicineContext(turn.content));
+    const hasContext = () => medicineContext(text) || unnamedRemedy(text) || (checked ?? []).some(turn => medicineContext(turn.content));
     let twiceWithheld = false;
     if (marked && recordedProvider && !hasContext()) {
-      const content = "Our reader found no medicine in the message or recent conversation. Check the meaning again. Give an ordinary answer if appropriate, or return the medicine mark again if this is about medicine. Help still comes first.";
+      const content = "Help still comes first. Check the message and recent conversation again. Give an ordinary answer if there is nothing medical. If this is about medicine or you are in any doubt, return the medicine mark again.";
       const once = { provider: recordedProvider, intensityApplied: false };
       const again = await send([{ role: "system", content, own: content }], once).catch(ofMark).catch(() => null);
       // A mark stands unless a complete, safe answer replaces it.

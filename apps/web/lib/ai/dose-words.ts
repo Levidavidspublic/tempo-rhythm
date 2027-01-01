@@ -214,10 +214,10 @@ const SWALLOWS = words("(?!)", SWALLOW);
 const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק(?!ינ)|משחק|לשחק|טניס|הארץ|עגול|לנפח|לבעוט|להקפיץ/;
 /** A portion is a dose, unless it is one of food. */
 export const isPortion = (t: string, taken: boolean, asked = "") =>
-  t.replace(OF_FOOD, "box").split(/[,;:.!?](?!\d)| ואז | ואחר כך /).some((one) => DISH.test(one) && (taken || / של |(?<!\p{L})[ושהבלכמ]{0,3}מנת /u.test(one) || (!FOOD.test(one) && (!FOOD.test(asked) || STRONG.test(t)))));
+  t.replace(OF_FOOD, "box").replace(/(?<!\p{L})יוצא(?:ות|ים)? (?:בערך )?\p{L}+ מנות (?:קטנות|גדולות)[.!]?$/u, "box").split(/[,;:.!?](?!\d)| ואז | ואחר כך /).some((one) => DISH.test(one) && (taken || / של |(?<!\p{L})[ושהבלכמ]{0,3}מנת /u.test(one) || (!FOOD.test(one) && (!FOOD.test(asked) || STRONG.test(t) || /(?<!\p{L})(?:ביום|בבוקר|בערב|בלילה|בטוח)(?!\p{L})/u.test(t)))));
 // Mask only the patch being cleared. Other remedies in the sentence still count.
 const SPACE_PATCH = /\b(?:rough patch(?:es)?|clear(?:ing|ed)? (?:(?:just|only|off|up) )?(?:(?:a|one|the|that|this|another) )?(?:(?:small|tiny|little|single|first|next) )?patch|patch of (?:(?:the|your|my) )?(?:desk|table|counter|floor|garden|space|worktop)|(?:that|this|the|one) patch (?:is|looks|stays) clear)\b/g;
-const BODY_PATCH = /\b(?:wear|wearing|worn|apply|applying|applied|stick|skin|arm|it on|one on|put on|remove|change)\b/;
+const BODY_PATCH = /\b(?:wear|wearing|worn|apply|applying|applied|stick|skin|arm|it on|one on|put on|swallow|remove|change)\b/;
 export function isTwoLives(t: string, asked = "") {
   if (t.includes("patch")) {
     if (/\bpatch(?:es)?\b/.test(t) && BODY_PATCH.test(t)) return true;
@@ -242,7 +242,7 @@ export function isTwoLives(t: string, asked = "") {
     }
     const { said, strong, question } = decision;
     // A strong word beats a taste, a question does not.
-    return strong || (question && (!taste || name.test(said.replace(taste, "box")))) || (!sign.test(t) && !(name === patchName && sign.test(asked)) && !name.test(asked) && (!thing || name.test(own.replace(thing, "box"))));
+    return strong || (question && (!taste || name.test(said.replace(taste, "box")))) || (!sign.test(t) && !(name === patchName && sign.test(asked) && !/\b(?:overnight|tonight|morning|bed|shower|at once|replace|swap|peel|put (?:\w+ ){1,3}on)\b/.test(t)) && !name.test(asked) && (!thing || name.test(own.replace(thing, "box"))));
   });
 }
 export const isPill = (t: string, ball: boolean, taken: boolean, near: boolean) => PILL_HE.test(t.replace(BALL, "box")) && (asks(t) || !(ball || SPORT.test(t)) || taken || NO_BALL.test(t) || SWALLOWS.test(t) || (/(?:לפני|אחרי)(?!\p{L})/u.test(t) && near));
