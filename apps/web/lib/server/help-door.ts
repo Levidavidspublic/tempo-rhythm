@@ -68,7 +68,7 @@ export function talkHelp(text: string, history: unknown): string | null {
     !!turn && typeof turn === "object" && typeof turn.content === "string" && ["user", "assistant"].includes(turn.role));
   const earlier = talkOf(turns.slice(-20), (turn) => turn.content, (turn) => turn.role === "user").words;
   const danger = findDanger(text.trim(), earlier);
-  return danger ? line("emergency", danger.words) : null;
+  return danger ? danger.line ?? line("emergency", danger.words) : null;
 }
 
 function excluded(value: object) {
@@ -111,7 +111,8 @@ export function helpFor(raw: string): string | null {
   for (const text of written(body, messageRead)) {
     const own = text.split("\n").filter((row) => !phoneLine(row)).join("\n").slice(0, left);
     left -= own.length;
-    if (findDanger(own)) return line("emergency", own);
+    const danger = findDanger(own);
+    if (danger) return danger.line ?? line("emergency", own);
     if (left <= 0) break;
   }
   return null;

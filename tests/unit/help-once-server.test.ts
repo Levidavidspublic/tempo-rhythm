@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { generateToken } from "../../convex/lib/mcp/token";
-import { LINES, MORE } from "../../apps/web/lib/ai/dose-lines";
+import { emergencyLines, LINES, MORE } from "../../apps/web/lib/ai/dose-lines";
 import { doorOf, helpFor, noWords, pieces, readWords, rpcRefuses, takesWords } from "../../apps/web/lib/server/help-door";
 import { betaProxy } from "../../apps/web/proxy";
 import { concernIn, readTurn } from "../../apps/web/lib/server/help-scan";
@@ -84,7 +84,7 @@ function ask(path: string, method: string, body: unknown, program = false) {
     body: raw,
   });
 }
-const helps = (text: string) => LINES.emergency.some((line) => text.includes(JSON.stringify(line).slice(1, -1)));
+const helps = (text: string) => emergencyLines.some((line) => text.includes(JSON.stringify(line).slice(1, -1)));
 
 describe("every address", () => {
   test("the search finds the addresses", () => {

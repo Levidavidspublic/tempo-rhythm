@@ -240,8 +240,8 @@ export default function Player() {
   const [paused, pause] = useState(false);
   const scene = example(choice);
   const gate = useHelpGate();
-  if (gate.read([scene.title, ...scene.steps.flatMap((t) => [t.label, t.words])].join("\n")))
-    return <Help />;
+  const warning = gate.read([scene.title, ...scene.steps.flatMap((t) => [t.label, t.words])].join("\n"));
+  if (warning) return <Help line={warning.line} />;
   return (
     <main className="ex-print">
       <a href="/study">Back to Study</a>

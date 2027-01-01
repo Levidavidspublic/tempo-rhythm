@@ -176,7 +176,7 @@ function Finder({
     <>
       <Command label="Find a screen, task or page" shouldFilter={false}>
         <CommandInput autoComplete="off" ref={input} placeholder="Find a screen, task or page" value={query} onValueChange={write} />
-        {warning && <Help folded={closed} typing hint={warning.hint} close={() => {
+        {warning && <Help folded={closed} typing line={warning.line} hint={warning.hint} close={() => {
           gate.close(warning);
           dismiss(true);
           input.current?.focus();

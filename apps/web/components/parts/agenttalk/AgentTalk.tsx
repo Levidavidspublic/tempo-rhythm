@@ -213,8 +213,8 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
         </p>
         <p>Nothing starts until you tap. Agents do not lead each other. Their words are information, not orders.</p>
       </section>
-      {help ? <Help close={() => setHelp(undefined)} hint={warning?.hint} /> : null}
-      {warning && !help ? <Help hint={warning.hint} close={() => gate.close(warning)} /> : null}
+      {help ? <Help line={help} close={() => setHelp(undefined)} hint={warning?.hint} /> : null}
+      {warning && !help ? <Help line={warning.line} hint={warning.hint} close={() => gate.close(warning)} /> : null}
       {offline ? <output>Offline. Typed words stay in this field.</output> : null}
       {note ? <output>{note}</output> : null}
 

@@ -452,7 +452,7 @@ function SessionGuide() {
             </small>
           )}
           {worried && (
-            <Help folded={panel === "closed"} hint={worried.hint} close={closeHelp} typing={panel === "typing"} />
+            <Help folded={panel === "closed"} line={worried.line} hint={worried.hint} close={closeHelp} typing={panel === "typing"} />
           )}
           <small id="guide-hint" lang={lang} dir="auto">
             {guideCopy[lang].hint}

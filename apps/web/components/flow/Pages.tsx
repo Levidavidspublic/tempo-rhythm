@@ -817,7 +817,7 @@ export function MarkdownEditor({
   });
   const plain = parseTempoBlocks(body).every(part => part.kind === "markdown");
   const [winner, found] = useState<Note>();
-  const [refusedHelp, warnHelp] = useState(false);
+  const [refusedHelp, warnHelp] = useState<ReturnType<typeof findDanger>>(null);
   if (missing) return <MissingPage pageId={note?._id} scope={scope} />;
   const dayTasks = period === "daily" && date && tasks && <DayTasks date={date} tasks={tasks} />;
   if (conflict) {
@@ -880,10 +880,10 @@ export function MarkdownEditor({
   function save(next: string, nextTitle = title) {
     let target = { title: nextTitle, body: next };
     let needsChoice = false;
-    warnHelp(false);
+    warnHelp(null);
     run(async () => {
       // A page without a title is refused. The words of the page are read before that.
-      if (!nextTitle.trim() && findDanger(next)) warnHelp(true);
+      if (!nextTitle.trim()) warnHelp(findDanger(next));
       let base = saved;
       for (let attempt = 0; ; attempt++) {
         const input = taskInput(target.body, target.title, base);
@@ -892,7 +892,7 @@ export function MarkdownEditor({
         ).length > 512 * 1024;
         warn(oversized);
         if (oversized) {
-          if (findDanger(target.title + "\n" + target.body)) warnHelp(true);
+          warnHelp(findDanger(target.title + "\n" + target.body));
           return fail("validation");
         }
         try {
@@ -959,7 +959,7 @@ export function MarkdownEditor({
       {dayTasks}
       {tooLong && <p role="alert">This page is too long to save in one go. Your draft is still here. Copy some text to another page, then try saving again.</p>}
       <HelpFirst as="div" goal={title === saved.title ? "" : title}>
-      {refusedHelp && <Help close={() => warnHelp(false)} />}
+      {refusedHelp && <Help line={refusedHelp.line} close={() => warnHelp(null)} />}
       <div className="editor-head">
         <Field
           label="Title"

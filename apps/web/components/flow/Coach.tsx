@@ -161,7 +161,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
     if (worried) {
       close(false);
       if (worried.hint) return;
-      show({ firstStep: doseSentence("emergency", text || title), minutes: 1, alone: true, askNext: "" });
+      show({ firstStep: worried.line ?? doseSentence("emergency", text || title), minutes: 1, alone: true, askNext: "" });
       return;
     }
     if (text.length > 1000) return;
@@ -214,7 +214,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   }
   const naming = step?.askNext === ASK_NAME;
   const help = (emergency || (worried && !closed && (!step || naming))) && (
-    <Help hint={worried?.hint} close={closeHelp} typing />
+    <Help line={worried?.line ?? step?.firstStep} hint={worried?.hint} close={closeHelp} typing />
   );
   if (!active) return { panel: null, help };
   const editing = !step || naming;

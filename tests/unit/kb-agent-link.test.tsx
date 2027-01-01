@@ -525,7 +525,7 @@ test("the medicine lines stand beside what an agent says, and not beside anythin
     await entry.waitFor();
     const text = await entry.innerText();
     expect(text.includes("ask your doctor or pharmacist")).toBe(["a", "b", "c"].includes(id));
-    expect(await entry.locator(phones).count()).toBe(id === "f" ? 1 : 0);
+    expect(await entry.locator(phones).count()).toBe(["a", "b", "c", "f"].includes(id) ? 1 : 0);
   }
   await close();
 });

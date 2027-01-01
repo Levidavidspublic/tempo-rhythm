@@ -7,7 +7,7 @@ import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { jobProvider, KeyFailure } from "../../../ai/job-provider";
 import { stopOf } from "../../../ai/stops";
 import { doseSentence, doseTalk, leaveMedicine, markedAnswer, medicineFree, namesMedicine } from "../../../ai/dose";
-import { conversationDose, selfHarm } from "../../../ai/crisis";
+import { assess, selfHarm } from "../../../ai/crisis";
 import { MarkError } from "../../../ai/dose-lines";
 import { medicineSentences } from "../../../ai/dose-sentences";
 import { ProviderError } from "../../../ai/provider";
@@ -341,9 +341,10 @@ function withoutFalseLists(text: string) {
 
 /** The whole text as cards, and the words without one. `ask` gets what a model may read, and gives its answer. */
 export async function sortDump(text: string, ctx: SplitContext, ask: (rest: string) => string | Promise<string>) {
-  if (selfHarm(text) === "clear") {
+  const help = findDanger(text)?.line;
+  if (help || selfHarm(text) === "clear") {
     const title = titled(text);
-    const item: ProposalItem = { kind: "page", title, payload: { title, body: text, pageType: "plain" }, confidence: 1, why: doseSentence("emergency", text) };
+    const item: ProposalItem = { kind: "page", title, payload: { title, body: text, pageType: "plain" }, confidence: 1, why: help ?? doseSentence("emergency", text) };
     return { items: [item], later: [] };
   }
   const own = medicineCards(withoutFalseLists(text));
@@ -698,9 +699,9 @@ function zoned(saved: unknown, sent: unknown): Cal {
 
 async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
   const text = typeof input.text === "string" ? clean(input.text) : "";
-  if (!loadOnly && text.length > MAX_TEXT) {
+  if (!loadOnly) {
     const danger = findDanger(text);
-    if (danger) return { proposals: [], already: [], later: [], help: doseSentence("emergency", danger.words) };
+    if (danger && (danger.line || text.length > MAX_TEXT)) return { proposals: [], already: [], later: [], help: danger.line ?? doseSentence("emergency", danger.words) };
   }
   if (!loadOnly && (!text.trim() || text.length > MAX_TEXT)) return fail("validation");
   const known = await flowSql(db, "flow_capture", u, "split", {});
@@ -753,12 +754,15 @@ async function breakDown(db: Rpc, u: string, input: Input) {
   if (typeof input.level !== "number" || !size || typeof input.taskId !== "string") return fail("validation");
   const task = await flowSql(db, "flow_capture", u, "break_down", { taskId: input.taskId });
   // A task that names a medicine is one thing, and no model gets a part of it. Tempo answers, and there are no steps.
-  if (conversationDose([task.title, task.description].join("\n")) === "emergency") return { firstStep: doseSentence("emergency", String(task.title)), steps: [] };
+  const risk = assess([task.title, task.description].join("\n"));
+  if (risk.risk === "clear") return { firstStep: risk.line ?? doseSentence("emergency", String(task.title)), steps: [] };
   // Each step is read whole, before it is cut for the model.
   const checklist = Array.isArray(task.checklist) ? task.checklist : [];
   for (const step of checklist) {
     const text = object(step)?.text;
-    if (typeof text === "string" && conversationDose(text) === "emergency") return { firstStep: doseSentence("emergency", text), steps: [] };
+    if (typeof text !== "string") continue;
+    const warning = assess(text);
+    if (warning.risk === "clear") return { firstStep: warning.line ?? doseSentence("emergency", text), steps: [] };
   }
   if (!medicineFree([task]).length) return { firstStep: leaveMedicine(String(task.title)), steps: [] };
   const title = String(task.title);

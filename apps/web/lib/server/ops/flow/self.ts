@@ -3,6 +3,7 @@
 // Every other name is refused here, also the ones our own server code uses in SQL (words, memories, save_plan).
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { dialMessage, readDial } from "../../../ai/coach-dial";
+import { findDanger } from "../../../ai/help-scan";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
 import { conversationDose, conversationRoute } from "../../../ai/crisis";
 import { markedAnswer, medicineFree } from "../../../ai/dose";
@@ -121,6 +122,10 @@ async function planDay(all: Rpc, u: string, input: Input) {
   const db: Rpc = (name, args) => within(start + REQUEST_MS - Date.now(), () => all(name, args));
   const { date, browserZone } = input;
   const written = input.text ?? "";
+  if (typeof written === "string") {
+    const danger = findDanger(written);
+    if (danger?.line) return { own: danger.line };
+  }
   if (typeof date !== "string" || !validDay(date) || typeof written !== "string" || written.length > MAX_MORNING) return fail("validation");
   // The same front door as the chat: what Tempo answers itself reads nothing and asks no model.
   const { own: answer } = conversationRoute(written, []);

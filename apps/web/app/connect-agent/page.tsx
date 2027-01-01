@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { watchGone } from "@/lib/access/gone";
 import { leftHere, meet, signOutNotes, whoLeft } from "@/lib/self/discard";
-import { concern } from "@/lib/ai/crisis";
+import { assess, concern } from "@/lib/ai/crisis";
 import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
 import { clearTabState, tabStateStore } from "@/lib/tab-state";
 
@@ -222,7 +222,7 @@ function Composer({
       {!closed && (warning || refused) && (
         <Help
           typing
-          hint={warning?.hint}
+          line={warning?.line} hint={warning?.hint}
           close={() => {
             gate.close(warning);
             setClosed(true);
@@ -313,11 +313,11 @@ function Activity({ link, refresh, ask, person, denied }: {
       setBusy(false);
     }
   }
-  function needsHelp(letter: Letter) {
+  function letterHelp(letter: Letter) {
     if (!letter.words) return false;
-    const risk = concern(letter.words);
+    const { risk, line } = assess(letter.words);
     // An owner can only have sent an ambiguous line after closing its help.
-    return risk === "clear" || (risk === "maybe" && !["send", "reply"].includes(letter.kind));
+    return (risk === "clear" || (risk === "maybe" && !["send", "reply"].includes(letter.kind))) && <Help line={line} />;
   }
   function namesMedicine({ words, kind }: Letter) {
     return Remote && words && !["send", "reply"].includes(kind) && medicineWords(words) !== words;
@@ -370,7 +370,7 @@ function Activity({ link, refresh, ask, person, denied }: {
       {compose()}
       {letters.map((e) => (
         <article key={e.id} ref={location.hash === "#" + e.id ? reach : undefined}>
-          {needsHelp(e) ? <Help /> : namesMedicine(e) && <AnswerText text={MEDICINE_LINES} />}
+          {letterHelp(e) || (namesMedicine(e) && <AnswerText text={MEDICINE_LINES} />)}
           {/* Finished without words: Stop all ended it. An agent always finishes with words. */}
           <strong>{e.kind === "done" && e.words === null ? "Stopped by you" : activityNames[e.kind] ?? e.kind}</strong> · {e.job?.slice(0, 8)}{" "}
           {new Date(e.sent).toLocaleString()}

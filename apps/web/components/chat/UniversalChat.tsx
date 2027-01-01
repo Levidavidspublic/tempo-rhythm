@@ -728,7 +728,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
   const [typing, setTyping] = useState(false);
   const [dismissed, dismiss] = useState<string>();
   const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
-  const gate = useHelpGate(coachField);
+  const gate = useHelpGate(coachField, true);
   const first = useRef(true);
   useLayoutEffect(() => {
     if (!drafts) return;
@@ -955,8 +955,8 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
   const worried = gate.read(input, earlier);
   // Closed, the numbers stay above the message as long as its words do.
   const folded = !!worried && !worried.hint && dismissed === input;
-  const helping = folded ? <HelpLines /> : worried && dismissed !== input
-    ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput("", "reset"); }} />
+  const helping = folded ? <HelpLines line={worried.line} /> : worried && dismissed !== input
+    ? <Help line={worried.line} hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput("", "reset"); }} />
     : help?.(input, () => setInput("", "reset"));
   function stopForHelp() {
     if (!worried) return false;

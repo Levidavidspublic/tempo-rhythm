@@ -499,6 +499,12 @@
 }
 .tf[data-tempo-flow] .coach-contacts[data-tight] p:has(> a[href^="tel:"]) { position: static; }
 .tf[data-tempo-flow] .coach-contacts[data-tight] { scroll-padding-top: 0; }
+/* A three-number sentence can be taller than the space above a phone
+   keyboard at large text sizes. Keep its last link within scrolling reach. */
+.tf[data-tempo-flow] .coach-contacts p:has(> a:nth-of-type(3)) {
+  max-height: 45dvh;
+  overflow-y: auto;
+}
 /* At double text size adjacent glyph boxes can extend into a link. */
 .tf[data-tempo-flow] [data-quick-help] > .writing-phones a[href^="tel:"],
 .tf[data-tempo-flow] .coach-contacts a[href^="tel:"] {

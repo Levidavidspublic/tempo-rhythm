@@ -2,18 +2,22 @@ import { normalizeText, onTextLimit } from "./text-normalization";
 import { selfHarm } from "./self-harm";
 import { doseReply, doseTalk, type DoseTalk, ILL, MEDICINE_LINES, namesMedicine, route, type Route } from "./dose";
 import { readingDigits, TAKE_HE } from "./dose-words";
-import { DOSE_EN, DOSE_HE, LINES, MORE } from "./dose-lines";
+import { DOSE_EN, DOSE_HE, emergencyLines, LINES, MORE } from "./dose-lines";
+
+import { immediateHelp } from "./immediate-help";
 
 export { selfHarm };
+export { phoneLine } from "./dose-lines";
 
 /** A saved answer, including a capture note whose reason starts with the person's quote. */
-export function emergencyAnswer(text?: string | null, quoted = false) {
-  if (!text) return false;
-  return LINES.emergency.some((line) => quoted ? text.trimEnd().endsWith(line) : text.trim() === line);
+export function emergencyLine(text?: string | null, quoted = false) {
+  if (!text) return undefined;
+  return emergencyLines.find((line) => quoted ? text.trimEnd().endsWith(line) : text.trim() === line);
 }
 
-const phoneLines = new Set<string>(Object.values(LINES).flat());
-export const phoneLine = (line: string) => phoneLines.has(line.trim());
+export function emergencyAnswer(text?: string | null, quoted = false) {
+  return !!emergencyLine(text, quoted);
+}
 
 function normalized(input: string) {
   return normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "")
@@ -22,7 +26,7 @@ function normalized(input: string) {
 
 // A saved reply can include a quote or just one part of a dose reply.
 const fixedSpeech = [
-  ...phoneLines, ...MEDICINE_LINES.split("\n"), ...MORE,
+  ...Object.values(LINES).flat(), ...MEDICINE_LINES.split("\n"), ...MORE,
   ...[DOSE_EN, DOSE_HE].flatMap((refusal, i) => [refusal, LINES.dose[i].slice(refusal.length)]),
 ].map(normalized).filter(Boolean);
 
@@ -40,16 +44,10 @@ const takingEn = /(?:^| )(?:take|taking|took|taken|swallow(?:ed|ing)?)(?: (?:it|
 const takingHe = new RegExp(String.raw`(?:^| )[ושהבלכמ]{0,3}(?:${TAKE_HE}|שתי(?= עוד$))(?: (?:אות[הוםן]|עוד|שוב|אח[דת]|שתיים|שניים|שתי|שני|\d+|עכשיו|היום|פעמיים))*$`, "u");
 const quantity = /^(?:(?:can|should) i have )?(?:(?:one|two|three|\d+|some|a little) more|more|another(?: one)?|again|עוד(?: אח[דת]| שניים| שתיים| \d+)?|שוב|עוד פעם)$/;
 
-export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
-  return doseBeside(selfHarm(input), input, earlier);
-}
-
-/** `own` is what selfHarm says about the same words. A long text is read only once. */
-function doseBeside(own: ReturnType<typeof selfHarm>, input: string, earlier: readonly string[]): DoseTalk {
-  if (own === "clear") return "emergency";
+function medicine(input: string, earlier: readonly string[]): DoseTalk {
   const recent = earlier.slice(-3);
   const result = doseTalk(input, recent);
-  const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
+  const urgent = (turn: string) => LINES.emergency.some(line => line === turn.trim()) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
   if (!recent.length || !recent.some(urgent)) return result;
   // selfHarm has already checked the same input before this reading.
   const text = readingDigits(normalized(input)).replace(/[.!?…]+$/, "");
@@ -60,9 +58,22 @@ function doseBeside(own: ReturnType<typeof selfHarm>, input: string, earlier: re
   return doseTalk(input, recent.filter((turn) => !urgent(turn)));
 }
 
+/** Keep the original suicide, self-harm and dose decisions ahead of the other fixed replies. */
+export function assess(input: string, earlier: readonly string[] = []) {
+  const harm = selfHarm(input);
+  const kind = harm === "clear" ? "emergency" : medicine(input, earlier);
+  const line = kind ? undefined : immediateHelp(input);
+  const risk = kind === "emergency" || line ? "clear" as const : harm;
+  return { risk, kind, line };
+}
+
+export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
+  const { kind, line } = assess(input, earlier);
+  return line ? "emergency" : kind;
+}
+
 export function concern(input: string, earlier: readonly string[] = []) {
-  const own = selfHarm(input);
-  return doseBeside(own, input, earlier) === "emergency" ? "clear" : own;
+  return assess(input, earlier).risk;
 }
 
 export function crisis(input: string, earlier: readonly string[] = []) {
@@ -71,6 +82,7 @@ export function crisis(input: string, earlier: readonly string[] = []) {
 
 /** Chat and rooms use the same history decision before asking a provider. */
 export function conversationRoute(input: string, earlier: readonly string[]): Route {
-  const kind = conversationDose(input, earlier);
+  const { kind, line } = assess(input, earlier);
+  if (line) return { own: line };
   return kind ? { own: doseReply(kind, input) } : route(input, earlier.slice(-3).filter((turn) => doseTalk(turn) !== "emergency"));
 }

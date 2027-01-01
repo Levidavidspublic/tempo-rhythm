@@ -269,7 +269,7 @@ export default function Welcome({ requested, busy, flow }: {
             <label>{stage === "task" ? "One task for today" : "First step"}
               <WritingInput ref={field} autoComplete="off" dir="auto" name="goal" required pattern=".*\S.*" readOnly={busy || (stage === "task" && !!title.fields.id)} {...draft.title} />
             </label>
-            {warning && <Help typing hint={warning.hint} close={warning.hint ? () => { gate.close(warning); field.current?.focus(); } : undefined} />}
+            {warning && <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => { gate.close(warning); field.current?.focus(); } : undefined} />}
             <TooLong text={draft.title.value} limit={500} />
             {draft.notice}
             {!urgent && <Button type="submit" className="primary">{stage === "task" ? title.fields.id ? "Check again" : "Save task" : "Save step"}</Button>}
