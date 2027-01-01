@@ -5,7 +5,9 @@ Start a new Tempo account with your email address.
 
 ## Do this first
 1. On **Sign in**, choose **Create one**.
-2. Enter your email address and choose **Request sign-in code**.
+2. Enter your email address.
+3. Select **I am at least 13 years old.** if it applies to you.
+4. Choose **Request sign-in code**.
 
 ## You should now see
 **Enter your sign-in code** asks for six digits from your email.

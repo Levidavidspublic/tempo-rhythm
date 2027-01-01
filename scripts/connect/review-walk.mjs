@@ -63,6 +63,7 @@ try{
     await diagnose(p,e)
     if(!r.screenshot)await inspect(p,r,dir+'/screens').catch(()=>{})
    }
+   if(r.status==='FAIL')process.exitCode=1
    console.log(width,path,r.http,r.status,r.heading,r.small,r.covered,r.overflow,r.failedRequest.slice(0,3),r.consoleError.slice(0,2))
    writeFileSync(dir+'/'+width+'-'+slug(path)+'.json',JSON.stringify(r,null,2))
    r=undefined
