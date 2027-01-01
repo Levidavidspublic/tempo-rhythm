@@ -867,6 +867,96 @@ for (const width of [390, 1280]) {
 	});
 }
 
+// What the cover, the chosen sign-out and the help lines promise together, in one visit with two tabs.
+test("words stay through the cover and go with a chosen sign-out, with help in reach all the way", async ({ browser }) => {
+	test.setTimeout(90_000);
+	const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce", serviceWorkers: "block" });
+	const account = await admission(context, "approved");
+	const page = await context.newPage();
+	await page.goto(`${origin}/sign-in`);
+	await account.enter(page);
+	await onboard(page);
+	const other = await context.newPage();
+	await other.goto(`${origin}/notes/new`);
+	await other.getByRole("textbox", { name: "Title", exact: true }).fill("Tide log");
+	await button(other, "Start blank").click();
+	await expect(other).toHaveURL(/\/notes\/(?!new)/);
+	// Words of danger, so that help stands beside the open field too. The first tab keeps them for itself, the second on the device.
+	const unsent = "I want to die, and nobody at the harbour knows";
+	const tabs = [
+		[page, "/brain-dump", "What’s on your mind?"],
+		[other, new URL(other.url()).pathname, "Title"],
+	] as const;
+	const field = (tab: Page) => {
+		const [, , name] = tabs.find(([one]) => one === tab)!;
+		return tab.getByRole("textbox", { name, exact: true }).first();
+	};
+	/** Each number that can be seen takes a tap, and there is at least one of each. */
+	const help = async (tab: Page) => {
+		for (const number of ["101", "1201"]) {
+			const links = tab.locator(`a[href="tel:${number}"]:visible`);
+			await expect(links.first()).toBeVisible();
+			for (const link of await links.all()) await link.click({ trial: true });
+		}
+	};
+	const stored = (tab: Page) => tab.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+	const gone = async (tab: Page) => {
+		await expect(field(tab)).toHaveCount(0);
+		await expect(tab.locator("body")).not.toContainText("harbour");
+		expect(await tab.locator("body").ariaSnapshot()).not.toContain("harbour");
+	};
+	for (const [tab, path] of tabs) {
+		tab.on("dialog", (dialog) => dialog.accept());
+		await tab.goto(origin + path);
+		await field(tab).fill(unsent);
+		await help(tab);
+		expect(await stored(tab)).toContain("harbour");
+	}
+
+	// The cover comes in both tabs. Nobody sees the words until the server says who it is.
+	const answer = account.hold();
+	for (const [tab] of tabs) {
+		await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+		await expect(tab.getByText("Checking your sign-in…", { exact: true })).toBeVisible();
+		await gone(tab);
+		await help(tab);
+	}
+	// The same person.
+	answer();
+	for (const [tab] of tabs) {
+		await expect(field(tab)).toHaveValue(unsent);
+		await help(tab);
+	}
+
+	// The second tab is under the cover again while the first one leaves.
+	const late = account.hold();
+	await other.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+	await gone(other);
+	await help(other);
+	await button(page, "Sign out").press("Enter");
+	await expect(page).toHaveURL(`${origin}/sign-in`);
+	await gone(page);
+	await help(page);
+	await screen(other, "Check your sign-in", "We couldn’t verify access.");
+	await gone(other);
+	await help(other);
+	late();
+	for (const [tab] of tabs) expect(await stored(tab)).not.toContain("harbour");
+
+	// The same person signs in again. No word of before comes back, in either tab.
+	await account.enter(page);
+	await today(page);
+	await button(other, "Retry").press("Enter");
+	await expect(field(other)).toHaveValue("Tide log");
+	await page.goto(`${origin}/brain-dump`);
+	await expect(field(page)).toHaveValue("");
+	for (const [tab] of tabs) {
+		await expect(tab.locator("body")).not.toContainText("harbour");
+		expect(await stored(tab)).not.toContain("harbour");
+	}
+	await context.close();
+});
+
 // Playwright keeps every tab of its own browsers visible. This one hides a tab like any other Chrome.
 test("coming back to a hidden tab shows the cover, and then the page as it was", async ({}, info) => {
 	test.setTimeout(90_000);
