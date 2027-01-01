@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useHelpFound } from "./HelpFound";
 
 // A native maxLength clips the clipboard before spaces can be removed.
@@ -38,7 +39,7 @@ export function CodeField({
       <label className="tp-label" htmlFor="otp-code">
         Sign-in code
       </label>
-      <input
+      <WritingInput
         ref={field}
         className="tp-input"
         data-slot="input"

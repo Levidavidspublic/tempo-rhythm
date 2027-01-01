@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { TpIcon } from "@/components/tempo/TpIcon";
 import { AccessSheet, SignInCard } from "./AccessSheet";
 import { AgeStatement } from "./AgeStatement";
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useHelpFound } from "./HelpFound";
 import { HelpNow } from "./HelpNow";
 import { AgentSignIn } from "./AgentSignIn";
@@ -444,7 +445,7 @@ function EmailSignInForm({
             <label className="tp-label" htmlFor={fieldId}>
               Email
             </label>
-            <input className="tp-input" {...emailField} />
+            <WritingInput className="tp-input" {...emailField} />
             {(invalid || error) && (
               <p className="tp-notice" data-tone="danger" id={`${fieldId}-error`} role="alert">
                 {problem}
