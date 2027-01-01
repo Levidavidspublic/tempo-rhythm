@@ -100,7 +100,9 @@ export const ofNow = () => (person ? { of: person } : {});
 export function opensHere(of: unknown): boolean | typeof UNREADABLE {
   if (waiting) return UNREADABLE;
   // Without a session of its own it was let through with the tab.
-  return typeof of !== "string" || opensFor(idOf(person), of);
+  const open = typeof of !== "string" || opensFor(idOf(person), of);
+  if (open === UNREADABLE) waiting = true;
+  return open;
 }
 
 /**

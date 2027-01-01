@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { adoptTab, recordsWait } from "./tab-state";
+import { adoptTab, opensHere, recordsWait } from "./tab-state";
 import { clearTaskDraft, TASK_DRAFT_KEY } from "./task-draft-session";
 
 test("an unreadable mark freezes existing drafts until the next successful read", () => {
@@ -16,6 +16,12 @@ test("an unreadable mark freezes existing drafts until the next successful read"
   try {
     adoptTab("person");
     data.set(TASK_DRAFT_KEY, JSON.stringify({ scope: "view" }));
+    blocked = true;
+    opensHere("person session");
+    expect(recordsWait()).toBe(true);
+    blocked = false;
+    adoptTab("person");
+    expect(recordsWait()).toBe(false);
     blocked = true;
     adoptTab("person");
     expect(recordsWait()).toBe(true);
