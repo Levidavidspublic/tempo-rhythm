@@ -25,7 +25,7 @@ const db: Rpc = async (name, { u, op, a }) =>
   JSON.parse(query(`set role project_admin; select public.${name}(${u ? quote(u) : "null"},${quote(op)},${quote(JSON.stringify(a))})`)) as Input;
 const crew = (digest: string, op: string, a: Input) =>
   query(`set role project_admin; select public.crew(null,${quote(digest)},${quote(op)},${quote(JSON.stringify(a))})`);
-const env = { NEXT_PUBLIC_TEMPO_PART_WORKFLOWS: "1", NEXT_PUBLIC_TEMPO_CREW: "1" };
+const env = { NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN: "1", NEXT_PUBLIC_TEMPO_PART_WORKFLOWS: "1", NEXT_PUBLIC_TEMPO_CREW: "1" };
 const ann = "00000000-0000-4000-8000-000000000001";
 const ben = "00000000-0000-4000-8000-000000000002";
 /** The oldest job that Ann's agent has on its list. */
@@ -52,11 +52,11 @@ async function build() {
           <div className="content" id="flow-content"><Context.Provider value={{ uid, mock: false }}><Door /></Context.Provider></div>
         </main></div>
       </div>);`;
-  const bundle = async (on: string) => {
+  const bundle = async (on: string, schedules = "1") => {
     const result = await Bun.build({
       entrypoints: [entry], target: "browser", format: "iife", minify: true, tsconfig: "apps/web/tsconfig.json",
       loader: { ".svg": "dataurl", ".png": "dataurl" },
-      define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS": JSON.stringify(on) },
+      define: { "process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_WHEN": JSON.stringify(schedules), "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS": JSON.stringify(on) },
     });
     assert(result.success, result.logs.join("\n"));
     const text = async (end: string) => (await Promise.all(result.outputs.filter((f) => f.path.endsWith(end)).map((f) => f.text()))).join("\n");
@@ -69,7 +69,7 @@ async function build() {
     const need = createRequire(resolve("apps/web/package.json"));
     const file = resolve("apps/web/app/globals.css");
     const tokens = await need("postcss")([need("@tailwindcss/postcss")()]).process(readFileSync(file, "utf8"), { from: file });
-    return { on, off, css: tokens.css as string };
+    return { on, off, manual: await bundle("1", "0"), css: tokens.css as string };
   } finally {
     unlinkSync(entry);
   }
@@ -204,6 +204,8 @@ async function walk() {
     // Words outlive a failed save, a reload without a connection, and a lost answer. One row in the end.
     await step.first().fill("Read the seed list");
     await page.getByLabel("Who does it?").first().selectOption({ label: "Codex" });
+    await page.getByLabel("Most it may cost, in cents").fill("I want to kill myself");
+    await say(page, "Help is available");
     await page.getByLabel("Most it may cost, in cents").fill("30");
     await click(page, "Add a step");
     await step.nth(1).fill("Write a plan");
@@ -234,6 +236,43 @@ async function walk() {
     assert.equal(query("select count(*)||' '||max(version) from public.workflows"), "1 1");
     await say(page, "3 steps by Codex and Tempo’s helper · at most $0.70 · hard limit $5.00 a day");
     console.log("ok  words survive, saved once");
+
+    const manual = await open({ width: 390, part: code.manual });
+    await say(manual, "Garden");
+    assert(!code.manual.js.includes("Start by itself"));
+    await manual.close();
+    for (const width of [390, 1280]) {
+      const clock = await open({ width });
+      await say(clock, "Start by itself · Off");
+      await click(clock, "Choose a time");
+      await say(clock, "At most $0.70 per run · $4.90 per week");
+      await clock.getByLabel("How often?").selectOption("chosen");
+      await clock.getByLabel("Monday").check();
+      await clock.getByLabel("Friday").check();
+      await clock.getByLabel("What time?").fill("11:45");
+      await say(clock, "At most $0.70 per run · $1.40 per week");
+      await look(clock, width + "-schedule");
+      await click(clock, "Turn on");
+      await say(clock, "Monday, Friday at 11:45");
+      await clock.reload();
+      await say(clock, "Monday, Friday at 11:45");
+      await click(clock, "Turn off");
+      await say(clock, "Start by itself · Off");
+      await click(clock, "Choose a time");
+      await clock.getByLabel("How often?").selectOption("once");
+      await clock.getByLabel("Which date?").fill("2099-12-01");
+      await say(clock, "At most $0.70 per run · $0.70 per week");
+      await click(clock, "Turn on");
+      await say(clock, "2099-12-01 at 11:45");
+      query("update public.workflows set schedule_due=now()-interval '1 day'");
+      await tickWorkflows(db, env);
+      await clock.reload();
+      await say(clock, "missed once");
+      await click(clock, "Turn off");
+      await say(clock, "Start by itself · Off");
+      await clock.close();
+      console.log("ok  schedule, costs, saved choices and missed start", width);
+    }
 
     // Changed in two places: both texts stay in reach.
     const second = await open({ width: 768 });
