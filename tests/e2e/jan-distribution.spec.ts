@@ -31,7 +31,8 @@ async function enter(page: Page, target: Locator) {
   await page.keyboard.press("Enter");
 }
 
-async function english(page: Page) {
+/** `said` is a sentence of the live start page that speaks of languages. It is read apart, word for word. */
+async function english(page: Page, said = "") {
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   await expect(page.locator("h1")).toHaveCSS("direction", "ltr");
@@ -39,7 +40,9 @@ async function english(page: Page) {
   await expect(page.locator('[hreflang]:not([hreflang|="en"]), [name=locale], [data-name=locale]')).toHaveCount(0);
   await expect(page.locator("main:not(:lang(en)), header:not(:lang(en)), footer:not(:lang(en))")).toHaveCount(0);
   const promises = /\b(Hebrew|Arabic|Spanish|French|multilingual|languages?|locale)\b|עברית|العربية|Español|Français/i;
-  expect(await page.locator("body").ariaSnapshot()).not.toMatch(promises);
+  const body = await page.locator("body").ariaSnapshot();
+  expect(body).toContain(said);
+  expect(said ? body.replace(said, "") : body).not.toMatch(promises);
 }
 
 async function download(page: Page) {
@@ -87,7 +90,7 @@ for (const viewport of viewports) {
         const response = await page.goto("/");
         expect(response?.status()).toBe(200);
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-        await english(page);
+        await english(page, "Write in any language.");
         const nav = page.getByRole("navigation", { name: "Main" });
         if (insforge) {
           const signIn = nav.getByRole("link", {
@@ -100,10 +103,8 @@ for (const viewport of viewports) {
           const disabled = nav.getByRole("button", { name: /Beta tester/ });
           await expect(disabled).toBeVisible();
           await expect(disabled).toBeDisabled();
-          // The phone header hides the demo link. Start at the last active header link.
-          const before = viewport.width === 390
-            ? page.getByRole("banner").getByRole("link", { name: /Tempo Flow/ })
-            : nav.getByRole("link", { name: "See it work" });
+          // The live header shows the demo link at both widths. It is the last active header link.
+          const before = nav.getByRole("link", { name: "See it work" });
           await tabTo(page, before);
           await page.keyboard.press("Tab");
           await expect(disabled).not.toBeFocused();
