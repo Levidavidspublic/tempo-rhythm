@@ -643,3 +643,25 @@ for (const colorScheme of ["light", "dark"] as const) test(`the public pages and
   await expect(page.getByText("No password.")).toBeVisible();
   expect(await ground(".tp-auth")).toBe(day ? "rgb(243, 238, 228)" : "rgb(22, 20, 18)");
 });
+
+test.describe("first HTML", () => {
+  test.use({ javaScriptEnabled: false, colorScheme: "light" });
+
+  test("the server paints public pages in paper and Today in glass without scripts", async ({ page }) => {
+    test.setTimeout(150_000);
+    const front = ["/coming-soon", "/contact", "/privacy", "/terms", "/changelog", "/pricing", "/sign-in", "/sign-up"];
+    for (const path of [...front, "/today"]) {
+      const response = await page.goto(path);
+      expect(response?.status(), path).toBe(200);
+      expect(new URL(page.url()).pathname).toBe(path);
+      const html = (await response!.text()).match(/<html\b[^>]*>/i)?.[0];
+      expect.soft(html, path).toContain(`data-look="${path === "/today" ? "glass" : "paper"}"`);
+      if (["/contact", "/privacy", "/terms", "/changelog"].includes(path)) {
+        await expect.soft(page.locator("body"), path).toHaveCSS("background-color", "rgb(243, 238, 228)");
+      }
+      if (path === "/pricing") {
+        await expect.soft(page.locator(".zenPricingPreview"), path).toHaveCSS("background-color", "rgb(247, 243, 234)");
+      }
+    }
+  });
+});

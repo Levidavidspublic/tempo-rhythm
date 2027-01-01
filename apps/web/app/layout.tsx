@@ -6,7 +6,7 @@ import Script from "next/script";
 import "./globals.css";
 import "@/components/flow/glass/glass.css";
 import { PageLook } from "@/components/flow/glass/PageLook";
-import { frontPages } from "@/lib/front-look";
+import { LookDocument } from "@/lib/front-look";
 import { ComingSoonOnly } from "@/components/coming-soon/ComingSoonOnly";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { AppProviders, BetaEntry } from "@/lib/insforge/beta-entry";
@@ -19,9 +19,9 @@ import { themeInitScript } from "@/lib/theme-script";
 // beforeInteractive script adds a timer turn before React can hydrate.
 const initialLook = `try {
   const requested = new URLSearchParams(location.search).get("look");
-  const front = new RegExp(${JSON.stringify(frontPages)}).test(location.pathname);
-  const saved = requested === "glass" || requested === "paper" ? requested : front ? "paper" : localStorage.getItem("tempo.look");
-  document.documentElement.dataset.look = saved === "paper" ? "paper" : "glass";
+  const root = document.documentElement;
+  if (requested === "glass" || requested === "paper") root.dataset.look = requested;
+  else if (root.dataset.look === "glass" && localStorage.getItem("tempo.look") === "paper") root.dataset.look = "paper";
 } catch {}`;
 
 const newsreader = localFont({
@@ -90,14 +90,7 @@ export default async function RootLayout({
 
   function documentWithProviders(content: React.ReactNode) {
     return (
-      <html
-        lang="en"
-        dir="ltr"
-        data-backend={DATA_BACKEND}
-        data-look="glass"
-        className={`${newsreader.variable} ${ibmPlexMono.variable}`}
-        suppressHydrationWarning
-      >
+      <LookDocument backend={DATA_BACKEND} className={`${newsreader.variable} ${ibmPlexMono.variable}`}>
         <head>
           <Script
             id="tempo-theme-init"
@@ -112,7 +105,7 @@ export default async function RootLayout({
             <LocaleProvider>{content}</LocaleProvider>
           </ThemeProvider>
         </body>
-      </html>
+      </LookDocument>
     );
   }
 
