@@ -416,6 +416,26 @@ test("How this works stands in the open on the first visit of a page, and in the
   });
 }, 60_000);
 
+test("a month has room for its seven days, and its weekdays never run into each other", async () => {
+  for (const [width, size] of [[1280, 100], [390, 100], [390, 200], [320, 200]]) await at(bench.url, width, async (page) => {
+    await page.evaluate((letters) => { document.documentElement.style.fontSize = letters + "%"; }, size);
+    await page.getByRole("button", { name: /^Day: |^Date: |: \w+,? \d+ \w+ \d{4}$|Choose a day/ }).first().click();
+    const month = page.locator(".look-month");
+    await month.waitFor();
+    const seen = await month.evaluate((el) => {
+      const heads = [...el.querySelectorAll("th")].map((th) => {
+        const words = [...th.children].find((one) => one.getBoundingClientRect().width > 2) as HTMLElement;
+        const range = document.createRange();
+        range.selectNodeContents(words);
+        return range.getBoundingClientRect();
+      });
+      const days = [...el.querySelectorAll("td button")].slice(0, 7).map((day) => day.getBoundingClientRect());
+      return { apart: heads.every((box, i) => !i || box.left >= heads[i - 1].right), days: days.every((day) => day.width >= 36 && day.left >= 0 && day.right <= innerWidth), names: el.querySelector("th")?.abbr.length };
+    });
+    expect([width, size, seen.apart, seen.days, (seen.names ?? 0) > 5]).toEqual([width, size, true, true, true]);
+  });
+}, 60_000);
+
 test("the guide opens from the menu behind the person and takes no line of the page", async () => {
   const guide = await serveFixture(join(look, "frame.fixture.tsx"), ["NEWLOOK", "WELCOME"]);
   try {

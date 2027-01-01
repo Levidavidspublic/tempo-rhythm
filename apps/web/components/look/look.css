@@ -388,6 +388,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   }
   .look-float { padding: 12px; outline: 0; animation: look-arrive 160ms ease-out; }
   .look-month {
+    width: min(20rem, calc(100vw - 56px));
     container-type: inline-size;
     /* With large letters there is room for one letter only. The whole name is read out. */
     .look-weekday-narrow { display: none; }
