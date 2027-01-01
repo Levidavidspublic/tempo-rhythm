@@ -111,7 +111,7 @@ async function mount() {
     loseReply: () => {
       loseReply = true;
     },
-    deleteOne: () => client.archive(uid, "tasks", ids[1], false),
+    deleteOne: () => archive(uid, "tasks", ids[1], false),
     rejectNextFocus: () => {
       rejectFocus = true;
     },
