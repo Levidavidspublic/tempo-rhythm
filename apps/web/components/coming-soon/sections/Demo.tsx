@@ -246,13 +246,13 @@ export function Demo() {
             aria-label="Product demo"
             style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}
           >
-            <button type="button" role="tab" className="tf-tab" aria-selected="true" data-go="1">
+            <button disabled type="button" role="tab" className="tf-tab" aria-selected="true" data-go="1">
               1 · Pour it out
             </button>
-            <button type="button" role="tab" className="tf-tab" aria-selected="false" data-go="2">
+            <button disabled type="button" role="tab" className="tf-tab" aria-selected="false" data-go="2">
               2 · Tempo finds the beat
             </button>
-            <button type="button" role="tab" className="tf-tab" aria-selected="false" data-go="3">
+            <button disabled type="button" role="tab" className="tf-tab" aria-selected="false" data-go="3">
               3 · Stay in rhythm
             </button>
           </div>

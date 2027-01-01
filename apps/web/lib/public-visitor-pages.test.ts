@@ -81,6 +81,30 @@ describe("public visitor pages", () => {
     expect(contactQuery.headers.get("x-middleware-next")).toBe("1");
   });
 
+  test("the closed addresses are closed in a configured beta too", async () => {
+    const beta = {
+      TEMPO_SURFACE: "invite-beta",
+      NEXT_PUBLIC_DATA_BACKEND: "insforge",
+      BETA_ALLOWLIST_EMAILS: "tester@example.com",
+      TEMPO_BETA_OPEN_PAGES: undefined,
+    };
+    const before = Object.keys(beta).map((name) => [name, process.env[name]] as const);
+    try {
+      for (const [name, value] of Object.entries(beta)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      for (const path of ["/features", "/download", "/helpers", "/changelog", "/coming-soon", "/sign-up", "/sitemap.xml", "/checkout", "/plans"])
+        for (const method of ["GET", "HEAD", "POST"])
+          expect((await betaProxy(request(path, method), async () => null)).ok, `${method} ${path}`).toBe(false);
+    } finally {
+      for (const [name, value] of before) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
   test("the word files keep the owner text letter for letter", () => {
     expect(frontWords.description).toBe(
       "An executive function aid for adults with ADHD, autism or learning disabilities. Most AI agents do the job for you. Tempo helps you do it."
@@ -157,7 +181,16 @@ describe("public visitor pages", () => {
         "Do I need to install an app?",
         "Is Tempo therapy?",
       ]],
-      ["contact/page", ["mailto:amitlevin@amitlevin.tech", "amitlevin@amitlevin.tech"]],
+      ["contact/page", [
+        "Tempo Flow is built by one person. For a question, an idea, or something that broke, email Amit.",
+        "Signed up and still waiting for approval? Amit approves each new account by hand. Once you're in, signing in with the same email opens the app.",
+        "mailto:amitlevin@amitlevin.tech",
+        ">amitlevin@amitlevin.tech</a>",
+        ">Need help now?</h2>",
+        ">For an emergency, call your local emergency number. In Israel, you can call these numbers.</p>",
+        ">101 for an emergency</a>",
+        ">1201 for emotional support</a>",
+      ]],
     ] as const;
     for (const [page, strings] of pages) {
       const rendered = spawnSync([process.execPath, "-e", `

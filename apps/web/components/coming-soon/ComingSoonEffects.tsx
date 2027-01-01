@@ -102,7 +102,7 @@ export function ComingSoonEffects() {
     }
 
     const panels = root.querySelectorAll<HTMLElement>("[data-step]");
-    const tabs = root.querySelectorAll<HTMLElement>("[data-go]");
+    const tabs = root.querySelectorAll<HTMLButtonElement>("[data-go]");
     let step = 1;
     let manual = false;
     /** Shows one demo step and marks its tab as selected. */
@@ -122,6 +122,8 @@ export function ComingSoonEffects() {
         go(Number(tab.dataset.go));
       };
       tab.addEventListener("click", onClick);
+      // Until now the tab was off, so no press is lost.
+      tab.disabled = false;
       cleanups.push(() => tab.removeEventListener("click", onClick));
     }
     if (!reduce && panels.length > 0) {
