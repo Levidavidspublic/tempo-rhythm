@@ -50,7 +50,7 @@ function PendingFields({ draft }: { draft: ReturnType<typeof usePlannerText> }) 
 }
 
 export default function Focus({ face: Face = Metronome, sound = softAir }: Ports) {
-  const { rows, cal, client, uid, mock, create, update, run, focus, setFocus } = useFlow();
+  const { rows, cal, client, uid, mock, create, update, run, focus, setFocus, device } = useFlow();
   const [saved, save] = useState<Saved | undefined>(() => {
     for (const note of rows.notes.slice().sort((a, b) => b.updatedAt - a.updatedAt)) {
       const session = restoreJournal(note);
@@ -141,7 +141,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
     }, () => {
       const editor = done ? "stop" : editing ? mode : undefined;
       remember(action === "undo" ? undefined : {
-        ...saved, editor,
+        ...saved, session: live ?? saved.session, editor,
         fields: done ? draft.fields : editing ? { [mode]: draft.fields[mode] } : undefined,
       });
       save({ session: next, note: { ...note, body } });
@@ -196,7 +196,8 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
     const lastNote = live.notes[live.notes.length - 1];
     const message = ending ? "Time to wrap up" : paused ? "On a break" : checking ? "Still on it?" : last;
     const go = () => write(resume(live, Date.now(), timing.slot));
-    const still = live.quiet || paused || ending || !!warning;
+    const quietNow = live.quiet || paused || ending || !!warning;
+    const still = quietNow || device.reducedMotion;
     return <>
       <Face still={still} looking={checking} />
       {!warning && <p dir="auto">{live.goal}</p>}
@@ -233,7 +234,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
           <Button aria-pressed={live.quiet} onClick={() => write({ ...live, quiet: !live.quiet, answered: timing.slot })}>
             {live.quiet ? "Turn quiet off" : "Quiet mode"}
           </Button>
-          {!still && <Sound sound={sound} />}
+          {!quietNow && <Sound sound={sound} />}
         </div>
       </>}
       {!warning && <SmallWindow Face={Face} still={still} looking={checking} time={clock(timing.remaining)} message={message} />}
