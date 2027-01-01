@@ -477,6 +477,10 @@ test("a result that names a medicine stands with the medicine lines, for a tool 
       const text = await output.innerText();
       expect(text.split(answer).length, answer).toBe(2);
       expect(text.split(MEDICINE_LINES).length, answer).toBe(medicine ? 2 : 1);
+      if (!medicine) {
+        expect(await part.locator('[role="alert"]').count(), answer).toBe(0);
+        expect(await part.locator('a[href^="tel:"]').count(), answer).toBe(0);
+      }
     }
   }
   await close();
