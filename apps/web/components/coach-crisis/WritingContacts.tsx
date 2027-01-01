@@ -391,6 +391,8 @@ export function WritingContacts() {
       const keyboard = !!viewport && viewport.height * viewport.scale < innerHeight - 1;
       const size = [view.top, view.bottom, view.right].join();
       const reading = !!card && !main && (keyboard || row.current?.view.startsWith(size + ",") === true);
+      // The cover takes the page away while somebody comes back. Its own numbers stand there, and the page measures again.
+      if (!node.isConnected) return;
       if (over || (quiet && !reading)) {
         const keep = row.current && card && !over ? keepPlace(field, card, row.current) : undefined;
         hide();
