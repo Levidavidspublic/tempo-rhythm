@@ -6,10 +6,12 @@ import { createPortal } from "react-dom";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
+import { sessionEndedChannel } from "@/lib/insforge/session-ended";
 import { heldDrafts, letGo } from "@/lib/self/morning";
 import { discardAll, discardTab, dropOld, enter, enteredUnder, IN_DOUBT, leftSince, newMark, signOutKey, signOutNote, signOutNotes } from "@/lib/self/discard";
 import { adoptTab } from "@/lib/tab-state";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
+import { HelpLines } from "@/components/coach-crisis/HelpLines";
 import { Button } from "@/components/ui/button";
 import { FirstWords } from "./FirstWords";
 import { EntryFrame } from "@/components/auth/EntryFrame";
@@ -135,6 +137,7 @@ export function LiveFlow({ path }: { path: string }) {
   const shieldTimer = useRef<number | undefined>(undefined);
   const [shielded, setShielded] = useState(false);
   useEffect(() => () => window.clearTimeout(shieldTimer.current), []);
+  const shown = useRef(false);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
@@ -201,6 +204,21 @@ export function LiveFlow({ path }: { path: string }) {
       setSession(undefined);
       setFailed(true);
     }
+    // The server has clearly ended this person's session. Nothing waits for the 55 seconds then.
+    function close(hide = true) {
+      if (owner.current) tabs.tell(owner.current);
+      if (!hide) return;
+      setEnded(true);
+      setConnecting(false);
+    }
+    // It said so to another tab. The typed words stay for the same person, and the next look here checks again.
+    const tabs = sessionEndedChannel((id) => {
+      if (!active || !owner.current || id !== owner.current) return;
+      cancel();
+      setEnded(true);
+      setConnecting(false);
+      void wasDeleted(epoch);
+    });
     function storage(event: StorageEvent) {
       const start = signOutKey("");
       if (!event.newValue || !event.key?.startsWith(start)) return;
@@ -229,20 +247,21 @@ export function LiveFlow({ path }: { path: string }) {
           const verified = await live.verify(owner.current);
           if (token !== epoch) return;
           if (!verified) {
-            setEnded(true);
-            setConnecting(false);
+            close();
             await wasDeleted(token);
             return;
           }
         } else {
           const notes = signOutNotes();
-          const next = await live.restore();
+          const next = await live.restore((id) => {
+            // Somebody else is signed in now. Their data may still load or fail.
+            if (token === epoch && owner.current && id !== owner.current) close(shown.current);
+          });
           if (token !== epoch) return;
           if (next.status !== "approved" && unsure) return signedOut(owner.current, true);
           unsure = false;
           if (next.status !== "approved") {
-            setEnded(true);
-            setConnecting(false);
+            close();
             await wasDeleted(token);
             return;
           }
@@ -254,6 +273,7 @@ export function LiveFlow({ path }: { path: string }) {
           // Somebody signed out while the server was asked. Nothing is on the screen under the old note yet.
           if (leftSince(id, enteredUnder(id))) return check();
           setEnded(false);
+          shown.current = true;
           setSession(next);
           void keepTicket(next.account.user.id);
         }
@@ -302,6 +322,7 @@ export function LiveFlow({ path }: { path: string }) {
       stop.current();
       window.clearTimeout(turn);
       messages?.close();
+      tabs.close();
       window.removeEventListener("storage", storage);
       off?.();
       document.removeEventListener("visibilitychange", foreground);
@@ -345,6 +366,7 @@ export function LiveFlow({ path }: { path: string }) {
               <a href="/sign-in">Sign in</a>
             </Button>
           )}
+          <HelpLines />
         </AccessSheet>
       </main>
     );
@@ -358,6 +380,7 @@ export function LiveFlow({ path }: { path: string }) {
           <Button size="touch" variant="link" onClick={retry}>Retry</Button>
         </div>
       )}
+      {!ended && (session && Workspace ? shielded : connecting) && <div className="p-4 text-sm"><HelpLines /></div>}
       {connecting && !ended && (!session || !Workspace) && <EntryFrame path={path} />}
       {ended && (
         <main className="tp-auth">
@@ -368,6 +391,7 @@ export function LiveFlow({ path }: { path: string }) {
               <a href="/sign-in" target="_blank" rel="noopener noreferrer">Sign in in a new tab</a>
             </Button>
             <Button size="touch" variant="link" onClick={retry}>Check again</Button>
+            <HelpLines />
           </AccessSheet>
         </main>
       )}

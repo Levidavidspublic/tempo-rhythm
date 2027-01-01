@@ -49,6 +49,21 @@ async function holdReply(tab: Page, saving: boolean) {
   return { writes: () => writes, release, delivered: () => delivered, result: () => ({ status, saved }) };
 }
 
+/** 101 and 1201 can be tapped on the screen that covers private work, also in dark and with large text. */
+async function helpOnClosedScreen(tab: Page, name: string) {
+  const folder = process.env.TEMPO_CRAFT_PICTURES;
+  for (const colorScheme of ["light", "dark"] as const) {
+    await tab.emulateMedia({ colorScheme });
+    for (const size of [100, 200]) {
+      await tab.evaluate((percent) => { document.documentElement.style.fontSize = percent + "%"; }, size);
+      for (const number of ["101", "1201"]) await tab.locator(`a[href="tel:${number}"]:visible`).click({ trial: true });
+      if (folder) await tab.screenshot({ path: `${folder}/${name}-${colorScheme}-${size}.png`, fullPage: true });
+    }
+  }
+  await tab.emulateMedia({ colorScheme: null });
+  await tab.evaluate(() => { document.documentElement.style.fontSize = ""; });
+}
+
 export const steps: AreaStep[] = [
   {
     name: "device reading choices survive sign out",
@@ -152,6 +167,7 @@ export const steps: AreaStep[] = [
         if (expired) {
           await expect(tab.locator(".tp-auth").getByRole("alert")).toContainText("Your session ended");
           await expect(tab.locator(".tf")).toHaveCount(0);
+          await helpOnClosedScreen(tab, "ended-" + width);
         } else {
           await expect(tab.getByText("Connecting again...", { exact: true })).toBeVisible();
           await expect(text).toHaveValue(words);
@@ -214,6 +230,32 @@ export const steps: AreaStep[] = [
       }
     },
   })),
+  {
+    name: "a minute without an answer hides the Coach draft and shows help",
+    async run({ page, width, beta }) {
+      const tab = await page.context().newPage();
+      const refresh = "**/api/auth/insforge/refresh";
+      const words = "Keep this thought hidden" + width;
+      const text = tab.getByRole("textbox", { name: "Message", exact: true });
+      try {
+        await tab.clock.install();
+        await tab.goto(beta + "/coach");
+        await text.fill(words);
+        await tab.route(refresh, (route) => route.fulfill({ status: 503 }));
+        await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(tab.getByText("Connecting again...", { exact: true })).toBeVisible();
+        await expect(text).toHaveValue(words);
+        await tab.clock.fastForward(56_000);
+        await expect(tab.locator(".tf")).toHaveCount(0);
+        await helpOnClosedScreen(tab, "hidden-" + width);
+        await tab.unrouteAll({ behavior: "wait" });
+        await tab.clock.fastForward(21_000);
+        await expect(text).toHaveValue(words);
+      } finally {
+        await tab.close();
+      }
+    },
+  },
   {
     name: "failure while closed marks Coach until reopened",
     async run({ page, beta }) {
