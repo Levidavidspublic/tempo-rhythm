@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Coach } from "./Coach";
 import { Memories } from "./Memory";
 import { Nags } from "./Reach";
+import { AtWords } from "../parts/links/Door";
 import { Button, Empty, To, useFlow } from "./ui";
 import "./areas/history.css";
 
@@ -12,8 +13,8 @@ export { candidates } from "./Memory";
 const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
 
 export function Personal() {
-  const { screen, rows, cal } = useFlow();
-  const [id, set] = useState("");
+  const { screen, rows, cal, id: chosen } = useFlow();
+  const [id, set] = useState(screen === "history" ? chosen : "");
   if (screen === "coach") return <Coach />;
   if (screen === "nags") return <Nags />;
   if (screen !== "history") return <Memories />;
@@ -60,7 +61,7 @@ export function Personal() {
                         {date.format(new Date(cal.date(m.createdAt)))} · {cal.time(m.createdAt)}
                       </time>
                     </small>
-                    <p dir="auto" className="whitespace-pre-wrap">{m.content}</p>
+                    <p dir="auto" className="whitespace-pre-wrap">{m.role === "user" && m.content ? <AtWords text={m.content} /> : m.content}</p>
                   </article>
                 ))}
               </>

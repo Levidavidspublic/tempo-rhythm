@@ -63,6 +63,7 @@ export const parts: readonly Part[] = [
   row(null, "Agent talk", "NEXT_PUBLIC_TEMPO_PART_AGENTTALK", account, false, "Open one chat and one room, then stop.", pending, ["NEXT_PUBLIC_TEMPO_CREW", "AI_PROVIDER", "NODE_ENV"]),
   row(null, "Send a task", "NEXT_PUBLIC_TEMPO_PART_SENDTASK", account, false, "Give one item to a connected agent and accept the result.", pending, ["NEXT_PUBLIC_TEMPO_CREW"]),
   row(null, "Workflows", "NEXT_PUBLIC_TEMPO_PART_WORKFLOWS", account, false, "Save two steps, start them and stop.", pending, ["NEXT_PUBLIC_TEMPO_CREW"]),
+  row(null, "Links", "NEXT_PUBLIC_TEMPO_PART_LINKS", account, false, "Type @ and some letters in a page, pick a task and open it.", pending),
   row(null, "Roadmap", "NEXT_PUBLIC_TEMPO_PART_ROADMAP", account, false, "Save a path and reopen it.", pending),
 ];
 

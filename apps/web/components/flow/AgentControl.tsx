@@ -12,6 +12,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { Mentioned } from "../parts/links/Door";
 import { TooLong } from "./TooLong";
 import { Button, useFlow } from "./ui";
 
@@ -396,6 +397,7 @@ export function AgentControl({ stop }: { stop?: (refresh: (confirmed: boolean) =
         <p style={words} dir="auto">
           {b.goal}
         </p>
+        <Mentioned kind="crew" id={id} />
         <p style={words}>
           Expected result · {b.deliverable} · {b.format} · {b.cents}¢
         </p>

@@ -40,6 +40,7 @@ import {
   value,
 } from "./ui";
 import SendTask from "../parts/sendtask/Door";
+import { atTags, atText } from "../parts/links/Door";
 
 type Note = Row<"notes">;
 type PageDraft = {
@@ -330,7 +331,8 @@ export function Prose({
                 disallowedElements={["img"]}
                 unwrapDisallowed
                 components={{
-                  h1: ({ children }) => <h2>{children}</h2>,
+                  ...atTags,
+                  h1: ({ children }) => <h2>{atText(children)}</h2>,
                   a: ({ href, children }) => {
                     const id = /^\/notes\/([^/#?]+)(?:#.*)?$/.exec(href ?? "")?.[1];
                     const linked = id && rows.notes?.find((n) => n._id === id);

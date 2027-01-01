@@ -13,6 +13,7 @@ import { displayTitle } from "../../../lib/i18n/ranges";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { parseTempoBlocks } from "@tempo/utils";
+import { type AtRoot, splitAt } from "../../../lib/parts/links/text";
 
 
 // Only a root json tempo fence belongs to the page. A code example in a
@@ -360,6 +361,20 @@ export function pageRanges(doc: Node) {
   return DecorationSet.create(doc, ranges);
 }
 
+// A saved "@Name" looks like a link. The text itself stays these plain words.
+export function pageLinks(doc: Node, names: AtRoot["tempoNames"]) {
+  const links: Decoration[] = [];
+  if (names?.live.size) doc.descendants((node, pos, parent) => {
+    if (!node.text?.includes("@") || parent?.type.spec.code) return;
+    let at = pos;
+    for (const { text, name } of splitAt(node.text, names.all)) {
+      if (name && names.live.has(name)) links.push(Decoration.inline(at, at + text.length, { "data-at": name }));
+      at += text.length;
+    }
+  });
+  return links;
+}
+
 export function createPageEditor(body: string, root?: HTMLElement, change?: (text: string) => void, tick?: (id: string) => void, refuse?: (y: number) => void, claimed?: (id: string) => boolean) {
   const editor = Editor.make()
     .config(ctx => {
@@ -394,7 +409,8 @@ export function createPageEditor(body: string, root?: HTMLElement, change?: (tex
     });
     ctx.set(editorViewOptionsCtx, {
       attributes: { "aria-label": "Page content" },
-      decorations: ({ doc }) => pageRanges(doc),
+      decorations: ({ doc }) => process.env.NEXT_PUBLIC_TEMPO_PART_LINKS === "1"
+        ? pageRanges(doc).add(doc, pageLinks(doc, (root as AtRoot).tempoNames)) : pageRanges(doc),
       ...taskClipboard(text => ctx.get(parserCtx)(text), refuse, claimed),
       handleKeyDown: pageKey,
       handleTextInput: pageInput,
@@ -514,7 +530,7 @@ function units(doc: Node) {
 export async function mountPage(body: string, root: HTMLElement, change: (value: string) => void, tick: (id: string) => void, refuse: (y: number) => void, claimed?: (id: string) => boolean) {
   const editor = await createPageEditor(body, root, change, tick, refuse, claimed).create();
   const view = editor.action(ctx => ctx.get(editorViewCtx));
-  if (process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1") Object.assign(view.dom, { tempoWritingView: view });
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1" || process.env.NEXT_PUBLIC_TEMPO_PART_LINKS === "1") Object.assign(view.dom, { tempoWritingView: view });
   return {
     destroy: () => editor.destroy(),
     add: (check: boolean) => appendBlock(editor, check),

@@ -74,6 +74,7 @@ export const admissions: readonly Admission[] = [
   route("AGENTTALK", "/api/flow/agenttalk", "POST", "personal"),
   route("SENDTASK", "/api/flow/sendtask", "POST", "personal"),
   route("WORKFLOWS", "/api/flow/workflows", "POST", "personal"),
+  route("LINKS", "/api/flow/links", "POST", "personal"),
   route("STYLE", "/style", "GET", "approved"),
 ];
 
