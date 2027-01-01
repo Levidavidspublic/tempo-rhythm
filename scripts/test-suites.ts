@@ -45,6 +45,7 @@ const UNIT_TARGETS = ["convex", "apps/web/lib", "apps/web/components", "packages
 // Flow runs review.browser.ts, InkStudy uses InkStudyServer and four suites use word-timing.
 const BUNDLE_SUITES = [
   "apps/web/components/flow/Flow.test.tsx",
+  "apps/web/components/flow/glass/print.test.tsx",
   "apps/web/components/flow/world/world-motion.test.ts",
   "apps/web/components/motion/InkStudy-browser.test.ts",
   "apps/web/lib/insforge/e2e-row-store.test.ts",

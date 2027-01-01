@@ -12,6 +12,7 @@ import { discardAll, discardTab, dropOld, enter, enteredUnder, IN_DOUBT, leftSin
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
 import { HelpLines } from "@/components/coach-crisis/HelpLines";
 import { Button } from "@/components/ui/button";
+import { SoundOwner } from "./glass/SoundOwner";
 import { FirstWords } from "./FirstWords";
 import { AgeQuestion } from "./AgeQuestion";
 import { EntryFrame } from "@/components/auth/EntryFrame";
@@ -387,7 +388,9 @@ export function LiveFlow({ path }: { path: string }) {
         <PrivatePage key={session.account.user.id + round.current} locked={ended || shielded}>
           <FirstWords owner={session.account.user.id}>
             <AgeQuestion owner={session.account.user.id} path={path}>
-              <Workspace session={session} path={path} mock={false} exit={leave} invalidate={retry} />
+              <SoundOwner.Provider value={`tempo.print:${session.account.user.id}:`}>
+                <Workspace session={session} path={path} mock={false} exit={leave} invalidate={retry} />
+              </SoundOwner.Provider>
             </AgeQuestion>
           </FirstWords>
         </PrivatePage>

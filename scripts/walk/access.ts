@@ -220,7 +220,11 @@ export const steps: AreaStep[] = [
 				await expect(tab.getByLabel("Time zone")).toHaveValue("Asia/Tokyo");
 				for (const name of switches) await expect(setting(tab, name)).toBeChecked();
 				await expect(setting(tab, "Extra spacing")).not.toBeChecked();
-				await expect(tab.locator(".content [role=combobox]")).toHaveText(["Saturday", "2", "Warm", "1"]);
+				// Glass also shows the device appearance above the account fields.
+				await expect(tab.getByRole("combobox", { name: "Appearance", exact: true })).toHaveText("Follow my device");
+				await expect(tab.locator(".tf")).toHaveAttribute("data-zen-theme", "light");
+				await expect(tab.locator(".content > fieldset [role=combobox]")).toHaveText(["Saturday", "2", "Warm", "1"]);
+				await expect(tab.locator(".content [role=combobox]")).toHaveCount(5);
 				await tab.goto(beta + "/tasks");
 				await settled(tab);
 				const app = tab.locator(".tf");

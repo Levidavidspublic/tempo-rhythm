@@ -529,7 +529,7 @@ function Agents({ restart, help }: { restart: (helping?: boolean) => void; help:
   const url = origin + "/api/agent-link/mcp";
   const [steps, filename, snippet] = setup(program, url);
   return (
-    <main className="agent-link">
+    <main className="agent-link plain-sheet">
       <style>{`
       .agent-link {max-width:44rem;margin:auto;padding:2rem 1.25rem 6rem;color:var(--tp-ink);line-height:1.55;overflow-wrap:anywhere}
       .agent-link h1,.agent-link h2 {font-family:var(--font-newsreader),serif;line-height:1.14;margin:1rem 0;font-weight:500}
@@ -543,7 +543,7 @@ function Agents({ restart, help }: { restart: (helping?: boolean) => void; help:
       .agent-link button[type=submit] {background:var(--tp-ink);color:var(--tp-paper)}
       .agent-link article p {white-space:pre-wrap}
       .agent-link label {display:block;min-height:44px}
-      .agent-link button {min-height:44px;margin:.3rem 0;border:1px solid var(--tp-line)}
+      .agent-link button {min-height:44px;max-width:100%;height:auto;white-space:normal;margin:.3rem 0;border:1px solid var(--tp-line)}
       .agent-link button:disabled {opacity:.65}
       .agent-link a {text-decoration:underline}
     `}</style>

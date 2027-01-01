@@ -489,7 +489,8 @@ export function WritingContacts() {
         onMouseDown={event => event.preventDefault()}
         aria-label={number + (i ? " emotional support in Israel" : " emergency in Israel")}
         style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minHeight: 44,
-          minWidth: 60, whiteSpace: "nowrap", fontSize: "1.25rem", color: "LinkText", textDecoration: "underline" }}>
+          // Large text fills the smallest width. The numbers must never read as one.
+          minWidth: 60, marginInlineStart: i ? "0.25em" : undefined, whiteSpace: "nowrap", fontSize: "1.25rem", color: "LinkText", textDecoration: "underline" }}>
         {number}
       </a>)}
       {/* A screen with a warning of its own has its own Close. */}

@@ -1,4 +1,5 @@
 "use client";
+import { Expandable } from "../flow/glass/CoachTools";
 // A saved OpenUI artifact under a chat answer (contract P11). Drawn with the chat library when the
 // program reads cleanly; otherwise (or if drawing throws) the fallback text is shown instead.
 import { Renderer } from "@openuidev/react-lang";
@@ -36,6 +37,7 @@ export function ChatArtifactView({ artifact }: { artifact: ChatArtifact }) {
       aria-label={t("uc.artifact")}
       style={{ marginTop: "var(--tp-space-2, 8px)", maxWidth: "100%", minWidth: 0 }}
     >
+      <Expandable title={t("uc.artifact")}>
       {draw ? (
         <DrawBoundary onError={() => setBroken(true)}>
           <Renderer
@@ -56,6 +58,7 @@ export function ChatArtifactView({ artifact }: { artifact: ChatArtifact }) {
           ) : null}
         </>
       )}
+      </Expandable>
     </section>
   );
 }

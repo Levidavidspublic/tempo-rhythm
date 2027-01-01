@@ -28,7 +28,7 @@ export default function CoachStatusPage() {
   }, []);
   useEffect(() => { void load(false); }, [load]);
   return (
-    <main style={{ maxWidth: "42rem", margin: "auto", padding: "1.25rem", overflowWrap: "anywhere" }}>
+    <main className="plain-sheet" style={{ maxWidth: "42rem", margin: "auto", padding: "1.25rem", overflowWrap: "anywhere" }}>
       <h1>Is everything working?</h1>
       <output>{message}</output>
       {!!rows.length && <>

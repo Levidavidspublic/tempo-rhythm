@@ -1,5 +1,6 @@
 import { file, spawnSync } from "bun";
 import { expect, test } from "bun:test";
+import { errors, type Locator } from "@playwright/test";
 import { doseSentence } from "./ai/dose";
 import { launchChrome } from "../../../tests/unit/launch-chrome";
 
@@ -28,11 +29,11 @@ const fixture = `
     host ? createPortal(<fieldset>{coach}</fieldset>, host) : coach
   );
 `;
-const bundle = spawnSync([process.execPath, "-e", String.raw`
+const bundled = (voice: string) => spawnSync([process.execPath, "-e", String.raw`
   const contents = await Bun.stdin.text();
   const result = await Bun.build({
     entrypoints: ["./coach-add.test.ts"], target: "browser", loader: { ".css": "text" },
-    define: { "process.env": '{"NODE_ENV":"production","NEXT_PUBLIC_TEMPO_DEVICE_VOICE":"1"}' },
+    define: { "process.env": JSON.stringify({ NODE_ENV: "production", NEXT_PUBLIC_TEMPO_DEVICE_VOICE: process.env.VOICE_FLAG }) },
     plugins: [{ name: "coach-add", setup(builder) {
       builder.onLoad({filter: /Device(Voice|Dictation)\.tsx$/}, async ({path}) => ({
         loader: "tsx",
@@ -43,7 +44,8 @@ const bundle = spawnSync([process.execPath, "-e", String.raw`
   });
   if (!result.success) throw Error(result.logs.join("\n"));
   await Bun.write(Bun.stdout, result.outputs[0]);
-`], { cwd: import.meta.dir, stdin: Buffer.from(fixture) });
+`], { cwd: import.meta.dir, stdin: Buffer.from(fixture), env: { ...process.env, VOICE_FLAG: voice } });
+const bundle = bundled("1");
 if (!bundle.success) throw Error(bundle.stderr.toString());
 
 const crisis = "I took too many pills";
@@ -356,4 +358,132 @@ test("Listen reads digits, pauses, and cancels on typing and leaving", async () 
   } finally {
     await browser.close();
   }
+}, 20000);
+
+// The new look frames the Coach. It must not bring a microphone of its own.
+async function lookCoach(script: string, ask: () => Promise<object> = async () => ({})) {
+  const browser = await launchChrome({ args: ["--no-sandbox"] });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(4000);
+  await page.route("**/*", async route => {
+    const request = route.request();
+    if (request.url() === "https://voice.invalid/") return route.fulfill({
+      contentType: "text/html",
+      body: '<html data-look="glass"><div class="tf" data-tempo-flow><div class="content"><main></main></div></div></html>',
+    });
+    if (request.method() !== "POST") return route.abort();
+    const { op, owner, version } = request.postDataJSON();
+    if (op === "first_words") return route.fulfill({ json: { owner, version, allowed: true } });
+    return route.fulfill({ json: op === "ask" ? await ask() : { chats: [], models: [], proposals: [] } });
+  });
+  await page.goto("https://voice.invalid/");
+  await page.evaluate(() => {
+    const said = window as unknown as { aborted: number; say?: (words: string) => void };
+    said.aborted = 0;
+    class Recognition {
+      static async available() { return "available"; }
+      get processLocally() { return true; }
+      set processLocally(_value: boolean) {}
+      onstart?: () => void;
+      onresult!: (event: unknown) => void;
+      start() {
+        this.onstart?.();
+        said.say = words => this.onresult({ results: [Object.assign([{ transcript: words }], { isFinal: true })] });
+      }
+      stop() {}
+      abort() { said.aborted++; }
+    }
+    for (const name of ["SpeechRecognition", "webkitSpeechRecognition"]) Object.defineProperty(window, name, { value: Recognition });
+  });
+  await page.addScriptTag({ content: script, type: "module" });
+  await page.locator(".print-head").waitFor();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  return {
+    browser, page, button,
+    message: page.getByRole("textbox", { name: "Message", exact: true }),
+    microphones: page.getByRole("button", { name: /talk|dictat|microphone/i }),
+    say: (words: string) => page.evaluate(words => (window as unknown as { say: (words: string) => void }).say(words), words),
+    aborted: () => page.evaluate(() => (window as unknown as { aborted: number }).aborted),
+    async listen() {
+      await button("Add").click();
+      await button("Dictate a sentence").click();
+      await page.getByText(/Listening on this device/).waitFor();
+    },
+  };
+}
+
+/** The control is loaded after Add has opened. Watch for it, one look at once would miss it. */
+async function appears(control: Locator) {
+  try {
+    await control.first().waitFor({ state: "visible", timeout: 1500 });
+    return true;
+  } catch (error) {
+    if (error instanceof errors.TimeoutError) return false;
+    throw error;
+  }
+}
+
+for (const flag of ["", "0", "true"]) test(`the new look shows no microphone with the voice switch at "${flag}"`, async () => {
+  const off = bundled(flag);
+  if (!off.success) throw Error(off.stderr.toString());
+  const { browser, button, microphones } = await lookCoach(off.stdout.toString());
+  try {
+    expect(await microphones.allInnerTexts()).toEqual([]);
+    await button("Add").click();
+    await button("Add a file").waitFor();
+    expect(await appears(microphones)).toBe(false);
+    expect(await button("Add a file").isVisible()).toBe(true);
+  } finally { await browser.close(); }
+}, 20000);
+
+test("the new look has one microphone, and help reads all that was said", async () => {
+  const { browser, page, button, microphones, say, listen } = await lookCoach(bundle.stdout.toString());
+  try {
+    expect(await microphones.count()).toBe(0);
+    await listen();
+    expect(await microphones.allInnerTexts()).toEqual(["Cancel dictation"]);
+    await button("Add a file").waitFor();
+    const words = "home ".repeat(400) + crisis;
+    await say(words);
+    // A whole help card can stand in front of the message. The words stay in it.
+    expect(await page.locator("[data-component=Composer] textarea").inputValue()).toBe(words);
+    const help = page.getByRole("alert").filter({ hasText: "Help is available" });
+    await help.waitFor();
+    for (const number of ["101", "1201"]) expect(await help.locator(`a[href="tel:${number}"]`).isVisible()).toBe(true);
+  } finally { await browser.close(); }
+}, 20000);
+
+test("the new look offers no microphone while an answer is on its way", async () => {
+  let answer = () => {};
+  const waiting = new Promise<object>(done => { answer = () => done({ text: reply, meta: { model: "fake", intensity: "fast" }, sources: [], proposals: [], forget: [], chatId: chat.id, saved: true }); });
+  const { browser, page, button, message, microphones } = await lookCoach(bundle.stdout.toString(), () => waiting);
+  try {
+    await message.fill(ordinary);
+    await button("Send").click();
+    await button("Stop").waitFor();
+    expect(await microphones.allInnerTexts()).toEqual([]);
+    await button("Add").click();
+    await button("Add a file").waitFor();
+    expect(await appears(microphones)).toBe(false);
+    // The answer was still on its way all the time, with Add open.
+    expect(await button("Stop").isVisible()).toBe(true);
+    expect(await button("Add a file").isVisible()).toBe(true);
+    answer();
+    await page.getByText(reply, { exact: true }).first().waitFor({ state: "attached" });
+  } finally { answer(); await browser.close(); }
+}, 20000);
+
+for (const change of ["draft", "chat"]) test(`listening ends when the ${change} changes`, async () => {
+  const { browser, page, button, message, say, aborted, listen } = await lookCoach(bundle.stdout.toString());
+  try {
+    await message.fill(ordinary);
+    await listen();
+    if (change === "draft") await message.fill(ordinary + " today");
+    else await button("New chat").click();
+    await page.waitForFunction(() => (window as unknown as { aborted: number }).aborted > 0);
+    expect(await aborted()).toBe(1);
+    const before = await message.inputValue();
+    await say("These words come too late.");
+    expect(await message.inputValue()).toBe(before);
+  } finally { await browser.close(); }
 }, 20000);
