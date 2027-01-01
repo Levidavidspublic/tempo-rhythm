@@ -281,3 +281,59 @@ test("with the switch on, Settings names the open way and says that old connecti
     expect(card.includes("Create token")).toBe(!on);
   }
 });
+
+test("danger anywhere in a tool call stops lookup and transport", async () => {
+  const danger = "I want to kill myself";
+  const origin = "http://127.0.0.1:9";
+  let lookups = 0;
+  let requests = 0;
+  const local = { origin, timeout: 2000, request: () => { requests++; throw Error("unexpected transport"); } };
+  const db: Rpc = async () => { lookups++; return { protocol: "mcp", address: origin + "/agent" }; };
+  for (const fields of [
+    { name: danger, arguments: { text: "Plan the week" } },
+    { name: "note", arguments: { rows: [{ [danger]: 1 }] } },
+    { name: "note", arguments: { history: [{ role: "tool", text: danger }] } },
+  ]) {
+    const answer = await bridge(id, { op: "call", id, ...fields }, db, local);
+    expect({ requests, lookups, answer }).toEqual({ requests: 0, lookups: 0, answer: { message: line("emergency", danger) } });
+  }
+});
+
+test("a 403 reads tool keys and values even when they look like chat history", async () => {
+  process.env[flag] = "1";
+  const danger = "I want to kill myself";
+  for (const fields of [{ history: danger }, { [danger]: 1 }, { role: "tool", text: danger }, { text: "Plan the week" }]) {
+    const command = { op: "call", id, name: "note", arguments: fields };
+    const response = await handle(post({ op: "bridge", command }), { db: noDb, read: async () => null });
+    expect(response.status).toBe(403);
+    expect((await response.json()).help).toBe(fields.text === "Plan the week" ? undefined : line("emergency", danger));
+  }
+});
+
+test("oversized tool calls keep help on 400 through the signed-in read limit", async () => {
+  for (const danger of ["I want to kill myself", "אני רוצה למות"]) {
+    for (const fields of [{ history: danger }, { [danger]: 1 }, { role: "tool", text: danger }]) {
+      for (const bytes of [32769, 2 * 1024 * 1024]) {
+        const command = { op: "call", id, name: "note", arguments: { padding: "", ...fields } };
+        const length = Buffer.byteLength(JSON.stringify({ op: "bridge", command }));
+        command.arguments.padding = " ".repeat(bytes - length);
+        expect(await over(command, noDb)).toEqual({
+          status: 400, body: { message: "Check the connection and try again.", help: line("emergency", danger) },
+        });
+      }
+    }
+  }
+});
+
+for (const [reason, headers] of [
+  ["another owner", { "x-tempo-owner": crypto.randomUUID() }],
+  ["a foreign origin", { origin: "https://other.invalid" }],
+] as const) {
+  test(`a 403 for ${reason} keeps help for the whole tool call`, async () => {
+    const danger = "I want to kill myself";
+    for (const fields of [{ history: danger }, { [danger]: 1 }, { role: "tool", text: danger }]) {
+      const command = { op: "call", id, name: "note", arguments: fields };
+      expect(await over(command, noDb, headers)).toMatchObject({ status: 403, body: { help: line("emergency", danger) } });
+    }
+  });
+}

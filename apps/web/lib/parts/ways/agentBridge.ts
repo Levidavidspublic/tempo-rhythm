@@ -124,18 +124,19 @@ function ownAnswer(input: Input) {
  * What is not sent can still hold words of danger, for example in the address, the name or a field nobody knows.
  * A warning that the person closed counts for the words of the question only.
  */
-function refuse(input: Input, answer: Input) {
+function dangerAnswer(input: Input) {
   const closed = input?.op === "ask" && input.acknowledged === true;
   const text = closed
     ? fieldWords(input).find(words => concern(words) === "clear") ?? fieldWords({ ...input, words: undefined }).find(words => crisis(words))
     : fieldWords(input).find(words => crisis(words));
-  return text ? { message: line("emergency", text) } : answer;
+  return text ? { message: line("emergency", text) } : null;
 }
 
 /** Every answer with a message is Tempo's own and not what was asked for. Help comes before all of them. */
 export async function bridge(u: string, input: Input, db: Rpc, local?: Local): Promise<Input> {
+  if (input?.op === "call") return dangerAnswer(input) ?? ownAnswer(input) ?? carry(u, input, db, local);
   const answer = ownAnswer(input) ?? await carry(u, input, db, local);
-  return answer.message ? refuse(input, answer) : answer;
+  return answer.message ? dangerAnswer(input) ?? answer : answer;
 }
 
 async function carry(u: string, input: Input, db: Rpc, local?: Local): Promise<Input> {

@@ -43,6 +43,10 @@ export function draftId(key: string, renew = false) {
   return id;
 }
 
+function revealPhones(output: HTMLOutputElement | null) {
+  output?.querySelector('a[href="tel:101"]')?.closest("p")?.scrollIntoView({ block: "center", behavior: "instant" });
+}
+
 function Conversation({ item, remove, ask }: { item: Connection; remove: () => void; ask: Ask }) {
   const mcp = item.protocol === "mcp";
   const key = "tempo:tasks:remote:" + item.id;
@@ -77,6 +81,7 @@ function Conversation({ item, remove, ask }: { item: Connection; remove: () => v
     if (op === "ask" && reply.requestId !== id.current && reply.answer) return;
     if (reply.answer || reply.message) show(reply.answer ?? reply.message ?? "");
   }
+  const emergency = !busy && emergencyAnswer(result);
   return <article>
     <h3>{item.protocol.toUpperCase()} · <bdi>{item.address}</bdi></h3>
     <p>Ends {new Date(item.expires).toLocaleDateString()}</p>
@@ -104,8 +109,8 @@ function Conversation({ item, remove, ask }: { item: Connection; remove: () => v
     <button type="button" disabled={busy || !!warning || draft.length > limit || !draft.trim() || (mcp && !name)}
       onClick={() => void run(mcp ? "call" : "ask")}>{mcp ? "Run tool" : "Ask agent"}</button>
     <button type="button" disabled={busy} onClick={() => void run("disconnect")}>Disconnect</button>
-    <output style={{ whiteSpace: "pre-wrap" }}>
-      {busy ? "Checking…" : emergencyAnswer(result) ? <Help /> : <><AnswerText text={result} /><ReplyHelp text={medicineWords(result)} /></>}
+    <output ref={emergency ? revealPhones : undefined} style={{ whiteSpace: "pre-wrap" }}>
+      {busy ? "Checking…" : emergency ? <Help /> : <><AnswerText text={result} /><ReplyHelp text={medicineWords(result)} /></>}
     </output>
   </article>;
 }
@@ -126,6 +131,7 @@ export default function RemoteTools({ owner, denied }: { owner?: string; denied?
     });
     return () => { current = false; };
   }, [ask]);
+  const emergency = emergencyAnswer(notice);
   return <section>
     <h2>Outside tools and agents</h2>
     <p>Connect a public endpoint that needs no password. Only send fields you want to share.</p>
@@ -144,7 +150,7 @@ export default function RemoteTools({ owner, denied }: { owner?: string; denied?
       <label>Full HTTPS endpoint<WritingInput name="address" type="url" maxLength={300} required /></label>
       <label>End date<input name="end" type="date" required /></label>
       <button type="submit" disabled={busy}>Connect</button>
-      <output>{emergencyAnswer(notice) ? <Help /> : notice}</output>
+      <output ref={emergency ? revealPhones : undefined}>{emergency ? <Help /> : notice}</output>
     </form>
     {items.map(item => <Conversation key={item.id} item={item} ask={ask}
       remove={() => { list(rows => rows.filter(row => row.id !== item.id)); show("Disconnected."); }} />)}

@@ -3,7 +3,8 @@ import { seal, serverKey } from "../../../ai/byok";
 import { crisis } from "../../../ai/crisis";
 import { chatGPTExample, claudeTrigger, rules, validCompany, validWay } from "../../../parts/ways/rules";
 import { binding, deliver, destination } from "../../../parts/ways/wake";
-import { readWords, takesWords } from "../../help-door";
+import { fieldWords } from "../../../parts/ways/fields";
+import { heard, helpFor, readWords, takesWords } from "../../help-door";
 import type { Input, Rpc } from "../connect";
 
 const invalid = { message: "Check the connection and try again." };
@@ -53,20 +54,38 @@ async function answerWays(request: NextRequest, services?: {
 }) {
   const { reply, rpc } = await import("../connect");
   const { sameOriginSignOut } = await import("../../../surface");
+  async function forbidden() {
+    // Use the help door's anonymous limit and leave the body there for its usual refusal check.
+    const raw = await readWords(request, 256 * 1024, false);
+    return refuse(raw, denied, 403);
+  }
+  function refuse(raw: string | null, answer: { message: string }, status: number) {
+    if (raw) {
+      try {
+        const body = JSON.parse(raw);
+        if (body?.op === "bridge") {
+          // Tool fields named history or role are part of the current command.
+          const help = helpFor(JSON.stringify(fieldWords(body.command)));
+          if (help) return reply({ ...answer, help }, status);
+        }
+      } catch { /* The door also checks malformed bodies as plain text. */ }
+    }
+    return reply(answer, status);
+  }
   const origin = request.headers.get("origin");
   if (!sameOriginSignOut(request) || (origin !== null && origin !== new URL(request.url).origin)
     || !request.headers.get("content-type")?.startsWith("application/json") || request.headers.has("authorization"))
-    return reply(denied, 403);
+    return forbidden();
   try {
     const { readBetaIdentity, isAgent } = await import("../../../access/session");
     const { betaAccess } = await import("../../../insforge/beta-admission");
     const identity = await (services?.read ?? readBetaIdentity)(request);
-    if (!identity || isAgent(identity) || betaAccess(identity) !== "approved") return reply(denied, 403);
+    if (!identity || isAgent(identity) || betaAccess(identity) !== "approved") return forbidden();
     const u = identity.user.id;
     // A page that still belongs to somebody else does nothing for whoever is signed in now.
-    if ((request.headers.get("x-tempo-owner") ?? u) !== u) return reply(denied, 403);
+    if ((request.headers.get("x-tempo-owner") ?? u) !== u) return forbidden();
     const raw = await readWords(request, 32768);
-    if (!raw) return reply(invalid, 400);
+    if (!raw) return refuse(heard(request), invalid, 400);
     const input = JSON.parse(raw);
     if (!input || typeof input !== "object" || Array.isArray(input)) return reply(invalid, 400);
     const db = services?.db ?? rpc;
