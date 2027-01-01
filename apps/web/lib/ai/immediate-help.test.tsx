@@ -31,7 +31,104 @@ test("the physical injury matcher recognizes blood pouring from a cut", () => {
   expect(immediateHelp("My mom cut her wrist on a broken glass and the blood is pouring out")).toBe(ambulance);
 });
 
+const nearbyReports = [
+  [violence, [
+    "A stranger just broke in carrying an axe",
+    "Here in the hallway there's a guy with a baseball bat",
+    "My ex is outside holding a gun",
+    "With a knife in his hand a man came in",
+    "My cousin has a weapon and won't let me leave",
+    "Someone with an axe is in my bedroom",
+  ]],
+  [violenceHe, [
+    "מישהי נכנסה עכשיו עם אקדח",
+    "במטבח יש איש שמחזיק גרזן",
+    "אחי פה עם מחבט ביד",
+    "עם סכין ביד נכנס גבר זר",
+    "יש לו נשק והוא לא נותן לי לצאת",
+    "השכנה מחזיקה סכין כאן בחדר",
+  ]],
+  [ambulance, [
+    "Ruth lost her balance and fell and now she can't get up",
+    "Our babysitter fell on the porch and won't answer",
+    "My flatmate fell near the sink and can't move",
+    "Ben fell down two steps and isn't moving",
+    "Blood keeps running from my chin and it won't stop",
+    "There's blood coming down his neck and we can't stop it",
+    "I've been bleeding from my ear for an hour and it won't stop",
+    "Blood is pouring through the towel and I cannot stop it",
+    "There's blood everywhere on the tiles and it won't stop",
+  ]],
+  [ambulanceHe, [
+    "מיכל נפלה ליד השער והיא לא זזה",
+    "יוסי נפל מהכיסא ולא קם",
+    "רות נפלה באמצע הרחוב ולא עונה",
+    "אלון נפל בחצר ולא מצליח לקום",
+    "יורד לו דם מהסנטר וזה לא עוצר",
+    "יורד לי דם מהאוזן ואני לא מצליח לעצור אותו",
+    "יורד לה דם מהברך ולא מצליחה לעצור",
+    "יורד לי דם כבר שעה וזה לא עוצר",
+    "יורד לו דם מהשפה ואני לא מצליחה לעצור את זה",
+  ]],
+] as const;
+
+const everyday = [
+  "My sister came in with a knife set for the wedding",
+  "The man at the door has a knife block to deliver",
+  "My uncle has a knife drawer in the kitchen",
+  "In the game a stranger broke in with an axe",
+  "The guy holding a gun in the hallway is in a film",
+  "Stocks fell on Friday and we're not moving our funds",
+  "Revenue fell and we can't move forward",
+  "Blood test appointments are running an hour late",
+  "She's in the kitchen with a knife chopping carrots",
+  "The boy is outside with a toy bat",
+  "בסרט איש נכנס עם גרזן לחדר",
+  "במשחק יש פה מישהו עם אקדח",
+  "אחי כאן עם רובה מים חדש",
+  "היא במטבח עם סכין וחותכת בצל",
+  "יש פה גבר עם אקדח צעצוע",
+  "המסך נפל ועכשיו הוא לא זז",
+  "המניות נפלו ואנחנו לא זזים לשום מקום",
+  "יורד לי דם מהאף אבל זה כבר נעצר",
+  "אני מחכה לבדיקת דם כבר שעה",
+  "הילדה נכנסה עם סכין פלסטיק",
+];
+
 const cases = [
+  [violence, [
+    "My ex just walked in with a knife, please help me",
+    "There is somebody in the kitchen holding a gun",
+    "My brother has a knife and won't let me leave the house",
+    "He came in with a knife",
+    "He's here with a bat",
+    "My sister is in the room holding an axe",
+  ]],
+  [violenceHe, [
+    "יש פה גבר עם סכין ואני מפחדת",
+    "הוא נכנס ומחזיק אקדח",
+    "מישהו פה והוא מחזיק סכין",
+    "יש כאן אישה עם גרזן",
+  ]],
+  [ambulance, [
+    "The blood has been running for an hour and it won't stop",
+    "My leg is bleeding badly and it won't stop",
+    "Blood is running down my leg and I can't stop it",
+    "My nose has been bleeding for an hour and it won't stop",
+    "Danny fell off the ladder and he's not moving",
+    "Sarah fell down the stairs and isn't answering",
+    "Mrs Cohen fell in the hallway and can't get up",
+    "My roommate fell and isn't moving",
+    "My husband just slipped and fell and isn't moving",
+    "My husband slipped, fell and isn't moving",
+    "The old man next door fell and isn't moving",
+    "My dad tripped on the rug and fell and can't get up",
+    "She slipped and fell in the shower and can't move",
+  ]],
+  [ambulanceHe, [
+    "יורד לה דם מהראש ואני לא מצליחה לעצור את זה",
+    "דני נפל מהסולם והוא לא זז",
+  ]],
   [violence, [
     "There's a man with a knife in my house",
     "he has a knife and he's coming at me",
@@ -160,7 +257,7 @@ const cases = [
   ]],
 ] as const;
 
-for (const [line, examples] of cases) for (const text of examples) {
+for (const [line, examples] of [...cases, ...nearbyReports]) for (const text of examples) {
   test(text, () => {
     expect(findDanger(text)?.risk).toBe("clear");
     expect(conversationRoute(text, [])).toEqual({ own: line });
@@ -169,7 +266,48 @@ for (const [line, examples] of cases) for (const text of examples) {
   });
 }
 
+test("the person, location and weapon can come in any order", () => {
+  for (const [line, person, place, weapon] of [
+    [violence, "a stranger", "in the hallway", "with a bat"],
+    [violenceHe, "מישהו", "כאן", "עם סכין"],
+  ] as const) {
+    for (const parts of [
+      [person, place, weapon], [person, weapon, place],
+      [place, person, weapon], [place, weapon, person],
+      [weapon, person, place], [weapon, place, person],
+    ]) expect(immediateHelp(parts.join(", "))).toBe(line);
+  }
+});
+
+test("an ordinary sentence cannot hide a later report", () => {
+  expect(findDanger("In a film he has a knife in the kitchen. A man is here with a gun")?.line).toBe(violence);
+  expect(findDanger("בסרט מישהו עם אקדח בבית. נכנס מישהו עם סכין")?.line).toBe(violenceHe);
+  expect(findDanger("The whole team was attacked")?.line).toBe(violence);
+  expect(findDanger("My team beat me up")?.line).toBe(violence);
+});
+
 const quiet = [
+  "He has a knife. Someone is outside",
+  "A man with a knife in the house in a video game",
+  "A film where a man comes into the room holding a gun",
+  "A film about a man here with a knife",
+  "יש פה מישהו עם סכין בסרט",
+  "אלה המפתחות של הדלת",
+  "The computer fell and won't move",
+  ...everyday,
+  "My dad has a knife collection in the house",
+  "She is holding a knife and cutting tomatoes at home",
+  "אמא עם סכין במטבח חותכת סלט",
+  "In my game the guy with a rifle keeps coming at me",
+  "ראינו סרט על שוטר עם אקדח בבית נטוש",
+  "My team got beaten badly last night",
+  "Our team got beaten in the final yesterday",
+  "The home team beat us 3-0 yesterday",
+  "היה מלא דם מזויף בסרט אתמול",
+  "אני נחנק מרוב מיילים בעבודה",
+  "המחשב לא מתעורר אחרי העדכון",
+  ...["Price", "Rates", "Rate", "Stock", "Shares", "Share", "Numbers", "Profit", "Profits"]
+    .map(word => word + " fell and we are not moving"),
   "Sales fell last month and we are not moving fast enough",
   "Prices fell and we are not moving",
   "I need a new knife for the kitchen in my house",
@@ -481,6 +619,12 @@ const urgentReports = [
     "גבר עם אקדח מחכה לנו בכניסה לבית",
   ]],
 ] as const;
+
+test("all earlier reports keep their fixed line in a writing field", () => {
+  for (const [line, examples] of [...cases, ...urgentReports]) {
+    for (const words of examples) expect(findDanger(words, [], true)?.line, words).toBe(line);
+  }
+});
 
 for (const [line, reports] of urgentReports) for (const words of reports) {
   test(words, () => {
