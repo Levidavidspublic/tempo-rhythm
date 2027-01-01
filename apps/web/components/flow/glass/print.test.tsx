@@ -208,7 +208,7 @@ test("parts keep a readable surface, whole day columns and plain disabled words"
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await page.setContent(`<html data-look="glass" data-theme="light"><body style="--tp-ground:rgb(250, 250, 250)">
+    await page.setContent(`<html data-look="glass" data-theme="light"><body style="--tp-ground:Canvas"><p id="ground" style="background:Canvas"></p>
       <style>.offline { background: none } [data-slot=calendar] div { display: flex } [data-slot=calendar] button { flex: none; box-sizing: border-box } .wk button:disabled { opacity: .55 }</style>
       <main class="plain-sheet">Connect an agent</main><main class="offline" data-offline-shell="">Offline</main>
       <div class="tf" data-tempo-flow data-zen-theme="light">
@@ -223,15 +223,15 @@ test("parts keep a readable surface, whole day columns and plain disabled words"
     const seen = await page.evaluate(() => {
       const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
       return {
-        lone: style(".plain-sheet").backgroundColor,
-        offline: style(".offline").backgroundColor,
+        lone: style(".plain-sheet").backgroundColor === style("#ground").backgroundColor,
+        offline: style(".offline").backgroundColor === style("#ground").backgroundColor,
         month: [...document.querySelectorAll("[data-slot=calendar] button")].reduce((sum, day) => sum + day.getBoundingClientRect().width, 0),
         faded: style("#make").opacity,
         bar: style("#bar").borderRadius,
         tell: style("#tell").paddingInlineStart,
       };
     });
-    expect(seen).toMatchObject({ lone: "rgb(250, 250, 250)", offline: "rgb(250, 250, 250)", faded: "1", bar: "50%", tell: "12px" });
+    expect(seen).toMatchObject({ lone: true, offline: true, faded: "1", bar: "50%", tell: "12px" });
     expect(seen.month).toBeLessThan(300);
   } finally {
     await browser.close();
