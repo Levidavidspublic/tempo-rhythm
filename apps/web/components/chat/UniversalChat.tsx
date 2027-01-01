@@ -13,6 +13,7 @@ import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
 import { createContext, lazy, type ComponentProps, type ReactNode, Suspense, useCallback, useImperativeHandle, useLayoutEffect, type Ref, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ThreadDrafts } from "./JoinedTools";
 import { PartAnswer } from "../parts/answers/Door";
+import { MakeTask, useMessageLink } from "@/components/parts/agent-give/Door";
 import { AnswerText, Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -434,6 +435,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               </div>
             ) : null}</>}
             {!props.help && <AnswerUsage turn={turn} />}
+            {!busy && turn.role === "assistant" && props.chatId && <MakeTask origin="coach" thread={props.chatId} id={turn.id} text={turn.content} folded={index < turns.length - 1} />}
           </div>
         ))}
         {busy ? (
@@ -911,6 +913,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     [busy, loadChats, query, t, reset, restore]
   );
 
+  useMessageLink("coach", openChat);
   const setArchivedState = useCallback(
     async (id: string, op: "archive" | "unarchive") => {
       try {
@@ -1155,6 +1158,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     return (
       <CoachThread
         undo={session?.undo}
+        chatId={chatId}
         coach={{
           ...coach,
           starters: waiting => (
@@ -1259,6 +1263,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
       </div>
       <div style={{ flex: "3 1 340px", maxWidth: "100%", minWidth: 0 }}>
         <UniversalChatView
+          chatId={chatId}
           models={models}
           model={model}
           intensity={intensity}

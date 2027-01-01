@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { MakeTask, useMessageLink } from "@/components/parts/agent-give/Door";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { talkOn } from "@/lib/parts/agenttalk/switch";
 import { dangerIn } from "@/lib/parts/agenttalk/safety";
@@ -58,6 +59,8 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
   const gate = useHelpGate();
   const [view, setView] = useState<View>();
   const [place, setPlace] = useState("home");
+  // "result" and "next" name a card further up on the Agents page, not a talk.
+  useMessageLink("agents", (id) => { if (id !== "result" && id !== "next") setPlace(id); });
   const [draft, setDraft] = useState("");
   const [note, setNote] = useState("");
   const [help, setHelp] = useState<string>();
@@ -293,10 +296,11 @@ function ChatPane({ chat, onStop }: { chat: Chat; onStop: () => void }) {
       <h2>Chat with {chat.name}</h2>
       <p>State: {wordsOf(chat.state)}</p>
       <ol>
-        {chat.lines.map((row) => (
+        {chat.lines.map((row, index) => (
           <li key={row.id} className="line">
             <strong>{row.name}</strong>
             <div>{row.text}</div>
+            {row.from !== "person" && <MakeTask origin="agents" thread={chat.id} id={row.id} text={row.text} folded={index < chat.lines.length - 1} />}
           </li>
         ))}
       </ol>
@@ -327,10 +331,11 @@ function RoomPane({
         </button>
       ) : null}
       <ol>
-        {room.lines.map((row) => (
+        {room.lines.map((row, index) => (
           <li key={row.id} className="line">
             <strong>{row.name}</strong>
             <div>{row.text}</div>
+            {row.from !== "person" && <MakeTask origin="agents" thread={room.id} id={row.id} text={row.text} folded={index < room.lines.length - 1} />}
           </li>
         ))}
       </ol>

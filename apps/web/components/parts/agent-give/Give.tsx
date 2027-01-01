@@ -1,12 +1,12 @@
 "use client";
 
 import { useContext, useEffect, useRef, useState } from "react";
-import { Help } from "../../../coach-crisis/Help";
-import { Button, Context, type View } from "../../../flow/ui";
-import type { Row } from "../../../../lib/insforge/flow/contract";
+import { Help } from "../../coach-crisis/Help";
+import { Button, Context, type View } from "../../flow/ui";
+import type { Row } from "../../../lib/insforge/flow/contract";
 import {
   assign, enabled, fromMessage, history, names, needsHelp, sourceOf, type Origin,
-} from "../../../../lib/parts/agents/give/give";
+} from "../../../lib/parts/agent-give/give";
 
 type Task = Row<"tasks">;
 type Message = { text: string; origin: Origin; thread: string; id: string; folded?: boolean };
@@ -19,7 +19,8 @@ function allowed(view: View | null): view is View {
 export function MessageTask(props: Message) {
   const view = useContext(Context);
   if (!allowed(view)) return null;
-  if (needsHelp(props.text)) return <Help />;
+  // The places that show a saved reply already put the help beside it.
+  if (needsHelp(props.text)) return props.origin === "tasks" ? <Help /> : null;
   return <Make key={[view.uid, props.thread, props.id].join("/")} {...props} view={view} />;
 }
 

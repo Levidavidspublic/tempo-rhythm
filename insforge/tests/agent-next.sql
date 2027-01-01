@@ -75,6 +75,22 @@ begin
  out:=agent_next(u,'read','{}');
  assert jsonb_array_length(out->'items')=1 and (out->'items'->0->>'at')::bigint < (out->>'cut')::bigint;
  assert agent_next(u,'day',jsonb_build_object('cut',out->'cut'))->'items'='[]';
+ -- A workflow step that waits for a yes is one thing, not also a job of Work together. A finished run is one result.
+ if to_regclass('public.workflow_steps') is not null then
+  insert into crew_people(uid) values(u) on conflict do nothing;
+  insert into crew_agents(id,uid,name,kind,digest,delegate) values(l,u,'Fern','outside','next-fern',false);
+  insert into crew_tasks(id,uid,worker,path,brief,state,due) values(j1,u,l,array[l],'{"goal":"Read the list"}','review',now()+interval '1 hour');
+  insert into workflows(user_id,id,name,steps,tap) values(u,l,'Garden','[{}]',l);
+  insert into workflow_runs(user_id,id,workflow,name) values(u,j2,l,'Garden');
+  insert into workflow_steps(user_id,run,n,words,agent,agent_name,cents,ask,state,task) values(u,j2,1,'Read the list',l,'Fern',0,true,'yes',j1);
+  select jsonb_agg(x-'key'-'at'-'id') into out from jsonb_array_elements(agent_next(u,'read','{}')->'items') x;
+  assert out='[{"source":"flow","kind":"yes","who":"Fern","about":"Garden","words":"The next step is ready: Read the list"}]', out::text;
+  update crew_tasks set state='completed',answer='Six seeds' where id=j1;
+  update workflow_steps set state='done',answer='Six seeds' where run=j2;
+  update workflow_runs set state='done',ended_at=now() where id=j2;
+  select jsonb_agg(x-'key'-'at'-'id') into out from jsonb_array_elements(agent_next(u,'read','{}')->'items') x;
+  assert out='[{"source":"flow","kind":"result","who":"Your workflow","about":"Garden","words":"Six seeds"}]', out::text;
+ end if;
  assert agent_next(u,'nonsense','{}')->>'error'='validation';
  assert not has_function_privilege('authenticated','public.agent_next(uuid,text,jsonb)','execute');
  assert not has_table_privilege('authenticated','public.agent_next_marks','select');

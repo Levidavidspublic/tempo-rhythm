@@ -1,11 +1,12 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MakeTask } from "../agent-give/Door";
 import { AnswerText, Help } from "../../coach-crisis/Help";
 import { Button, useFlow } from "../../flow/ui";
-import { concern, emergencyAnswer } from "../../../lib/ai/crisis";
-import { MEDICINE_LINES } from "../../../lib/ai/dose";
+import { concern } from "../../../lib/ai/crisis";
 import { ask, type Command, NextError } from "../../../lib/parts/agent-next/client";
 import { arrange, doors, type Item, line, mainWords, name, needsYou, type Saved, says } from "../../../lib/parts/agent-next/model";
+import { fixedWords, veil } from "../../../lib/parts/agentroom/model";
 import { agentSetup } from "../../../lib/parts/ways/contract";
 import "./next.css";
 
@@ -35,7 +36,7 @@ function Next({ uid, place, small }: { uid: string; place: "today" | "agents"; s
     try {
       const next = await ask(uid, command);
       if (mine === turn.current) {
-        save(next);
+        save({ ...next, items: next.items.map((item) => ({ ...item, about: item.about && veil(item.about), words: item.words && veil(item.words) })) });
         setTrouble(false);
       }
       return true;
@@ -151,6 +152,14 @@ function Next({ uid, place, small }: { uid: string; place: "today" | "agents"; s
   );
 }
 
+/** The place can still be loading, or wait behind "Agent settings and jobs". Looks for it for five seconds. */
+function reach(place: string, tries = 25) {
+  const found = document.querySelector(place);
+  if (found) return found.scrollIntoView({ block: "start" });
+  if (place === ".crew") window.dispatchEvent(new Event("tempo:agent-controls"));
+  if (tries) setTimeout(reach, 200, place, tries - 1);
+}
+
 function One({ item, quiet, busy, act, heading }: {
   item: Item; quiet: boolean; busy: boolean; heading: React.RefObject<HTMLHeadingElement | null>;
   act: (command: Command, words: string, undo?: string) => Promise<void>;
@@ -160,9 +169,8 @@ function One({ item, quiet, busy, act, heading }: {
   function open() {
     if (source === "job") return go("jobs", id);
     if (source === "room" || source === "tool") return go("needsYou");
-    const board = document.querySelector<HTMLElement>(".crew");
-    if (board) return board.scrollIntoView({ block: "start" });
     go("agentMap");
+    reach(source === "flow" ? ".tempo-workflows" : ".crew");
   }
   const door = (label: string, strong: boolean) => source === "link"
     ? <a href={`${agentSetup}#${key.slice("link:".length)}`} className="agentnext-link" data-main={strong || undefined}>{label}</a>
@@ -182,6 +190,9 @@ function One({ item, quiet, busy, act, heading }: {
         <Button aria-disabled={busy} onClick={() => act({ op: "later", key }, "It comes back tomorrow morning.", key)}>Later</Button>
         {kind !== "question" && kind !== "yes" && door(`See it in ${doors[source]}`, false)}
       </div>
+      {(kind === "stuck" || kind === "result") && (
+        <MakeTask origin="agents" thread="next" id={key} text={(kind === "stuck" ? about : words) ?? about ?? ""} folded />
+      )}
     </>
   );
 }
@@ -201,7 +212,7 @@ function Lines({ lines, rest }: { lines: Item[]; rest: number }) {
 
 /** Tempo's own fixed help keeps its phone links. Nothing else in an agent's words can be pressed. */
 function Words({ text }: { text: string }) {
-  return emergencyAnswer(text) || text === MEDICINE_LINES || text.endsWith(`\n${MEDICINE_LINES}`) ? <AnswerText text={text} /> : text;
+  return fixedWords(text) ? <AnswerText text={text} /> : text;
 }
 function Said({ text }: { text: string }) {
   const letters = Array.from(text);

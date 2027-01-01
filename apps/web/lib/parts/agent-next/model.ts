@@ -4,7 +4,7 @@ import { toolWords } from "../../rooms/needs-you";
 export type Kind = "question" | "yes" | "stuck" | "result" | "news";
 export type Item = {
   key: string;
-  source: "link" | "crew" | "job" | "room" | "tool";
+  source: "link" | "crew" | "job" | "room" | "tool" | "flow";
   id: string;
   kind: Kind;
   who: string;
@@ -74,7 +74,7 @@ export const mainWords: Record<Kind, string> = {
 };
 /** Where the whole thing lives. */
 export const doors: Record<Item["source"], string> = {
-  link: "Connect an agent", crew: "Work together", job: "Jobs", room: "Needs you", tool: "Needs you",
+  link: "Connect an agent", crew: "Work together", job: "Jobs", room: "Needs you", tool: "Needs you", flow: "Workflows",
 };
 
 /** One short line, never in the middle of a letter. */

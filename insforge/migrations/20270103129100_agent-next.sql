@@ -25,12 +25,35 @@ language sql immutable set search_path = pg_catalog, pg_temp as $$
     or left(words,200) ~ '^\W*(מצטער(ת)?\W+|סליחה\W+)?(אני )?(לא יכול|לא הצלחתי|אין לי)', false)
 $$;
 
+-- Saved workflows come with a later database step, so this looks for them when it is asked. "step" rows only name the
+-- jobs that belong to a run: the run speaks for them, and nothing is said twice.
+create function public.agent_next_flows(u uuid) returns table(
+  key text, id uuid, kind text, who text, about text, words text, moment timestamptz)
+language plpgsql stable set search_path = pg_catalog, pg_temp as $$
+begin
+  if to_regclass('public.workflow_steps') is null then return; end if;
+  return query execute $q$
+    select 'flow:'||s.run||':'||s.n,s.run,'yes',s.agent_name,r.name,'The next step is ready: '||s.words,t.created
+      from public.workflow_steps s join public.workflow_runs r on r.user_id=s.user_id and r.id=s.run and r.state='working'
+      join public.crew_tasks t on t.uid=s.user_id and t.id=s.task and t.state in ('review','return')
+      where s.user_id=$1
+    union all
+    select 'flow:'||r.id||':'||r.state,r.id,case r.state when 'done' then 'result' else 'stuck' end,'Your workflow',r.name,
+        (select s.answer from public.workflow_steps s where s.user_id=r.user_id and s.run=r.id and s.answer is not null order by s.n desc limit 1),
+        coalesce(r.ended_at,r.seen_at)
+      from public.workflow_runs r where r.user_id=$1 and r.state in ('done','failed')
+    union all
+    select '',s.task,'step','','','',null from public.workflow_steps s where s.user_id=$1 and s.task is not null
+  $q$ using u;
+end $$;
+
 -- Everything from one person's agents that is open or ended in the last 30 days, each once.
 -- question, yes and stuck need the person. result and news can wait.
 create function public.agent_next_items(u uuid) returns table(
   key text, source text, id uuid, kind text, who text, about text, words text, at bigint)
 language sql stable set search_path = pg_catalog, pg_temp as $$
   with bound as (select clock_timestamp() - interval '30 days' as old),
+  flows as materialized (select * from public.agent_next_flows(u)),
   letters as (
     -- The newest line of each job says where that job stands.
     select distinct on (e.link,e.job) e.*, l.program, l.stopped or l.expires <= clock_timestamp() as ended
@@ -51,6 +74,7 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
         coalesce((select max(e.at) from public.crew_events e where e.uid=u and e.task=t.id),t.created)
       from public.crew_tasks t join public.crew_agents g on g.uid=u and g.id=t.worker
       where t.uid=u and coalesce(t.brief->>'morning','false') <> 'true'
+        and not exists(select from flows f where f.kind='step' and f.id=t.id)
         and (t.state in ('review','return') or (t.state in ('completed','failed') and t.parent is null))
     union all
     select 'job:'||j.id||':'||j.version,'job',j.id,
@@ -75,6 +99,8 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
       from public.connect_jobs c join public.tasks t on t.user_id=u and t.id=c.task_id and t.deleted_at is null
       where c.user_id=u and c.state in ('needs you','done','unknown')
         and not exists(select from public.room_approvals p where p.user_id=u and p.connect_job_id=c.id and p.status='pending')
+    union all
+    select f.key,'flow',f.id,f.kind,f.who,f.about,f.words,f.moment from flows f where f.kind<>'step'
   )
   select f.key,f.source,f.id,f.kind,left(f.who,120),left(f.about,2000),left(f.words,8000),public.reach_ms(f.moment)
     from found f, bound b where f.kind in ('question','yes') or f.moment > b.old
@@ -177,5 +203,5 @@ begin
       order by i.kind in ('result','news'),i.at desc,i.key limit 200) x));
 exception when invalid_text_representation or numeric_value_out_of_range then return '{"error":"validation"}';
 end $$;
-revoke execute on function public.agent_next_refused(text), public.agent_next_items(uuid), public.agent_next_morning(uuid,bigint),
+revoke execute on function public.agent_next_refused(text), public.agent_next_flows(uuid), public.agent_next_items(uuid), public.agent_next_morning(uuid,bigint),
   public.agent_next(uuid,text,jsonb) from public, anon, authenticated;

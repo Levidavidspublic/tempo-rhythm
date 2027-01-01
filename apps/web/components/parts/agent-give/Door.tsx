@@ -1,7 +1,7 @@
 "use client";
 
 import { lazy, Suspense, useEffect, useRef, type ComponentProps } from "react";
-import type { Origin } from "../../../../lib/parts/agents/give/give";
+import type { Origin } from "../../../lib/parts/agent-give/give";
 
 const on = process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE === "1";
 const Owner = lazy(() => import("./Give").then(module => ({ default: module.Give })));

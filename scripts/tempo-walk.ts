@@ -22,6 +22,7 @@ import { readable } from "../packages/utils/src/tempo-schemas";
 const walkAreas = [...new Set([...flowAreas, ...wave3Areas, ...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["part-workshop" as FlowArea] : []), "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
 walkAreas.push("first-words" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1") walkAreas.push("part-feedback" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE === "1") walkAreas.push("part-agentgive" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT === "1") walkAreas.push("part-agentnext" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1") walkAreas.push("part-reminders" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1") walkAreas.push("part-tutor" as FlowArea);
@@ -130,6 +131,7 @@ const env = {
 	NEXT_PUBLIC_TEMPO_PART_FOCUS: process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS,
 	NEXT_PUBLIC_TEMPO_PART_WORKSHOP: process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_WAYS: process.env.NEXT_PUBLIC_TEMPO_PART_WAYS ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_GIVE ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT: process.env.NEXT_PUBLIC_TEMPO_PART_AGENT_NEXT ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_REMINDERS: process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_AGENTROOM: process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM ?? "0",

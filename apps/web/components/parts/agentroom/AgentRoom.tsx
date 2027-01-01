@@ -1,5 +1,6 @@
 "use client";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MakeTask } from "../agent-give/Door";
 import { AnswerText, Help } from "../../coach-crisis/Help";
 import { Button, useFlow } from "../../flow/ui";
 import { concern } from "../../../lib/ai/crisis";
@@ -27,6 +28,12 @@ export default function AgentRoom({ controls }: { controls: ReactNode }) {
 function Room({ uid, controls }: { uid: string; controls: ReactNode }) {
   const [managing, manage] = useState(false);
   const { cal } = useFlow();
+  // The card above this page can lead to a job in here.
+  useEffect(() => {
+    const open = () => manage(true);
+    window.addEventListener("tempo:agent-controls", open);
+    return () => window.removeEventListener("tempo:agent-controls", open);
+  }, []);
   const [view, setView] = useState<View>();
   const [cards, setCards] = useState<Shown[]>([]);
   const [trouble, setTrouble] = useState<RoomError["code"]>();
@@ -293,6 +300,7 @@ function AgentCard({ card, said, late, main, manage }: {
             {result && !(ask && same(ask, result.door)) && way(result.door, `See the result in ${places[result.door.to]}`)}
             {!ask && !result && way(door, `Open ${places[door.to]}`)}
           </div>
+          {result && <MakeTask origin="agents" thread="result" id={card.key.replace(/[^\w:-]/g, "-").slice(0, 160)} text={result.text} folded />}
         </>
       )}
     </article>

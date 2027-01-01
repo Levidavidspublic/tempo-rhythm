@@ -48,6 +48,7 @@ import {
   useFlow,
   value,
 } from "./ui";
+import { TaskOwner } from "../parts/agent-give/Door";
 import SendTask from "../parts/sendtask/Door";
 
 type Task = Row<"tasks">;
@@ -628,6 +629,7 @@ function TaskSheet({ task, close, drop }: { task: Task; close: () => void; drop:
       <WorkPage task={task} kind="Email" />
       <Button className="link" onClick={() => run(() => drop(task._id), close)}>Drop task</Button>
       {!mock && <Agents task={task._id} />}
+      <TaskOwner task={task} edited={text.title.value !== task.title || text.description.value !== (task.description ?? "")} />
       <SendTask kind="task" id={task._id} />
       {!mock && <BreakDown task={task} />}
     </Sheet>

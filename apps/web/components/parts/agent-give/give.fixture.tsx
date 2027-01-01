@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Context, type View } from "../../../flow/ui";
-import type { Row } from "../../../../lib/insforge/flow/contract";
-import { assign } from "../../../../lib/parts/agents/give/give";
+import { Context, type View } from "../../flow/ui";
+import type { Row } from "../../../lib/insforge/flow/contract";
+import { assign } from "../../../lib/parts/agent-give/give";
 import { TaskOwner, MakeTask } from "./Door";
 
 type Task = Row<"tasks">;

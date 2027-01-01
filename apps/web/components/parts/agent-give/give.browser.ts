@@ -1,6 +1,6 @@
 import * as Bun from "bun";
 import assert from "node:assert/strict";
-import { launchChrome } from "../../../../../../tests/unit/launch-chrome";
+import { launchChrome } from "../../../../../tests/unit/launch-chrome";
 
 const bundle = Bun.spawnSync([
   "bun", "build", "./give.fixture.tsx", "--target=browser", "--format=iife",

@@ -1,5 +1,5 @@
-import { crisis, emergencyAnswer } from "../../../ai/crisis";
-import type { Fields } from "../../../insforge/flow/contract";
+import { crisis, emergencyAnswer } from "../../ai/crisis";
+import type { Fields } from "../../insforge/flow/contract";
 
 export const enabled = (value?: string) => value === "1";
 export const names = ["Me", "Pip", "Kit", "Jo"] as const;

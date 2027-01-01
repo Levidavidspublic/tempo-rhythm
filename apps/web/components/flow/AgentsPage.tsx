@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { AgentNext } from "../parts/agent-next/Door";
 import { AgentRoom } from "../parts/agentroom/Door";
 import AgentTalk from "../parts/agenttalk/Door";
 import Door from "../parts/workflows/Door";
@@ -8,6 +9,7 @@ import { AgentMap } from "./AgentMap";
 export function AgentsPage() {
   return (
     <>
+      {AgentNext && <Suspense fallback={null}><AgentNext place="agents" /></Suspense>}
       {AgentRoom ? <Suspense fallback={null}><AgentRoom controls={<AgentMap />} /></Suspense> : <AgentMap />}
       <Door />
       <AgentTalk />

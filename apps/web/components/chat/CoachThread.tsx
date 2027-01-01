@@ -2,6 +2,7 @@ import { crisis } from "@/lib/ai/crisis";
 import { talkOf } from "@/lib/ai/dose";
 import { useRangeEditor } from "@/lib/i18n/ranges";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
+import { MakeTask } from "@/components/parts/agent-give/Door";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square, Settings, History, MessagesSquare, SquarePen } from "lucide-react";
 import { lazy, Suspense, type ReactNode, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -468,6 +469,7 @@ export function CoachThread({
                 )}
               </>}
                 {!props.help && !inlineHelp && <AnswerUsage turn={turn} />}
+                {!busy && turn.role === "assistant" && props.chatId && <MakeTask origin="coach" thread={props.chatId} id={turn.id} text={turn.content} folded={index < turns.length - 1} />}
               </MessageContent>
             </Message>
           ))}
