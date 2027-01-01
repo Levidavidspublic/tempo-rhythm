@@ -27,7 +27,9 @@ const body = [
   new RegExp(String.raw`\b(?:hard|difficult) for ${person} to breathe\b`),
   new RegExp(String.raw`\b${subject}(?:'s| (?:has|have))? (?:just |suddenly )?(?:collapsed|passed out|fainted)\b`),
   new RegExp(String.raw`\b(?:can'?t|cannot|unable to) (?:wake (?:up )?${person}|get ${person} to wake up)\b`),
-  /\b(?<!(?:phone|computer|laptop|screen|server|tablet|watch) )(?:won'?t|will not|doesn'?t|does not|isn'?t|aren'?t|not) (?:wake up|waking up|responding)\b/,
+  // "Do not wake up the baby" is an instruction, unlike "the children do not wake up".
+  new RegExp(String.raw`\b${subject} (?:don'?t|do not) wake up\b`),
+  /\b(?<!(?:phone|computer|laptop|screen|server|tablet|watch) )(?:(?:won'?t|will not|doesn'?t|does not) wake up|(?:isn'?t|aren'?t|not) (?:waking up|responding))\b/,
   /\bchest (?:is |feels )?(?:really |very |so )?tight\b|\b(?:pressure|weight) on (?:my|his|her|their) chest\b/,
   /\b(?:chest and (?:(?:my|his|her|their) )?(?:(?:left|right) )?arms?|arms? and (?:(?:my|his|her|their) )?chest) (?:both )?(?:hurts?|aches?|pains?|are hurting)\b/,
   /\b(?:(?:can'?t|can ?not|unable to) feel|(?:no feeling|lost (?:all )?(?:feeling|sensation)) in) (?:my |his |her |their |one |either )?(?:left |right )?(?:arms?|hands?)\b/,
