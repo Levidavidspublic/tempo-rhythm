@@ -9,6 +9,7 @@ import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
 import { sessionEndedChannel } from "@/lib/insforge/session-ended";
 import { heldDrafts, letGo } from "@/lib/self/morning";
 import { discardAll, discardTab, dropOld, enter, enteredUnder, IN_DOUBT, leftSince, newMark, signOutKey, signOutNote, signOutNotes } from "@/lib/self/discard";
+import { look, put, UNREADABLE } from "@/lib/self/look";
 import { adoptTab } from "@/lib/tab-state";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
 import { HelpLines } from "@/components/coach-crisis/HelpLines";
@@ -58,11 +59,12 @@ function channel() {
   }
 }
 
+const second = (ms = 1000) => new Promise((done) => setTimeout(done, ms));
 /** `leaving` is the note at the tap. Another one now: a later exit was faster, and what is here since is not ours to clear. */
 async function announceSignOut(id: string, leaving: string) {
   let note = signOutNote(id);
   for (let looks = 0; note === null && looks < 5; looks++) {
-    await new Promise((done) => setTimeout(done, 100));
+    await second(100);
     note = signOutNote(id);
   }
   if (note && leaving !== IN_DOUBT && note !== leaving) return discardTab(id);
@@ -73,10 +75,12 @@ async function announceSignOut(id: string, leaving: string) {
     // First the drafts, so that a full storage has room for the note.
     discardAll(id);
     // A suspended tab may miss the message. Keep only the account ID and the mark.
-    try {
-      localStorage.setItem(signOutKey(id), mark);
-    } catch {
-      // The channel still works when storage is blocked.
+    // The channel still works when the note will not stay. It is the same mark each time, and only while no later exit
+    // has left another one.
+    for (let tries = 0; !put("localStorage", signOutKey(id), mark) && tries < 10; tries++) {
+      await second(100);
+      const now = signOutNote(id);
+      if (now && now !== note) break;
     }
     // Another tab may have written until it could read the note.
     dropOld(id);
@@ -158,8 +162,7 @@ export function LiveFlow({ path }: { path: string }) {
     // owner only for cleanup, never to authorize access or display the draft.
     if (!owner.current) {
       try {
-        const saved = sessionStorage.getItem("tempo:flow:tab:v1");
-        const { owner: id, session } = JSON.parse(saved ?? "{}");
+        const { owner: id, session } = JSON.parse(look("sessionStorage", "tempo:flow:tab:v1") || "{}");
         if (typeof id === "string" && id) {
           owner.current = id;
           enter(id, session ?? "");
@@ -181,7 +184,7 @@ export function LiveFlow({ path }: { path: string }) {
       const id = owner.current;
       if (!id || (data?.id ?? data) !== id || data?.mark === enteredUnder(id)) return;
       // A tab of an earlier version names only the person.
-      if (leftSince(id, enteredUnder(id)) || (!data.mark && !signOutNote(id))) return signedOut(id, true);
+      if (leftSince(id, enteredUnder(id)) || (!data.mark && signOutNote(id) === "")) return signedOut(id, true);
       // An older sign-out than this sign-in, or its note is still on the way and comes with the storage event.
       if (signOutNote(id)) return;
       // The browser could not keep the note. Only the server knows whether this person is let in again.
@@ -214,6 +217,8 @@ export function LiveFlow({ path }: { path: string }) {
     // It said so to another tab. The typed words stay for the same person, and the next look here checks again.
     const tabs = sessionEndedChannel((id) => {
       if (!active || !owner.current || id !== owner.current) return;
+      // The screen is closed already, and the server is being asked whether this was a chosen sign-out.
+      if (unsure) return;
       cancel();
       setEnded(true);
       setConnecting(false);
@@ -235,6 +240,18 @@ export function LiveFlow({ path }: { path: string }) {
       setFailed(false);
       void restore(epoch);
     }
+    let blind = false;
+    /** Each second: what could not be read is looked at again, also when nobody types or comes back. */
+    function settle() {
+      const id = owner.current;
+      const unread = !!id && signOutNote(id) === UNREADABLE;
+      if (id && blind && !unread && leftSince(id, enteredUnder(id))) signedOut(id);
+      blind = unread;
+      if (!heldDrafts()?.settle?.()) return;
+      round.current++;
+      setSession((now) => now && { ...now });
+    }
+    const looking = window.setInterval(settle, 1000);
     async function restore(token: number, heartbeat = false) {
       if (owner.current && leftSince(owner.current, enteredUnder(owner.current))) return check();
       const slow = window.setTimeout(() => {
@@ -266,10 +283,18 @@ export function LiveFlow({ path }: { path: string }) {
             return;
           }
           const id = next.account.user.id;
+          // Nobody is taken on while this browser does not say whose words it keeps. After two seconds the screen opens
+          // without the saved words, and they come when they can be read.
+          const unread = () => signOutNote(id) === UNREADABLE || look("sessionStorage", "tempo:flow:tab:v1") === UNREADABLE || adoptTab(id) === UNREADABLE;
+          for (let looks = 0; (owner.current !== id || !heldDrafts()) && unread() && looks < 2; looks++) {
+            await second();
+            if (token !== epoch) return;
+          }
+          adoptTab(id, true);
           owner.current = id;
           person.current = id;
-          adoptTab(id);
-          if (notes) enter(id, notes.get(id) ?? "");
+          // An open page never takes on a later note: its words are from before.
+          if (notes && !heldDrafts()) enter(id, notes.get(id) ?? "");
           // Somebody signed out while the server was asked. Nothing is on the screen under the old note yet.
           if (leftSince(id, enteredUnder(id))) return check();
           setEnded(false);
@@ -277,8 +302,7 @@ export function LiveFlow({ path }: { path: string }) {
           setSession(next);
           void keepTicket(next.account.user.id);
         }
-        // Words written while the note could not be read get their mark, also when nobody types again.
-        heldDrafts()?.settle?.();
+        settle();
         // Replace the deadline before the next render, even when both timers are due.
         window.clearTimeout(shieldTimer.current);
         shieldTimer.current = window.setTimeout(() => setShielded(true), 55_000);
@@ -320,6 +344,7 @@ export function LiveFlow({ path }: { path: string }) {
     document.addEventListener("visibilitychange", foreground);
     return () => {
       stop.current();
+      window.clearInterval(looking);
       window.clearTimeout(turn);
       messages?.close();
       tabs.close();

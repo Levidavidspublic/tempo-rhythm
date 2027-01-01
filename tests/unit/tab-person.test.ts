@@ -200,3 +200,79 @@ for (const path of ["/brain-dump", "/tasks"]) {
     await context.close();
   }, 30000);
 }
+
+/** One read or more of a key fails from the next load on, until it is let. */
+const faulty = (page: Page, key: string, times: number) => page.addInitScript(([key, times]) => {
+  const read = Storage.prototype.getItem;
+  Object.assign(window, { left: times });
+  Storage.prototype.getItem = function (name) {
+    const left = Reflect.get(window, "left");
+    if (left > 0 && name.startsWith(key)) {
+      Object.assign(window, { left: left - 1, failed: true });
+      throw new DOMException("Not now");
+    }
+    return read.call(this, name);
+  };
+}, [key, times] as const);
+const signOut = (page: Page) => page.evaluate(() => localStorage.setItem("tempo:flow:sign-out:fern", String(Math.random())));
+
+for (const path of ["/brain-dump", "/tasks"]) {
+  const typed = async () => {
+    const at = await tab(path);
+    await at.field.fill("Quiet words");
+    await at.page.waitForFunction(() => JSON.stringify({ ...sessionStorage }).includes("Quiet words"));
+    await at.page.goto(origin + "/about");
+    return at;
+  };
+  test(`${path}: one person, a sign-out elsewhere`, async () => {
+    const { context, page, open, field, shows } = await typed();
+    await signOut(page);
+    await open();
+    await shows("fern");
+    expect(await field.inputValue()).toBe("");
+    expect(await kept(page)).not.toContain("Quiet words");
+    // Words of the new session stay.
+    await field.fill("New words");
+    await page.waitForFunction(() => JSON.stringify({ ...sessionStorage }).includes("New words"));
+    await open();
+    await shows("fern");
+    expect(await field.inputValue()).toBe("New words");
+    await context.close();
+  }, 30000);
+
+  test(`${path}: one person, a sign-out elsewhere while the screen is open`, async () => {
+    const { context, page, look, field, shows, open } = await tab(path);
+    await field.fill("Quiet words");
+    await signOut(page);
+    await look();
+    await page.waitForFunction(() => !(document.querySelector("textarea, input[type=text], input:not([type])") as HTMLInputElement | null)?.value);
+    await shows("fern");
+    await open();
+    await shows("fern");
+    expect(await field.inputValue()).toBe("");
+    expect(await kept(page)).not.toContain("Quiet words");
+    await context.close();
+  }, 30000);
+
+  for (const key of ["tempo:tab-person", "tempo:flow:sign-out:"])
+    for (const times of [1, 1e9])
+      for (const left of [false, true])
+        test(`${path}: reading ${key} fails ${times === 1 ? "once" : "for a while"}, ${left ? "after" : "without"} a sign-out`, async () => {
+          const { context, page, open, field, shows, look } = await typed();
+          if (left) await signOut(page);
+          await faulty(page, key, times);
+          await open();
+          await shows("fern");
+          expect(await page.evaluate(() => Reflect.get(window, "failed"))).toBe(true);
+          const wanted = left ? "" : "Quiet words";
+          if (times > 1) {
+            expect(await field.inputValue()).toBe("");
+            expect(await kept(page)).toContain("Quiet words");
+            await page.evaluate(() => { Object.assign(window, { left: 0 }); });
+            await look();
+          }
+          await page.waitForFunction((wanted) => (document.querySelector("textarea, input[type=text], input:not([type])") as HTMLInputElement | null)?.value === wanted, wanted);
+          expect((await kept(page)).includes("Quiet words")).toBe(!left);
+          await context.close();
+        }, 30000);
+}

@@ -80,6 +80,7 @@ export function createInsforgeSessionStore(
   let generation = 0;
   let readSequence = 0;
   let attempts = 0;
+  let looks = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let privacyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -117,7 +118,18 @@ export function createInsforgeSessionStore(
     if (attempts || next.status === "signedIn") {
       timer = setTimeout(() => void read(readGeneration), delay);
     }
-    if (!keep && next.status === "signedIn") adoptTab(next.uid);
+    if (!keep && next.status === "signedIn") {
+      // Two looks a second apart. After that the screens open, and what was saved waits unseen.
+      const adopted = adoptTab(next.uid, looks >= 2);
+      looks = adopted === null ? looks + 1 : 0;
+      if (adopted === null) {
+        next = LOADING;
+        clearTimeout(timer);
+        timer = setTimeout(() => void read(readGeneration), 1000);
+      }
+      // The open screen shows words from before a sign-out, or not yet the saved ones. It starts anew.
+      if (adopted === "changed" && sameSession(snapshot, next)) set(LOADING);
+    }
     const was = snapshot;
     if (!keep) set(next);
     if (!attempts && was.status === "signedIn" && !(next.status === "signedIn" && next.uid === was.uid))

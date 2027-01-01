@@ -130,7 +130,7 @@ beforeAll(async () => {
   script = bundle.stdout.toString();
   const worker = await Bun.file(web + "/public/sw.js").text();
   reader = await new Function("self", worker + "; return offlineReader()")({ addEventListener() {} }).text();
-  browser = await launchChrome({ args: ["--no-sandbox"] });
+  browser = await launchChrome({ args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 }, 60000);
 afterAll(async () => { await browser?.close(); });
 
@@ -141,7 +141,7 @@ async function person() {
   await client.updateProfile(uid, { onboardedAt: 1 });
   const id = await client.create(uid, "notes", { id: crypto.randomUUID(), title: "Saved title", body: "Saved", pageType: "plain" });
   const goal = await client.create(uid, "goals", { title: "Grow ferns", progressPercent: 0, status: "active" });
-  const server = { signedIn: true, answers: true, offline: false, reply: Promise.resolve(), client, fails: false };
+  const server = { signedIn: true, answers: true, offline: false, reply: Promise.resolve(), answer: Promise.resolve(), client, fails: false };
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   context.setDefaultTimeout(10000);
   await context.route("**/*", (route) =>
@@ -154,7 +154,8 @@ async function person() {
   });
   await context.exposeFunction("invoke", (name: keyof typeof client, args: unknown[]) =>
     Reflect.apply(server.client[name], server.client, args));
-  await context.exposeFunction("session", () => {
+  await context.exposeFunction("session", async () => {
+    await server.answer;
     if (server.fails) throw Error("no answer");
     return server.signedIn ? server.client.account() : null;
   });
@@ -847,3 +848,277 @@ test("one person, a failed look, an ended session and a reload", async () => {
   expect(await unnamed(page)).toEqual(all);
   await context.close();
 }, 60000);
+
+/**
+ * From the next load of this tab: reading or writing keys that begin like this fails, once or until it is let.
+ * Only the storage itself is played, no part of the app.
+ */
+const faulty = (page: Page, how: "getItem" | "setItem", key: string, times: number) =>
+  page.addInitScript(([how, key, times]) => {
+    const mark = `fault:${how}:${key}`;
+    const real = Storage.prototype[how] as (...args: string[]) => string | null;
+    const read = Storage.prototype.getItem;
+    const write = Storage.prototype.setItem;
+    if (read.call(sessionStorage, mark)) return;
+    write.call(sessionStorage, mark, "1");
+    Object.assign(window, { left: times });
+    Object.defineProperty(Storage.prototype, how, { configurable: true, value(this: Storage, ...args: string[]) {
+      const left = Reflect.get(window, "left") as number;
+      if (left > 0 && args[0].startsWith(key)) {
+        Object.assign(window, { left: left - 1, failed: true });
+        throw new DOMException("Not now");
+      }
+      return real.apply(this, args);
+    } });
+  }, [how, key, times] as const);
+const allow = (page: Page) => page.evaluate(() => { Object.assign(window, { left: 0 }); });
+const failed = (page: Page) => page.evaluate(() => Reflect.get(window, "failed") === true);
+
+for (const [name, times] of [["once", 1], ["for a while", 1e9]] as const) {
+  for (const key of ["tempo:flow:tab:v1", "tempo:flow:sign-out:"]) {
+    for (const left of [true, false]) {
+      test(`reading ${key} fails ${name}, ${left ? "after" : "without"} a sign-out`, async () => {
+        const { server, context, open } = await person();
+        const page = await open("/goals");
+        await newGoal(page).waitFor();
+        const tab = await open("/goals");
+        await newGoal(tab).fill("Quiet words");
+        await tab.goto(origin + "/about");
+        if (left) {
+          await leave(page);
+          server.signedIn = true;
+          await open("/goals", page);
+        }
+        await faulty(tab, "getItem", key, times);
+        await open("/goals", tab);
+        await newGoal(tab).waitFor();
+        expect(await failed(tab)).toBe(true);
+        if (times > 1) {
+          // Not shown, and not gone either.
+          expect(await newGoal(tab).inputValue()).toBe("");
+          await allow(tab);
+        }
+        const wanted = left ? "" : "Quiet words";
+        await tab.waitForFunction(([wanted, left]) =>
+          document.querySelector<HTMLInputElement>("input[name=title]")?.value === wanted &&
+          (!left || !JSON.stringify({ ...sessionStorage }).includes("Quiet words")), [wanted, left] as const);
+        await look(tab);
+        await Bun.sleep(300);
+        expect(await newGoal(tab).inputValue()).toBe(wanted);
+        await open("/goals", tab);
+        await newGoal(tab).waitFor();
+        expect(await newGoal(tab).inputValue()).toBe(wanted);
+        await context.close();
+      }, 60000);
+    }
+  }
+}
+
+test("the first write of the sign-out fails", async () => {
+  const { uid, server, context, open } = await person();
+  const page = await context.newPage();
+  await faulty(page, "setItem", "tempo:flow:sign-out:", 3);
+  await open("/goals", page);
+  await newGoal(page).waitFor();
+  const tab = await open("/goals");
+  await newGoal(tab).fill("Quiet words");
+  await tab.goto(origin + "/about");
+  await leave(page);
+  expect(await mark(page, uid)).toMatch(/^\d{33}$/);
+  server.signedIn = true;
+  await open("/goals", tab);
+  await newGoal(tab).waitFor();
+  expect(await newGoal(tab).inputValue()).toBe("");
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+test("a later sign-out wins over a write that is tried again", async () => {
+  const { uid, context, open } = await person();
+  const page = await context.newPage();
+  await faulty(page, "setItem", "tempo:flow:sign-out:", 1e9);
+  await open("/goals", page);
+  await newGoal(page).waitFor();
+  const tab = await context.newPage();
+  await tab.goto(origin + "/about");
+  await exit(page);
+  await page.waitForFunction(() => Reflect.get(window, "failed"));
+  await tab.evaluate((uid) => localStorage.setItem("tempo:flow:sign-out:" + uid, "later"), uid);
+  await allow(page).catch(() => {});
+  await page.waitForURL(origin + "/sign-in");
+  expect(await mark(page, uid)).toBe("later");
+  await context.close();
+}, 60000);
+
+for (const [name, times] of [["once", 1], ["for a while", 1e9]] as const)
+  test(`the page without a connection cannot read the sign-out ${name}`, async () => {
+    const { server, context, typed } = await person();
+    const { page, other } = await typed();
+    const draft = other.locator("#draft");
+    server.offline = true;
+    await other.reload();
+    expect(await draft.inputValue()).toBe("Grow ferns\n\nQuiet words");
+    await other.evaluate((times) => {
+      const read = Storage.prototype.getItem;
+      Object.assign(window, { left: times });
+      Storage.prototype.getItem = function (key) {
+        const left = Reflect.get(window, "left");
+        if (left > 0 && key.startsWith("tempo:flow:sign-out:")) {
+          Object.assign(window, { left: left - 1 });
+          throw new DOMException("Not now");
+        }
+        return read.call(this, key);
+      };
+    }, times);
+    server.offline = false;
+    await leave(page);
+    await other.waitForFunction(() => !(document.querySelector("#draft") as HTMLTextAreaElement).value, undefined, { timeout: 900 });
+    await allow(other);
+    await other.waitForFunction(() => !JSON.stringify({ ...sessionStorage }).includes("Quiet words"));
+    expect(await draft.inputValue()).toBe("");
+    await context.close();
+  }, 60000);
+
+/** The next reads of the note fail in this open tab. */
+const blindFor = (page: Page, times: number) => page.evaluate((times) => {
+  const read = Storage.prototype.getItem;
+  Object.assign(window, { left: times });
+  Storage.prototype.getItem = function (key) {
+    const left = Reflect.get(window, "left");
+    if (left > 0 && key.startsWith("tempo:flow:sign-out:")) {
+      Object.assign(window, { left: left - 1 });
+      throw new DOMException("Not now");
+    }
+    return read.call(this, key);
+  };
+}, times);
+
+test("an open page that could not read the note does not take on the next one", async () => {
+  const { server, context, open } = await person();
+  const page = await open("/goals");
+  await newGoal(page).waitFor();
+  const tab = await open("/goals", undefined, asleep);
+  await newGoal(tab).fill("Quiet words");
+  await leave(page);
+  server.signedIn = true;
+  // The two looks before the server is asked fail, each with its second try. The next one does not.
+  await blindFor(tab, 4);
+  await look(tab);
+  await tab.waitForFunction(() => document.querySelector<HTMLInputElement>("input[name=title]")?.value === "");
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+test("the word that a session ended does not stop the question about a sign-out", async () => {
+  const { uid, server, context, open } = await person();
+  const page = await open("/goals");
+  await newGoal(page).waitFor();
+  const tab = await open("/goals");
+  await newGoal(tab).fill("Quiet words");
+  await blindFor(page, 1e9);
+  await exit(page);
+  await page.waitForFunction(() => document.body.innerText.length > 0);
+  const answer = Promise.withResolvers<void>();
+  server.answer = answer.promise;
+  await page.waitForURL(origin + "/sign-in");
+  await tab.getByText("Your session ended", { exact: false }).waitFor();
+  await page.evaluate((uid) => new BroadcastChannel("tempo:session-ended").postMessage(uid), uid);
+  await Bun.sleep(300);
+  answer.resolve();
+  await Bun.sleep(300);
+  server.signedIn = true;
+  await look(tab);
+  await open("/goals", tab);
+  await newGoal(tab).waitFor();
+  expect(await newGoal(tab).inputValue()).toBe("");
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+// Two hundred random orders. What was typed before a sign-out never comes back, what was typed after it is never lost.
+const lanes = 4, orders = 50;
+const seed = Number(process.env.ORDER_SEED ?? 20270101);
+test(`${lanes * orders} random orders with one failed read or write each`, async () => {
+  await Promise.all(Array.from({ length: lanes }, async (_, lane) => {
+    let state = seed + lane * 7919;
+    const random = (n: number) => {
+      state = (Math.imul(state ^ (state >>> 15), 2246822519) + 0x9e3779b9) | 0;
+      return ((state ^ (state >>> 13)) >>> 0) % n;
+    };
+    const { server, context, goal, open } = await person();
+    context.setDefaultTimeout(20000);
+    // One failure at a time, in whichever tab touches the storage first.
+    await context.addInitScript(() => {
+      const keys = ["tempo:flow:tab:v1", "tempo:flow:sign-out:", "tempo:tab-person", "tempo:planner:"];
+      for (const how of ["getItem", "setItem"] as const) {
+        const real = Storage.prototype[how] as (...args: string[]) => string | null;
+        Object.defineProperty(Storage.prototype, how, { configurable: true, value(this: Storage, ...args: string[]) {
+          const fault = Reflect.get(window, "fault") ?? /fault=(\w+),(\d)/.exec(window.name)?.slice(1);
+          if (fault && fault[0] === how && args[0].startsWith(keys[Number(fault[1])])) {
+            window.name = "";
+            Object.assign(window, { fault: undefined });
+            throw new DOMException("Not now");
+          }
+          return real.apply(this, args);
+        } });
+      }
+    });
+    // Odd lanes type into a goal, which the device keeps as well. The others into words that only the tab has.
+    const path = lane % 2 ? `/goals/${goal}` : "/goals";
+    const field = (page: Page) => (lane % 2 ? description(page) : newGoal(page));
+    const main = await open(path), other = await open("/goals");
+    for (const page of [main, other]) page.on("dialog", (dialog) => dialog.accept());
+    let now = "", away = false, count = 0;
+    const log: string[] = [];
+    const back = async () => {
+      await open(path, main);
+      await field(main).waitFor();
+      away = false;
+    };
+    const entered = async () => {
+      server.signedIn = true;
+      await open("/goals", other);
+      await newGoal(other).waitFor();
+    };
+    await field(main).waitFor();
+    for (let order = 0; order < orders; order++) {
+      log.length = 0;
+      const faultAt = random(4);
+      for (let step = 0; step < 4; step++) {
+        if (step === faultAt) {
+          const fault = [["getItem", "setItem"][random(2)], String(random(4))];
+          log.push("fault " + fault);
+          await (random(3) ? main : other).evaluate((fault) => { window.name = "fault=" + fault; }, fault);
+        }
+        const action = ["type", "type", "leave", "elsewhere", "away", "reload"][random(6)];
+        log.push(action);
+        if (action === "type") {
+          if (away) await back();
+          now = `word${lane}x${++count}`;
+          await field(main).fill(now);
+        } else if (action === "leave") {
+          if (away) await back();
+          await leave(main);
+          now = "";
+          away = true;
+          await entered();
+        } else if (action === "elsewhere") {
+          await newGoal(other).waitFor();
+          await leave(other);
+          now = "";
+          await entered();
+          // An open tab has closed its screen by now. It comes back like one that was elsewhere.
+          away = true;
+        } else if (action === "away") {
+          await main.goto(origin + "/about");
+          away = true;
+        } else await back();
+      }
+      await back();
+      await main.waitForFunction(([now, device]) => document.querySelector<HTMLInputElement>(
+        device ? "textarea[name=description]" : "input[name=title]")?.value === now, [now, lane % 2] as const, { timeout: 4000 })
+        .catch(async () => { throw Error(`seed ${seed}, lane ${lane}, order ${order}: ${log.join(", ")}: wanted "${now}", got "${await field(main).inputValue()}"`); });
+    }
+    await context.close();
+  }));
+}, 300000);

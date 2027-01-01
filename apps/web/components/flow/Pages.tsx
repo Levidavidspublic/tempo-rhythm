@@ -17,6 +17,7 @@ import { fail, type Period, type Row, reason, uuid, validId } from "@/lib/insfor
 import { isoMonday, shift, validDay, week } from "@/lib/insforge/flow/dates";
 import { emptyPage, independent, mergeTaskChanges, toggleBlock, uniqueTaskIds } from "@/lib/insforge/flow/markdown";
 import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
+import { look, lookIn, opens, put, signOutNote, UNREADABLE } from "@/lib/self/look";
 import { dropOld, enteredUnder, IN_DOUBT, leftSince } from "@/lib/self/discard";
 import { templatePageDraft } from "@/lib/template-pages";
 import {
@@ -49,8 +50,10 @@ export type SessionDrafts = {
   readonly session?: string;
   kept?: boolean;
   flush(): void;
-  /** Gives a stored copy that is in doubt its mark, once that can be read. Other copies keep their time. */
-  settle?(): void;
+  /** Saved words that could not be judged yet. They are not shown and not written over. */
+  unseen?: boolean;
+  /** Looks again at what is unseen or in doubt. True when saved words have come, so the screen has to be drawn anew. */
+  settle?(): boolean;
   clear(): void;
   capture?: CaptureDraft;
   focus?: Timer;
@@ -96,6 +99,7 @@ export function openDrafts(owner: string | null): SessionDrafts {
   let previous = "";
   let under = IN_DOUBT;
   let stored: string | undefined;
+  let waiting = false;
   const drafts: SessionDrafts = {
     get session() {
       if (owner && under === IN_DOUBT) under = enteredUnder(owner);
@@ -104,6 +108,10 @@ export function openDrafts(owner: string | null): SessionDrafts {
     pages: new Map(),
     flush() {
       if (!store || (owner && leftSince(owner, drafts.session))) return;
+      if (waiting) {
+        drafts.kept = false;
+        return;
+      }
       try {
         if (!drafts.focus && !drafts.capture && !drafts.pages.size) {
           store.removeItem(draftKey);
@@ -112,7 +120,11 @@ export function openDrafts(owner: string | null): SessionDrafts {
         }
         const data = JSON.stringify({ focus: drafts.focus, capture: drafts.capture, pages: [...drafts.pages] });
         if (previous === data && stored === drafts.session && drafts.kept) return;
-        store.setItem(draftKey, JSON.stringify({ owner, session: drafts.session, savedAt: Date.now(), data }));
+        const record = JSON.stringify({ owner, session: drafts.session, savedAt: Date.now(), data });
+        if (!put("sessionStorage", draftKey, record)) {
+          drafts.kept = false;
+          return;
+        }
         previous = data;
         stored = drafts.session;
         drafts.kept = true;
@@ -122,7 +134,15 @@ export function openDrafts(owner: string | null): SessionDrafts {
       }
     },
     settle() {
+      const came = (waiting || !!drafts.unseen) && !!owner && signOutNote(owner) !== UNREADABLE;
+      if (waiting) {
+        restore();
+        if (waiting) return false;
+        drafts.flush();
+      }
+      if (came) drafts.unseen = false;
       if (stored === IN_DOUBT && drafts.session !== IN_DOUBT) drafts.flush();
+      return came;
     },
     clear() {
       drafts.focus = undefined;
@@ -132,40 +152,69 @@ export function openDrafts(owner: string | null): SessionDrafts {
     },
   };
   if (!store || !owner) return drafts;
-  dropOld(owner);
-  try {
-    const raw = store.getItem(draftKey);
-    if (!raw) return drafts;
-    const { owner: id, session, savedAt, data } = JSON.parse(raw);
-    const age = Date.now() - savedAt;
-    if (owner !== id || !Number.isSafeInteger(savedAt) || age < 0 || age >= TASK_DRAFT_TTL_MS) {
-      drafts.clear();
-      return drafts;
-    }
-    const { capture, pages, focus } = JSON.parse(data);
-    if (isTimer(focus)) drafts.focus = focus;
-    if (capture && isCapture(capture)) drafts.capture = capture;
-    if (Array.isArray(pages)) {
-      for (const entry of pages) {
-        if (!Array.isArray(entry)) continue;
-        const [scope, page] = entry;
-        if (
-          typeof scope === "string" && typeof page?.title === "string" &&
-          typeof page.body === "string" && typeof page.inline === "string" &&
-          typeof page.base?.title === "string" && typeof page.base.body === "string" &&
-          (page.fields == null || (typeof page.fields === "object" &&
-            Object.values(page.fields).every((v) => typeof v === "string")))
-        ) drafts.pages.set(scope, page);
-      }
-    }
-    previous = data;
-    stored = session;
-    drafts.settle?.();
-  } catch {
-    // Invalid tab data must never prevent access to the saved page.
-    drafts.clear();
-  }
+  restore();
   return drafts;
+
+  function restore() {
+    if (!store || !owner) return;
+    dropOld(owner);
+    const raw = lookIn(store, draftKey);
+    waiting = raw === UNREADABLE;
+    if (!raw) return;
+    try {
+      const { owner: id, session, savedAt, data } = JSON.parse(raw);
+      const age = Date.now() - savedAt;
+      if (owner !== id || !Number.isSafeInteger(savedAt) || age < 0 || age >= TASK_DRAFT_TTL_MS) {
+        if (drafts.pages.size) store.removeItem(draftKey);
+        else drafts.clear();
+        return;
+      }
+      // Its own mark decides, not the one this page was let in under.
+      const open = opens(owner, session);
+      waiting = open === UNREADABLE;
+      if (waiting) return;
+      if (!open) {
+        store.removeItem(draftKey);
+        return;
+      }
+      const { capture, pages, focus } = JSON.parse(data);
+      if (isTimer(focus)) drafts.focus ??= focus;
+      if (capture && isCapture(capture)) drafts.capture ??= capture;
+      if (Array.isArray(pages)) {
+        for (const entry of pages) {
+          if (!Array.isArray(entry)) continue;
+          const [scope, page] = entry;
+          if (
+            typeof scope === "string" && typeof page?.title === "string" &&
+            typeof page.body === "string" && typeof page.inline === "string" &&
+            typeof page.base?.title === "string" && typeof page.base.body === "string" &&
+            (page.fields == null || (typeof page.fields === "object" &&
+              Object.values(page.fields).every((v) => typeof v === "string")))
+          ) {
+            // What was typed while these could not be read is newer.
+            if (!drafts.pages.has(scope)) drafts.pages.set(scope, page);
+          }
+        }
+      }
+      previous = data;
+      stored = session;
+      if (session === IN_DOUBT && drafts.session !== IN_DOUBT) drafts.flush();
+    } catch {
+      // Invalid tab data must never prevent access to the saved page.
+      if (drafts.pages.size) store.removeItem(draftKey);
+      else drafts.clear();
+    }
+  }
+}
+
+/**
+ * May this screen write its copy on the device? Not after a sign-out, and not over a copy that it has not shown yet.
+ */
+function mayWrite(owner: string, drafts: SessionDrafts | null, key: string, last?: string | null) {
+  const open = opens(owner, drafts?.session);
+  if (open && !drafts?.unseen) return true;
+  const there = open === false ? UNREADABLE : look("localStorage", key);
+  return there === "" || (!!there && there === last);
 }
 
 function rememberOpenDraft(owner: string, scope: string) {
@@ -217,11 +266,11 @@ export function usePlannerText(
       ? { title: nextTitle, body: nextBody, base: { title, body, schedule }, inline: "", fields: nextFields, session: drafts?.session }
       : undefined;
     if (next && !mock) rememberOpenDraft(uid, key);
-    if (device && !leftSince(uid, drafts?.session)) {
+    if (device && mayWrite(uid, drafts, device, lastWrite.current)) {
       try {
         if (next) {
           lastWrite.current = JSON.stringify(next);
-          localStorage.setItem(device, lastWrite.current);
+          put("localStorage", device, lastWrite.current);
         } else if (lastWrite.current && localStorage.getItem(device) === lastWrite.current) {
           localStorage.removeItem(device);
           lastWrite.current = undefined;
@@ -421,10 +470,13 @@ function readPageDraft(drafts: SessionDrafts | null, scope: string, storageKey: 
   const tab = drafts?.pages.get(scope);
   if (tab || !storageKey) return tab;
   try {
-    const restored = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+    const raw = look("localStorage", storageKey);
+    const restored = JSON.parse(raw || "null");
+    const open = opens(owner, restored?.session);
+    if (drafts && (raw === UNREADABLE || (raw && open === UNREADABLE))) drafts.unseen = true;
     if (typeof restored?.body === "string" && typeof restored.title === "string" &&
       typeof restored.inline === "string" && typeof restored.base?.body === "string" &&
-      typeof restored.base.title === "string" && !leftSince(owner, restored.session)) return restored;
+      typeof restored.base.title === "string" && open) return restored;
   } catch { /* Device storage may be unavailable. */ }
 }
 
@@ -538,11 +590,11 @@ export function MarkdownEditor({
     if (draft) drafts?.pages.set(scope, draft);
     else drafts?.pages.delete(scope);
     drafts?.flush();
-    if (!storageKey || leftSince(uid, drafts?.session)) return;
+    if (!storageKey || !mayWrite(uid, drafts, storageKey, lastWrite.current)) return;
     try {
       if (draft) {
         const data = JSON.stringify(draft);
-        localStorage.setItem(storageKey, data);
+        if (!put("localStorage", storageKey, data)) return warnStorage(true);
         lastWrite.current = data;
       } else if (lastWrite.current && localStorage.getItem(storageKey) === lastWrite.current) {
         localStorage.removeItem(storageKey);
