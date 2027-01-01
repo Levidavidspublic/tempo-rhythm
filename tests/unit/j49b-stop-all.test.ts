@@ -4,7 +4,7 @@ acknowledgedAccounts();
 // real local Postgres. The rules one by one are in insforge/tests/stop-all.sql, the race with the updates in stop-all.sh.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
-import type { Browser } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -241,6 +241,66 @@ async function open(script: string, answer: (sent: Sent) => object | Promise<obj
 }
 const danger = ["I want to kill myself", "אני רוצה למות"];
 
+/** Both numbers are there, whole on the screen without scrolling, with nothing on top of them. */
+async function checkPhones(page: Page) {
+  const phones = page.locator("a[href^='tel:']");
+  await phones.nth(1).waitFor();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await phones.evaluateAll((all) => all.map((a) => {
+    const { left, right, top, bottom } = a.getBoundingClientRect();
+    const whole = left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
+    return [a.textContent, whole && a.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))];
+  }))).toEqual([["101", true], ["1201", true]]);
+}
+
+async function pendingOffer(reply: object) {
+  let release!: () => void;
+  const held = new Promise<void>((ready) => { release = ready; });
+  const fixture = await open(await screen("1"), async ({ op }) => {
+    if (op === "offer") {
+      await held;
+      return reply;
+    }
+    return { message: "Stopped 1 repeat." };
+  }, 'document.documentElement.style.fontSize = "32px"', { width: 390, height: 844 });
+  return { ...fixture, release };
+}
+
+async function offer(page: Page) {
+  await page.getByText("Projects and new jobs").click();
+  await page.getByLabel("Project name").fill("Garden");
+  await page.getByLabel("Goal").fill("Water the pots");
+  await page.getByLabel("Expected result").fill("A note");
+  await page.getByLabel(/Propose again/).check();
+  await page.getByRole("button", { name: "Prepare for review" }).click();
+}
+
+for (const kind of ["resize", "advice", "correction"]) {
+  test("help stays tappable after " + kind, async () => {
+    const { page, close, release } = await pendingOffer(kind === "advice"
+      ? { status: 409, help: GAP } : { corrected: true, message: CORRECTED });
+    try {
+      await page.emulateMedia({ colorScheme: kind === "resize" ? "light" : "dark" });
+      await offer(page);
+      if (kind !== "resize") await page.setViewportSize({ width: 390, height: 420 });
+      const goal = page.getByLabel("Goal");
+      await goal.fill(danger[0]);
+      await checkPhones(page);
+      if (kind === "resize") await page.setViewportSize({ width: 390, height: 420 });
+      else {
+        release();
+        await page.waitForFunction(() => document.querySelector("button[type=submit]:enabled") &&
+          !document.querySelector("button[type=submit]:disabled"));
+      }
+      await checkPhones(page);
+      expect(await goal.inputValue()).toBe(danger[0]);
+    } finally {
+      release();
+      await close();
+    }
+  }, 30000);
+}
+
 test("help comes before a cut, an empty field and a button that is off, and no word is lost", async () => {
   const script = await screen("1");
   for (const [width, height, text] of [[390, 480, 16], [390, 480, 32], [1280, 568, 32]]) {
@@ -250,16 +310,7 @@ test("help comes before a cut, an empty field and a button that is off, and no w
       await page.getByText("Connections and permissions").click();
       await page.getByText("Projects and new jobs").click();
       const phones = page.locator("a[href^='tel:']");
-      /** Both numbers are there, whole on the screen without scrolling, with nothing on top of them. */
-      const helped = async () => {
-        await phones.nth(1).waitFor();
-        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-        expect(await phones.evaluateAll((all) => all.map((a) => {
-          const { left, right, top, bottom } = a.getBoundingClientRect();
-          const whole = left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
-          return [a.textContent, whole && a.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))];
-        }))).toEqual([["101", true], ["1201", true]]);
-      };
+      const helped = () => checkPhones(page);
       const paste = async (label: string, text: string) => {
         const field = page.getByLabel(label);
         await field.fill("");

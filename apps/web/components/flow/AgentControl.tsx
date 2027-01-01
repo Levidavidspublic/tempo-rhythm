@@ -176,8 +176,26 @@ export function AgentControl({ stop }: { stop?: (refresh: () => Promise<void>) =
   const helped = useRef<HTMLDivElement>(null);
   // While somebody writes, the caret stays in the field. The numbers come into view beside it.
   useEffect(() => {
-    if (help?.typing && help.at) helped.current?.querySelector("a")?.scrollIntoView({ block: "center" });
-  }, [help?.typing, help?.at]);
+    if (!help) return;
+    const view = window.visualViewport;
+    const fit = () => {
+      const first = helped.current?.querySelector("a");
+      if (!first) return;
+      first.scrollIntoView({ block: "center" });
+      // A software keyboard can shrink just the visual viewport.
+      if (view && view.height < innerHeight) {
+        const { top, bottom } = first.getBoundingClientRect();
+        window.scrollBy(0, (top + bottom - view.height) / 2 - view.offsetTop);
+      }
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    view?.addEventListener("resize", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      view?.removeEventListener("resize", fit);
+    };
+  }, [help]);
   const without = (form?: HTMLFormElement | null) => showHelp((old) => (old?.form === form ? undefined : old));
   /** Reads the whole form, before any limit, empty field or button that is off. True: it cannot be sent now. */
   function look(form: HTMLFormElement, from?: EventTarget) {
@@ -227,8 +245,8 @@ export function AgentControl({ stop }: { stop?: (refresh: () => Promise<void>) =
   const [done, tell] = useState("");
   const told = useRef<HTMLOutputElement>(null);
   useEffect(() => {
-    if (done) told.current?.scrollIntoView({ block: "center" });
-  }, [done]);
+    if (done && !help) told.current?.scrollIntoView({ block: "center" });
+  }, [done, help]);
   const [token, show] = useState("");
   const [project, pick] = useState("");
   const [busy, working] = useState(false);
@@ -313,7 +331,7 @@ export function AgentControl({ stop }: { stop?: (refresh: () => Promise<void>) =
       await load();
     } catch (e) {
       if (form && e instanceof CrewAdvice) {
-        showHelp({ form, advice: e.message });
+        if (submitted === snapshot()) showHelp((current) => current ?? { form, advice: e.message });
         return;
       }
       say(
