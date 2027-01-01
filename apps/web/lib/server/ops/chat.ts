@@ -670,7 +670,7 @@ async function answerOp(
         },
       });
     } catch {
-      // Not migrated yet, or the database is busy: the answer text is saved either way.
+      saved = false;
     }
   }
   // The coach never saves a fact itself. The person says yes on the card.

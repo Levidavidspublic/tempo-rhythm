@@ -305,7 +305,7 @@ describe("saved with the chat", () => {
     };
     const out = await chatOp(U, { op: "ask", text: "Make me a checklist" }, deps(db));
     if (!("text" in out)) throw new Error(JSON.stringify(out));
-    expect(out.saved).toBe(true);
+    expect(out.saved).toBe(false);
     expect(out.artifact).not.toBeNull();
     const opened = await chatOp(U, { op: "open", id: CHAT }, deps(db));
     if (!("chat" in opened) || !opened.chat) throw new Error("not opened");
