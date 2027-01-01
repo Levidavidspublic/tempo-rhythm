@@ -7,6 +7,7 @@ declare
   h uuid := gen_random_uuid();
   s uuid;
   habit jsonb;
+  habit_day date;
   block jsonb := '{"type":"task","id":"blk_01K5F3Z8Q2C9P4Q6R8T0V2X4Z6","v":1,"data":{"status":"later","title":"Read","order":1,"inelastic":false}}';
   fence text := E'```json tempo\n'||block::text||E'\n```';
 begin
@@ -20,8 +21,9 @@ begin
     'amount',5,'unit','pages','part','evening','days',4,'after','Dinner'));
   assert habit->>'id'=h::text;
   select jsonb_build_object('id',h,'version',updated_at) into strict habit from public.habits where id=h;
+  habit_day := (public.flow_habits(u,'list','{}')->>'day')::date;
   for i in 1..2 loop
-    assert public.flow_habits(u,'add',habit||jsonb_build_object('date',current_date,'request',gen_random_uuid()))
+    assert public.flow_habits(u,'add',habit||jsonb_build_object('date',habit_day,'request',gen_random_uuid()))
       ->>'count'=i::text;
   end loop;
   insert into public.notes(user_id,title,body,resting_at,created_at,updated_at)

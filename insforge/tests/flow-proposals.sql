@@ -108,7 +108,7 @@ begin
   r := pg_temp.p('a', 'accept', jsonb_build_object('id', k));
   update public.flow_proposals set undo_until = floor(extract(epoch from clock_timestamp())*1000) - 1 where id = k::uuid;
   perform pg_temp.ok(pg_temp.p('a','undo',jsonb_build_object('id',k)) = '{"error":"expired"}', 'expired');
-  perform pg_temp.ok((select deleted_at from public.memories where id = (r->>'savedId')::uuid) is null, 'memory kept');
+  perform pg_temp.ok(exists(select from public.memories where id = (r->>'savedId')::uuid and deleted_at is null), 'memory kept');
 end $$;
 
 -- Reject writes nothing and is safe twice.
