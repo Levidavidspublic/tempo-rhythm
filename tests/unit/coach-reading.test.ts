@@ -58,3 +58,12 @@ test("two citations from past chats name the source kind once and keep both link
   expect(answer).toContain("[S1]");
   expect(answer).toContain("[S2]");
 });
+test("ordinary source summaries need no repeated label even without reference marks", () => {
+  const turn = {
+    id: "answer", role: "assistant" as const, content: "Based on past chat and past chat.",
+    sources: ["S1", "S2"].map(ref => ({ ref, id: ref, kind: "chat" as const, name: ref })),
+  };
+  expect(visibleTurns([turn])[0].content).toBe("Based on past chat.");
+  process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK = "true";
+  expect(visibleTurns([turn])[0].content).toBe(turn.content);
+});

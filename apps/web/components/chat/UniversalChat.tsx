@@ -153,7 +153,7 @@ export function visibleTurns(turns: Turn[], pending = false): Turn[] {
     const safe = medicineWords(turn.content, previous?.role === "user" ? previous.content : "");
     // Keep every citation and the original history, even when two hits carry the same label.
     const content = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" && turn.sources?.length && !safe.includes(MEDICINE_LINES)
-      ? safe.replace(/\bBased on (past chat|file|link|Tempo guide) (\[S\d{1,2}\]) and \1 (\[S\d{1,2}\])/g, "Based on $1 $2 $3")
+      ? safe.replace(/\bBased on (past chat|file|link|Tempo guide)( \[S\d{1,2}\])? and \1\b( \[S\d{1,2}\])?/g, "Based on $1$2$3")
       : safe;
     if (turn.calendarLine && content.endsWith(MEDICINE_LINES))
       return { ...turn, content, calendarLine: undefined };
