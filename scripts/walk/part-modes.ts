@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
+import { closePersonMenu, openPersonMenu } from "./part-looks";
 
 export const steps: AreaStep[] = [{
   name: "One saved view, same words, help first",
@@ -11,6 +12,7 @@ export const steps: AreaStep[] = [{
       const path = new URL(page.url()).pathname.slice(1);
       if (path !== "today") await flow("today");
       const button = page.locator(".mode-switch").getByRole("button", { name: value });
+      await openPersonMenu(page);
       if (keyboard) await button.press("Enter");
       else await button.click();
       await expect(view).toHaveText(new RegExp(value, "i"));
@@ -18,6 +20,7 @@ export const steps: AreaStep[] = [{
       if (keyboard) await expect(button).toBeFocused();
       const [saved] = await rows`select tempo_mode from user_preferences where user_id=${user.id} and deleted_at is null`;
       assert.equal(saved.tempo_mode, value);
+      await closePersonMenu(page);
       if (path !== "today") await flow(path);
     };
     async function picture(name: string) {
@@ -55,8 +58,10 @@ export const steps: AreaStep[] = [{
     await bar.getByText("Show me more").click();
     await expect(page.locator(".today-day")).toBeVisible();
     await bar.getByText("Show less").click();
-    await bar.getByRole("button", { name: "Undo view" }).click();
+    await openPersonMenu(page);
+    await page.getByRole("button", { name: "Undo view" }).click();
     await expect(view).toHaveText("Standard");
+    await closePersonMenu(page);
     await choose("simple");
     const second = await signedInTab();
     try {

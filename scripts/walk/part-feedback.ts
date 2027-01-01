@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
+import { closePersonMenu, openPersonMenu } from "./part-looks";
 
 export const steps: AreaStep[] = [
   {
@@ -8,10 +9,12 @@ export const steps: AreaStep[] = [
       await flow("study");
       const question = page.getByRole("textbox", { name: "Question" });
       const launch = page.locator(".feedback-launch");
+      await openPersonMenu(page);
       await launch.waitFor();
       await question.fill("Where did I leave off?");
       await page.context().setOffline(true);
       try {
+        await openPersonMenu(page);
         await launch.click();
         await expect(page.locator("#feedback-note")).toBeVisible();
         await page.keyboard.press("Escape");
@@ -25,6 +28,7 @@ export const steps: AreaStep[] = [
     name: "help, offline feedback and reply",
     async run({ page, flow, rows, user, width }) {
       await flow("today");
+      await openPersonMenu(page);
       await page.locator(".feedback-launch").click();
       const ui = page.locator("[data-feedback] dialog");
       const note = ui.locator("#feedback-note");
@@ -61,6 +65,7 @@ export const steps: AreaStep[] = [
       expect(reports).toHaveLength(1);
       await rows`update part_feedback set answer='Date fixed' where user_id=${user.id}`;
       await page.keyboard.press("Escape");
+      await openPersonMenu(page);
       await page.locator(".feedback-launch").click();
       await expect(ui.getByText("Date fixed")).toBeVisible();
       await ui.getByText("Undo send").click();
@@ -72,14 +77,19 @@ export const steps: AreaStep[] = [
     name: "Coach Send and Help stay tappable",
     async run({ page, navigate, button }) {
       await navigate("coach");
+      await openPersonMenu(page);
       await page.locator(".feedback-launch").waitFor();
+      await closePersonMenu(page);
       await page.locator("[data-component=Composer] textarea").fill("Plan one thing");
       const hits = [];
       for (const name of ["Send", "Help is available"]) {
         hits.push(await button(name).evaluate((el) => {
           const r = el.getBoundingClientRect();
-          const launch = document.querySelector(".feedback-launch")!.getBoundingClientRect();
-          if (launch.left < r.right && launch.right > r.left &&
+          const button = document.querySelector(".feedback-launch")!;
+          const launch = button.getBoundingClientRect();
+          // In the closed menu of the new look it is not drawn. The grid below proves that nothing lies on top.
+          const drawn = !button.closest(".look-person[data-open=false]");
+          if (drawn && launch.left < r.right && launch.right > r.left &&
               launch.top < r.bottom && launch.bottom > r.top) return 0;
           // Map a 9 by 9 grid into the circle for the round Send button.
           let count = 0;
@@ -111,10 +121,12 @@ export const steps: AreaStep[] = [
     async run({ page, flow }) {
       await flow("today");
       const launch = page.locator(".feedback-launch");
+      await openPersonMenu(page);
       await launch.click();
       await page.locator("#feedback-note").fill("Still writing");
       await page.keyboard.press("Escape");
       await page.reload();
+      await openPersonMenu(page);
       await launch.click();
       await expect(page.locator("#feedback-note")).toHaveValue("Still writing");
       await page.locator("#feedback-note").fill("");
@@ -134,6 +146,7 @@ export const steps: AreaStep[] = [
         row.append(link);
         document.body.append(row);
       });
+      await openPersonMenu(page);
       await page.locator(".feedback-launch").click();
       const ui = page.locator("[data-feedback] dialog");
       await ui.getByText("Add picture").click();
@@ -147,6 +160,7 @@ export const steps: AreaStep[] = [
     name: "refused reports keep their words and let later reports through",
     async run({ page, flow, user, rows }) {
       await flow("today");
+      await openPersonMenu(page);
       await page.locator(".feedback-launch").click();
       const ui = page.locator("[data-feedback] dialog");
       await page.evaluate((uid) => {
