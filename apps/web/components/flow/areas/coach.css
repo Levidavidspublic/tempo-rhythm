@@ -477,7 +477,7 @@
   flex: none;
   overflow-y: auto;
   overscroll-behavior: contain;
-  max-height: min(100%, max(calc(var(--phone-height) + max(54px, 2.4rem)), 45%));
+  max-height: min(100%, max(calc(var(--phone-height) + 54px), 45%));
   scroll-padding-top: var(--phone-height);
 }
 /* Help that takes the place of the message has the whole space. */
