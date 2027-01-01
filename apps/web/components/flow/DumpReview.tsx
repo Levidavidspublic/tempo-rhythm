@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ReadAloudButton } from "@/components/chat/ReadAloudButton";
+import { Spoken } from "@/components/ear/Ear";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { usePlannerText } from "./Pages";
@@ -23,11 +24,11 @@ export function DumpReview() {
     <Button className="link" onClick={() => show(true)}>Empty my head</Button>
     {shown && <Sheet label="Brain dump" close={() => show(false)}>
       <div className="stack text-lg">
-        <Area label="Type or dictate your thoughts" {...draft.description} onChange={event => {
+        <Spoken><Area label="Type or dictate your thoughts" {...draft.description} onChange={event => {
           gate.reset();
           set(undefined);
           draft.description.onChange(event);
-        }} />
+        }} /></Spoken>
         {warning ? <Help typing line={warning.line} hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
           !review ? <>
             <p>Your original goes into Notes. Nothing starts.</p>

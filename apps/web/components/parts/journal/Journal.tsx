@@ -1,5 +1,7 @@
 "use client";
 
+import { Spoken } from "@/components/ear/Ear";
+import { dictation } from "@/lib/ear/on";
 import { useContext, useEffect, useRef, useState } from "react";
 import { failure, Safety, useSafety } from "./Safety";
 import { Drafts, Pages, type SessionDrafts } from "../../flow/Pages";
@@ -196,14 +198,14 @@ function Writer({ initial, cache }: { initial: Entry; cache: Map<string, Entry> 
         {w.skipped ? "Show question" : "Skip question"}</Button>
     </>}
     {help()}
-    <Area label={weekly ? "What I did" : "My words"} rows={5} value={w.body} onChange={e => edit({ body: e.target.value })} />
+    <Spoken><Area label={weekly ? "What I did" : "My words"} rows={5} value={w.body} onChange={e => edit({ body: e.target.value })} /></Spoken>
     {!weekly && <>
-      <details>
+      {!dictation && <details>
         <summary>Use my voice</summary>
         <p>Your browser may send audio to its speech service. You can also use your keyboard microphone.</p>
         {voice.canTalk && <Button onClick={voice.talk}>{voice.listening ? "Stop listening" : "Start dictation"}</Button>}
         {voice.error && <p role="alert">Voice is unavailable. Check your voice settings or type here.</p>}
-      </details>
+      </details>}
       {help("mood")}
       <Field label="Mood in words (optional)" value={w.mood} onChange={e => edit({ mood: e.target.value })} />
     </>}

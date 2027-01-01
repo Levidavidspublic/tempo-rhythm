@@ -1,4 +1,5 @@
 import { crisis } from "@/lib/ai/crisis";
+import { Ear, EarLine } from "@/components/ear/Ear";
 import { talkOf } from "@/lib/ai/dose";
 import { AtPicker, AtWords } from "@/components/parts/links/Door";
 import { useRangeEditor } from "@/lib/i18n/ranges";
@@ -513,6 +514,7 @@ export function CoachThread({
             }
           }}
         />
+        <EarLine />
         <div className="coach-row">
           {!mock && (
             <Input
@@ -544,6 +546,7 @@ export function CoachThread({
             />
           )}
           {!failed && panel !== "step" && <HelpDoor />}
+          <Ear off={busy} />
           {busy && phase ? (
             <Button
               key="stop"

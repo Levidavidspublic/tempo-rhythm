@@ -6,6 +6,7 @@
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
+import { dictation } from "@/lib/ear/on";
 import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
@@ -1175,7 +1176,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
       ...batch, proposals: batch.proposals?.map(p => p.id === proposal.id ? proposal : p) ?? null,
     }))),
   };
-  const dictate = coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried;
+  const dictate = !dictation && coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried;
   if (coach)
     return (
       <CoachThread

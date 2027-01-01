@@ -1,3 +1,4 @@
+import { dictation } from "@/lib/ear/on";
 import { Transfer } from "./Transfer";
 import { CONTACT_EMAIL } from "@/lib/contact";
 import { ReturnToNotice } from "./FirstWords";
@@ -13,6 +14,7 @@ import { Notifications } from "./Reach";
 import { routes, type Screen } from "./routes";
 import { Area, Button, Empty, Field, Form, Missing, Select, To, useFlow, value } from "./ui";
 
+const EarPacks = lazy(() => import("@/components/ear/EarPacks"));
 const ways = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1";
 export const hasSettingsParts = ways ||
   process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" ||
@@ -139,6 +141,7 @@ function Preferences() {
           </label>
         ))}
       </section>
+      {dictation && <Suspense fallback={null}><EarPacks /></Suspense>}
     </>
   );
 }

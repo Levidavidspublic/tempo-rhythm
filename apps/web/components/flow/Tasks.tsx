@@ -1,3 +1,4 @@
+import { Spoken } from "@/components/ear/Ear";
 import { useRemovalRows } from "./Removal";
 import { TaskReview, useReviewHelp } from "./TaskReview";
 import { invalidPlan, planItems, readRows, replan } from "./task-review";
@@ -442,6 +443,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
       event.preventDefault();
       submit();
     }}>
+      <Spoken>
       {multiline ? (
         <Area label="Quick add" aria-label="Quick add" name={id ? "nextTask" : "task"} rows={3} required
           ref={listBox} value={draft} onChange={event => {
@@ -465,6 +467,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
             insert(event.currentTarget, "\n");
           }} />
       )}
+      </Spoken>
       {id && <Field label={busy ? "Saving" : "Unconfirmed task"} name="task" disabled value={text.title.value} />}
       {warning && showHelp && <Help typing={help === "typing"} line={warning.line} hint={warning.hint} close={() => {
         gate.close(warning);

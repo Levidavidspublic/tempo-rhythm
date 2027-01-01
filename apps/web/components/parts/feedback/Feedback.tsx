@@ -1,4 +1,6 @@
 "use client";
+import { Spoken } from "@/components/ear/Ear";
+import { dictation } from "@/lib/ear/on";
 import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useEffectEvent, useEffect, useRef, useState } from "react";
 import { MessageSquareMore } from "lucide-react";
@@ -368,6 +370,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
             <label htmlFor="feedback-note">
               <bdi>{kind === "off" ? "What went wrong?" : "What worked well?"}</bdi>
             </label>
+            <Spoken>
             <WritingArea
               id="feedback-note"
               dir="auto"
@@ -381,10 +384,11 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
                 say("");
               }}
             />
+            </Spoken>
             <div className="feedback-row">
-              <button type="button" onClick={listening ? stop : speak}>
+              {!dictation && <button type="button" onClick={listening ? stop : speak}>
                 {listening ? "Stop listening" : "Speak"}
-              </button>
+              </button>}
               <button
                 type="button"
                 onClick={() => {

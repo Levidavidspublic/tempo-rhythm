@@ -1,3 +1,4 @@
+import { Spoken } from "@/components/ear/Ear";
 import { overlapHint } from "@/lib/calendar/overlap";
 import { useQuiet } from "@/lib/quiet-store";
 import { bands, workDay } from "@/lib/quiet";
@@ -503,7 +504,7 @@ function EventEditor({
         ) : (
           <>
             {text.notice}
-            <Field label="Title" required name="title" {...text.title} />
+            <Spoken><Field label="Title" required name="title" {...text.title} /></Spoken>
             <FieldLabel>
               <Checkbox
                 checked={all}

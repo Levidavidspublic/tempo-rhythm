@@ -6,6 +6,8 @@ import { EditHistory } from "./EditHistory";
 import { RecentlyRemoved } from "./RecentlyRemoved";
 import { reconcile, type TextVersion } from "@/lib/insforge/flow/two-edits";
 import { PageCover } from "./PageCover";
+import { PageSpeak } from "@/components/ear/PageSpeak";
+import { dictation } from "@/lib/ear/on";
 import { parseTempoBlocks, projectPageText } from "@tempo/utils";
 import { Eye, FileText, LayoutTemplate } from "lucide-react";
 import { Blocks, PageLinks } from "./editor/Blocks";
@@ -1004,6 +1006,7 @@ export function MarkdownEditor({
         tick={(id) => save(toggleBlock(body, id))}
       />
       </HelpFirst>
+      {dictation && !preview && <PageSpeak key={scope} page={scope} add={(words) => set(body.replace(/\s*$/, "") + (body.trim() ? "\n\n" : "") + words + "\n")} />}
       {note && <PageLinks id={note._id} body={body} change={preview ? undefined : set} />}
       {note && !plain && (
         <p>Coach drafts are unavailable here because rewriting the page could remove Tempo blocks.</p>
