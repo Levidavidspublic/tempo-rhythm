@@ -280,7 +280,7 @@ function Page() {
         {draft.general && !offer && (
           <div className="line">
             <output dir="auto" lang={hebrew ? "he" : "en"}>
-              {hebrew ? "לא הצלחנו להכין מסלול מהתשובה. הנה מסלול פשוט." : "Coach couldn’t make a path from that answer. Here’s a plain path."}
+              {hebrew ? "התשובה לא התאימה. הנה מסלול פשוט." : "The answer didn’t fit. Here’s a plain path."}
             </output>
             <Button disabled={!!busy} disabledReason="" onClick={make}>{hebrew ? "לנסות שוב" : "Try again"}</Button>
           </div>

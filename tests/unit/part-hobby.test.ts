@@ -489,7 +489,10 @@ describe.serial("Coach and hobby waiting screens", () => {
       await can.fill("Show one kata");
       await button("Make my path").click();
       await check(button("Yes, start")).toBeVisible();
-      expect(await page.getByRole("status").allTextContents()).toContain("Coach couldn’t make a path from that answer. Here’s a plain path.");
+      const notice = page.getByRole("status").filter({ hasText: "plain path" });
+      await page.addStyleTag({ content: ".hobby output { display:block; width:338px; font:18px/30px Arial,sans-serif }" });
+      expect(await notice.evaluate(el => el.clientHeight)).toBe(30);
+      expect(await notice.textContent()).toBe("The answer didn’t fit. Here’s a plain path.");
       await button("Try again").click();
       await button("Change my answers").click();
       await check(can).toHaveValue("Show one kata");
