@@ -113,7 +113,7 @@ function List({ children }: { children: () => ReactNode }) {
       live = false;
     };
   }, [here, uid]);
-  useEffect(load, [load]);
+  useEffect(() => load(), [load]);
   if (making)
     return (
       <Make
