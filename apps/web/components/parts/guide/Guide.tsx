@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Minus, Volume2, VolumeX, X } from "lucide-react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { currentClip, currentlyReading, playAnswer, speechApi, stopSpeaking } from "@/components/chat/ReadAloudButton";
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { DeviceDictation } from "@/components/coach/voice/DeviceDictation";
 import type { Screen } from "@/components/flow/routes";
 import { NoticeOwner, useVoiceCheck } from "@/lib/first-words-client";
@@ -449,7 +450,7 @@ function Living({ uid, lang, still: asked, go }: GuideProps) {
           <ReplyHelp text={answer} />
         </>}
         {worried
-          ? <label>{words.field}<textarea dir="auto" rows={3} value={text} onChange={(e) => write(e.target.value)} /></label>
+          ? <label>{words.field}<WritingArea dir="auto" rows={3} value={text} onChange={(e) => write(e.target.value)} /></label>
           : <button type="button" onClick={() => setAnswer("")}>{words.close}</button>}
       </div>
     ) : (
@@ -470,7 +471,7 @@ function Living({ uid, lang, still: asked, go }: GuideProps) {
         </ul>}
         {panel === "ask" && <form className="tavi-ask" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
           <label>{words.field}
-            <textarea dir="auto" rows={2} value={text} readOnly={busy} onFocus={() => focus(true)} onBlur={() => focus(false)}
+            <WritingArea dir="auto" rows={2} value={text} readOnly={busy} onFocus={() => focus(true)} onBlur={() => focus(false)}
               onChange={(event) => write(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
