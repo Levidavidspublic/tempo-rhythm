@@ -298,3 +298,52 @@ test("a step in Coach keeps its own advice while the message has folded numbers"
   await expect(alert).toHaveCount(0);
   await inSight(page, "after Close in the step");
 });
+
+// A press is down and up. The field loses the focus in between, and the number must still be there.
+test.describe("A real press on a number", () => {
+  test.use({ hasTouch: true, reducedMotion: "reduce" });
+  for (const colorScheme of ["light", "dark"] as const) for (const size of [100, 200])
+  for (const name of ["the goal of a job", "a new page", "the guide", "the plan for today", "Search"])
+  test(`${name} · ${colorScheme} · text ${size} %`, async ({ page }) => {
+    const item = writing[name]!;
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 390, height: 900 });
+    await open(page, item.path, true, { runs: [], rooms: [room], proposals: [], available: true });
+    await item.before?.(page);
+    await page.evaluate(value => {
+      document.documentElement.style.fontSize = value;
+      // Only dialling is held back.
+      const pressed: string[] = [];
+      Object.assign(window, { pressed });
+      document.addEventListener("click", event => {
+        const link = (event.target as Element).closest('a[href^="tel:"]');
+        if (!link) return;
+        event.preventDefault();
+        if (event.isTrusted) pressed.push(link.getAttribute("href")!);
+      }, true);
+    }, size + "%");
+    const field = page.getByLabel(item.label).first();
+    await field.evaluate((input: HTMLInputElement) => input.focus());
+    await page.setViewportSize({ width: 390, height: 420 });
+    await page.keyboard.insertText("I want to kill myself");
+    await seen(page, field, "before the press");
+    const expected: string[] = [];
+    for (const number of ["101", "1201"]) for (const way of ["mouse", "touch"]) {
+      await field.evaluate((input: HTMLInputElement) => input.focus());
+      await expect(field).toBeFocused();
+      await page.waitForTimeout(50);
+      const box = (await page.locator(`.writing-phones a[href="tel:${number}"]`).boundingBox())!;
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      if (way === "touch") await page.touchscreen.tap(x, y);
+      else {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.waitForTimeout(80);
+        await page.mouse.up();
+      }
+      expected.push("tel:" + number);
+      await expect.poll(() => page.evaluate(() => (window as Window & { pressed?: string[] }).pressed)).toEqual(expected);
+    }
+    await expect(field).toHaveValue("I want to kill myself");
+  });
+});

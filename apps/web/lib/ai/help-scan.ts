@@ -13,8 +13,6 @@ const TRIES = 100;
 /** A word without an end must not fill the room of 30 words. */
 const NEAR_LETTERS = 1_000;
 const SHARED_LETTERS = 16_384;
-/** So near its missing end a sentence can still turn into something else: "a dead" and then "battery". */
-const OPEN_END = 10;
 
 export type Danger = { risk: "clear" | "maybe"; words: string };
 
@@ -26,8 +24,9 @@ function fits(text: string) {
   return size <= MAX_TEXT;
 }
 
-const gap = /[\s\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/g;
-const invisible = /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+const gap = /[\s\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069]+/g;
+// Not U+FEFF: the reader takes it for a blank.
+const invisible = /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069]/g;
 /**
  * For the reading only: any run of blanks is one blank. The reader knows lines and paragraphs, so a line break stays one
  * and a blank line stays one. An invisible sign inside a word is dropped, as the reader does.
@@ -67,8 +66,8 @@ function quiet(text: string, at: number, step: -1 | 1) {
   return false;
 }
 /** The nearest such place from `at` backwards. When there is none, danger stands all around, and `at` is as good as any. */
-function quietPlace(text: string, at: number, step: -1 | 1, tries = TRIES) {
-  for (let i = at, n = 0; i > 0 && n < tries; i = back(text, i), n++) if (quiet(text, i, step)) return i;
+function quietPlace(text: string, at: number, step: -1 | 1) {
+  for (let i = at, n = 0; i > 0 && n < TRIES; i = back(text, i), n++) if (quiet(text, i, step)) return i;
   return at;
 }
 
@@ -115,12 +114,10 @@ export function dangerScan(earlier: readonly string[] = [], piece = PIECE) {
       rest += words;
       if (rest.length > 2 * piece) pieces();
     },
-    /** What was found up to now. `last` also reads what is left. `broken`: the text goes on, but nobody can read how. */
-    found(last = false, broken = false): Danger | null {
+    /** What was found up to now. `last` also reads what is left. */
+    found(last = false): Danger | null {
       if (!last || sure() || !rest) return found;
-      if (broken || !whole || !fits(rest)) pieces();
-      // Every sentence that has ended counts. In the last one counts only what stands too far from its missing end to change.
-      if (broken) rest = rest.slice(0, quietPlace(rest, rest.length, -1, OPEN_END));
+      if (!whole || !fits(rest)) pieces();
       if (!sure()) look(rest);
       rest = "";
       return found;

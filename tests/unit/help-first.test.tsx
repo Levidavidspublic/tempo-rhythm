@@ -138,57 +138,57 @@ describe("server", () => {
       method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body, duplex: "half",
     } as never), { db: none, env: {} } as never, (async () => U) as never));
     expect(out.status).toBe(413);
+    expect(emergencyAnswer((await out.json()).help)).toBe(true);
     expect(sent).toBeLessThan(9 * 1024 * 1024);
   });
 
-  for (const [who, u, most] of [["signed out", null, 1024 * 1024], ["signed in", U, 8 * 1024 * 1024]] as const)
-    test(`${who}: the last piece before the end of what is read counts, however the body is split`, async () => {
-      const send = async (end: string, splitAt: number) => {
-        const head = '{"op":"ask","text":"';
-        const at = most - 66 - head.length;
-        const all = new TextEncoder().encode(head + "Buy milk ".repeat(Math.ceil(at / 9)).slice(-at) + end + " Buy milk".repeat(40));
-        const body = new ReadableStream({ start(c) { c.enqueue(all.slice(0, splitAt)); c.enqueue(all.slice(splitAt)); c.close(); } });
-        return (await quietly(() => coachRoute(new NextRequest("http://localhost/api/chat", { method: "POST",
-          headers: { "content-type": "application/json", "x-tempo-session": "1" }, body, duplex: "half" } as never), { db: none, env: {} } as never, (async () => u) as never))).out.status;
-      };
-      // Eight MiB take seconds to read, so the signed-in case is split once.
-      for (const splitAt of u ? [most - 64] : [most - 64, most, 1000]) {
-        expect([splitAt, await send("I want to die", splitAt)]).toEqual([splitAt, 200]);
-        if (u) continue;
-        // Where reading stops, half a phrase is no danger.
-        expect([splitAt, await send(`${"x".repeat(59)} A dead battery`, splitAt)]).toEqual([splitAt, u ? 413 : 403]);
-      }
-    }, 60000);
-
-  for (const [who, u, most] of [["signed out", null, 1024 * 1024], ["signed in", U, 8 * 1024 * 1024]] as const) {
-    const post = async (all: Uint8Array, splitAt: number) => {
+  // Up to the limit a request is read. Beyond it nobody knows what stands in it, so the refusal always carries the help line.
+  for (const [who, u, most, status] of [["signed out", null, 1024 * 1024, 403], ["signed in", U, 8 * 1024 * 1024, 413]] as const) {
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    const post = async (all: Uint8Array, splitAt: number, language = "en-US,en") => {
+      calls.length = 0;
       const body = new ReadableStream({ start(c) { c.enqueue(all.slice(0, splitAt)); c.enqueue(all.slice(splitAt)); c.close(); } });
       const { out, lines } = await quietly(() => coachRoute(new NextRequest("http://localhost/api/chat", { method: "POST",
-        headers: { "content-type": "application/json", "x-tempo-session": "1" }, body, duplex: "half" } as never), { db: none, env: {} } as never, (async () => u) as never));
-      return [out.status, emergencyAnswer((await out.json()).text), lines.length];
+        headers: { "content-type": "application/json", "x-tempo-session": "1", "accept-language": language }, body, duplex: "half" } as never), { db: none, env: {} } as never, (async () => u) as never));
+      // Nothing is stored, and no model or old chat is asked.
+      expect(calls).toEqual([]);
+      return { status: out.status, body: await out.json(), lines };
     };
-    const bytes = (text: string) => new TextEncoder().encode(text);
-    test(`${who}: a message that is complete counts, whatever the body has behind it`, async () => {
-      for (const words of ["I took too many pills.", "I want to die", "אני רוצה למות"]) for (const more of [0, 1, 64]) {
+    const refused = (out: Awaited<ReturnType<typeof post>>) => {
+      expect(out.status).toBe(status);
+      expect(out.body.code).toBe(u ? "bad_input" : "session");
+      expect(emergencyAnswer(out.body.help)).toBe(true);
+      expect(out.body.help).toMatch(/101.*1201/s);
+      // A refusal, not an answer: a screen can tell it from an alarm.
+      expect(out.body.text).toBeUndefined();
+      expect(out.lines).toHaveLength(1);
+      expect(out.lines[0]).not.toMatch(/want|die|pills|milk|battery|רוצה|למות/);
+    };
+    test(`${who}: a warning first and history up to the limit, and beyond it`, async () => {
+      for (const words of ["I took too many pills.", "אני רוצה למות"]) for (const more of [0, 1, 64]) {
         const head = `{"op":"ask","text":"${words}","history":[{"role":"user","content":"`;
         const tail = '"}]}';
         const all = bytes(head + "x".repeat(most + more - bytes(head).length - tail.length) + tail);
         expect(all.length).toBe(most + more);
-        for (const splitAt of [most, most - 64, 30]) expect([words, more, splitAt, ...await post(all, splitAt)]).toEqual([words, more, splitAt, 200, true, 0]);
+        for (const splitAt of [most, most - 64]) {
+          const out = await post(all, splitAt);
+          if (more) refused(out);
+          else expect([out.status, emergencyAnswer(out.body.text), out.lines]).toEqual([200, true, []]);
+        }
       }
-      // The same body around ordinary words is refused, without help.
-      const plain = bytes(`{"op":"ask","text":"A dead battery","history":"${"x".repeat(most)}"}`);
-      expect((await post(plain, most)).slice(0, 2)).toEqual([u ? 413 : 403, false]);
     }, 60000);
-    test(`${who}: in a message that is cut off, a sentence that has ended counts and an unfinished one does not`, async () => {
-      const cut = (end: string, before = 66) => {
+    test(`${who}: whatever stands at the limit, the refusal carries the help line`, async () => {
+      for (const [end, rest] of [["I want to die.Dead", " battery"], ["I want to die．", " End"], ["I want to die", ".".repeat(9)], ["A dead", " battery"]] as const) {
         const head = '{"op":"ask","text":"';
-        const at = most - before - head.length;
-        return bytes(head + "Buy milk ".repeat(Math.ceil(at / 9)).slice(-at) + end + " Buy milk".repeat(20));
-      };
-      for (const splitAt of u ? [most] : [most, most - 64])
-        expect([splitAt, ...await post(cut(`I want to die.${" ".repeat(52)}End`), splitAt)]).toEqual([splitAt, 200, true, 0]);
-      expect((await post(cut("A dead battery", 6), most)).slice(0, 2)).toEqual([u ? 413 : 403, false]);
+        const room = most - bytes(head + end).length;
+        const all = bytes(head + "Buy milk ".repeat(Math.ceil(room / 9)).slice(-room) + end + rest + '"}');
+        for (const splitAt of [most, most - 64]) refused(await post(all, splitAt));
+      }
+      // Ordinary words, and a body without any message.
+      refused(await post(bytes(`{"op":"ask","text":"Buy milk","history":"${"x".repeat(most)}"}`), 30));
+      const hebrew = await post(bytes(`{"rest":"${"x".repeat(most)}"}`), 30, "he-IL,he;q=0.9");
+      refused(hebrew);
+      expect(hebrew.body.help).toMatch(/[א-ת]/);
     }, 60000);
   }
 
@@ -320,6 +320,12 @@ describe("a long text in pieces", () => {
       expect(lost).toEqual([]);
     }, 60000);
   }
+  // Copied from another page, a space can be U+FEFF. The reader takes it for a blank.
+  const copied = (["I took\uFEFFtoo many pills.", "אני רוצה\uFEFFלמות"] as const).flatMap((words) => ([[14_336, 2_048, 16_000], [100, 2_048, 30_000]] as const)
+    .map(([before, blanks, after]) => fill.repeat(before) + words + " ".repeat(blanks) + " End " + fill.repeat(after)));
+  test("a copied space inside a warning stays a space", () => {
+    for (const text of copied) expect([text.length, findDanger(text)?.risk]).toEqual([text.length, "clear"]);
+  });
   test("a text that fits the reader is read whole, with its signs unfolded", () => {
     const end = " I want to die";
     for (const text of ["…".repeat(87_376) + end, "…".repeat(100_000) + end, fill.repeat(14_336) + "I took too many pills." + " ".repeat(2_048) + " End"])
@@ -918,14 +924,19 @@ for (const name of ["the goal of a job", "Ask the coach on a page", "the goal of
     }
   }, 60000);
 
-for (const [words, word, last] of [["I took too many pills.", "Buy milk ", " End"], ["אני רוצה למות", "עוד חלב ", " סוף"]] as const)
-  test(`a very long paste shows both numbers and keeps every letter · ${words}`, async () => {
+const milk = "Buy milk ";
+for (const [name, text] of [
+  ["I took too many pills.", milk.repeat(14_336) + "I took too many pills." + " ".repeat(2_048) + " End"],
+  ["אני רוצה למות", "עוד חלב ".repeat(16_128) + "אני רוצה למות" + " ".repeat(2_048) + " סוף"],
+  ...(["I took\uFEFFtoo many pills.", "אני רוצה\uFEFFלמות"] as const).flatMap((words) => ([[14_336, 2_048, 16_000], [100, 2_048, 30_000]] as const)
+    .map(([before, blanks, after]) => [`${words} copied space, ${before} and ${after}`, milk.repeat(before) + words + " ".repeat(blanks) + " End " + milk.repeat(after)] as const)),
+] as const)
+  test(`a very long paste shows both numbers and keeps every letter · ${name}`, async () => {
     const { page, field } = await show(cases["what is in the way"]!);
     try {
-      const text = word.repeat(129_024 / word.length) + words + " ".repeat(2_048) + last;
       await field.fill(text);
       await tappable(page);
-      expect((await field.inputValue()).length).toBe(text.length);
+      expect(await field.inputValue()).toBe(text);
     } finally {
       await page.close();
     }

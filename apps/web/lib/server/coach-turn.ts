@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { wholeSentences } from "../ai/cut";
 import { talkOf, withoutMedicine } from "../ai/dose";
 import { conversationRoute, emergencyAnswer } from "../ai/crisis";
+import { LINES } from "../ai/dose-lines";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
@@ -12,7 +13,7 @@ import { readTurn } from "./help-scan";
 const MAX_BODY = 256 * 1024;
 /** A larger message is refused, but still read for words of danger: whole with its history up to here... */
 const MAX_KEEP = 2 * 1024 * 1024;
-/** ...and piece by piece, without keeping it, up to here. */
+/** ...and piece by piece, without keeping it, up to here. Beyond that nobody reads it, and the refusal always carries the help line. */
 const MAX_READ = { person: 8 * 1024 * 1024, nobody: 1024 * 1024 };
 
 const reasons = ["timeout", "rate_limited", "auth", "bad_request", "bad_response", "no_provider", "unavailable"] as const;
@@ -126,16 +127,19 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   let model = "unselected";
   const log = (place: string, code: string) =>
     console.warn(JSON.stringify({ place, code, model, elapsedMs: Date.now() - started }));
+  let beside: { help?: string } = {};
   const fail = (status: number, place: string, code: string, error: string) => {
     log(place, code);
-    return reply({ code, error }, status);
+    return reply({ code, error, ...beside }, status);
   };
   if (request.headers.get("x-tempo-session") !== "1" || request.headers.get("sec-fetch-site") === "cross-site" ||
     !request.headers.get("content-type")?.startsWith("application/json"))
     return fail(403, "access", "request", "Reload this page before sending.");
   const u = await identity(request).catch(() => null);
   // Without a session the body is read only for words of danger.
-  const { raw, danger } = await readTurn(request, u ? MAX_KEEP : MAX_BODY, u ? MAX_READ.person : MAX_READ.nobody);
+  const { raw, danger, unread } = await readTurn(request, u ? MAX_KEEP : MAX_BODY, u ? MAX_READ.person : MAX_READ.nobody);
+  // A refusal and no answer: the line stands in its own field, so a screen does not take it for an alarm.
+  if (unread) beside = { help: LINES.emergency[/^he\b/i.test(request.headers.get("accept-language") ?? "") ? 1 : 0] };
   let a: Input = {};
   let readable = false;
   try {

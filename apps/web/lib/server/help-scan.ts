@@ -1,12 +1,8 @@
 // Reads a request for words of danger without keeping one that is too large.
 import { type Danger, dangerScan } from "../ai/help-scan";
 
-/**
- * Takes the message, the top "text" of a JSON object, out of a body that is too large to keep.
- * True when its closing quote was read: then the message is complete, whatever is missing behind it.
- */
+/** Takes the message, the top "text" of a JSON object, out of a body that is too large to keep. */
 function messageOf(take: (words: string) => void) {
-  let complete = false;
   let depth = 0;
   let quoted = false;
   let naming = false;
@@ -15,7 +11,7 @@ function messageOf(take: (words: string) => void) {
   let escaped = "";
   const plain = /[^"\\]+/y;
   return (part: string) => {
-    for (let i = 0; i < part.length && !complete;) {
+    for (let i = 0; i < part.length;) {
       const c = part[i];
       if (!quoted) {
         i++;
@@ -40,7 +36,6 @@ function messageOf(take: (words: string) => void) {
         }
         escaped = "";
       } else if (c === '"') {
-        complete = !isKey && depth === 1 && key === "text";
         quoted = false;
         i++;
         continue;
@@ -52,48 +47,41 @@ function messageOf(take: (words: string) => void) {
       if (isKey) key = (key + words).slice(0, 8);
       else if (depth === 1 && key === "text") take(words);
     }
-    return complete;
   };
 }
 
 /**
  * The body as text, up to `keep` bytes. A larger one is not kept: only its message is read for danger, up to `most` bytes.
- * `raw` is null when the body was too large or broke off.
+ * `unread`: it was larger than that or broke off, so nobody knows what stands in it.
  */
-export async function readTurn(request: Request, keep: number, most: number): Promise<{ raw: string | null; danger: Danger | null }> {
-  if (!request.body) return { raw: "", danger: null };
+export async function readTurn(request: Request, keep: number, most: number): Promise<{ raw: string | null; danger: Danger | null; unread: boolean }> {
+  if (!request.body) return { raw: "", danger: null, unread: false };
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
   const scan = dangerScan();
   const feed = messageOf(scan.add);
   let raw: string | null = "";
   let bytes = 0;
-  let broken = false;
-  let complete = false;
-  const drop = () => {
-    if (raw !== null) complete = feed(raw);
-    raw = null;
-  };
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > keep) drop();
-      // The last bytes before the end of what may be read count too.
-      broken = bytes > most;
-      const part = decoder.decode(broken ? value.subarray(0, value.length - (bytes - most)) : value, { stream: true });
-      if (raw === null) complete = feed(part);
+      if (bytes > most) return { raw: null, danger: null, unread: true };
+      if (bytes > keep && raw !== null) {
+        feed(raw);
+        raw = null;
+      }
+      const part = decoder.decode(value, { stream: true });
+      if (raw === null) feed(part);
       else raw += part;
-      if (broken || complete || scan.found()?.risk === "clear") break;
     }
   } catch {
-    // The body broke off before its end, for example the caller went away.
-    broken = true;
-    drop();
+    // For example the caller went away.
+    return { raw: null, danger: null, unread: true };
   } finally {
     void reader.cancel().catch(() => {});
   }
-  if (raw !== null) return { raw: raw + decoder.decode(), danger: null };
-  return { raw, danger: scan.found(true, broken && !complete) };
+  if (raw !== null) return { raw: raw + decoder.decode(), danger: null, unread: false };
+  return { raw, danger: scan.found(true), unread: false };
 }
