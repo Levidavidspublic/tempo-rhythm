@@ -413,7 +413,7 @@ export function TopBar({
               <span>{initials || <UserRound size={18} />}</span>
             </Button>
             {showMenu && (
-              <div className="avatar-menu" role="group" aria-label="Account">
+              <nav className="avatar-menu" aria-label="Account">
                 <Button
                   className="quiet-button avatar-menu-item"
                   onClick={() => {
@@ -434,7 +434,7 @@ export function TopBar({
                   <LogOut size={18} aria-hidden="true" />
                   <span>{leave}</span>
                 </Button>
-              </div>
+              </nav>
             )}
           </div>
         ) : (
