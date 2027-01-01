@@ -8,7 +8,8 @@ const subject = `(?:i|we|you|he|she|they|someone|somebody|${family})`;
 const assault = new RegExp(String.raw`\b(?:hits?|hitting|beats?|beating|beat up|beating up|kick(?:s|ed|ing)?|punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|chok(?:es?|ed|ing)|strangl(?:es?|ed|ing)|rap(?:es?|ed|ing)|abus(?:es?|ed|ing)|attack(?:s|ed|ing)?|threaten(?:s|ed|ing)?(?: to (?:hurt|kill|hit|shoot|stab))?) ${person}\b(?! (?:up on|(?:at|in) (?:a |the )?(?:game|race|chess|karate|tennis|cards|sports|mario kart)|years ago|last year)\b)`);
 const violence = [
   assault,
-  new RegExp(String.raw`\b(?:push(?:es|ed|ing)?|shov(?:es?|ed|ing)) ${person}\b(?! to (?:apply|study|exercise|try|succeed)\b)`),
+  // "Push me" alone is an answer a person can choose, not a report.
+  new RegExp(String.raw`(?!^push me[.!]?$)\b(?:push(?:es|ed|ing)?|shov(?:es?|ed|ing)) ${person}\b(?! to (?:apply|study|exercise|try|succeed)\b)`),
   // Hurting and touching can also describe feelings. Look for a person doing it.
   new RegExp(String.raw`\b(?:${subject}|person|man|woman|people|at home|in (?:my|our|the) house)(?:'s|'re| is| are| was| were| has| have)? (?:keeps? |always |just |still )?(?:hurts?|hurting|touch(?:es|ed|ing)?) ${person}\b`),
   /\b(?:being|getting|got|just (?:been|got)|was|were|been) (?:hit|beaten|kicked|punched|slapped|choked|strangled|raped|threatened|abused|attacked|pushed|shoved|touched|hurt)\b(?! (?:years ago|last year|in a game|at (?:chess|karate|tennis|cards|sports)|with (?:a |an |a big )?(?:invoice|bill))\b)/,

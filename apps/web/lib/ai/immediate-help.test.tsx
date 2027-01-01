@@ -322,3 +322,8 @@ for (const words of [
   expect(dangerous(words)).toBe(false);
   expect(findDanger(words + ". My son is choking")?.line).toBe(ambulance);
 });
+
+test("the answer Push me is no report, and being pushed still is one", () => {
+  expect(immediateHelp("Push me")).toBeUndefined();
+  for (const words of ["He pushed me", "They push me", "My ex keeps pushing me"]) expect(immediateHelp(words)).toBe(LINES.violence[0]);
+});

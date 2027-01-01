@@ -32,7 +32,7 @@ test("help and medicine lines stay word for word on Capture", () => {
   expect(capture).toContain("ReplyHelp");
   expect(capture).toContain("useHelpGate");
   const help = readFileSync(join(WEB, "components/coach-crisis/Help.tsx"), "utf8");
-  const dose = readFileSync(join(WEB, "lib/ai/dose.ts"), "utf8");
+  const dose = readFileSync(join(WEB, "lib/ai/dose-lines.ts"), "utf8");
   expect(help).toContain("MEDICINE_LINES");
   expect(dose).toContain("If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.");
   expect(dose).toContain("For anything else about medicine, ask your doctor or pharmacist.");

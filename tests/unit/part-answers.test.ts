@@ -61,7 +61,7 @@ for (const [kind, translations] of Object.entries(LINES)) {
     test(`Coach keeps every phone link in ${kind} (${lang})`, () => {
       for (const content of [line, line + "\n" + MORE[lang]]) {
         const html = renderToStaticMarkup(createElement(LocaleProvider, {children:createElement(Answer, {turn:{id,content}, retry:()=>{}})}));
-        expect(html.split("</p>")[0].match(/tel:\d+/g)).toEqual(kind === "emergency" ? ["tel:101","tel:1201"] : ["tel:101"]);
+        expect(html.split("</p>")[0].match(/tel:\d+/g)).toEqual(kind === "emergency" ? ["tel:101","tel:1201"] : kind === "violence" ? ["tel:100","tel:118","tel:101"] : ["tel:101"]);
       }
     });
   });
