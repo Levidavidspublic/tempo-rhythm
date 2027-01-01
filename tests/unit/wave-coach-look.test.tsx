@@ -848,7 +848,7 @@ for (const list of ["late", "failed"]) {
   test("the first message is answered when the list of models is " + list, async () => {
     const { browser, bundle } = await fixture();
     const page = await browser.newPage();
-    const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+    const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
     // The real chat op, up to the network.
     const deps = {
       db: async (name: string) => (name === "ai_key" ? { keys: [] } : {}),

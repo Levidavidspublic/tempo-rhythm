@@ -23,6 +23,15 @@ function database(answer: Input | Error) {
   return { db, calls };
 }
 
+test("deployment instructions require the server key for InsForge sign-in", () => {
+  for (const file of ["DEPLOY.md", "apps/web/.env.example"]) {
+    const text = readFileSync(join(import.meta.dir, "../..", file), "utf8");
+    expect(text.split("\n").some(line =>
+      line.includes("INSFORGE_API_KEY") && /required for InsForge sign-in/i.test(line)
+    )).toBe(true);
+  }
+});
+
 describe("before and after a code", () => {
   test("only a clear yes from the database says that an email has an account", async () => {
     const yes = database({ known: true });
@@ -108,12 +117,14 @@ test("no code goes to an email without an account unless the statement came with
   }));
   const { requestInsforgeOtp } = await import("../../apps/web/app/sign-in/insforge-actions");
   let known: Response | (() => Response) = Response.json({ known: false });
+  let deliveryFails = false;
   const seen: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0]) => {
       const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
       seen.push(path);
       if (path.endsWith("/rpc/age_statement")) return typeof known === "function" ? known() : known;
+      if (deliveryFails && path.startsWith("/api/auth/")) return Response.json({}, { status: 503 });
       return Response.json(path.includes("/rpc/") ? { ok: true } : { success: true });
     },
     { preconnect: () => {} }
@@ -133,6 +144,12 @@ test("no code goes to an email without an account unless the statement came with
   expect(await requestInsforgeOtp(email, "true")).toEqual({ status: "requested" });
   expect(performance.now() - start).toBeGreaterThan(1_400);
   expect(sent()).toBe(1);
+  deliveryFails = true;
+  const warning = spyOn(console, "warn").mockImplementation(() => {});
+  expect(await requestInsforgeOtp(email)).toEqual({ status: "requested" });
+  expect(sent()).toBe(1);
+  expect(warning.mock.calls).toEqual([["OTP delivery unavailable"]]);
+  deliveryFails = false;
   known = () => Response.json({}, { status: 500 });
   expect(await requestInsforgeOtp(email)).toEqual({ status: "unavailable" });
   expect(sent()).toBe(0);

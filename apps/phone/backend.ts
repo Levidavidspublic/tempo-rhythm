@@ -12,7 +12,20 @@ export function connect(baseUrl: string): Phone {
     fetch: Object.assign((url: Parameters<typeof fetch>[0], init?: RequestInit) =>
       fetch(url, { ...init, credentials: "omit" }), fetch),
   });
-  const backend = createTempoBackend(sdk);
+  const backend = createTempoBackend({
+    database: sdk.database,
+    getHttpClient: () => sdk.getHttpClient(),
+    auth: {
+      async getCurrentUser() {
+        const cached = await sdk.auth.getCurrentUser();
+        if (cached.data?.user) await sdk.getHttpClient().getValidAccessToken();
+        return cached;
+      },
+      signInWithOtp: input => sdk.auth.signInWithOtp(input),
+      verifyOtp: input => sdk.auth.verifyOtp(input),
+      signOut: () => sdk.auth.signOut(),
+    },
+  });
   const auth = signIn({
     async requestInsforgeOtp(email) {
       await backend.requestCode(email);

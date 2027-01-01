@@ -86,6 +86,18 @@ describe("P14 @ list", () => {
     expect(activeMention("@", 1)).toEqual({ start: 0, query: "" });
   });
 
+  test("confirming IME text neither sends nor completes a mention", () => {
+    for (const open of [false, true]) {
+      expect(composerKey("Enter", { open, count: 1, active: 0, keyCode: 229 })).toEqual({ action: "none" });
+    }
+  });
+
+  test("completion stays open through the last valid handle character", () => {
+    const query = "a".repeat(31);
+    expect(activeMention("@" + query, 32)).toEqual({ start: 0, query });
+    expect(activeMention("@" + query + "a", 33)).toBeNull();
+  });
+
   test("keys: arrows move, Enter and Tab pick, Escape closes, Enter sends when closed", () => {
     const open = { open: true, count: 3, active: 0 };
     expect(composerKey("ArrowDown", open)).toEqual({ action: "move", active: 1 });

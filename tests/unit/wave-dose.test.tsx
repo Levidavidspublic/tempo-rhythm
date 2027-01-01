@@ -65,7 +65,7 @@ let requests: string[] = [];
 async function withModel<T>(answer: string | ((messages: ChatMessage[]) => string), run: (sent: Sent) => Promise<T>, now = NOW) {
   const sent: Sent = [];
   requests = [];
-  const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6", NODE_ENV: "production" };
+  const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214", NODE_ENV: "production" };
   const before = { ...process.env };
   const [realFetch, realNow] = [globalThis.fetch, Date.now];
   Object.assign(process.env, set);
@@ -708,7 +708,7 @@ describe.serial("what the review of round 1 found", () => {
     };
     expect((await post({ op: "proposals.list", from })).body.proposals?.map((p) => p.id)).toEqual(["w", "a"]);
     const refused = await post({ op: "proposals.accept", id: "m" });
-    expect([refused.status, refused.body]).toMatchObject([200, { proposal: { status: "rejected", why: `Tempo does not plan medicine. Nothing was saved. ${TOO_EN}` } }]);
+    expect([refused.status, refused.body]).toMatchObject([503, { error: "unavailable", why: `Tempo does not plan medicine. Nothing was saved. ${TOO_EN}` }]);
     expect((await post({ op: "proposals.accept", id: "w" })).status).toBe(200);
     expect(accepted).toEqual(["w"]);
   });
@@ -1115,7 +1115,7 @@ describe.serial("what the third look found", () => {
     const cards = Array.from({ length: 200 }, (_, i) => ({ id: `c${i}`, kind: "memory", status: "pending", title: "x", from: { area: "coach", id: "z" }, payload: {} }));
     for (const area of ["capture", "today"] as const) {
       const saved: unknown[] = [];
-      const db = fakeDb((name, op, a) => (name !== "flow_proposal" ? undefined : op === "list" ? { proposals: cards } : (saved.push([op, a.id]), { proposal: { status: "accepted" } })));
+      const db = fakeDb((name, op, a) => (name === "pending_coach_card" ? { proposal: null } : name !== "flow_proposal" ? undefined : op === "list" ? { proposals: cards } : (saved.push([op, a.id]), { proposal: { status: "accepted" } })));
       const request = new Request(`https://tempo.test/api/flow/${area}`, { method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body: JSON.stringify({ op: "proposals.accept", id: "bread" }) });
       expect((await flowRoute(request as never, area === "today" ? today : capture, db, async () => A)).status).toBe(200);
       expect(saved).toEqual([["accept", "bread"]]);

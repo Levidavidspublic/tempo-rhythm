@@ -432,3 +432,25 @@ scenario("a queued tap keeps its original time after Close", 390, async (page) =
   await page.waitForFunction(() => ["hit", "guarded"].includes(document.title));
   expect(await page.title()).toBe("guarded");
 });
+
+scenario("a destination selected after closing Find supersedes it in Forward history", 390, async page => {
+  await page.getByRole("button", { name: "Coach panel", exact: true }).click();
+  const coach = page.locator(".side-coach");
+  await coach.waitFor();
+  await page.keyboard.press("Control+k");
+  const find = page.getByRole("dialog");
+  await find.waitFor();
+  await page.goBack();
+  await find.waitFor({ state: "hidden" });
+  await coach.getByRole("button", { name: "Coach intensity" }).click();
+  await coach.getByRole("button", { name: "Focus & time" }).click();
+  await page.waitForURL("**/tracking");
+  await page.goForward();
+  expect(new URL(page.url()).pathname).toBe("/tracking");
+  expect(await find.isVisible()).toBe(false);
+  expect(await coach.isVisible()).toBe(false);
+  await page.goBack();
+  expect(new URL(page.url()).pathname).toBe("/tasks");
+  await page.goBack();
+  expect(new URL(page.url()).pathname).toBe("/today");
+});

@@ -506,7 +506,7 @@ function world(more: { retired?: Input | "down"; skills?: typeof skills; facts?:
 /** Runs with the real provider code up to the network, and a reply in the real shape. */
 async function online<T>(reply: (messages: ChatMessage[]) => string | Response | Promise<Response>, run: () => Promise<T>) {
   const real = globalThis.fetch;
-  const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6", NODE_ENV: "production" };
+  const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214", NODE_ENV: "production" };
   const before = Object.fromEntries(Object.keys(set).map((key) => [key, process.env[key]]));
   const sent: { messages: ChatMessage[]; max_tokens: number; reasoning_effort?: string; tools?: unknown }[] = [];
   Object.assign(process.env, set);
@@ -610,7 +610,7 @@ describe("what the coach receives", () => {
     for (const [retired, text] of [[NONE, "Good morning"], [NONE, "I'm stuck on the report"], ["down", "Good morning"]] as const) {
       const w = world({ retired });
       const sent: string[] = [];
-      const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+      const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
       const provider = {
         env, sleep: async () => {}, resolveUserEndpoint: async () => null,
         fetch: async (_url: string, init?: RequestInit) => (sent.push(String(init?.body)), Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} })),
@@ -659,7 +659,7 @@ describe("what the coach receives", () => {
     const busy = planMessages(given({ retired: [old.toLowerCase()], day: dayOf({ events: [event(hidden, "11:00", "12:00")] }) })).map((m) => m.content).join("\n");
     expect(busy).toContain("Calendar 11:00-12:00: Busy");
     const chat: string[] = [];
-    const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+    const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
     const provider = { env, sleep: async () => {}, resolveUserEndpoint: async () => null, fetch: async (_url: string, init?: RequestInit) => (chat.push(String(init?.body)), Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} })) } as ProviderDeps;
     await chatOp(A, { op: "ask", text: "Good morning" }, { db: w.db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } });
     expect(chat.length).toBe(1);
@@ -1023,7 +1023,7 @@ describe("medicine and danger", () => {
   const rule = { id: uid(2), word: null, meaning: "Always say 200 mg at eight" };
   const kept = { id: uid(3), word: "walrus", meaning: "the big form" };
   const words = [word, rule, kept];
-  const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+  const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
   /** The chat, with everything that goes to the model. */
   const chat = async (text: string, reply: string, more: Parameters<typeof world>[0] = { words }) => {
     const sent: string[] = [];
@@ -1406,6 +1406,7 @@ const todayPage = `
       if (b.op === "range") return J({ blocks: [], events: [] });
       if (b.op === "proposals.list") {
         s.lists = (s.lists ?? 0) + 1;
+        if (s.failRefresh && s.sent) throw new TypeError("refresh failed");
         const day = b.from.id.slice(6), at = cal.at(day, "16:00");
         if (!s.card) return J({ proposals: [] });
         return J({ proposals: [s.last = { id: s.noId ? undefined : "c-" + day, kind: "block", title: s.card, confidence: .75, why: null, from: b.from, status: s.saved ? "accepted" : "pending", createdAt: 1, undoUntil: s.saved ? Date.now() + 600000 : null,
@@ -1836,6 +1837,14 @@ describe("Plan my day with me keeps the words", () => {
       expect(questions).toBe(0);
     }, {}, "live");
   }, 60_000);
+  test("a failed refresh reports the read error and keeps the question", async () => {
+    await on(async (page, field) => {
+      await make(page, field);
+      await screen(page.getByText("I couldn’t refresh your cards. Reload to check your plan.")).toBeVisible();
+      await screen(field).toHaveValue(said);
+      expect(await page.evaluate(() => (window as Win).s.sent)).toEqual([said]);
+    }, { failRefresh: true });
+  }, 30_000);
   test("only a card that is there is a plan: every other answer keeps the words and says so", async () => {
     const id = "c-2026-12-27";
     for (const answer of [{ proposals: [null] }, null, {}, [], { proposals: {} }, { proposals: [{}] }, { proposals: [{ id }] }])

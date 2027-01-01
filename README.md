@@ -36,6 +36,7 @@ Pick three tasks, implement, tick off — see [`docs/SESSION_WORKFLOW.md`](./doc
 git clone https://github.com/Levidavidspublic/tempo-rhythm.git
 cd tempo-rhythm
 bun install --frozen-lockfile
+bunx playwright install --with-deps chromium
 bun run lint
 bun run typecheck
 bun run test

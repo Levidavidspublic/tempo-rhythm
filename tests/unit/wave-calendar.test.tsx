@@ -62,7 +62,10 @@ test("every view includes the same block, clips midnight and excludes the ending
 	for (const view of ["Day", "3 days", "Week", "Month", "List"] as const) {
 		const dates = datesFor(day, view, 1);
 		expect(dates).toContain(day);
-		expect(dates.length).toBeLessThanOrEqual(42);
+		expect(dates).toHaveLength({ Day: 1, "3 days": 3, Week: 7, Month: 42, List: 7 }[view]);
+		expect(dates.filter(date => itemsOn(cal, date, [night]).length)).toEqual(
+			[day, shift(day, 1)].filter(date => dates.includes(date)),
+		);
 		expect(itemsOn(cal, day, [block, night])).toEqual([block, night]);
 		expect(itemsOn(cal, shift(day, 1), [block, night])).toEqual([night]);
 		expect(

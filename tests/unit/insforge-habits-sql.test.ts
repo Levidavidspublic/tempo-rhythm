@@ -50,9 +50,16 @@ describe("a ticked day stays ticked while its count goes up", () => {
     expect(body(undo)).toEqual(amounts);
   });
 
+  function onlyHabits(sql: string) {
+    const definition = /^create or replace function public\.flow_habits\([^;]*? as \$\$(?:(?!\$\$)[\s\S])*?^end \$\$;$/m.exec(sql);
+    return !!definition && sql.replace(definition[0], "").replace(/--[^\n]*/g, "").trim() === "";
+  }
+
   test("both hold only that function, so its rights stay", () => {
     for (const sql of [keep, undo]) {
-      expect(sql).toMatch(/^(?:--[^\n]*\n)+create or replace function public\.flow_habits\([\s\S]*\nend \$\$;\n$/);
+      expect(onlyHabits(sql)).toBe(true);
+      expect(onlyHabits(sql + "select 1;\n")).toBe(false);
+      expect(onlyHabits(sql + "do $$ begin null;\nend $$;\n")).toBe(false);
     }
   });
 });

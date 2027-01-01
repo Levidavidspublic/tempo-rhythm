@@ -457,7 +457,8 @@ describe("the agent account signs in", () => {
 });
 
 describe("money is set aside before a call", () => {
-  const input: ChatInput = { userId: id, model: "unpriced-model", intensity: "fast", messages: [{ role: "user", content: "hi" }] };
+  const model = "deepseek-ai/DeepSeek-V4.1-Flash-1214";
+  const input: ChatInput = { userId: id, model, intensity: "fast", messages: [{ role: "user", content: "hi" }] };
   const live = (send: (url: string) => Promise<Response>, env: Record<string, string> = {}) => ({
     env: { DEEPINFRA_API_KEY: crypto.randomUUID(), ...env },
     fetch: send as never,
@@ -465,7 +466,7 @@ describe("money is set aside before a call", () => {
   });
   const usage = (prompt_tokens: number, completion_tokens: number) => async () =>
     Response.json({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens, completion_tokens } });
-  const answer = usage(100, 100);
+  const answer = usage(500, 500);
   /** Holds both limits as SQL does: spent, set aside, and the real cost in its place. */
   function books({ site = 0, account = 0, limit = 5 } = {}) {
     const state = { site, account, holds: new Map<string, number>(), rows: [] as number[] };
@@ -494,22 +495,22 @@ describe("money is set aside before a call", () => {
   test("as much as the call can cost: a token for each byte that is sent, and the whole answer", async () => {
     let sent = "";
     const long = { ...input, messages: [{ role: "user" as const, content: "猫x".repeat(1000) }] };
-    const estimate = estimateUsd(long, "unpriced-model");
+    const estimate = estimateUsd(long, model);
     const { ledger } = books();
     const deps = live(answer);
     await chatWithBudget(long, { ledger, deps: { ...deps, fetch: (async (_: string, init: RequestInit) => ((sent = String(init.body)), answer())) as never } });
     const bytes = Buffer.byteLength(sent);
     expect(bytes).toBeGreaterThan(4000);
-    // $0.002 for a thousand, rounded up.
-    expect(estimate).toBeGreaterThanOrEqual(((bytes + 1800) * 0.002) / 1000);
-    expect(estimate).toBeLessThan(((bytes + 1800) * 0.002) / 1000 + 0.0002);
+    // The checked input and output rates per thousand, rounded up.
+    expect(estimate).toBeGreaterThanOrEqual((bytes * 0.0002 + 1800 * 0.0006) / 1000);
+    expect(estimate).toBeLessThan((bytes * 0.0002 + 1800 * 0.0006) / 1000 + 0.0002);
   });
 
   test("the day never ends above either limit, whatever the prompt turns out to cost", async () => {
-    const long = { ...input, messages: [{ role: "user" as const, content: "x".repeat(2000) }] };
-    const most = estimateUsd(long, "unpriced-model");
+    const long = { ...input, messages: [{ role: "user" as const, content: "x".repeat(16000) }] };
+    const most = estimateUsd(long, model);
     // The provider counts a token for every byte, and uses all the room for its answer.
-    const greedy = mock(usage(2100, 1800));
+    const greedy = mock(usage(16100, 1800));
     for (const limited of ["site", "account"] as const) {
       for (const [spent, calls] of [[5 - most - 0.0001, 1], [5 - most, 1], [5 - most + 0.0001, 0], [4.996, 0], [4.9974, 0]] as const) {
         greedy.mockClear();
@@ -541,11 +542,11 @@ describe("money is set aside before a call", () => {
       ledger: none.ledger,
       deps: live(async () => Response.json({ choices: [{ message: { content: "ok" } }] })),
     });
-    expect(none.state.rows).toEqual([estimateUsd(input, "unpriced-model")]);
+    expect(none.state.rows).toEqual([estimateUsd(input, model)]);
   });
 
   test("every time it is sent counts. What the provider refused is free, what it may have answered is not", async () => {
-    const most = estimateUsd(input, "unpriced-model");
+    const most = estimateUsd(input, model);
     const outcome = async (replies: (() => Promise<Response>)[], env = {}, start = {}) => {
       const { ledger, held, state } = books(start);
       const send = mock(async () => (replies.shift() ?? answer)());

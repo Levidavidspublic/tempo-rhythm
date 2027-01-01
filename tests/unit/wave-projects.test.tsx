@@ -29,7 +29,7 @@ import {
 import { matches } from "../../apps/web/lib/projects/match";
 import { cardHasFocus, dragEnded, samePointer } from "../../apps/web/lib/projects/board";
 import * as insforge from "../../apps/web/lib/insforge/client";
-import { createTask, liveStore, memoryStore, readTask, saveNote, saveTask, shownVersion } from "../../apps/web/lib/projects/store";
+import { createTask, liveStore, loadExtras, memoryStore, readTask, saveNote, saveTask, shownVersion } from "../../apps/web/lib/projects/store";
 import {
   settleQuickAdd,
   type OpenSend,
@@ -767,13 +767,15 @@ describe.skipIf(!pg)("saved state on a real local Postgres", () => {
     expect(stale).toHaveLength(0);
     const [now] = await db`select status from tasks where id = ${row.id}`;
     expect(now.status).toBe("in_progress");
-    await db`set role authenticated`;
-    await db`select set_config('request.jwt.claim.sub', ${B}, true), set_config('request.jwt.claim.role', 'authenticated', true)`;
-    const seenByB = await db`select id from tasks where user_id = ${A}`;
-    expect(seenByB).toHaveLength(0);
-    const changed = await db`update tasks set status = 'done' where id = ${row.id} returning id`;
-    expect(changed).toHaveLength(0);
-    await db`reset role`;
+    await db.begin(async tx => {
+      await tx`set local role authenticated`;
+      await tx`select set_config('request.jwt.claim.sub', ${B}, true), set_config('request.jwt.claim.role', 'authenticated', true)`;
+      expect(await tx`select id from tasks where user_id = ${B} and title = 'Other secret'`).toHaveLength(1);
+      const seenByB = await tx`select id from tasks where user_id = ${A}`;
+      expect(seenByB).toHaveLength(0);
+      const changed = await tx`update tasks set status = 'done' where id = ${row.id} returning id`;
+      expect(changed).toHaveLength(0);
+    });
   });
   test("planning writes do_on and never due_at", async () => {
     const [row] = await db`select id, due_at from tasks where user_id = ${A} and title = 'Cover the floor'`;
@@ -808,4 +810,13 @@ test("an emergency during task breakdown gives help instead of a first step", ()
     expect(html).not.toContain("Start here:");
   }
   expect(renderToStaticMarkup(createElement(StepAnswer, { text: "Open the window." }))).toContain("Start here:");
+});
+
+test("missing live storage rejects the metadata read", async () => {
+  const getter = spyOn(insforge, "default").mockReturnValue(null);
+  try {
+    await expect(loadExtras("person", false)).rejects.toMatchObject({ code: "unavailable" });
+  } finally {
+    getter.mockRestore();
+  }
 });
