@@ -233,3 +233,294 @@ export const steps: AreaStep[] = [
 		},
 	},
 ];
+
+/* ---- What the steps of the calendar before this one proved, with the buttons of now ---- */
+const form = (page: Page) => page.getByRole("dialog");
+const name = (page: Page) => form(page).getByLabel("What is it", { exact: true });
+/** A time in the form, typed. `which`: From or Until. */
+async function setTime(page: Page, which: "From" | "Until", time: string) {
+	await form(page).getByRole("button", { name: new RegExp("^" + which + ": ") }).click();
+	await page.getByLabel(which + ", type a time").fill(time);
+	await page.keyboard.press("Enter");
+}
+async function newEvent(page: Page, title: string, from: string, until: string) {
+	await button(page, "New event").first().click();
+	await name(page).fill(title);
+	await setTime(page, "From", from);
+	await setTime(page, "Until", until);
+}
+const save = (page: Page) => form(page).getByRole("button", { name: "Save", exact: true }).click();
+const writes = "**/api/**";
+const isWrite = (route: import("@playwright/test").Route) => route.request().method() === "POST" && /calendar_events|flow\/today/.test(route.request().url()) &&
+	!/"op":"(?:range|open_day|check_time|check_days)"/.test(route.request().postData() ?? "");
+
+steps.push(
+	{
+		name: "new look: a lost answer, Save again and a second Save make one event",
+		async run(walk) {
+			const { page, width, flow, rows, user } = walk;
+			const cal = calendar(await zoneOf(walk));
+			const day = cal.date();
+			const title = "Lost answer " + width;
+			await flow("calendar");
+			await newEvent(page, title, "20:15", "20:45");
+			let lost = 0;
+			await page.route(writes, async (route) => {
+				if (!isWrite(route) || lost) return route.fallback();
+				lost++;
+				await route.fetch({ ignoreHTTPSErrors: true });
+				await route.abort("failed");
+			});
+			await save(page);
+			await expect.poll(() => lost, { timeout: 15000 }).toBe(1);
+			await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(day, "20:15"), cal.at(day, "20:45")]]);
+			await page.unroute(writes);
+			if (await form(page).count()) await save(page);
+			await expect(form(page)).toHaveCount(0, { timeout: 15000 });
+			assert.equal((await times(walk, title)).length, 1);
+			// Changed twice, still the same event.
+			const [first] = await rows`select id from calendar_events where user_id=${user.id} and title=${title} and deleted_at is null`;
+			for (const until of ["21:00", "21:30"]) {
+				await event(page, title).click();
+				await button(page, "Change").click();
+				await setTime(page, "Until", until);
+				await save(page);
+				await expect(form(page)).toHaveCount(0, { timeout: 15000 });
+				await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(day, "20:15"), cal.at(day, until)]]);
+			}
+			const [last] = await rows`select id from calendar_events where user_id=${user.id} and title=${title} and deleted_at is null`;
+			assert.equal(last.id, first.id);
+		},
+	},
+	{
+		name: "new look: a failed save keeps the form, its words survive a reload, and one event comes of it",
+		async run(walk) {
+			const { page, width, flow } = walk;
+			const cal = calendar(await zoneOf(walk));
+			const title = "Failed first " + width;
+			await flow("calendar");
+			await newEvent(page, title, "19:15", "19:45");
+			await page.route(writes, (route) => isWrite(route) ? route.fulfill({ status: 503, json: { error: "unavailable" } }) : route.fallback());
+			await save(page);
+			await expect(form(page).getByRole("alert").first()).toBeVisible({ timeout: 15000 });
+			await expect(name(page)).toHaveValue(title);
+			assert.deepEqual(await times(walk, title), []);
+			await page.unroute(writes);
+			page.once("dialog", (dialog) => void dialog.accept());
+			await page.reload();
+			await page.locator(".cal-sheet").waitFor();
+			if (!await form(page).count()) await button(page, "New event").first().click();
+			await expect(name(page)).toHaveValue(title);
+			await save(page);
+			await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(cal.date(), "19:15"), cal.at(cal.date(), "19:45")]]);
+		},
+	},
+	{
+		name: "new look: another tab changed it, or took it away: nothing is overwritten and no word is lost",
+		async run(walk) {
+			const { page, width, flow, rows, user } = walk;
+			const cal = calendar(await zoneOf(walk));
+			const day = cal.date();
+			const title = "Two tabs " + width;
+			const id = await put(walk, title, cal.at(day, "18:00"), cal.at(day, "18:30"));
+			await flow("calendar");
+			await event(page, title).click();
+			await button(page, "Change").click();
+			await name(page).fill(title + " mine");
+			await rows`update calendar_events set title=${title + " theirs"}, updated_at=updated_at+5 where id=${id}`;
+			await save(page);
+			await expect(form(page)).toContainText("The saved text changed", { timeout: 15000 });
+			await expect(form(page)).toContainText(title + " theirs");
+			assert.equal((await rows`select title from calendar_events where id=${id}`)[0].title, title + " theirs");
+			await button(page, "Keep my draft").click();
+			await expect(name(page)).toHaveValue(title + " mine");
+			await save(page);
+			await expect.poll(async () => (await rows`select title from calendar_events where id=${id}`)[0].title, { timeout: 15000 }).toBe(title + " mine");
+			await expect(form(page)).toHaveCount(0, { timeout: 15000 });
+			// Taken away in the other tab while it is being changed here.
+			await event(page, title + " mine").click();
+			await button(page, "Change").click();
+			await name(page).fill(title + " kept");
+			await rows`update calendar_events set deleted_at=${Date.now()}, updated_at=updated_at+5 where id=${id}`;
+			await save(page);
+			await expect(form(page).getByRole("alert").first()).toBeVisible({ timeout: 15000 });
+			await expect(name(page)).toHaveValue(title + " kept");
+			assert.equal((await times(walk, title + " kept")).length, 0);
+			await save(page);
+			await expect.poll(() => times(walk, title + " kept"), { timeout: 15000 }).toEqual([[cal.at(day, "18:00"), cal.at(day, "18:30")]]);
+			assert((await rows`select deleted_at from calendar_events where id=${id}`)[0].deleted_at);
+			await rows`update calendar_events set deleted_at=1 where user_id=${user.id} and title=${title + " kept"}`;
+		},
+	},
+	{
+		name: "new look: over midnight on both days, and an end day that stays",
+		async run(walk) {
+			const { page, width, flow } = walk;
+			const cal = calendar(await zoneOf(walk));
+			const day = shift(cal.date(), 4);
+			const title = "Night train " + width;
+			await flow("calendar");
+			await goTo(page, cal.date(), day);
+			await newEvent(page, title, "23:00", "01:00");
+			await save(page);
+			await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(day, "23:00"), cal.at(shift(day, 1), "01:00")]]);
+			await expect(event(page, title)).toBeVisible();
+			await button(page, "Day after").click();
+			await expect(event(page, title)).toBeVisible();
+			await event(page, title).click();
+			await button(page, "Change").click();
+			await setTime(page, "From", "22:30");
+			await save(page);
+			await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(day, "22:30"), cal.at(shift(day, 1), "01:00")]]);
+		},
+	},
+	{
+		name: "new look: crowded hours, the borders of a month and an empty list",
+		async run(walk) {
+			const { page, width, flow } = walk;
+			const cal = calendar(await zoneOf(walk));
+			const day = shift(cal.date(), 6);
+			for (let i = 1; i <= 6; i++) await put(walk, `Crowd ${i} ${width}`, cal.at(day, "10:00"), cal.at(day, "11:00"));
+			await flow("calendar");
+			await goTo(page, cal.date(), day);
+			const more = page.locator(".cal-plus").first();
+			await expect(more).toBeVisible();
+			const shown = await page.locator(".cal-hours .cal-event").filter({ hasText: "Crowd" }).count();
+			await expect(more).toHaveText("+" + (6 - shown));
+			assert(await page.locator(".cal-hours .cal-event").filter({ hasText: "Crowd" }).evaluateAll((all) => all.every((one, i) => all.slice(i + 1).every((other) => {
+				const [a, b] = [one.getBoundingClientRect(), other.getBoundingClientRect()];
+				return a.right <= b.left + 1 || b.right <= a.left + 1;
+			}))), "two events lie on each other");
+			await more.click();
+			for (let i = 1; i <= 6; i++) await expect(page.locator(".cal-new").getByText(`Crowd ${i} ${width}`).first()).toBeVisible();
+			await view(page, "Month").click();
+			const cells = page.locator(".cal-monthgrid [data-drop], .cal-monthgrid button[aria-label*='Open the day']");
+			assert((await cells.count()) >= 28);
+			await view(page, "Day").click();
+			await goTo(page, day, shift(day, 20));
+			await expect(page.getByRole("heading", { name: "An open day" })).toHaveCount(1);
+			assert.deepEqual(await page.locator(".cal-hours .cal-event").count(), 0);
+		},
+	},
+	{
+		name: "new look: a refresh that fails keeps what is known and the words, and Try again works",
+		async run(walk) {
+			const { page, width, flow } = walk;
+			const cal = calendar(await zoneOf(walk));
+			await put(walk, "Known " + width, cal.at(cal.date(), "17:00"), cal.at(cal.date(), "17:30"));
+			await flow("calendar");
+			await expect(event(page, "Known " + width)).toBeVisible();
+			await say(page).fill("Kept words " + width);
+			let fail = true;
+			await page.route("**/api/flow/today", (route) => fail && /"op":"range"/.test(route.request().postData() ?? "") ? route.fulfill({ status: 503, json: { error: "unavailable" } }) : route.fallback());
+			await button(page, "Day after").click();
+			await button(page, "Day before").click();
+			await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+			const again = page.locator(".cal-trouble").getByRole("button", { name: "Try again" });
+			await expect(again).toBeVisible({ timeout: 20000 });
+			await expect(event(page, "Known " + width)).toBeVisible();
+			await expect(say(page)).toHaveValue("Kept words " + width);
+			fail = false;
+			await again.click();
+			await expect(page.locator(".cal-trouble")).toHaveCount(0, { timeout: 15000 });
+			await page.unroute("**/api/flow/today");
+			await say(page).fill("");
+		},
+	},
+	{
+		name: "new look: two quick moves and both answers late",
+		async run(walk) {
+			const { page, width, flow } = walk;
+			const cal = calendar(await zoneOf(walk));
+			const day = cal.date();
+			const title = "Quick steps " + width;
+			await put(walk, title, cal.at(day, "13:00"), cal.at(day, "14:00"));
+			await flow("calendar");
+			await event(page, title).focus();
+			await page.route("**/api/flow/today", async (route) => {
+				if (/"op":"move"/.test(route.request().postData() ?? "")) await new Promise((done) => setTimeout(done, 700));
+				await route.fallback();
+			});
+			await page.keyboard.press("Shift+ArrowDown");
+			await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(day, "13:15"), cal.at(day, "14:15")]]);
+			await event(page, title).focus();
+			await page.keyboard.press("Shift+ArrowDown");
+			await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(day, "13:30"), cal.at(day, "14:30")]]);
+			await told(page).getByRole("button", { name: "Undo" }).click();
+			await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(day, "13:15"), cal.at(day, "14:15")]]);
+			await page.unroute("**/api/flow/today");
+		},
+	},
+	{
+		name: "new look: the hour is the hour of the person's own clock, not of the device",
+		async run(walk) {
+			const { page, width, flow, rows, user } = walk;
+			const before = await zoneOf(walk);
+			const far = before === "Asia/Tokyo" ? "America/Lima" : "Asia/Tokyo";
+			const cal = calendar(far);
+			const title = "Far away " + width;
+			try {
+				await rows`update user_preferences set time_zone=${far} where user_id=${user.id}`;
+				await flow("calendar");
+				await say(page).fill(title + " tomorrow at 15:00");
+				await expect(page.locator(".cal-says")).toContainText("3:00 PM");
+				await button(page, "Yes, put it in").click();
+				await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(shift(cal.date(), 1), "15:00"), cal.at(shift(cal.date(), 1), "16:00")]]);
+			} finally {
+				await rows`update user_preferences set time_zone=${before} where user_id=${user.id}`;
+			}
+		},
+	},
+	{
+		name: "new look: a finger that scrolls changes nothing in any view",
+		async run(walk) {
+			const { page, width, flow, rows, user } = walk;
+			if (width !== 390) return;
+			const all = async () => JSON.stringify(await rows`select id,title,starts_at_ms,ends_at_ms,deleted_at from calendar_events where user_id=${user.id} order by id`);
+			await flow("calendar");
+			const before = await all();
+			const cdp = await page.context().newCDPSession(page);
+			for (const mode of ["Day", "3 days", "Week", "Month"]) {
+				await view(page, mode).click();
+				const box = (await page.locator(".cal-body").boundingBox())!;
+				const [x, y] = [box.x + box.width / 2, Math.min(box.y + 260, 700)];
+				await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+				for (let i = 1; i <= 8; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - i * 22 }] });
+				await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+				await page.waitForTimeout(250);
+				await expect(form(page)).toHaveCount(0);
+				await expect(view(page, mode)).toBeChecked();
+			}
+			await cdp.detach();
+			assert.equal(await all(), before);
+			await view(page, "Day").click();
+		},
+	},
+	{
+		name: "new look: a closed form asks nothing, keeps its words, and lets the person leave",
+		async run(walk) {
+			const { page, width, flow } = walk;
+			const title = "Half written " + width;
+			await flow("calendar");
+			await button(page, "New event").first().click();
+			await name(page).fill(title);
+			let asked = false;
+			const question = (dialog: import("@playwright/test").Dialog) => { asked = true; void dialog.accept(); };
+			page.on("dialog", question);
+			await button(page, "Close").click();
+			await expect(form(page)).toHaveCount(0);
+			await button(page, "New event").first().click();
+			await expect(name(page)).toHaveValue(title);
+			await button(page, "Close").click();
+			await walk.navigate("tasks");
+			await walk.navigate("calendar");
+			await button(page, "New event").first().click();
+			await expect(name(page)).toHaveValue(title);
+			await name(page).fill("");
+			await button(page, "Close").click();
+			assert.equal(asked, false);
+			page.off("dialog", question);
+			assert.deepEqual(await times(walk, title), []);
+		},
+	},
+);

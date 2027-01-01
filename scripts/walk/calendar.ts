@@ -2595,6 +2595,7 @@ for (const step of steps) {
 	};
 }
 
-// The new look has steps of its own, and then does everything the look before did.
-const walked = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? [...newLook, ...steps] : steps;
+// The new look has other buttons, so what these steps prove is proven in calendar-look.ts with the buttons of now. The step
+// that presses nothing of the calendar runs in both.
+const walked = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? [...newLook, ...steps.filter((step) => step.name === "Today sign out has no unsaved changes question")] : steps;
 export { walked as steps };
