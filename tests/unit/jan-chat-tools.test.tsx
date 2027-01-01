@@ -23,6 +23,12 @@ const fixture = `
     setItem: (key, value) => tab.set(key, value),
     getItem: key => tab.get(key) ?? null, removeItem: key => tab.delete(key),
   }});
+  // This page has no address, so the browser closes its own store. Words are only shown when the sign-out note can be read.
+  const device = new Map();
+  Object.defineProperty(window, "localStorage", {value: {
+    setItem: (key, value) => device.set(key, value), getItem: key => device.get(key) ?? null,
+    removeItem: key => device.delete(key), key: n => [...device.keys()][n] ?? null, get length() { return device.size; },
+  }});
   const root = createRoot(document.querySelector("main"));
   let version = 0;
   window.mount = (owner = "person") => {

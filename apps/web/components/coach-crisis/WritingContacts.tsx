@@ -135,7 +135,7 @@ function forgetWriting() {
   judged = new WeakMap();
 }
 const words = (field: HTMLElement) =>
-  field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field.value : field.textContent ?? "";
+  /^(?:input|textarea)$/i.test(field.tagName) ? (field as HTMLInputElement).value : field.textContent ?? "";
 
 type Box = { left: number; top: number; right: number; bottom: number };
 const cut = (a: Box, b: Box): Box => ({

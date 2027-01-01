@@ -64,6 +64,8 @@ function bind(root: HTMLElement) {
   };
 }
 
+const isBox = (root: HTMLElement) => /^(?:input|textarea)$/i.test(root.tagName);
+
 /**
  * The ref of a writing box, or of the element around an editor. Words that come into a box without the person, like a
  * draft after a reload, are read too. A page with saved words stays quiet while that is being done. When the lists
@@ -77,7 +79,7 @@ export function useWriting<T extends HTMLElement>(ref?: Ref<T>, value?: unknown)
     if (!root || value === "") return;
     let gone = false;
     const look = () => {
-      const field = root.matches("input, textarea") ? root : root.querySelector<HTMLElement>("[contenteditable=true]");
+      const field = isBox(root) ? root : root.querySelector<HTMLElement>("[contenteditable=true]");
       if (!field || field.contains(document.activeElement) || !meantWriting(field).trim()) return;
       const show = (read?: unknown) => {
         clearTimeout(slow);
@@ -90,7 +92,7 @@ export function useWriting<T extends HTMLElement>(ref?: Ref<T>, value?: unknown)
     };
     look();
     // An editor puts its text in later, and by itself.
-    const editor = root.matches("input, textarea") ? undefined : new MutationObserver(look);
+    const editor = isBox(root) ? undefined : new MutationObserver(look);
     editor?.observe(root, { childList: true, subtree: true });
     return () => {
       gone = true;

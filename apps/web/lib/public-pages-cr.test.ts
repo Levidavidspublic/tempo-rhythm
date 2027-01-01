@@ -68,6 +68,10 @@ function mountPages() {
       removeAttribute(name) { delete this.attributes[name]; }
       addEventListener() {}
       removeEventListener() {}
+      // Nobody is in a field here.
+      matches() { return false; }
+      closest() { return null; }
+      contains(other) { return other === this; }
       get html() {
         if (this.nodeType === 3) return this.nodeValue;
         const attributes = Object.entries(this.attributes).map(([name, value]) => " " + name + '="' + value + '"').join("");
@@ -90,6 +94,7 @@ function mountPages() {
     set("document", document);
     set("navigator", { userAgent: "bun-test", onLine: true });
     set("HTMLIFrameElement", class {});
+    set("HTMLElement", Node);
     set("addEventListener", (type, listener) => listeners.set(type, listener));
     set("removeEventListener", (type) => listeners.delete(type));
     set("IS_REACT_ACT_ENVIRONMENT", true);

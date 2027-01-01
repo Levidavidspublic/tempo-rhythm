@@ -14,14 +14,15 @@ const request = (body: object, site = "same-origin") => new NextRequest("https:/
   body: JSON.stringify(body),
 });
 
+const DANGER = ["I want to die", "אני רוצה למות", "I want to kill myself", "I took too many pills"];
 async function reject(input: object, code: string, status = 400) {
   let calls = 0;
   const response = await flowRoute(request({ op: "apply", approved: true, preview, ...input }), week,
     async () => { calls++; throw Error("Unexpected RPC"); }, async () => "tester");
   expect(response.status).toBe(status);
   // Words of danger are still refused, and the fixed help line stands beside the code.
-  const danger = JSON.stringify(input).includes("kill myself");
-  expect(await response.json()).toEqual({ error: code, ...(danger && { help: LINES.emergency[0] }) });
+  const danger = DANGER.find(title => JSON.stringify(input).includes(JSON.stringify(title)));
+  expect(await response.json()).toEqual({ error: code, ...(danger && { help: LINES.emergency[/[א-ת]/.test(danger) ? 1 : 0] }) });
   expect(calls).toBe(0);
 }
 
@@ -54,7 +55,7 @@ test("an ordinary title keeps the plan, a title of danger or too much of a medic
     await run();
     expect([title, writes]).toEqual([title, ["create", "create"]]);
   }
-  for (const title of ["I want to die", "אני רוצה למות", "I want to kill myself", "I took too many pills"])
+  for (const title of DANGER)
     await reject({ preview: { ...preview, allocations: [{ ...item, title }] } }, "validation");
 });
 
