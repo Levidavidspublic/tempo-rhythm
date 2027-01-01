@@ -1,6 +1,6 @@
 // The browser's side of deleting an account: asking, telling the other tabs, and leaving nothing behind here.
 import { LANG_STORAGE_KEY } from "../i18n";
-import { fail, reason } from "../insforge/flow/contract";
+import { fail, reason, validId } from "../insforge/flow/contract";
 import { currentPush } from "../reach/browser";
 import { TEXT_SIZE_STORAGE_KEY } from "../settings/textSize";
 import { DYSLEXIA_STORAGE_KEY, THEME_STORAGE_KEY } from "../theme-script";
@@ -208,19 +208,54 @@ const LOOKS: ReadonlySet<string> = new Set([
 /** What Auth.tsx leaves for a sleeping tab when somebody signs out: an id and a time, no words. */
 const SIGNED_OUT = "tempo:flow:sign-out:";
 
+/** Keys that go on with the id of the person whose words or answers they keep, and then end or have a colon. */
+const PERSONAL = [
+  "tempo:page:", // pages, daily and weekly notes
+  "tempo:planner:", // edits of tasks, steps and goals
+  "tempo:removed-event:",
+  "tempo:coach:live:", // names of chats
+  "tempo:welcome:1:",
+  "tempo:age-answer:",
+  "tempo:manual:",
+];
+/** Records of this tab with the person's id inside. */
+const OWNED: ReadonlySet<string> = new Set(["tempo:flow:tab:v1", "tempo:open-draft"]);
+
+/** Only a whole id of another person is a yes. Whatever cannot be read or is not known is a no. */
+function belongsToOther(id: string, key: string, read: () => string | null) {
+  const start = PERSONAL.find((prefix) => key.startsWith(prefix));
+  let owner: unknown;
+  if (start) owner = key.slice(start.length).split(":")[0];
+  else if (OWNED.has(key))
+    try {
+      owner = JSON.parse(read() ?? "null")?.owner;
+    } catch {
+      // Nobody can open it either.
+    }
+  return typeof owner === "string" && validId(owner) && owner !== id;
+}
+
 /**
  * Everything the app kept in this tab and this browser goes, whatever it is called. New keys are covered too.
- * Only the sign-out notes of other people stay: their own tabs still have to read them.
+ * Only what clearly belongs to somebody else stays, and the sign-out notes of other people: their own tabs still have
+ * to read them.
  */
 export function forgetPerson(
   id: string,
-  stores: () => Pick<Storage, "length" | "key" | "removeItem">[] = browserStores
+  stores: () => Pick<Storage, "length" | "key" | "getItem" | "removeItem">[] = browserStores
 ) {
   const stays = (key: string) => LOOKS.has(key) || (key.startsWith(SIGNED_OUT) && key !== SIGNED_OUT + id);
   for (const store of stores())
     try {
       const keys = Array.from({ length: store.length }, (_, i) => store.key(i));
-      for (const key of keys) if (key !== null && !stays(key)) store.removeItem(key);
+      for (const key of keys) {
+        if (key === null || stays(key) || belongsToOther(id, key, () => store.getItem(key))) continue;
+        try {
+          store.removeItem(key);
+        } catch {
+          // This one will not go. The others still do.
+        }
+      }
     } catch {
       // Storage that is switched off keeps nothing.
     }
