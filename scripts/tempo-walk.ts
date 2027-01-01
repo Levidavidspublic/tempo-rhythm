@@ -809,6 +809,8 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	}
 	async function pauseGuide() {
 		const guide = page.locator("[data-welcome] dialog");
+		// With every part on, Getting started asks first and the guide waits for its button.
+		if (allParts && !await guide.isVisible()) return;
 		await guide.getByRole("button", { name: "Later", exact: true }).click();
 		await expect(guide).toBeHidden();
 	}
@@ -850,6 +852,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 			// A second person on this browser can have their own unpaused first visit.
 			if (env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && await page.locator(".tf[data-screen=today]").count()) {
 				const guide = page.locator("[data-welcome] dialog");
+				if (allParts && !await guide.count()) return;
 				await guide.waitFor({ state: "attached" });
 				if (await guide.locator("#welcome-title").count()) await pauseGuide();
 			}
