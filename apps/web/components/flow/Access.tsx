@@ -126,7 +126,7 @@ export function PersonLine({
           {state !== "approved" || verified
             ? states[state]
             : id
-              ? "Approved. Gets in once the email is checked"
+              ? "Approved. Gets in once the email and the age statement are there"
               : "Approved. Gets in at sign-up"}
           {" · "}
           {from === "account" ? "Signed up" : from === "list" ? "Joined the list" : "Added here"}{" "}

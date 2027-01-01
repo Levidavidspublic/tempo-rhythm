@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EntryWave } from "./EntryWave";
+import { HelpNow } from "./HelpNow";
 import "./access.css";
 
 export function AccessSheet({
@@ -26,6 +27,7 @@ export function AccessSheet({
           <span className="font-serif text-xl">Tempo Flow</span>
         </a>
       </Button>
+      <HelpNow />
       <Card
         className="access-sheet wrap-anywhere"
         data-component="AuthCard"

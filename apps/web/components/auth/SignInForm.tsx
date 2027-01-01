@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AccessSheet } from "./AccessSheet";
-import { AgeStatement, HelpNow } from "./AgeStatement";
+import { AgeStatement } from "./AgeStatement";
+import { HelpNow } from "./HelpNow";
 import { AgentSignIn } from "./AgentSignIn";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { useBetaAccess } from "@/lib/insforge/beta-entry";
@@ -165,10 +166,34 @@ export async function sendConvexMagicLink(
 }
 
 export function SignInForm(props: SignInFormProps) {
-  return DATA_BACKEND === "insforge" ? (
-    <InsforgeSignInForm {...props} />
+  // A new key for each flow, so no answer goes along from one to the other.
+  if (DATA_BACKEND === "insforge") return <InsforgeSignInForm key={props.flow} {...props} />;
+  return props.flow === "sign-up" ? <SignUpClosed {...props} /> : <ConvexSignInForm {...props} />;
+}
+
+/** The older backend cannot keep the age statement on its server, so it makes no new accounts from here. */
+function SignUpClosed({ variant, nextPath, onSwitch }: SignInFormProps) {
+  const words = "New accounts can’t be made on this site. If you have an account, you can sign in.";
+  const signIn =
+    variant === "page" ? (
+      <Button size="touch" asChild>
+        <Link href={nextPath ? { pathname: "/sign-in", query: { next: nextPath } } : "/sign-in"}>Sign in</Link>
+      </Button>
+    ) : (
+      <Button size="touch" type="button" onClick={onSwitch}>
+        Sign in
+      </Button>
+    );
+  return variant === "page" ? (
+    <AccessSheet title="Create your account" guidance={words}>
+      {signIn}
+    </AccessSheet>
   ) : (
-    <ConvexSignInForm {...props} />
+    <div className="grid gap-4 bg-card p-4 text-card-foreground">
+      <HelpNow />
+      <p>{words}</p>
+      {signIn}
+    </div>
   );
 }
 
@@ -211,6 +236,8 @@ type EmailSignInFormProps = SignInFormProps & {
   otp?: boolean;
   requestEmail: (email: string, stated: boolean) => Promise<string | null>;
 };
+
+const addressOf = (email: string) => email.trim().toLowerCase();
 
 function EmailSignInForm({
   children,
@@ -282,8 +309,6 @@ function EmailSignInForm({
       isSignUp && beta
         ? "We’ll email you a six-digit code. Someone reviews each new account before it opens."
         : "We’ll email you a six-digit code. No password needed.";
-  } else if (isSignUp) {
-    guidance = "We’ll email you a link to create your account. Amit approves each account by hand.";
   }
 
   if (agent) {
@@ -311,12 +336,12 @@ function EmailSignInForm({
     );
     return page ? (
       <AccessSheet title="Check your email" guidance={message}>
-        {isSignUp && <p>After you open the link, you’ll wait for Amit to approve your account.</p>}
         {reset}
         {children}
       </AccessSheet>
     ) : (
       <div className="grid gap-4 bg-card p-4 text-card-foreground">
+        <HelpNow />
         {message}
         {reset}
         {children}
@@ -337,6 +362,8 @@ function EmailSignInForm({
             spellCheck={false}
             value={email}
             onChange={(event) => {
+              // The statement belongs to one address. For another one it is asked again.
+              if (addressOf(event.currentTarget.value) !== addressOf(email)) setStated(false);
               setEmail(event.currentTarget.value);
               if (event.currentTarget.validity.valid) setInvalid(false);
             }}
@@ -404,7 +431,6 @@ function EmailSignInForm({
           Sign in as an agent
         </Button>
       )}
-      <HelpNow />
     </>
   );
 
@@ -413,6 +439,9 @@ function EmailSignInForm({
       {fields}
     </AccessSheet>
   ) : (
-    <div className="grid gap-4 bg-card p-4 text-card-foreground">{fields}</div>
+    <div className="grid gap-4 bg-card p-4 text-card-foreground">
+      <HelpNow />
+      {fields}
+    </div>
   );
 }

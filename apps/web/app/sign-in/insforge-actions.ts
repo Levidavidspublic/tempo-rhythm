@@ -4,7 +4,7 @@ import { clearAuthCookies, createAuthActions, getAccessTokenCookieName } from "@
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import { type AgentSignIn, signInAgentAccount } from "../../lib/access/agent";
-import { arrive, hasAccount } from "../../lib/access/age";
+import { arrive, hasAccount, keepStatement } from "../../lib/access/age";
 import { type Attempt, allowed, visitorAddress } from "../../lib/access/attempts";
 import { accessRpc, serverWork } from "../../lib/access/db";
 import { startSession, deadlineCookie } from "../../lib/access/renew";
@@ -46,7 +46,8 @@ const QUIET_MS = 1_500;
 
 /**
  * The answer never says whether the email is known. A code can make an account, so an email without one gets a code
- * only with the statement "I am at least 13 years old". Without it nothing is sent, and the answer stays the same.
+ * only with the statement "I am at least 13 years old", and only when that statement is kept. Without it nothing is
+ * sent, and the answer stays the same.
  */
 export async function requestInsforgeOtp(email: unknown, stated: unknown = false) {
   if (getSurface() === "invite-beta") {
@@ -57,7 +58,17 @@ export async function requestInsforgeOtp(email: unknown, stated: unknown = false
       return { status: "unavailable" } as const;
     }
   }
-  if (stated === true || DATA_BACKEND !== "insforge") return otpActions.requestCode(email);
+  if (DATA_BACKEND !== "insforge") return otpActions.requestCode(email);
+  if (stated === true) {
+    const address = typeof email === "string" ? normalizeSignInEmail(email) : null;
+    if (!address) return { status: "invalid-email" } as const;
+    try {
+      await keepStatement(address);
+    } catch {
+      return { status: "unavailable" } as const;
+    }
+    return otpActions.requestCode(address);
+  }
   const quiet = new Promise<void>((done) => setTimeout(done, QUIET_MS));
   const answer = await withoutStatement(email);
   await quiet;
@@ -113,8 +124,8 @@ export async function verifyInsforgeOtp(email: unknown, code: unknown, stated: u
       const session = new NextRequest(process.env.NEXT_PUBLIC_INSFORGE_URL!);
       session.cookies.set(token);
       const identity = await readInsforgeEntryIdentity(session);
-      // An account that was made around the statement waits. It gets in with the statement, or when an admin decides.
-      const settled = !!identity && (await arrive(identity.user.id, stated === true));
+      // An account without the statement waits, also when an admin said yes. Without an answer from the database it waits too.
+      const settled = !!identity && (await arrive(identity.user.id, identity.user.email, stated === true));
       if (!beta) return result;
       if (settled) {
         await approveBetaTester(identity);

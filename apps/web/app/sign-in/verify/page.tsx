@@ -8,7 +8,6 @@ import { CodeField } from "@/components/auth/CodeField";
 import { Button } from "@/components/ui/button";
 import { redirect, useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, Suspense, useState } from "react";
-import { HelpNow } from "@/components/auth/AgeStatement";
 import {
   clearPendingInsforgeOtp,
   finishInsforgeSignIn,
@@ -53,6 +52,10 @@ function VerifyCode() {
       >
         <Button size="touch" asChild>
           <Link href={signInHref}>Back to sign in</Link>
+        </Button>
+        {/* A reload forgets the sign-up. Nothing of it is stored here, so it starts again. */}
+        <Button size="touch" variant="outline" asChild>
+          <Link href={`/sign-up?${new URLSearchParams({ next: destination })}`}>Create your account again</Link>
         </Button>
       </AccessSheet>
     );
@@ -142,7 +145,6 @@ function VerifyCode() {
           first.
         </p>
       )}
-      <HelpNow />
     </AccessSheet>
   );
 }

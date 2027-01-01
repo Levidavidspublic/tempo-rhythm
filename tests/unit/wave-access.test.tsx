@@ -631,7 +631,7 @@ describe("the screen", () => {
     const line = (state: "waiting" | "approved" | "declined", personId: string | null) =>
       draw(createElement(PersonLine, { person: { id: personId, email, from: personId ? "account" : "list", state, verified: !!personId, at }, busy: false, change }));
     const unproven = { id, email, from: "account" as const, state: "approved" as const, verified: false, at };
-    expect(draw(createElement(PersonLine, { person: unproven, busy: false, change }))).toContain("Approved. Gets in once the email is checked");
+    expect(draw(createElement(PersonLine, { person: unproven, busy: false, change }))).toContain("Approved. Gets in once the email and the age statement are there");
     expect(line("waiting", id)).toMatch(/Waiting · Signed up .*24 Dec, 10:05.*Approve .*Decline /s);
     expect(line("approved", null)).toMatch(/Approved\. Gets in at sign-up · Joined the list/);
     expect(line("approved", null)).toContain("Remove address");
