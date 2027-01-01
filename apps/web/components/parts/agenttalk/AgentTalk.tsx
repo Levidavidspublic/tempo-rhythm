@@ -1,7 +1,7 @@
 "use client";
 
 import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MakeTask, useMessageLink } from "@/components/parts/agent-give/Door";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { talkOn } from "@/lib/parts/agenttalk/switch";
@@ -113,7 +113,8 @@ function Talk({ send, owner }: { send: Send; owner: string }) {
     return () => clearInterval(timer);
   }, [open, load]);
 
-  useEffect(() => {
+  // Before the next drawing: the field never stands there with the words of the talk before.
+  useLayoutEffect(() => {
     setDraft(readDraft(owner, place));
   }, [owner, place]);
 
