@@ -326,3 +326,23 @@ test("a reply preserves words across byte boundaries", async () => {
   } });
   expect((await chat(base, deps({ DEEPINFRA_API_KEY: KEY }, [() => new Response(reply)]))).text).toBe("שלום");
 }, 2000);
+
+describe("direct answers for short forms", () => {
+  const model = "deepseek-ai/DeepSeek-V4.1-Flash-1214";
+  const env = { DEEPINFRA_API_KEY: KEY, TOGETHER_API_KEY: KEY };
+  test("only the chosen forms ask Flash for a direct answer, even with a deep default", async () => {
+    const d = deps(env, [() => okReply()]);
+    const input = { ...base, model, intensity: "think" as const };
+    await chat(input, d);
+    await chat({ ...input, directAnswer: true }, d);
+    expect(d.calls.map(c => c.body.reasoning_effort)).toEqual(["medium", "none"]);
+  });
+  test("a single attempt never retries, strips the effort field or changes providers", async () => {
+    for (const status of [429, 503, 400]) {
+      const d = deps(env, [() => new Response("unknown field reasoning_effort", { status })]);
+      await expect(chat({ ...base, model, singleAttempt: true }, d)).rejects.toMatchObject({ status });
+      expect(d.calls).toHaveLength(1);
+      expect(d.sleeps).toEqual([]);
+    }
+  });
+});
