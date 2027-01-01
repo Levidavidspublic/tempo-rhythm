@@ -1,6 +1,6 @@
 import { spawn } from "bun";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { approveBetaTester } from "./beta-admission";
+import { admitPreapproved, approveBetaTester } from "./beta-admission";
 
 const user = { id: "subject", email: " Tester@Example.COM ", emailVerified: true };
 const gate = { user_id: "subject", approval_status: "pending", is_active: null, deleted_at: null };
@@ -194,4 +194,14 @@ test("only a successful beta OTP can change the newly verified owner's pending g
     log.mockRestore();
   }
   expect(writes).toBe(1);
+});
+
+test("failed admission warns without including account details", async () => {
+  const warning = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await admitPreapproved({ user, gate }, async () => { throw Error(user.email); });
+    expect(warning.mock.calls).toEqual([["Pre-approval check failed"]]);
+  } finally {
+    warning.mockRestore();
+  }
 });

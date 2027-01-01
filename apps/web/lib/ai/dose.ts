@@ -156,7 +156,10 @@ const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallow
 const MODIFIER_EN = "(?!(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\\b)[\\w-]+";
 const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
 const TOOK_WORD = new RegExp(String.raw`\b(?:${TOOK_EN})\b`);
-const AFTER = new RegExp(`\\b(?:too (?:many|much)|(?:more|extra)(?: \\S+){0,8}? than(?! an? (?:hour|minute|day))|(?:(?:a lot|lots|loads|a ton|tons|plenty|handful|half|all|any)(?: of)?|many|every|whole|entire|full|empty)(?: ${MODIFIER_EN}){0,3}? (?:${MED_EN}|${BOX_EN})|(?:an?|the|my) (?:\\w+ )?${BOX_EN} of|(?:two|three|\\d+) (?:\\w+ )?${BOX_EN}s|(?:[5-9]|\\d{2,}|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)(?![ -]?(?:${UNIT_EN}|${ML_EN})\\b)(?: times|(?: of (?:the|my|those|these))?(?: ${MODIFIER_EN}){0,2} (?:${MED_EN})))\\b`, "u");
+// A group like 123 can start its own count. Only carry groups like 000
+// forward, so a long number before a unit isn't rescanned from every comma.
+const COUNT = String.raw`(?<![\d.])(?:[1-9]\d{0,2}(?:[, ]0\d{2})+|0*(?:[5-9]|[1-9]\d+))(?:\.\d+)?`;
+const AFTER = new RegExp(`\\b(?:too (?:many|much)|(?:more|extra)(?: \\S+){0,8}? than(?! an? (?:hour|minute|day))|(?:(?:a lot|lots|loads|a ton|tons|plenty|handful|half|all|any)(?: of)?|many|every|whole|entire|full|empty)(?: ${MODIFIER_EN}){0,3}? (?:${MED_EN}|${BOX_EN})|(?:an?|the|my) (?:\\w+ )?${BOX_EN} of|(?:two|three|\\d+) (?:\\w+ )?${BOX_EN}s|(?:${COUNT}|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)(?![ -]?(?:${UNIT_EN}|${ML_EN})\\b)(?: times|(?: of (?:the|my|those|these))?(?: ${MODIFIER_EN}){0,2} (?:${MED_EN})))\\b`, "u");
 function much(t: string) {
   if (WHOLE.test(t)) return true;
   const took = TOOK_WORD.exec(t);
@@ -166,7 +169,7 @@ function much(t: string) {
 }
 const TENS_HE = "(?:עשרים|שלושים|ארבעים|חמישים|שי?שים|שבעים|שמונים|תשעים)";
 const ONES_HE = "(?:אחד|אחת|שניי?ם|שתיי?ם|שלושה?|ארבעה?|חמש|חמישה|שש|שישה|שבעה?|שמונה|תשעה?)";
-const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){0,3} ממה|(?:הרבה|המון|מלא|כל|חופן|חצי)(?: \\p{L}+){0,2}? ה?(?:${MED_HE}|${BOX_HE})(?!\\p{L})|${BOX_HE} של|(?:\\d{2,}|[5-9]|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|(?<!\\p{L})(?<!שעה )ו?(?:חמש|שש|שבע|תשע|עשר|${TENS_HE}(?: ו${ONES_HE})?|מאה|מאתיים)) (?:${MED_HE})(?!\\p{L})`, "u");
+const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){0,3} ממה|(?:הרבה|המון|מלא|כל|חופן|חצי)(?: \\p{L}+){0,2}? ה?(?:${MED_HE}|${BOX_HE})(?!\\p{L})|${BOX_HE} של|(?:${COUNT}|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|(?<!\\p{L})(?<!שעה )ו?(?:חמש|שש|שבע|תשע|עשר|${TENS_HE}(?: ו${ONES_HE})?|מאה|מאתיים)) (?:${MED_HE})(?!\\p{L})`, "u");
 /** A "not" at another place takes nothing back. */
 const NOT_TAKEN = new RegExp(`(?:\\b(?:not|never|\\w+n't)|(?<!\\p{L})לא) (?:\\w+ )?(?:take|have|use|drink|swallow|finish|${TOOK_EN}|${TOOK_HE})(?!\\p{L})`, "gu");
 const CHILD = /\b(?:kid|child|son|daughter|baby|toddler|boy|girl|dog|cat)s? .{0,20}\b(?:swallowed|ate|got into)\b|(?<!\p{L})ה?(?:ילדה?|בן|בת|תינוקת?|כלב) .{0,15}(?:בלעה?|אכלה?)(?!\p{L})/u;
@@ -413,7 +416,8 @@ function everyHours(t: string) {
   return !!he && /שע(?:ה|ות|תיים)/.test(t.slice(he.index + he[0].length));
 }
 const FIGURE = /\b(?:take|have|use) (?:\w+ ){0,2}?\d+(?!\d| ?(?:min|sec|hour|breath|step|thing|task|:))|(?:קחי?|קחו|לקחת) (?:\p{L}+[ -])?\d+(?!\d| ?(?:דק|שני|שעו|צעד|נשימ|:))/u;
-const orders = (t: string) => DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) || (everyHours(t) && /\b(?:take|have|use|enough|repeat)|לקחת|קחי?|מספיק/.test(t));
+const reschedules = (t: string) => move(t) && /\b(?:move|shift|push|postpone|delay|reschedule|bring) (?:it|them)\b|אות[הוםן]/u.test(t);
+const orders = (t: string) => reschedules(t) || DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) || (everyHours(t) && /\b(?:take|have|use|enough|repeat)|לקחת|קחי?|מספיק/.test(t));
 /**
  * What people wrote, for `route`. Tempo's own text behind a message says that it was about a medicine, also when only the
  * model saw that. `byTempo` has those messages, so no model gets them again.

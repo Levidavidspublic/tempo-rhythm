@@ -124,12 +124,12 @@ for (const path of pages) {
 for (const { name, path, host } of views) {
   for (const colorScheme of ["light", "dark"] as const) {
     for (const size of [small, phone, desk]) {
-      test(`every painted letter of ${name} stands out by ${colorScheme} at ${size.width}`, async ({ browser }) => {
+      test(`every painted letter of ${name} stands out by ${colorScheme} at ${size.width}`, async ({ browser, extraHTTPHeaders }) => {
         liveLook(start(path, host));
         test.setTimeout(150_000);
         const context = await browser.newContext({
           viewport: size,
-          extraHTTPHeaders: { "x-forwarded-host": host },
+          extraHTTPHeaders: { ...extraHTTPHeaders, "x-forwarded-host": host },
           colorScheme,
           deviceScaleFactor: 2,
           reducedMotion: "reduce",
@@ -145,7 +145,7 @@ for (const { name, path, host } of views) {
     }
   }
 
-  test(`every control of ${name} shows whole words and a whole focus ring`, async ({ browser }) => {
+  test(`every control of ${name} shows whole words and a whole focus ring`, async ({ browser, extraHTTPHeaders }) => {
     test.setTimeout(90_000);
     for (const size of [small, phone, desk])
       for (const colorScheme of ["light", "dark"] as const) {
@@ -153,7 +153,7 @@ for (const { name, path, host } of views) {
           viewport: size,
           colorScheme,
           reducedMotion: "reduce",
-          extraHTTPHeaders: { "x-forwarded-host": host },
+          extraHTTPHeaders: { ...extraHTTPHeaders, "x-forwarded-host": host },
         });
         const page = await context.newPage();
         await page.goto(path);
@@ -207,12 +207,12 @@ for (const path of pages) {
   });
 }
 
-test("the join button is in the first view of a small phone", async ({ browser }) => {
+test("the join button is in the first view of a small phone", async ({ browser, extraHTTPHeaders }) => {
   liveLook();
   for (const host of ["localhost:3000", "tempoflow.dev"]) {
     const context = await browser.newContext({
       viewport: { width: 320, height: 700 },
-      extraHTTPHeaders: { "x-forwarded-host": host },
+      extraHTTPHeaders: { ...extraHTTPHeaders, "x-forwarded-host": host },
     });
     const page = await context.newPage();
     await page.goto(host === "tempoflow.dev" ? "/" : "/coming-soon");
@@ -353,12 +353,12 @@ for (const colorScheme of ["light", "dark"] as const)
       }
   });
 
-test("scrolling never blurs the form, and no text shines through the header", async ({ browser }) => {
+test("scrolling never blurs the form, and no text shines through the header", async ({ browser, extraHTTPHeaders }) => {
   liveLook();
   test.setTimeout(120_000);
   for (const { path, host } of views.filter((view) => /soon|launch/.test(view.name)))
     for (const size of [small, phone, desk]) {
-      const context = await browser.newContext({ viewport: size, extraHTTPHeaders: { "x-forwarded-host": host } });
+      const context = await browser.newContext({ viewport: size, extraHTTPHeaders: { ...extraHTTPHeaders, "x-forwarded-host": host } });
       const page = await context.newPage();
       await page.goto(path);
       await page.waitForFunction(() =>
@@ -426,11 +426,11 @@ test("the front page's header is one row on a phone, and the page is short", asy
   expect((await texts(page)).height).toBeLessThan(5500);
 });
 
-test("the launch page's header is one row on a phone, with a quiet sign-in", async ({ browser }) => {
+test("the launch page's header is one row on a phone, with a quiet sign-in", async ({ browser, extraHTTPHeaders }) => {
   liveLook();
   const context = await browser.newContext({
     viewport: phone,
-    extraHTTPHeaders: { "x-forwarded-host": "tempoflow.dev" },
+    extraHTTPHeaders: { ...extraHTTPHeaders, "x-forwarded-host": "tempoflow.dev" },
   });
   const page = await context.newPage();
   await page.goto("/");
@@ -540,11 +540,11 @@ const today = {
 };
 for (const colorScheme of ["light", "dark"] as const)
   for (const size of [small, phone, desk])
-    test(`no other text of the live start page gets pale or hidden by ${colorScheme} at ${size.width}`, async ({ browser }) => {
+    test(`no other text of the live start page gets pale or hidden by ${colorScheme} at ${size.width}`, async ({ browser, extraHTTPHeaders }) => {
       test.setTimeout(150_000);
       const context = await browser.newContext({
         viewport: size,
-        extraHTTPHeaders: { "x-forwarded-host": "tempoflow.dev" },
+        extraHTTPHeaders: { ...extraHTTPHeaders, "x-forwarded-host": "tempoflow.dev" },
         deviceScaleFactor: 2,
         reducedMotion: "reduce",
         colorScheme,

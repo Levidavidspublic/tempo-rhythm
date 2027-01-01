@@ -185,10 +185,14 @@ export async function sessionForRequest(
     request.cookies.set(access, tokens.accessToken);
     request.cookies.set(refresh, tokens.refreshToken);
     request.cookies.set(deadlineCookie, stamp(tokens.refreshToken, nextEnd));
-    const identity = await read(request);
+    const identity = await read(request).catch(() => null);
     const state = betaAccess(identity);
+    // Keep a successful rotation through a temporary lookup failure. The
+    // request still has to pass the usual identity and gate checks.
+    const retryIdentity = !visitRefused(request) && !accessRejected(request) &&
+      (!identity || (identity.user.emailVerified && !identity.gate));
     if (!identity && request.cookies.has(access) && !visitRefused(request)) unavailable?.();
-    if (state !== "approved" && state !== "pending") return checked(identity);
+    if (!retryIdentity && state !== "approved" && state !== "pending") return checked(identity);
     const write = (response: NextResponse) => {
       const expiry = accessTokenCookieOptions(tokens.accessToken).expires;
       const expires = new Date(Math.min(expiry?.getTime() ?? nextEnd, nextEnd));
@@ -198,6 +202,7 @@ export async function sessionForRequest(
       persist(response.cookies, tokens.refreshToken, nextEnd);
     };
     renewed(write);
+    if (retryIdentity) return checked(identity);
     if (state === "pending") ended(write);
     return identity;
   } catch {

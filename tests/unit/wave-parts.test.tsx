@@ -937,7 +937,7 @@ async function openPage(width: number, theme: Theme, clock = false) {
     layerStyle,
     show: async (name?: (typeof floats)[number]) => {
       await page.evaluate((name) => window.partsFixture.show(name), name);
-      if (name === "list") await page.keyboard.press("Enter");
+      if (name === "list") await seen(page.getByRole("listbox")).toBeVisible();
       if (name) await page.locator(floating).first().waitFor();
       else await seen(page.locator(floating)).toHaveCount(0);
       await settle();

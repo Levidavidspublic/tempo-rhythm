@@ -320,7 +320,7 @@ Screenshots are in `playwright-report/tempo-walk-vGY4TF/`, not committed. Each n
 ## What a tester can do now (works with a fake model)
 
 - **Brain dump, "Sort it for me".** A messy text becomes cards for tasks, events and notes. Each card quotes the words it came from. Nothing is saved until Accept.
-- **No words get lost.** Every line either has a card or comes back under "Left as it is". Something the AI is not sure about (confidence under 0.5) comes back too.
+- **Check the cards against your text.** Some uncertain parts appear under "Left as it is". If the AI skips words within the same part as a task, those words do not come back.
 - **Cards wait in the database.** They are still there after a reload. Sorting the same text again shows the waiting cards, not copies.
 - **Task panel, "Break it down".** Five sizes of steps, and one step to start with. Accept adds the steps to the task's checklist. Undo takes the same steps out.
 - **Words about self-harm** show the help text that the Coach screen uses. The screen does not send that text to the AI.

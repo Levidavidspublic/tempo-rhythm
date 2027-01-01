@@ -68,12 +68,14 @@ function FirstStep({ taskId, title, saved, remember }: {
   const [help, setHelp] = useState(false);
   const [dismissed, dismiss] = useState<string>();
   const [asking, wait] = useState(false);
+  const [stepFailed, setStepFailed] = useState(false);
   const { firstStep, minutes } = step ?? {
     firstStep: (emergencyAnswer(saved) ? null : saved) || "Open it and look at it. You can stop after that.",
     minutes: 2,
   };
   async function ask() {
     if (warning) return setHelp(true);
+    setStepFailed(false);
     wait(true);
     try {
       const reply = await askForStep(taskId);
@@ -84,6 +86,7 @@ function FirstStep({ taskId, title, saved, remember }: {
       if (["session", "approval", "forbidden"].includes(reason(error))) {
         run(async () => { throw error; });
       } else {
+        setStepFailed(true);
         show({ firstStep: saved || "Write down one thing you need to begin.", minutes: 2 });
       }
     } finally {
@@ -110,6 +113,7 @@ function FirstStep({ taskId, title, saved, remember }: {
   return (
     <Card className="day-start gap-3 px-4 py-3.5" aria-live="polite">
       <div className="grow">
+        {stepFailed && <p role="alert">Couldn’t get a new step. Try “I’m stuck” again.</p>}
         <p><b>One small step:</b> <bdi><AnswerText text={firstStep} /></bdi></p>
         <small>{minutes === 1 ? "1 minute" : "2 minutes"}. That’s all for now.</small>
       </div>
@@ -119,7 +123,7 @@ function FirstStep({ taskId, title, saved, remember }: {
           go("tracking");
         }}>
           {!focus && <Play aria-hidden="true" size={18} fill="currentColor" />}
-          {focus ? "Open current timer" : "Start"}
+          {focus?.stopped ? "Open stopped timer" : focus ? "Open current timer" : "Start"}
         </Button>
         {!mock && (
           <Button ref={stuck} className="link" disabled={asking} onClick={ask}>{asking ? "Finding a step…" : "I'm stuck"}</Button>
@@ -259,7 +263,7 @@ export function Today() {
   // On a small day, what came in is said in words. The rest of the day waits behind one press.
   const quiet = !mock && !!small && !full;
   const waiting = useMessage();
-  const opens = waiting.coach || waiting.reminder;
+  const opens = waiting.coach || waiting.reminder || waiting.error;
   useEffect(() => {
     if (!opens) showMessage(false);
   }, [opens]);
@@ -282,7 +286,7 @@ export function Today() {
           <div className="line today-waiting">
             {opens && (
               <Button className="link" aria-expanded={message} onClick={() => showMessage(!message)}>
-                {waiting.coach ? "The coach left you a message" : "A reminder is waiting"}
+                {waiting.error ? "Couldn’t load messages" : waiting.coach ? "The coach left you a message" : "A reminder is waiting"}
               </Button>
             )}
             {arrived.length > 0 && (

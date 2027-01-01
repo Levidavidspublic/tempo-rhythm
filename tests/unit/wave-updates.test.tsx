@@ -137,7 +137,7 @@ describe("the screen", () => {
     expect(when(START, cal, "2027-02-01")).toBe("15 January 08:00");
     expect(when(START, cal, "2026-12-24")).toBe("15 January 2027 08:00");
     // No start is saved yet: it does not make one up.
-    expect(since({ ...job, startedAt: null }, String)).toBe("Its first update comes in a minute");
+    expect(since({ ...job, startedAt: null }, String)).toBe("Working");
   });
   test("waits and rests since the moment the state changed, or says that it only knows the last update", () => {
     for (const [state, words] of [["needs_yes", "Waiting since"], ["resting", "Resting since"]] as const) {

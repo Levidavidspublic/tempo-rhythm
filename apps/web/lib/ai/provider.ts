@@ -295,9 +295,9 @@ function readCompletion(json: unknown, tool?: string) {
     call?.function?.name === tool && typeof call.function.arguments === "string" ? [call.function.arguments] : []) : [];
   const content = choice?.message?.content ?? (cut || args.length ? "" : undefined);
   if (typeof content !== "string") throw new ProviderError("bad_response");
-  const [tin, tout] = [c.usage?.prompt_tokens, c.usage?.completion_tokens].map((n) => Number(n ?? Number.NaN));
+  const [tin, tout] = [c.usage?.prompt_tokens, c.usage?.completion_tokens].map((n) => typeof n === "number" ? n : Number.NaN);
   // Half a count is no count: the budget then charges all that was set aside.
-  const counted = Number.isFinite(tin) && Number.isFinite(tout);
+  const counted = Number.isSafeInteger(tin) && tin >= 0 && Number.isSafeInteger(tout) && tout >= 0;
   return {
     ...(args.length > 0 && { toolArguments: args }),
     text: content.slice(0, MAX_ANSWER_CHARS),
@@ -397,7 +397,7 @@ export async function embed(texts: string[], deps: ProviderDeps = liveDeps): Pro
   if (!Array.isArray(data) || data.length !== texts.length) throw new ProviderError("bad_response");
   const ordered = [...data].sort((a, b) => Number(a.index ?? 0) - Number(b.index ?? 0));
   return ordered.map((d) => {
-    if (!Array.isArray(d.embedding) || d.embedding.length < EMBED_DIM) throw new ProviderError("bad_response");
+    if (!Array.isArray(d.embedding) || d.embedding.length < EMBED_DIM || !d.embedding.every(Number.isFinite)) throw new ProviderError("bad_response");
     return unitSlice(d.embedding as number[]);
   });
 }

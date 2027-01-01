@@ -209,7 +209,9 @@ export async function daySnapshot(read: Read, zone: { browser: string | null; ow
       tasks, today: day.current, held: check?.held ?? (() => true),
     }))).catch(() => undefined);
   const initial = early && zone.browser ? factsFor(zone.browser, early) : undefined;
-  const { zone: own } = await zone.own;
+  const account = await zone.own.catch(() => null);
+  if (!account) return { message: DAY_UNREAD, mayName: () => false, facts: undefined };
+  const { zone: own } = account;
   const current = early && own === zone.browser ? early : readDay(read, own, rows, true);
   const facts = current === early ? initial : factsFor(own, current);
   current.catch(() => {});

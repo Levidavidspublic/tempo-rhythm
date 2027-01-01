@@ -75,8 +75,34 @@ function setup() {
   type Planner = Awaited<ReturnType<Parameters<typeof saveWeek>[1]>>;
   const range: Awaited<ReturnType<Planner["read"]>> = { events: [], blocks: [] };
   const removed = new Set<string>();
+  const inserted = new Map<unknown, typeof range.blocks[number]>();
   const planner: Planner = {
     zone: cal.timeZone, startsOn: 0,
+    // Model transaction rollback by row identity, including a lost reply.
+    async apply(_first, rows) {
+      const owned = new Set<typeof range.blocks[number]>();
+      try {
+        for (const s of rows) {
+          const index = range.blocks.length;
+          try {
+            await planner.write(s.id, { p_action: "create", slot: s, p_local_date: s.date, p_title: s.title,
+              p_starts_at_ms: s.startsAtMs, p_ends_at_ms: s.endsAtMs });
+          } finally {
+            const block = range.blocks[index];
+            if (block?.id === s.id && block === inserted.get(s)) owned.add(block);
+          }
+        }
+        if (range.blocks.some(b => !owned.has(b) && rows.some(s => s.startsAtMs === b.startsAtMs)))
+          throw Object.assign(Error("conflict"), { code: "conflict" });
+      } catch (error) {
+        for (const block of owned) {
+          range.blocks = range.blocks.filter(b => b !== block);
+          removed.add(block.id);
+          writes.push("remove");
+        }
+        throw error;
+      }
+    },
     async removed(id) { return removed.has(id); },
     async read() { return structuredClone(range); },
     async write(id, args) {
@@ -88,6 +114,7 @@ function setup() {
         if (removed.has(id)) throw Error("Block unavailable");
         range.blocks.push({ id, title: String(args.p_title), status: "planned", version: 123,
           startsAtMs: Number(args.p_starts_at_ms), endsAtMs: Number(args.p_ends_at_ms), bufferMinutes: 5 });
+        inserted.set(args.slot, range.blocks[range.blocks.length - 1]);
       }
     },
   };
@@ -166,4 +193,20 @@ test("the same review recovers after repeated partial saves and a lost reply", a
   expect(range.blocks).toHaveLength(2);
   await run("undo", saved.versions);
   expect(range.blocks).toHaveLength(0);
+});
+
+test("a failed retry never removes a concurrent successful week", async () => {
+  const { run, range, planner } = setup();
+  const write = planner.write;
+  let entered = false;
+  planner.write = async (id, args) => {
+    if (!entered) {
+      entered = true;
+      await run();
+      throw Error("Interrupted");
+    }
+    await write(id, args);
+  };
+  await expect(run()).rejects.toThrow("Interrupted");
+  expect(range.blocks).toHaveLength(2);
 });

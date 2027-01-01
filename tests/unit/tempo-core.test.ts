@@ -77,13 +77,20 @@ test("Today, capture, decisions, stuck and chat use the web envelopes", async ()
 
 test("no retries and no transport details in failures", async () => {
   for (const error of ["approval", "rate-limit", "other"]) {
-    const flow = createFlow(async () => ({ ok: false, json: async () => ({ error }) }), "UTC");
+    let calls = 0;
+    const flow = createFlow(async () => {
+      calls++;
+      return { ok: false, json: async () => ({ error }) };
+    }, "UTC");
     await expect(flow.startFresh("2026-12-27")).rejects.toEqual({
       code: error === "other" ? "unavailable" : error, retryable: error !== "approval",
     });
+    expect(calls).toBe(1);
   }
-  await expect(createFlow(async () => { throw Error(); }, "UTC").split("Read"))
+  let attempts = 0;
+  await expect(createFlow(async () => { attempts++; throw Error(); }, "UTC").split("Read"))
     .rejects.toEqual({ code: "unavailable", retryable: true });
+  expect(attempts).toBe(1);
 });
 
 test("the three match web across local midnight, kept rows and focus", () => {
@@ -179,4 +186,10 @@ test("chat sends the last twenty turns in order and returns a structured error",
   expect(await flow.ask({ text: "Next?", chatId: "chat", cards: true, history })).toEqual(error);
   expect(body).toMatchObject({ history: history.slice(5), chatId: "chat", cards: true });
   expect(history).toHaveLength(25);
+});
+
+test("an overlap is a conflict for both scheduling writes", async () => {
+  const flow = createFlow(async () => ({ ok: true, json: async () => ({ overlap: {} }) }), "UTC");
+  await expect(flow.move({ id: "x", kind: "event", version: 1, startsAtMs: 1, endsAtMs: 2 })).rejects.toMatchObject({ code: "conflict" });
+  await expect(flow.accept("today", "x")).rejects.toMatchObject({ code: "conflict" });
 });

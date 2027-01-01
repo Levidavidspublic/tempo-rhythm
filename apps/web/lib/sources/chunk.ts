@@ -5,6 +5,11 @@
 export const CHUNK_MAX_CHARS = 1500;
 export const JOIN_BELOW_CHARS = 80;
 export const MAX_CHUNKS = 2000;
+export class ChunkLimit extends Error {
+  constructor() {
+    super("This text has too many sections. Please split it into smaller parts.");
+  }
+}
 
 function splitLong(block: string): string[] {
   if (block.length <= CHUNK_MAX_CHARS) return [block];
@@ -61,7 +66,7 @@ export function chunkText(text: string): string[] {
     for (const piece of splitLong(block)) {
       const clean = piece.trim();
       if (clean) out.push(clean);
-      if (out.length >= MAX_CHUNKS) return out;
+      if (out.length > MAX_CHUNKS) throw new ChunkLimit();
     }
   }
   return out;

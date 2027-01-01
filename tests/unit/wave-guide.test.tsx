@@ -772,6 +772,8 @@ describe("the guide in a browser", () => {
       return w.lastSpeech.text;
     });
     expect(next).toBe(MEDICINE_LINES);
+    await p.evaluate(() => (window as any).lastSpeech.onerror());
+    await p.getByText("You can type instead.").waitFor({ timeout: 2000 });
     await p.close();
   });
 

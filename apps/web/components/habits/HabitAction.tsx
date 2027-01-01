@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { action, canGoOn, needsCheck, type Habit } from "@/lib/habits/model";
 import { uuid } from "@/lib/insforge/flow/contract";
+import { Drafts } from "../flow/Pages";
 import type { Timer } from "../flow/Life";
 import { Button, Field, To, elapsed, useFlow } from "../flow/ui";
 
@@ -10,6 +11,7 @@ type HabitTimer = Timer & { habitId?: string; receipt?: string };
 
 function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
   const { focus, setFocus } = useFlow();
+  const drafts = useContext(Drafts);
   const timer: HabitTimer | undefined = focus;
   const [now, setNow] = useState(Date.now);
   const [typed, type] = useState("");
@@ -45,7 +47,10 @@ function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
         min={1} max={480} value={typed} onChange={e => type(e.target.value)} />}
       {minutes < 1 && <small>You can save after one minute.</small>}
       <Button disabled={!Number.isInteger(amount) || amount < 1 || amount > 480}
-        onClick={() => record("add", habit, { minutes: amount, request: timer.receipt }, () => setFocus(undefined))}>
+        onClick={() => record("add", habit, { minutes: amount, request: timer.receipt }, () => {
+          const latest: HabitTimer | undefined = drafts ? drafts.focus : timer;
+          if (latest?.receipt === timer.receipt && latest?.startedAt === timer.startedAt) setFocus(undefined);
+        })}>
         Save minutes
       </Button>
       <Button className="text" onClick={() => setFocus(undefined)}>Cancel</Button>

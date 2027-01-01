@@ -130,3 +130,5 @@ do $$ begin
   assert exists(select from public.page_tasks where start_pos=0), 'missing fence still active';
 end $$;
 rollback;
+
+\ir team.sql

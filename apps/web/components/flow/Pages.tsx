@@ -556,6 +556,8 @@ export function MarkdownEditor({
   // Give the editor and both save paths the same ids, even if the first
   // action on a legacy page is ticking the second copy.
   const body = useMemo(() => uniqueTaskIds(raw), [raw]);
+  const latest = useRef({ title, body });
+  useLayoutEffect(() => { latest.current = { title, body }; }, [title, body]);
   const [saved, markSaved] = useState(initial.base);
   const [preview, show] = useState(false);
   const [inline, write] = useState(initial.draft?.inline ?? "");
@@ -717,8 +719,19 @@ export function MarkdownEditor({
     }, () => {
       if (needsChoice) return;
       markSaved(target);
-      name(current => current === title ? target.title : current);
-      set(current => current === raw ? target.body : mergeTaskChanges(body, target.body, current));
+      // Rebase typing since the click on the actual result of the retry.
+      const base = { title, body };
+      const current = latest.current;
+      const merged = reconcile(base, current, target);
+      if (merged) {
+        name(merged.title);
+        set(merged.body);
+      } else if (target.title === title && mergeTaskChanges(body, target.body, body) === target.body) {
+        set(mergeTaskChanges(body, target.body, current.body));
+      } else {
+        resolveConflict(base);
+        return;
+      }
       resolveConflict(undefined);
     });
   }

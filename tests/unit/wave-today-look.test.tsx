@@ -2028,7 +2028,7 @@ describe("the rule at its edges", () => {
         };
         for (const [title] of more) {
           const card = `.rule .rule-item:has(bdi:text-is("${title}"))`;
-          if (!(await page.locator(card).count())) continue;
+          expect(await page.locator(card).count(), String(title)).toBe(1);
           await page.locator(card).evaluate((el) => el.scrollIntoView({ block: "center" }));
           expect([where, title, await cut(page, card + " small")]).toEqual([where, title, []]);
           const [fromDay, from, toDay, to] = says[String(title)];

@@ -222,3 +222,14 @@ describe("P07 upload chip", () => {
     expect(html).not.toContain('data-component="UploadChips"');
   });
 });
+
+test("an upload over the chunk limit writes nothing", async () => {
+  const { db, calls } = fakeDb();
+  const bytes = enc(("p".repeat(80) + "\n\n").repeat(2001));
+  expect(await uploadOp(A, { name: "notes.txt", type: "text/plain", bytes, size: bytes.length }, null, db)).toMatchObject({ code: "too_big" });
+  expect(calls).toHaveLength(0);
+});
+
+test("a long name retains its extension", () => {
+  expect(cleanName("a".repeat(197) + ".txt")).toBe("a".repeat(196) + ".txt");
+});

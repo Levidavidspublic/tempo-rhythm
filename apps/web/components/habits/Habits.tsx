@@ -276,6 +276,7 @@ function JournalScreen() {
     if (latest.current) remember(tabSessionStore(), latest.current, id, tapNow());
   }, [tapNow]);
   const [error, report] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
   const sequence = useRef(0);
   const refresh = useCallback(async (touched?: string, at?: Tap) => {
     const n = ++sequence.current;
@@ -291,12 +292,13 @@ function JournalScreen() {
       }
       if (touched && at) remember(tabSessionStore(), next, touched, at);
       if (sequence.current !== n) return;
+      setLoadFailed(false);
       latest.current = next;
       set(next);
     } catch {
       // The save itself was answered, so its habit counts under the last day known.
       if (touched && at && latest.current) remember(tabSessionStore(), latest.current, touched, at);
-      if (sequence.current === n) report("Could not load habits. Try again.");
+      if (sequence.current === n) setLoadFailed(true);
     }
   }, [person]);
   const touch: Touch = () => {
@@ -359,10 +361,11 @@ function JournalScreen() {
   };
   if (screen === "today" && !rows.habits.length) return <p>Add a habit to see it here.</p>;
   return <>
+    {loadFailed && <div role="alert" data-slot="habit-error"><Empty action={{label:"Reload", onClick:() => void refresh()}}>Could not load habits. Try again.</Empty></div>}
     {error && <div role="alert" data-slot="habit-error"><Empty action={{label:"Reload", onClick:() => { report(""); void refresh(); }}}>{error}</Empty></div>}
     {data ? <Overview data={data} record={record} simple={false} touch={touch} choose={choose}
       recent={recall(tabSessionStore(), uid, data)} /> :
-      error ? !rows.habits.length && screen==="habits" && <Practice /> :
+      error || loadFailed ? !rows.habits.length && screen==="habits" && <Practice /> :
         <Loading retry={() => void refresh()}>Loading habits…</Loading>}
   </>;
 }

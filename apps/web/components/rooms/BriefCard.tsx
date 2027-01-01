@@ -189,6 +189,7 @@ export function BriefCard({
         {words("needs.brief.before", before)}
         {words("needs.brief.after", after)}
       </div>
+      {!typing && !unsent.length && help.panel && <div className="brief-words">{help.panel}</div>}
       {typing && draft && (
         <form
           id={`${id}-form`}
@@ -286,7 +287,9 @@ export function BriefCard({
           <Button
             {...(typing
               ? { type: "submit" as const, form: `${id}-form` }
-              : { type: "button" as const, onClick: () => onDecide(item, "approved") })}
+              : { type: "button" as const, onClick: () => {
+                  if (!help.stop()) onDecide(item, "approved", undefined, help.read);
+                } })}
             className={primary ? "primary" : undefined}
             data-action="approve"
             disabled={busy !== null}

@@ -96,7 +96,12 @@ if (process.env.TEMPO_WALK_SLICE) {
 	const [part, parts] = process.env.TEMPO_WALK_SLICE.split("/").map(Number);
 	if (!wanted.length || !(part >= 1 && part <= parts)) throw Error("requires TEMPO_WALK_AREAS and a slice such as 1/2");
 	const size = Math.ceil(areaSteps.length / parts);
-	areaSteps.splice(0, areaSteps.length, ...areaSteps.slice((part - 1) * size, part * size));
+	const selected = new Set(areaSteps.slice((part - 1) * size, part * size).map(item => item.label));
+	// Dependencies name earlier steps. Walk backwards to include their dependencies too.
+	for (const { area, label, step } of [...areaSteps].reverse()) {
+		if (selected.has(label)) for (const need of step.needs ?? []) selected.add(area + ": " + need);
+	}
+	areaSteps.splice(0, areaSteps.length, ...areaSteps.filter(item => selected.has(item.label)));
 }
 const widths = (process.env.TEMPO_WALK_WIDTHS ?? "1280,390").split(",").map(Number);
 if (!widths.length || widths.some((w) => w !== 1280 && w !== 390)) throw Error("requires 1280, 390 or both in TEMPO_WALK_WIDTHS");
@@ -677,6 +682,15 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	const prefix = width + " ";
 	const start = diagnostics.length;
 	let current = "setup";
+	let expectedRefusal: { page: Page; url: string } | undefined;
+	async function pendingPage(path: string) {
+		expectedRefusal = { page, url: beta + path };
+		try {
+			return await page.goto(expectedRefusal.url);
+		} finally {
+			expectedRefusal = undefined;
+		}
+	}
 	const context = async () => {
 		const ctx = await browser.newContext({
 			ignoreHTTPSErrors: true,
@@ -699,14 +713,17 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		const p = await ctx.newPage();
 		// Never persist bodies, query strings, credential values or arbitrary console text.
 		const path = (url: string) => (url.startsWith("http") ? new URL(url).pathname : "inline");
+		const expected = (url: string) => expectedRefusal?.page === p && expectedRefusal.url === url;
 		p.on("console", (m) => {
 			if (m.type() === "error") {
 				const status = m.text().match(/status of \d+/)?.[0] ?? "error";
+				if (status === "status of 404" && m.text().startsWith("Failed to load resource:") && expected(m.location().url)) return;
 				record(`console ${path(m.location().url)} ${status}`);
 			}
 		});
 		p.on("pageerror", () => record(`page error ${path(p.url())}`));
 		p.on("response", (r) => {
+			if (r.status() === 404 && expected(r.url()) && r.request().isNavigationRequest()) return;
 			if (r.status() >= 400) record(`${r.status()} ${path(r.url())}`);
 		});
 		p.on("requestfailed", (r) => record(`failed ${path(r.url())} ${r.failure()?.errorText}`));
@@ -873,7 +890,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 			await submit(page, await request(page, "pending"));
 			await page.getByText(/not on the list yet/).waitFor();
 			for (const path of ["chat", "jobs"]) {
-				const response = await page.goto(beta + "/" + path);
+				const response = await pendingPage("/" + path);
 				if (response?.status() !== 404) throw Error("HTTP " + response?.status());
 				await expect(page.locator(".tf")).toHaveCount(0);
 			}
@@ -890,7 +907,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 			// Still signed in as the pending account from the step above.
 			for (const key of hidden.slice(2)) {
 				const path = routes[key].path.replace(":id", crypto.randomUUID());
-				const response = await page.goto(beta + path);
+				const response = await pendingPage(path);
 				if (response?.status() !== 404) throw Error("HTTP " + response?.status() + " " + routes[key].path);
 				await expect(page.locator(".tf")).toHaveCount(0);
 			}

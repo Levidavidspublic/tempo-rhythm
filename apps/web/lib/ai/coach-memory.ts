@@ -167,11 +167,13 @@ export function splitMemory(answer: string | string[], memories: readonly Fact[]
       const bare = (s: string) => s.replace(/[.!?…]+$/, "").trim();
       const literal = bare(content).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       if (!literal) return;
-      const quote = new RegExp(`(?<![\\p{L}\\p{N}])${literal.replace(/\s+/g, "\\s+")}(?![\\p{L}\\p{N}])`, "iu");
-      const exact = new RegExp(`${content.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u");
+      // In Hebrew the conjunction in "שאני" is attached to the pronoun.
+      const start = /^אני\s/u.test(content) ? "(?<![\\p{L}\\p{N}])ש?" : "(?<![\\p{L}\\p{N}])";
+      const quote = new RegExp(`${start}(${literal.replace(/\s+/g, "\\s+")})(?![\\p{L}\\p{N}])`, "iu");
+      const exact = new RegExp(`${start}${content.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u");
       const turn = sources.find(t => exact.test(t) || quote.test(t));
       if (!turn) return;
-      const span = exact.test(turn) ? content : quote.exec(turn)?.[0];
+      const span = exact.test(turn) ? content : quote.exec(turn)?.[1];
       if (!span) return;
       content = bare(turn) === span ? turn.trim() : span;
     }

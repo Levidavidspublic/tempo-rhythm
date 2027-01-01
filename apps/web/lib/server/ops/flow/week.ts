@@ -76,6 +76,7 @@ type Planner = {
   zone: string;
   startsOn: number;
   read: (first: string) => Promise<Range>;
+  apply: (first: string, rows: Slot[], before: Range) => Promise<void>;
   removed: (id: string) => Promise<boolean>;
   write: (id: string, args: Record<string, unknown>) => Promise<void>;
 };
@@ -101,6 +102,13 @@ async function signedInPlanner({ request, db, u }: AreaCall): Promise<Planner> {
       return await flowSql(db, "flow_today", u, "range", {
         from: shift(first, -1), to: shift(first, 7), browserZone: zone,
       }) as Range;
+    },
+    async apply(first, rows, before) {
+      const out = await database.rpc("flow_apply_week", {
+        p_owner: u, p_rows: rows, p_before: before,
+        p_range: { from: shift(first, -1), to: shift(first, 7), browserZone: zone },
+      });
+      if (out.error || out.data !== true) fail("unconfirmed");
     },
     async removed(id) {
       const result = await database.from("time_blocks").select("deleted_at").eq("user_id", u).eq("id", id);
@@ -160,28 +168,9 @@ export async function saveWeek(call: AreaCall, connect: (call: AreaCall) => Prom
   }
 
   const existing = check(before, plan);
-  const attempted = new Set<string>();
-  try {
-    for (const s of plan) {
-      if (existing[s.id]) continue;
-      attempted.add(s.id);
-      await write(s.id, {
-        p_action: "create", p_local_date: s.date, p_title: s.title, p_start_minute: s.startMinute,
-        p_duration_minutes: s.durationMinutes, p_starts_at_ms: s.startsAtMs, p_ends_at_ms: s.endsAtMs,
-        p_kind: "focus",
-      });
-    }
-    const versions = check(await read(), plan);
-    if (Object.keys(versions).length !== plan.length) fail("unconfirmed");
-    return { versions };
-  } catch (error) {
-    // Each planner call commits separately. Reconcile a lost reply as well as a late clash.
-    const after = await read().catch(() => fail("unconfirmed"));
-    for (const b of after.blocks) {
-      const s = plan.find(slot => slot.id === b.id);
-      if (s && attempted.has(b.id) && b.status === "planned" && b.title === s.title &&
-          b.startsAtMs === s.startsAtMs && b.endsAtMs === s.endsAtMs) await remove(b.id, b.version);
-    }
-    throw error;
-  }
+  const missing = plan.filter(s => !existing[s.id]);
+  if (missing.length) await planner.apply(weekStart, missing, before);
+  const versions = check(await read(), plan);
+  if (Object.keys(versions).length !== plan.length) fail("unconfirmed");
+  return { versions };
 }

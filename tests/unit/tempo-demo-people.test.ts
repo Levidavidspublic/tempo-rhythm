@@ -412,9 +412,14 @@ describe("demo people seed", () => {
 			await db`insert into public.tasks (user_id, title, status, priority, created_at, updated_at) values (${keeper.id}, 'Keep me', 'todo', 'low', ${now}, ${now})`;
 
 			const before = await counts(db);
+			await db`insert into public.tasks (user_id, title, status, priority, created_at, updated_at)
+				select id, 'Remove on reset', 'todo', 'low', ${now}, ${now} from auth.users where email = ${EMAILS.new}`;
+			const sentinel = () => db`select id from public.tasks where title = 'Remove on reset'`;
+			expect(await sentinel()).toHaveLength(1);
 			const result = runSeed(["--db", LOCAL, "--reset"]);
 			expect(result.exitCode).toBe(0);
 			expect(await counts(db)).toEqual(before);
+			expect(await sentinel()).toHaveLength(0);
 
 			const [kept] = await db`select count(*)::int as n from public.tasks t join auth.users u on u.id = t.user_id where u.email = 'keeper@example.invalid'`;
 			expect(kept.n).toBe(1);

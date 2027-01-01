@@ -1377,8 +1377,12 @@ export const steps: AreaStep[] = [
 		name: "privacy",
 		async run({ page, flow, api, rows, other, width }) {
 			const title = "Planting " + (width === 390 ? 1280 : 390);
+			if (width === 390)
+				await rows`insert into notes(user_id,title,body,created_at,updated_at)
+					select ${other.id},${title},'Private page',1,1
+					where not exists (select 1 from notes where user_id=${other.id} and title=${title} and deleted_at is null)`;
 			const [n] =
-				await rows`select id from notes where user_id=${other.id} and title=${title}`;
+				await rows`select id from notes where user_id=${other.id} and title=${title} and deleted_at is null`;
 			if (width === 390) expect(n).toBeDefined();
 			await flow("notes");
 			await write(page.getByLabel("Search pages"), title, 30);

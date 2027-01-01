@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { ReadAloudButton } from "@/components/chat/ReadAloudButton";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { usePlannerText } from "./Pages";
 import { Area, Button, Sheet, useFlow } from "./ui";
 
-type Review = { proposals: Proposal[]; later: string[]; help?: string };
+type Review = { proposals: Proposal[]; later: string[]; help?: string; modelFailed?: boolean };
 
 export function DumpReview() {
   const { cal, create, go, run } = useFlow();
@@ -40,6 +41,11 @@ export function DumpReview() {
               set(result);
             })}>Save and read back</Button>
           </> : review.help ? <ReplyHelp text={review.help} /> : <>
+            {review.modelFailed && <>
+              <HelpDoor failure />
+              <p role="alert">The sorter didn’t respond. These are suggested from your lines.</p>
+              <Button onClick={() => set(undefined)}>Try sorting again</Button>
+            </>}
             <p>Saved. Check the highlighted words.</p>
             <ol className="list-decimal ps-6">{lines.map((line, index) => {
               const uncertain = review.later.some(part => line.toLowerCase().includes(part.trim().toLowerCase())) ||

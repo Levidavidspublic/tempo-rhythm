@@ -3,9 +3,8 @@ import { LINES } from "../ai/dose-lines";
 import { type Danger, dangerScan, findDanger } from "../ai/help-scan";
 
 /** Takes the message, the top "text" of a JSON object, out of a body that is too large to keep. */
-function messageOf(take: (words: string) => void) {
+function messageOf(take: (words: string) => void, finish: () => void) {
   // A second "text" would run into the first: "I want to die" and "t".
-  let closed = false;
   let depth = 0;
   let quoted = false;
   let naming = false;
@@ -14,7 +13,7 @@ function messageOf(take: (words: string) => void) {
   let escaped = "";
   const plain = /[^"\\]+/y;
   return (part: string) => {
-    for (let i = 0; i < part.length && !closed;) {
+    for (let i = 0; i < part.length;) {
       const c = part[i];
       if (!quoted) {
         i++;
@@ -39,7 +38,7 @@ function messageOf(take: (words: string) => void) {
         }
         escaped = "";
       } else if (c === '"') {
-        closed = !isKey && depth === 1 && key === "text";
+        if (!isKey && depth === 1 && key === "text") finish();
         quoted = false;
         i++;
         continue;
@@ -62,8 +61,14 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
   if (!request.body) return { raw: "", danger: null, unread: false };
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
-  const scan = dangerScan();
-  const feed = messageOf(scan.add);
+  let scan = dangerScan();
+  let danger: Danger | null = null;
+  const finish = () => {
+    const next = scan.found(true);
+    if (next && (!danger || next.risk === "clear")) danger = next;
+    scan = dangerScan();
+  };
+  const feed = messageOf(words => scan.add(words), finish);
   let raw: string | null = "";
   let bytes = 0;
   try {
@@ -87,7 +92,8 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
     void reader.cancel().catch(() => {});
   }
   if (raw !== null) return { raw: raw + decoder.decode(), danger: null, unread: false };
-  return { raw, danger: scan.found(true), unread: false };
+  finish();
+  return { raw, danger, unread: false };
 }
 
 /**
