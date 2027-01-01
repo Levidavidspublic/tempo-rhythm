@@ -65,7 +65,7 @@ let requests: string[] = [];
 async function withModel<T>(answer: string | ((messages: ChatMessage[]) => string), run: (sent: Sent) => Promise<T>, now = NOW) {
   const sent: Sent = [];
   requests = [];
-  const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6", NODE_ENV: "production" };
+  const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214", NODE_ENV: "production" };
   const before = { ...process.env };
   const [realFetch, realNow] = [globalThis.fetch, Date.now];
   Object.assign(process.env, set);
@@ -708,7 +708,7 @@ describe.serial("what the review of round 1 found", () => {
     };
     expect((await post({ op: "proposals.list", from })).body.proposals?.map((p) => p.id)).toEqual(["w", "a"]);
     const refused = await post({ op: "proposals.accept", id: "m" });
-    expect([refused.status, refused.body]).toMatchObject([200, { proposal: { status: "rejected", why: `Tempo does not plan medicine. Nothing was saved. ${TOO_EN}` } }]);
+    expect([refused.status, refused.body]).toMatchObject([503, { error: "unavailable", why: `Tempo does not plan medicine. Nothing was saved. ${TOO_EN}` }]);
     expect((await post({ op: "proposals.accept", id: "w" })).status).toBe(200);
     expect(accepted).toEqual(["w"]);
   });

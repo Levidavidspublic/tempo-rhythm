@@ -49,6 +49,8 @@ export async function propose(
 const isMedicineCard = ({ kind, status, title, from }: Proposal) =>
   kind === "block" && status === "pending" && from?.area === "coach" && !!from.id?.startsWith("today:") && isMedicineTask(title);
 
+class PendingMedicine extends Error { readonly code = "unavailable"; }
+
 /**
  * The one check before a card is accepted, from any screen, also a repaired block. Null: go on. A suggested time for a
  * medicine is taken back instead, and the card says why. A card that is not found here is none of its business.
@@ -67,7 +69,11 @@ export async function refusedMedicine(db: Rpc, u: string, id: unknown): Promise<
     card = exact.proposal as Proposal | undefined;
   }
   if (!card || !isMedicineCard(card)) return null;
-  await flowSql(db, "flow_proposal", u, "reject", { id });
+  try {
+    await flowSql(db, "flow_proposal", u, "reject", { id });
+  } catch {
+    throw new PendingMedicine(line("noPlan", card.title));
+  }
   return { proposal: { ...card, status: "rejected", why: line("noPlan", card.title) } };
 }
 
@@ -131,6 +137,7 @@ export async function flowRoute(
     }
     return reply(await area({ u, op, input, db, request }));
   } catch (error) {
+    if (error instanceof PendingMedicine) return reply({ error: error.code, why: error.message }, 503);
     // Only our own codes leave the server, never a message.
     const code = reason(error);
     return refuse(failureCodes.includes(code) ? code : "unavailable");

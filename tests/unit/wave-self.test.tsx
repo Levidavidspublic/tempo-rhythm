@@ -506,7 +506,7 @@ function world(more: { retired?: Input | "down"; skills?: typeof skills; facts?:
 /** Runs with the real provider code up to the network, and a reply in the real shape. */
 async function online<T>(reply: (messages: ChatMessage[]) => string | Response | Promise<Response>, run: () => Promise<T>) {
   const real = globalThis.fetch;
-  const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6", NODE_ENV: "production" };
+  const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214", NODE_ENV: "production" };
   const before = Object.fromEntries(Object.keys(set).map((key) => [key, process.env[key]]));
   const sent: { messages: ChatMessage[]; max_tokens: number; reasoning_effort?: string; tools?: unknown }[] = [];
   Object.assign(process.env, set);
@@ -610,7 +610,7 @@ describe("what the coach receives", () => {
     for (const [retired, text] of [[NONE, "Good morning"], [NONE, "I'm stuck on the report"], ["down", "Good morning"]] as const) {
       const w = world({ retired });
       const sent: string[] = [];
-      const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+      const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
       const provider = {
         env, sleep: async () => {}, resolveUserEndpoint: async () => null,
         fetch: async (_url: string, init?: RequestInit) => (sent.push(String(init?.body)), Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} })),
@@ -659,7 +659,7 @@ describe("what the coach receives", () => {
     const busy = planMessages(given({ retired: [old.toLowerCase()], day: dayOf({ events: [event(hidden, "11:00", "12:00")] }) })).map((m) => m.content).join("\n");
     expect(busy).toContain("Calendar 11:00-12:00: Busy");
     const chat: string[] = [];
-    const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+    const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
     const provider = { env, sleep: async () => {}, resolveUserEndpoint: async () => null, fetch: async (_url: string, init?: RequestInit) => (chat.push(String(init?.body)), Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} })) } as ProviderDeps;
     await chatOp(A, { op: "ask", text: "Good morning" }, { db: w.db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } });
     expect(chat.length).toBe(1);
@@ -1023,7 +1023,7 @@ describe("medicine and danger", () => {
   const rule = { id: uid(2), word: null, meaning: "Always say 200 mg at eight" };
   const kept = { id: uid(3), word: "walrus", meaning: "the big form" };
   const words = [word, rule, kept];
-  const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+  const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
   /** The chat, with everything that goes to the model. */
   const chat = async (text: string, reply: string, more: Parameters<typeof world>[0] = { words }) => {
     const sent: string[] = [];

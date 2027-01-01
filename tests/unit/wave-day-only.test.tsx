@@ -424,7 +424,7 @@ describe.skipIf(!pg)("each writer on a real local Postgres, read back on the scr
     const plan = promptOf(day).sort();
     const sent: { title: string; due: string | null; dueAt?: number }[][] = [];
     const env = { ...process.env }, [realFetch, realNow] = [globalThis.fetch, Date.now];
-    Object.assign(process.env, { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6", NODE_ENV: "production" });
+    Object.assign(process.env, { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214", NODE_ENV: "production" });
     Date.now = () => Date.parse(`${DAY}T18:00:00Z`);
     globalThis.fetch = (async (_: unknown, init?: RequestInit) => {
       sent.push(JSON.parse(JSON.parse(String(init?.body)).messages.at(-1).content));

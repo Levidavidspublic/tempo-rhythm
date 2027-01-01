@@ -132,7 +132,7 @@ describe("the accountability dial", () => {
     const real = globalThis.fetch;
     const sent: string[] = [];
     // The real provider path up to the network.
-    const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6", NODE_ENV: "production" };
+    const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214", NODE_ENV: "production" };
     Object.assign(process.env, set);
     globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
       const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
@@ -756,7 +756,7 @@ describe("chat", () => {
       return {};
     };
     // The real provider path up to the network, so the test sees exactly what would be sent.
-    const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+    const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
     const provider: ProviderDeps = {
       env,
       sleep: async () => {},
@@ -849,9 +849,9 @@ describe("chat", () => {
       };
       const deps = {
         db,
-        env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+        env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" },
         provider: {
-          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" },
           sleep: async () => {},
           resolveUserEndpoint: async () => null,
           fetch: async (_url: string, init?: RequestInit) => {
@@ -903,7 +903,7 @@ describe("chat", () => {
           if (name === "chat_thread" && args.op === "open") return { chat: { id: CHAT, title: "Hello", messages: [{ id: M1, role: "user", content: "Hello", created_at: 1 }] } };
           return {};
         };
-        const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+        const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
         const provider: ProviderDeps = {
           env,
           sleep: async () => {},
@@ -943,7 +943,7 @@ describe("chat", () => {
             if (name === "chat_thread" && args.op === "open") return { chat: { id: CHAT, title: "t", messages: [{ id: M1, role: "user", content: next, created_at: 1 }] } };
             return {};
           };
-          const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+          const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
           const provider: ProviderDeps = {
             env,
             sleep: async () => {},
@@ -982,7 +982,7 @@ describe("chat", () => {
         if (name === "chat_thread" && args.op === "open") return { chat: { id: CHAT, title: "t", messages: [{ id: M1, role: "user", content: "Hello", created_at: 1 }] } };
         return {};
       };
-      const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+      const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
       const seen: string[][] = [];
       let sent = "";
       const provider: ProviderDeps = {
@@ -1037,7 +1037,7 @@ describe("chat", () => {
   test("with the lookup down, no guide of Tempo goes along either", async () => {
     for (const down of [false, true]) {
       let sent = "";
-      const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+      const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
       const db: Rpc = async (_name, args) => {
         if (args.op !== "retired") return {};
         if (down) throw new Error("down");
