@@ -1522,8 +1522,8 @@ try {
 	stage = "browser";
 	browser = await chromium.launch({
 		executablePath: Bun.which("chromium") ?? undefined,
-		// The guide is drawn in 3D. A machine without a graphics card draws it in software.
-		...(process.env.NEXT_PUBLIC_TEMPO_PART_GUIDE === "1" && { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }),
+		// The guide is drawn in 3D and speaks. A machine without a graphics or sound card does both in software.
+		...(process.env.NEXT_PUBLIC_TEMPO_PART_GUIDE === "1" && { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-audio-output"] }),
 	});
 	report(stage, "PASS");
 	for (const [width, name] of [
