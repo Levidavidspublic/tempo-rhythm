@@ -508,7 +508,8 @@ async function runAgent(
       from,
       to: handle,
       verb,
-      text: message.body.slice(0, 2000),
+      text: message.body,
+      complete: true,
     });
     return { handle, outcome: "approval", reason, approvalId };
   }
@@ -520,7 +521,8 @@ async function runAgent(
       hop,
       max_hops: snap.room.max_hops,
       verb,
-      text: message.body.slice(0, 2000),
+      text: message.body,
+      complete: true,
     });
     return { handle, outcome: "approval", reason: "hop_limit", approvalId };
   }
@@ -784,6 +786,21 @@ export async function decideApproval(
     if (brief) return { ok: false, error: brief };
   }
   const { id, decision, revision } = input;
+  const pending = (await roomCall(u, "approval", { id }, deps.db)).approval as RoomApproval | null;
+  if (!pending || pending.status !== "pending") return { ok: false, error: "already_decided" };
+  const snap = await snapshot(u, pending.room_id, deps.db);
+  if (!snap) return { ok: false, error: "no_room" };
+  const original = snap.messages.find(m => m.id === pending.message_id);
+  const payload = pending.payload;
+  // Older cards kept only the first 2,000 characters. Never act on a possible fragment.
+  if (decision === "approved" && payload?.to && !original &&
+      (typeof payload.text !== "string" || (payload.text.length >= 2000 && !payload.complete)))
+    return { ok: false, error: "not_saved" };
+  if (decision === "declined" && pending.connect_job_id) {
+    const jobs = deps.jobs;
+    const job = jobs && (await jobs.needsYou(u).catch(() => [])).find(j => j.id === pending.connect_job_id);
+    if (!jobs || !job || !(await jobs.decline(u, job).catch(() => false))) return { ok: false, error: "no_jobs" };
+  }
   const out = await roomCall(u, "decide", { id, decision, ...(revision && { revision }) }, deps.db);
   if (out.error === "changed") return { ok: false, error: "changed" };
   const ap = out.approval as RoomApproval | null;
@@ -795,10 +812,8 @@ export async function decideApproval(
   const from = typeof p.from === "string" ? p.from : null;
   // The agent the card is about: the one that would act, else the agent that asked.
   const handle = to ?? (from && from !== HUMAN ? from : null);
-  const snap = await snapshot(u, ap.room_id, deps.db);
-  if (!snap) return { ok: false, error: "no_room" };
   const agent = handle ? snap.agents.find((a) => a.handle === handle) : undefined;
-  const message: RoomMessage = snap.messages.find((m) => m.id === ap.message_id) ?? {
+  const message: RoomMessage = original ?? {
     id: ap.message_id ?? "",
     room_id: ap.room_id,
     sender_kind: from && from !== HUMAN ? "agent" : "human",
@@ -832,12 +847,6 @@ export async function decideApproval(
   });
 
   if (input.decision === "declined") {
-    if (ap.connect_job_id && deps.jobs) {
-      const job = (await deps.jobs.needsYou(u).catch(() => [])).find(
-        (j) => j.id === ap.connect_job_id
-      );
-      if (job) await deps.jobs.decline(u, job).catch(() => false);
-    }
     if (agent && agent.status === "waiting") await clearWaiting(agent.handle);
     await system(declinedText(handle));
     return done();
