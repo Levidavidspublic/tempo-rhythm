@@ -13,6 +13,10 @@ declare
   response jsonb;
   offer jsonb;
   stamp bigint:=public.access_ms();
+  tools jsonb:='[{"path":"tools.paper.publish","field":"line","read":false}]';
+  msg uuid;
+  client uuid;
+  conn uuid;
 begin
   insert into auth.users(id,email,email_verified) values
     (person,person||'@example.invalid',true),(other,other||'@example.invalid',true);
@@ -61,6 +65,44 @@ begin
   assert public.part_agent_yes(person,'yes',card)->>'error'='forbidden';
   assert public.part_agent_yes(person,'no',card)->>'ok'='true';
 
+  -- An app grant, its exact arguments and a single-use room receipt.
+  spec:=jsonb_build_object('roomId',room_id,'handle','sage','reviewed',tools);
+  response:=public.flow_rooms(person,'agent',spec);
+  response:=public.flow_rooms(person,'agent_save',spec||jsonb_build_object('version',response#>'{agent,version}',
+    'apps','[{"path":"tools.paper.publish","read":true,"write":true}]'::jsonb));
+  msg:=(public.room(person,'post',jsonb_build_object('room',room_id,'sender_kind','human','body','Post it'))#>>'{message,id}')::uuid;
+  response:=public.flow_rooms(person,'_request',spec||jsonb_build_object('version',response#>'{agent,version}',
+    'messageId',msg,'path','tools.paper.publish','value','Original'));
+  card:=public.part_agent_yes(person,'list','{}')#>'{items,0}';
+  assert card->>'kind'='app' and (card->>'words')::jsonb='{"line":"Original"}';
+  assert public.part_agent_yes(person,'yes',card||'{"reviewed":[],"edit":"Wrong rights"}')->>'error'='stale';
+  response:=public.part_agent_yes(person,'yes',card||jsonb_build_object('reviewed',tools,'edit','Only this'));
+  assert response->>'run'='true' and (response#>>'{change,after}')::jsonb='{"line":"Only this"}';
+  assert public.part_agent_yes(person,'yes',card||jsonb_build_object('reviewed',tools,'edit','Changed afterwards'))->>'error'='stale';
+  assert public.flow_rooms(person,'answer_change',jsonb_build_object('id',card->'id','yes',true,'reviewed',tools,
+    'digest',response#>'{change,digest}'))->>'run'='false';
+
+  -- A linked task and a room card describe a single tool call.
+  insert into public.oauth_clients(issuer,redirect_uri,client_id,key_version,token_endpoint_auth_method,
+    authorization_endpoint,token_endpoint,code_challenge_s256,created_at,updated_at)
+    values ('https://paper.invalid','https://paper.invalid/callback','fixture',1,'none',
+      'https://paper.invalid/auth','https://paper.invalid/token',true,1,1) returning id into client;
+  insert into public.connections(user_id,provider,status,mcp_url,issuer,client_row_id,connected_at,created_at,updated_at)
+    values(person,'executor','connected','https://paper.invalid/mcp','https://paper.invalid',client,1,1,1) returning id into conn;
+  insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+    values(person,'Garden notes','todo','low',1,1) returning id into target;
+  insert into public.connect_jobs(user_id,task_id,connection_id,path,input,state)
+    values(person,target,conn,'tools.paper.publish','{"line":"One"}','needs you') returning id into job;
+  perform public.room(person,'approval_add',jsonb_build_object('room',room_id,'connect_job_id',job,
+    'reason','send','payload','{"from":"sage"}'::jsonb));
+  response:=public.part_agent_yes(person,'list','{}');
+  assert jsonb_array_length(response->'items')=1;
+  card:=(response#>'{items,0}')||jsonb_build_object('connection',conn);
+  assert card->>'kind'='tool' and card->>'who'='sage';
+  assert public.part_agent_yes(person,'yes',card||'{"edit":"Two"}')->'input'='{"line":"Two"}';
+  assert public.part_agent_yes(person,'yes',card)->>'error'='stale';
+  assert public.part_agent_yes(person,'list','{}')->'items'='[]';
+
   spec:='{"from":{"area":"rooms"},"items":[{"kind":"task","title":"Water","payload":{"title":"Water","description":"All plants"},"confidence":0.5}]}';
   response:=public.flow_proposal(person,'propose',spec);
   card:=public.part_agent_yes(person,'list','{}')#>'{items,0}';
@@ -85,5 +127,11 @@ begin
   assert public.part_agent_yes(person,'yes',next_card)->>'error'='stale';
   assert public.part_agent_yes(person,'yes',card)->>'error'='stale';
   assert (select allowed_at is null from public.harness_steps where run_id=target);
+  insert into public.agent_accounts(user_id,password_hash,created_at,updated_at)
+    values(other,'scrypt$1$1$1$made$up',1,1);
+  assert public.part_agent_yes(other,'list','{}')->>'error'='forbidden';
+  assert public.part_agent_yes(other,'yes',card)->>'error'='forbidden';
+  assert not has_function_privilege('authenticated','public.part_agent_yes(uuid,text,jsonb)','execute');
+  assert not has_function_privilege('anon','public.agent_yes_requests(uuid,boolean,uuid)','execute');
 end $$;
 rollback;
