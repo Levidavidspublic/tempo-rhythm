@@ -527,7 +527,7 @@ export function Segment<T extends string>({ label, options, value, onChange, gla
       {options.map(([key, words]) => (
         // biome-ignore lint/a11y/useSemanticElements: a native radio cannot carry the pill and its press area
         <button key={key} type="button" role="radio" aria-checked={key === value} tabIndex={key === value ? 0 : -1}
-          disabled={disabled} onClick={() => onChange(key)}>{words}</button>
+          disabled={disabled} onClick={() => onChange(key)}><bdi>{words}</bdi></button>
       ))}
     </div>
   );
