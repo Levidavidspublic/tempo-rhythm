@@ -2249,6 +2249,54 @@ html[data-look=glass] .tf:has(.mode-bar:is([data-focus="list"], [data-focus="set
 }
 /* The simple mode has no bar behind its controls. Undo must not stand on the sky. */
 html[data-look=glass] .tf .mode-bar .mode-undo { background: var(--water-reading); }
+/* On Today the mode switcher floats as a small glass pill over the scene instead of a full-width bar. */
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-bar {
+  background: transparent;
+  border-block-end: 0;
+  padding: 4px clamp(12px, 3vw, 36px) 2px;
+  overflow: visible;
+}
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-bar:has(.mode-drawer[open]) {
+  overflow: auto;
+}
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-bar .mode-drawer {
+  margin-block-start: 6px;
+  padding: 6px 14px;
+  border-radius: 22px;
+  background: var(--water-reading);
+}
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-switch {
+  animation: none;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 999px;
+}
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-switch button {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: clamp(10px, 2vw, 18px);
+  border-radius: 999px;
+  border: 0;
+  font-size: max(1rem, 16px);
+  line-height: 1.3;
+  color: var(--water-ink);
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-switch button[aria-pressed="true"] {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+  box-shadow: inset 0 1px var(--water-rim);
+}
+html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-bar nav.water-glass {
+  animation: none;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 999px;
+}
 /* The bars of the parts take height from the Coach on a phone. Its messages give way and scroll,
    so that Send and Help stay above the edge. A help card keeps its own layout. */
 @media (height > 600px) {

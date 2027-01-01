@@ -7,8 +7,12 @@ import type { ReachSettings } from "@/lib/reach/types";
 import { zoneNote } from "./Settings";
 import { Drafts } from "./Pages";
 import { DeleteAccount } from "./DeleteAccount";
+import { modes, readMode } from "@/lib/parts/modes/display";
 import { colour, displaySwitches, matches, type Preferences, prepareSound } from "./settingChoices";
 import { Button, Field, Select, To, useFlow } from "./ui";
+
+const hasModes = process.env.NEXT_PUBLIC_TEMPO_PART_MODES === "1";
+const modeNames = { simple: "Simple", standard: "Standard", advanced: "Advanced" } as const;
 
 const times = [
   ["morningAt", "Morning plan", "Choose when the coach sends your plan."],
@@ -222,6 +226,7 @@ export function PersonalSettings() {
   }
   const oldName = account.profile?.name ?? "";
   const firstDay = prefs.weekStartsOn ?? 1;
+  const currentMode = readMode(prefs.tempoMode);
   return (
     <>
       <Field
@@ -231,6 +236,27 @@ export function PersonalSettings() {
         value={query}
         onChange={(e) => search(e.target.value)}
       />
+      {hasModes && group("View", [
+        [
+          "View mode simple standard advanced",
+          "Choose how much Tempo shows on screen. Simple keeps one thing in front of you; Advanced adds tools.",
+          <fieldset key="View" className="mode-switch water-glass" aria-label="View">
+            {modes.map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={key === currentMode}
+                onClick={() => {
+                  if (key !== currentMode)
+                    choose("View", { tempoMode: key }, { tempoMode: currentMode });
+                }}
+              >
+                {modeNames[key]}
+              </button>
+            ))}
+          </fieldset>,
+        ],
+      ])}
       {group("Me", [
         [
           "Display name profile",

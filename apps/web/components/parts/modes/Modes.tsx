@@ -126,25 +126,28 @@ export default function Modes(props: Props) {
   }
   useReadingDetails(mode === "advanced");
   const compact = mode === "simple" && !expanded;
+  const showBand = screen === "today";
+  const hasControls = showBand || expanded || compact || (mode === "advanced" && narrow);
   return <div ref={bar} className="mode-bar" data-mode={mode}
-    data-focus={expanded ? "workspace" : screensByMode[screen][mode]}>
-    <div className="mode-line">
-      <fieldset className="mode-switch" aria-label="View">
+    data-focus={expanded ? "workspace" : screensByMode[screen][mode]}
+    data-bar={hasControls ? undefined : "hidden"}>
+    {(showBand || expanded) && <div className="mode-line">
+      {showBand && <fieldset className="mode-switch water-glass" aria-label="View">
         {modes.map(key => <button key={key} type="button" aria-pressed={key === mode}
           aria-disabled={locked} onClick={() => change(key)}>{names[key]}</button>)}
-      </fieldset>
-      {previous?.to === mode && <button type="button" className="mode-undo" aria-label="Undo view" disabled={locked}
+      </fieldset>}
+      {showBand && previous?.to === mode && <button type="button" className="mode-undo" aria-label="Undo view" disabled={locked}
         onClick={() => change(previous.from, true)}>↶</button>}
       {expanded && <Button onClick={() => expand("")}>Show less</Button>}
-      {mode === "standard" && screen === "today" &&
+      {mode === "standard" && showBand &&
         <Button className="link mode-suggest" disabled={locked} onClick={() => change("simple")}>Hard day? Try Simple</Button>}
-    </div>
-    {compact && <nav aria-label="Main">
+    </div>}
+    {compact && <nav className="water-glass" aria-label="Main">
       <Button onClick={() => go("today")}>Now</Button>
       <Button onClick={coach}>Coach</Button>
       <Button onClick={() => expand(place)}>Show me more</Button>
     </nav>}
-    {compact && screen === "today" && <div className="mode-empty">
+    {compact && showBand && <div className="mode-empty">
       <p>Start with one thing on your mind.</p>
       <Button className="primary" onClick={() => go("dump")}>Write it down</Button>
       <Button className="link" onClick={coach}>I'm stuck</Button>

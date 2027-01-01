@@ -1,5 +1,8 @@
-.tf:not(.auth) main:has(> .mode-bar) {
+.tf:not(.auth) main:has(> .mode-bar:not([data-bar="hidden"])) {
   grid-template-rows: auto auto minmax(0, 1fr);
+}
+.tf .mode-bar[data-bar="hidden"] {
+  display: none;
 }
 .tf .mode-bar {
   padding: 6px clamp(12px, 3vw, 36px);
@@ -25,7 +28,7 @@
   min-height: 44px;
   cursor: pointer;
 }
-.tf .mode-bar :is(button, select):focus-visible,
+.tf :is(.mode-bar, .mode-switch, .mode-tools) :is(button, select):focus-visible,
 .tf .mode-tools :focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 2px; }
 .tf .mode-line > button { padding-inline: 4px; }
 .tf .mode-suggest, .tf .mode-empty, .tf .mode-usage { display: none; }
@@ -91,12 +94,18 @@
 .tf[data-screen="tasks"]:has([data-focus="list"]) .content section:not(:has(> .row[data-task])):has(> h2),
 .tf:has([data-focus="conversation"]) .coach-space :is([data-component="ChatHistory"], .coach-used),
 .tf:has([data-focus="step"]) .today-main > form.quick-add { display: none; }
-.tf:has(.mode-bar) .content .coach-space { height: min(100%, calc(100dvh - 220px)); }
+.tf:has(.mode-bar:not([data-bar="hidden"])) .content .coach-space { height: min(100%, calc(100dvh - 220px)); }
 @media (prefers-reduced-motion: reduce) {
-  .tf:has(.mode-bar) :is(.mode-bar, .mode-tools, .mode-usage) * {
+  .tf:has(.mode-bar) :is(.mode-bar, .mode-switch, .mode-tools, .mode-usage),
+  .tf:has(.mode-bar) :is(.mode-bar, .mode-switch, .mode-tools, .mode-usage) * {
     animation: none;
     transition: none;
   }
+}
+.tf[data-still="true"] :is(.mode-bar, .mode-switch, .mode-tools, .mode-usage),
+.tf[data-still="true"] :is(.mode-bar, .mode-switch, .mode-tools, .mode-usage) * {
+  animation: none;
+  transition: none;
 }
 .tf .mode-line { justify-content: center; }
 .tf .mode-switch, .tf .mode-bar nav, .tf .mode-actions {
@@ -107,8 +116,9 @@
   padding: 4px;
   background: var(--tp-paper);
 }
+.tf .mode-switch { width: fit-content; max-width: 100%; }
 .tf .mode-switch, .tf .mode-bar nav { box-shadow: var(--tp-shadow-desk); }
-.tf .mode-bar .mode-switch button, .tf .mode-actions button, .tf .mode-bar nav button, .tf .mode-undo {
+.tf .mode-switch button, .tf .mode-actions button, .tf .mode-bar nav button, .tf .mode-undo {
   border-radius: 28px;
   border: none;
   background: transparent;
@@ -117,7 +127,7 @@
   min-width: 44px;
   color: var(--tp-ink);
 }
-.tf .mode-bar .mode-switch button[aria-pressed="true"], .tf .mode-actions button[aria-pressed="true"] {
+.tf .mode-switch button[aria-pressed="true"], .tf .mode-actions button[aria-pressed="true"] {
   color: var(--tp-on-accent);
   background: var(--tp-accent);
 }
@@ -231,4 +241,4 @@
   max-width: 760px;
 }
 .tf:has(.mode-bar) .mode-actions button:focus-visible { outline: 3px solid var(--tp-accent); }
-.tf .mode-line fieldset.mode-switch { flex-direction: row; gap: 0; min-inline-size: 0; }
+.tf fieldset.mode-switch { flex-direction: row; gap: 0; min-inline-size: 0; }
