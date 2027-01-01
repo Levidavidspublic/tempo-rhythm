@@ -257,7 +257,7 @@ export async function confirmDraft(
 ) {
   const saved = drafts?.pages.get(key);
   const storedTimeChanged = saved?.fields && ["date", "time", "length"].some(
-    (field) => saved.fields?.[field] !== sent.get(field)
+    (field) => (saved.fields?.[field] ?? null) !== sent.get(field)
   );
   const changed = changedDuringSave(element, sent) || (storedTimeChanged ? "time" : "");
   if (changed || (saved && (saved.inline !== id || saved.title !== sent.get("title")))) {
