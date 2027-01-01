@@ -1,10 +1,10 @@
 "use client";
 import { watchReplies } from "./Bubble";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Lens } from "./Lens";
 import { Sea } from "./Sea";
 import { movement } from "./movement";
-import { keepsLivePaint } from "../../../lib/front-look";
+import { InitialGlass, keepsLivePaint } from "../../../lib/front-look";
 
 const stillKey = "tempo.still-background";
 let sessionStill: boolean | undefined;
@@ -52,7 +52,8 @@ export function BackgroundSetting() {
 
 /** `path`: where the person is now, from the router. */
 export function Look({ path }: { path?: string | null }) {
-  const [glass, setGlass] = useState(!keepsLivePaint(path ?? ""));
+  const initialGlass = useContext(InitialGlass);
+  const [glass, setGlass] = useState(initialGlass ?? !keepsLivePaint(path ?? ""));
   useEffect(() => (glass ? watchReplies() : undefined), [glass]);
   const still = useStill();
   useEffect(() => {

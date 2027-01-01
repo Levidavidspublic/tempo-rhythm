@@ -203,3 +203,46 @@
 .tf-launch .tf-hero-exit:focus-within {
   animation: none;
 }
+
+/* Keep the export's paper palette in light mode. Inside the glass page,
+   follow the chosen night theme or the system when there is no choice. */
+@custom-variant glass-night {
+  html[data-look="glass"][data-theme="dark"] & {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    html[data-look="glass"]:not([data-theme]) & {
+      @slot;
+    }
+  }
+}
+
+.tf-launch .tf-root {
+  @variant glass-night {
+    color-scheme: dark;
+    --tp-ground: var(--tp-night-ground);
+    --tp-paper: var(--tp-night-paper);
+    --tp-sunken: var(--tp-night-sunken);
+    --tp-input: var(--tp-night-input);
+    --tp-line-control: var(--tp-night-line-control);
+    --tp-ink: var(--tp-night-ink);
+    --tp-ink-muted: var(--tp-night-ink-muted);
+    --tp-ink-subtle: var(--tp-night-ink-subtle);
+    --tp-accent: var(--tp-night-accent);
+    --tp-on-accent: var(--tp-night-on-accent);
+    --tp-accent-wash: var(--tp-night-accent-wash);
+    --tp-done: var(--tp-night-done);
+    --tp-seal: var(--tp-night-seal);
+
+    /* The export gives the cards and demo replies inline white fills. */
+    & .tf-glass:not(.tf-nav-bar),
+    & .tf-tab[aria-selected="false"],
+    & .tf-step-in > div:has(> svg) + div {
+      background: var(--tp-paper) !important;
+    }
+
+    & .tf-field::placeholder {
+      color: var(--tp-ink-muted);
+    }
+  }
+}

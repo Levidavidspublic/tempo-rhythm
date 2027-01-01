@@ -95,13 +95,37 @@ test("relative media URLs resolve beside the Next stylesheet on nested routes", 
   }
 });
 
+async function timed<T>(name: string, operation: PromiseLike<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Phone fixture timed out at ${name}`)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+type PhoneStep = <T>(name: string, operation: PromiseLike<T>, limit?: number) => Promise<T>;
+
 /** The real workspace with its real styles, open on a phone. `parts` are the switches that are on. */
-async function openPhone<T>(measure: (page: import("@playwright/test").Page) => Promise<T>, ...parts: string[]) {
+async function openPhone<T>(
+  measure: (page: import("@playwright/test").Page, step: PhoneStep) => Promise<T>,
+  ...parts: string[]
+) {
+  // Leave time for cleanup before Bun's 60s timeout, even after several slow steps.
+  const deadline = performance.now() + 53_000;
+  const remaining = (limit: number) => Math.max(1, Math.min(limit, Math.floor(deadline - performance.now())));
+  const step: PhoneStep = (name, operation, limit = 20_000) => timed(name, operation, remaining(limit));
   const env = Object.fromEntries([["NODE_ENV", "production"], ...parts.map(part => ["NEXT_PUBLIC_TEMPO_PART_" + part, "1"])]);
   const web = join(import.meta.dir, "../../..");
   const out = mkdtempSync(join(tmpdir(), "large-text-"));
   let browser: Awaited<ReturnType<typeof import("@playwright/test")["chromium"]["launch"]>> | undefined;
   let server: ReturnType<typeof serve> | undefined;
+  let failed = false;
   try {
     // The real workspace with its real styles, in the order the pages load them.
     const built = spawnSync([
@@ -109,14 +133,15 @@ async function openPhone<T>(measure: (page: import("@playwright/test").Page) => 
       "--target", "browser", "--define", "process.env=" + JSON.stringify(env),
       ...Object.entries(env).flatMap(([name, value]) => ["--define", `process.env.${name}=${JSON.stringify(value)}`]),
       "--loader", ".svg:file", "--outdir", out,
-    ]);
-    if (!built.success) throw Error(built.stderr.toString());
+    ], { timeout: remaining(40_000), killSignal: "SIGKILL" });
+    if (!built.success) throw Error(`Phone fixture build failed (${built.signalCode ?? built.exitCode}): ${built.stderr}`);
     const load = createRequire(join(web, "package.json"));
     const from = join(web, "app/globals.css");
     const read = (file: string) => readFileSync(file, "utf8");
     const inline = (file: string): string => read(file).replace(/@import "(\.[^"]+)";/g,
       (_, path) => inline(join(dirname(file), path)));
-    const tailwind = await load("postcss")([load("@tailwindcss/postcss")({ base: web })]).process(read(from), { from });
+    const postcss = load("postcss")([load("@tailwindcss/postcss")({ base: web })]);
+    const tailwind = await step<{ css: string }>("Tailwind CSS", postcss.process(read(from), { from }));
     const css = [tailwind.css, read(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")),
       read(join(out, "review.fixture.css")), inline(join(import.meta.dir, "glass.css"))].join("\n");
     // Serve the megabytes of script. Through the browser's control pipe they can stall.
@@ -129,28 +154,38 @@ async function openPhone<T>(measure: (page: import("@playwright/test").Page) => 
       const [body, type] = files[new URL(request.url).pathname] ?? [];
       return body ? new Response(body, { headers: { "Content-Type": type + "; charset=utf-8" } }) : new Response(null, { status: 404 });
     } });
-    // Start the browser after the build, which stops this process. A browser that is already connected can hang.
-    const { chromium } = await import("@playwright/test");
-    browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
-    await page.goto(server.url.href);
-    await page.waitForFunction(() => window.reviewFixture);
-    return await measure(page);
+    const { chromium } = await step("load Playwright", import("@playwright/test"));
+    browser = await step("launch Chromium", chromium.launch({ timeout: remaining(20_000) }), 21_000);
+    const page = await step("new page", browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" }));
+    await step("load page", page.goto(server.url.href), 31_000);
+    await step("fixture ready", page.waitForFunction(() => window.reviewFixture), 31_000);
+    return await measure(page, step);
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
-    await browser?.close();
-    server?.stop(true);
-    rmSync(out, { recursive: true, force: true });
+    try {
+      if (browser) {
+        const closing = timed("close browser", browser.close(), 5_000);
+        // Preserve the original step name if the browser stopped responding.
+        if (failed) await closing.catch(() => undefined);
+        else await closing;
+      }
+    } finally {
+      server?.stop(true);
+      rmSync(out, { recursive: true, force: true });
+    }
   }
 }
 /** The bar and the calendar at both text sizes and in both directions. Measured once for the two tests below. */
 function measurePhones() {
-  return openPhone(async page => {
-    await page.evaluate(() => window.reviewFixture.open("/calendar"));
-    await page.locator(".cal[aria-busy=false] .cal-tools .primary").waitFor();
+  return openPhone(async (page, step) => {
+    await step("open Calendar", page.evaluate(() => window.reviewFixture.open("/calendar")));
+    await step("Calendar ready", page.locator(".cal[aria-busy=false] .cal-tools .primary").waitFor(), 31_000);
     const all = [];
     for (const width of [320, 360, 390, 430]) for (const text of [100, 200]) for (const dir of ["ltr", "rtl"]) {
-      await page.setViewportSize({ width, height: 844 });
-      const seen = await page.evaluate(({ text, dir }) => {
+      await step("resize Calendar", page.setViewportSize({ width, height: 844 }));
+      const seen = await step(`measure Calendar ${width}/${text}/${dir}`, page.evaluate(({ text, dir }) => {
         document.documentElement.style.fontSize = text + "%";
         document.querySelector(".tf")!.setAttribute("dir", dir);
         const inked = (el: Element) => {
@@ -175,7 +210,7 @@ function measurePhones() {
           fits: ink.left >= button.left && ink.right <= button.right && button.left >= 0 && button.right <= innerWidth,
           sideways: document.documentElement.scrollWidth > innerWidth,
         };
-      }, { text, dir });
+      }, { text, dir }));
       all.push({ label: [width, text, dir].join("/"), ...seen });
     }
     return all;
@@ -263,15 +298,15 @@ test("a simple mode still shows three rows and no top bar on a phone", async () 
 });
 
 test("the Coach keeps Send and Help above the edge under the bars of the parts", async () => {
-  const seen = await openPhone(async page => {
-    await page.evaluate(() => window.reviewFixture.open("/coach"));
-    await page.locator(".mode-bar").waitFor();
-    await page.getByRole("button", { name: "Send", exact: true }).waitFor();
+  const seen = await openPhone(async (page, step) => {
+    await step("open Coach", page.evaluate(() => window.reviewFixture.open("/coach")));
+    await step("mode bar", page.locator(".mode-bar").waitFor(), 31_000);
+    await step("Send button", page.getByRole("button", { name: "Send", exact: true }).waitFor(), 31_000);
     const all = [];
     for (const mode of ["Standard", "Advanced", "Simple"]) {
-      await page.getByRole("button", { name: mode, exact: true }).click();
-      await page.locator(`.mode-bar[data-mode="${mode.toLowerCase()}"]`).waitFor();
-      all.push({ mode, ...await page.evaluate(() => {
+      await step(`select ${mode}`, page.getByRole("button", { name: mode, exact: true }).click(), 31_000);
+      await step(`wait for ${mode}`, page.locator(`.mode-bar[data-mode="${mode.toLowerCase()}"]`).waitFor(), 31_000);
+      all.push({ mode, ...await step(`measure Coach ${mode}`, page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
         const edge = Math.min(box("#flow-content").bottom, innerHeight) + 1;
         return {
@@ -279,7 +314,7 @@ test("the Coach keeps Send and Help above the edge under the bars of the parts",
           help: box(".coach-row [aria-label='Help is available']").bottom <= edge,
           messages: box(".coach-scroll").height >= 100,
         };
-      }) });
+      })) });
     }
     return all;
   }, "MODES", "WELCOME");

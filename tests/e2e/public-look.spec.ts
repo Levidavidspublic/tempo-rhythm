@@ -63,7 +63,16 @@ function texts(page: Page) {
     const found = [...document.querySelectorAll("body *")].filter(
       (el) => seen(el) && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim())
     );
+    const field = document.querySelector("#tf-email-hero");
+    const fieldContrast = field && seen(field) ? [null, "::placeholder"].map((pseudo) => {
+      const under = ground(field);
+      const ink = rgba(getComputedStyle(field, pseudo).color);
+      const a = light(over(ink, under));
+      const b = light(under);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }) : [];
     return {
+      fieldContrast,
       texts: found.map((el) => {
         const style = getComputedStyle(el);
         const under = ground(el);
@@ -642,4 +651,98 @@ for (const colorScheme of ["light", "dark"] as const) test(`the public pages and
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
   await expect(page.getByText("No password.")).toBeVisible();
   expect(await ground(".tp-auth")).toBe(day ? "rgb(243, 238, 228)" : "rgb(22, 20, 18)");
+});
+
+test.describe("first HTML", () => {
+  test.use({ javaScriptEnabled: false, colorScheme: "light" });
+
+  test("the server paints public pages in paper and Today in glass without scripts", async ({ page }) => {
+    test.setTimeout(150_000);
+    const front = ["/coming-soon", "/contact", "/privacy", "/terms", "/changelog", "/pricing", "/sign-in", "/sign-up"];
+    for (const path of [...front, "/today"]) {
+      const response = await page.goto(path);
+      expect(response?.status(), path).toBe(200);
+      expect(new URL(page.url()).pathname).toBe(path);
+      const html = (await response!.text()).match(/<html\b[^>]*>/i)?.[0];
+      expect.soft(html, path).toContain(`data-look="${path === "/today" ? "glass" : "paper"}"`);
+      if (["/contact", "/privacy", "/terms", "/changelog"].includes(path)) {
+        await expect.soft(page.locator("body"), path).toHaveCSS("background-color", "rgb(243, 238, 228)");
+      }
+      if (path === "/pricing") {
+        await expect.soft(page.locator(".zenPricingPreview"), path).toHaveCSS("background-color", "rgb(247, 243, 234)");
+      }
+    }
+  });
+});
+
+function hydrationErrors(page: Page) {
+  const errors: string[] = [];
+  const record = (message: string) => {
+    if (/418|hydrat/i.test(message)) errors.push(message);
+  };
+  page.on("pageerror", (error) => record(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") record(message.text());
+  });
+  return errors;
+}
+
+// Run against each local surface. The beta uses the production server so
+// the browser exercises the same chunks and React errors as the built app.
+test.describe("root document", () => {
+  const surface = process.env.TEMPO_SURFACE ?? "app";
+
+  test("first HTML matches the surface without scripts", async ({ browser }) => {
+    const page = await browser.newPage({ javaScriptEnabled: false });
+    const response = await page.goto("/");
+    expect(response?.status()).toBe(200);
+    const look = ["launch-only", "coming-soon"].includes(surface) ? "paper" : "glass";
+    expect((await response!.text()).match(/<html\b[^>]*>/i)?.[0]).toContain(`data-look="${look}"`);
+    if (surface === "invite-beta") await expect(page.locator(".tf-launch")).toBeVisible();
+    await page.close();
+  });
+
+  if (surface === "invite-beta") {
+    // Some Next servers preserve "/" during a rewrite. Exercise the other
+    // case too, with the real destination HTML served at the browser's "/".
+    if (process.env.TEMPO_BETA_OPEN_PAGES === "1") {
+      test("the rewritten response hydrates at the original address", async ({ page }) => {
+        const errors = hydrationErrors(page);
+        const destination = await page.request.get("/coming-soon");
+        expect(destination.status()).toBe(200);
+        expect.soft((await destination.text()).match(/<html\b[^>]*>/i)?.[0]).toContain('data-look="glass"');
+        await page.route("/", (route) => route.fulfill({ response: destination }));
+        await page.goto("/");
+        await expect(page.locator(".tf-launch [data-go='1']")).toBeEnabled();
+        expect(errors).toEqual([]);
+      });
+    }
+
+    for (const viewport of [phone, desk]) {
+      test(`hydrates and stays readable at ${viewport.width}`, async ({ browser }) => {
+        test.setTimeout(150_000);
+        for (const colorScheme of ["light", "dark"] as const) {
+          const page = await browser.newPage({ viewport, colorScheme, reducedMotion: "reduce" });
+          const errors = hydrationErrors(page);
+          await page.goto("/");
+          await expect(page.locator(".tf-launch [data-go='1']")).toBeEnabled();
+          await expect(page.locator("html")).toHaveAttribute("data-look", "glass");
+          await page.evaluate(() => document.fonts.ready);
+          if (colorScheme === "dark") {
+            if (viewport === phone) await page.locator(".tf-menu summary").click();
+            for (const step of [1, 2, 3]) {
+              await page.locator(`[data-go="${step}"]`).click();
+              const seen = await texts(page);
+              expect(seen.texts.length).toBeGreaterThan(50);
+              expect.soft(seen.texts.filter((t) => t.contrast < 4.5)).toEqual([]);
+              expect(seen.fieldContrast).toHaveLength(2);
+              expect.soft(Math.min(...seen.fieldContrast)).toBeGreaterThanOrEqual(4.5);
+            }
+          }
+          expect.soft(errors).toEqual([]);
+          await page.close();
+        }
+      });
+    }
+  }
 });
