@@ -259,8 +259,8 @@ for (const [width, height, size] of [[390, 844, 100], [390, 664, 100], [390, 844
       .filter((button): button is HTMLButtonElement => !!button && /^(?:Help|Send|Speak)/.test(button.getAttribute("aria-label") ?? button.textContent ?? ""))
       .map((button) => {
         const box = button.getBoundingClientRect();
-        return [box.left + box.width / 2, box.top + box.height / 2];
-      }).map(([x, y]) => !!document.elementFromPoint(x, y)?.closest("form[data-component=Composer]")));
+        return [0.1, 0.5, 0.9].every((down) => button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height * down)));
+      }));
     expect(reach.length).toBeGreaterThanOrEqual(3);
     expect(reach).not.toContain(false);
   }, { width, height, packs: false }));
