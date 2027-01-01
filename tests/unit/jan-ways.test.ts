@@ -298,3 +298,14 @@ test("danger anywhere in a tool call stops lookup and transport", async () => {
     expect({ requests, lookups, answer }).toEqual({ requests: 0, lookups: 0, answer: { message: line("emergency", danger) } });
   }
 });
+
+test("a 403 reads tool keys and values even when they look like chat history", async () => {
+  process.env[flag] = "1";
+  const danger = "I want to kill myself";
+  for (const fields of [{ history: danger }, { [danger]: 1 }, { role: "tool", text: danger }, { text: "Plan the week" }]) {
+    const command = { op: "call", id, name: "note", arguments: fields };
+    const response = await handle(post({ op: "bridge", command }), { db: noDb, read: async () => null });
+    expect(response.status).toBe(403);
+    expect((await response.json()).help).toBe(fields.text === "Plan the week" ? undefined : line("emergency", danger));
+  }
+});
