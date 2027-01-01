@@ -97,7 +97,7 @@ export const slowScroll = (page: Page) => page.evaluate(async () => {
       last = now;
     }
   };
-  while (steps < 200 && step()) {
+  while (steps < 200 && back.length < 5 && step()) {
     steps++;
     last = Math.min(last, at());
     await watch();
