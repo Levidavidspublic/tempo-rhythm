@@ -1,0 +1,392 @@
+"use client";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { Minus, X } from "lucide-react";
+import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { currentClip, currentlyReading, playAnswer, speechApi, stopSpeaking } from "@/components/chat/ReadAloudButton";
+import { DeviceDictation } from "@/components/coach/voice/DeviceDictation";
+import type { Screen } from "@/components/flow/routes";
+import { NoticeOwner, useVoiceCheck } from "@/lib/first-words-client";
+import { askCoach, type Turn } from "@/lib/parts/guide/ask";
+import { copy } from "@/lib/parts/guide/copy";
+import { fixedAnswer, helpOnPage, standsAlone } from "@/lib/parts/guide/help";
+import { asksWhatItIs, honest, type Lang } from "@/lib/parts/guide/honest";
+import { levelAt, loudness, mouthOf } from "@/lib/parts/guide/lips";
+import { type Box, choose, type Spot } from "@/lib/parts/guide/place";
+import { show, size, watch } from "@/lib/parts/guide/shown";
+import { type Tour, tours } from "@/lib/parts/guide/tours";
+import { type Aim, Figure, type Mood } from "./Figure";
+import { useTour } from "./useTour";
+import "./guide.css";
+
+export type GuideProps = { uid: string; lang: Lang; still: boolean; go: (screen: Screen) => void };
+const MINE = "guide:";
+const LIMIT = 4000;
+const small = { width: 104, height: 128 };
+
+const pressable = "button,a[href],input,textarea,select,summary,label,[role=button],[role=tab],[role=switch],[role=checkbox],[role=option],[contenteditable=true],[tabindex='0']";
+
+function useStill(asked: boolean) {
+  const system = useSyncExternalStore((tell) => {
+    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    media.addEventListener("change", tell);
+    return () => media.removeEventListener("change", tell);
+  }, () => matchMedia("(prefers-reduced-motion: reduce)").matches, () => true);
+  return asked || system;
+}
+
+/** True while help numbers or medicine lines stand on the page. A voice that was already talking stops. */
+function useHelpBeside() {
+  const [beside, set] = useState(false);
+  useEffect(() => {
+    let before: string | null = null, was = false, frame = 0;
+    const look = () => {
+      frame = 0;
+      const now = helpOnPage();
+      const reading = currentlyReading();
+      if (now && !was && reading && (reading === before || reading.startsWith(MINE))) stopSpeaking();
+      before = reading;
+      was = now;
+      set(now);
+    };
+    const soon = () => { frame ||= requestAnimationFrame(look); };
+    look();
+    const observer = new MutationObserver(soon);
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "style", "class"] });
+    const timer = window.setInterval(look, 400);
+    return () => {
+      observer.disconnect();
+      window.clearInterval(timer);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  return beside;
+}
+
+/** The open window of the page, if there is one. Only what is inside it can be pressed. */
+const openDialog = () =>
+  [...document.querySelectorAll<HTMLElement>('[role="dialog"], dialog[open]')].filter((el) => el.getClientRects().length).at(-1);
+
+function usePlace(on: boolean, rtl: boolean) {
+  const [spot, put] = useState<Spot | null>(null);
+  const last = useRef<Spot | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    const boxes = (selector: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(selector)]
+      .filter((el) => !el.closest("[data-guide]")).map((el) => el.getBoundingClientRect() as Box)
+      .filter((b) => b.right > b.left && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth);
+    function look() {
+      if (document.hidden) return;
+      const main = document.querySelector(".tf main")?.getBoundingClientRect();
+      const bar = document.querySelector(".tf .dock")?.getBoundingClientRect();
+      const top = document.querySelector(".tf .topbar")?.getBoundingClientRect();
+      const area = {
+        left: Math.max(6, main?.left ?? 0), right: Math.min(innerWidth - 6, main?.right ?? innerWidth),
+        top: Math.max(6, top?.bottom ?? 0), bottom: (bar?.height ? bar.top : Math.min(innerHeight, visualViewport?.height ?? innerHeight)) - 6,
+      };
+      const next = openDialog() ? null : choose(area, small, boxes(pressable), boxes(".content :is(p,h1,h2,h3,li,output,small,dt,dd)"), rtl, last.current);
+      if (next?.left === last.current?.left && next?.top === last.current?.top && next?.scale === last.current?.scale) return;
+      last.current = next;
+      put(next);
+    }
+    let frame = 0;
+    const soon = () => { frame ||= requestAnimationFrame(() => { frame = 0; look(); }); };
+    look();
+    const timer = window.setInterval(look, 350);
+    window.addEventListener("scroll", soon, { capture: true, passive: true });
+    window.addEventListener("resize", soon);
+    return () => {
+      window.clearInterval(timer);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", soon, { capture: true });
+      window.removeEventListener("resize", soon);
+    };
+  }, [on, rtl]);
+  return on ? spot : null;
+}
+
+export default function Guide(props: GuideProps) {
+  return <NoticeOwner.Provider value={props.uid}><Living {...props} /></NoticeOwner.Provider>;
+}
+
+function Living({ lang, still: asked, go }: GuideProps) {
+  const words = copy[lang];
+  const still = useStill(asked);
+  const check = useVoiceCheck();
+  const shown = useSyncExternalStore(watch, size, () => "small" as const);
+  const beside = useHelpBeside();
+  const [panel, turn] = useState<"hello" | "ask" | "tours">("hello");
+  const [text, write] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [problem, tell] = useState<{ say: string; coach?: true } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [mood, feel] = useState<Mood>("glad");
+  const [focused, focus] = useState(false);
+  const [voiceless, setVoiceless] = useState(false);
+  const [reading, setReading] = useState<string | null>(null);
+  const turns = useRef<Turn[]>([]);
+  const chat = useRef<string | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const spoken = useRef({ id: "", text: "", from: 0 });
+  const sound = useRef<{ clip?: HTMLAudioElement; levels: number[] | null }>({ levels: null });
+  const aim = useRef<Aim>({});
+  const gate = useHelpGate();
+  const worried = gate.read(text, turns.current.filter((t) => t.role === "user").map((t) => t.content));
+  const alone = !!worried || (!!answer && standsAlone(answer));
+  const tour = useTour(aim);
+  const away = beside || alone;
+
+  // His voice never goes on beside help or a medicine line, nor after he was sent away.
+  const hush = useCallback(() => {
+    if (currentlyReading()?.startsWith(MINE)) stopSpeaking();
+  }, []);
+  useEffect(() => { if (away) hush(); }, [away, hush]);
+  const stopTour = tour.stop;
+  useEffect(() => { if (away) stopTour(); }, [away, stopTour]);
+  useEffect(() => () => {
+    request.current?.abort();
+    hush();
+  }, [hush]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setReading(currentlyReading()), 120);
+    return () => window.clearInterval(timer);
+  }, []);
+  // A mood is a moment, not a state to live in.
+  useEffect(() => {
+    if (mood !== "glad" && mood !== "proud") return;
+    const timer = window.setTimeout(() => feel("calm"), mood === "proud" ? 5200 : 3200);
+    return () => window.clearTimeout(timer);
+  }, [mood]);
+  const { at: tourAt, finished } = tour;
+  useEffect(() => { if (tourAt > 0) feel("glad"); }, [tourAt]);
+  useEffect(() => { if (finished) feel("proud"); }, [finished]);
+
+  const mouth = useCallback(() => {
+    const id = currentlyReading();
+    if (!id) return { level: 0, shape: "aa" as const };
+    const mine = spoken.current.id === id ? spoken.current.text : "";
+    const clip = currentClip();
+    if (clip) {
+      if (sound.current.clip !== clip) sound.current = { clip, levels: loudness(clip.src) };
+      const shape = mouthOf(mine, clip.currentTime);
+      if (clip.paused) return { level: 0, shape: shape.shape };
+      return sound.current.levels ? { level: levelAt(sound.current.levels, clip.currentTime), shape: shape.shape } : shape;
+    }
+    if (!speechApi() || !window.speechSynthesis.speaking) {
+      if (spoken.current.id !== id) spoken.current = { id, text: "", from: 0 };
+      spoken.current.from = 0;
+      return { level: 0, shape: "aa" as const };
+    }
+    if (spoken.current.id !== id) spoken.current = { id, text: "", from: 0 };
+    spoken.current.from ||= performance.now();
+    return mouthOf(spoken.current.text, (performance.now() - spoken.current.from) / 1000);
+  }, []);
+
+  async function say(id: string, sentence: string) {
+    setVoiceless(false);
+    spoken.current = { id: MINE + id, text: sentence, from: 0 };
+    await playAnswer(MINE + id, sentence, lang, check);
+    const started = performance.now();
+    // The first moment that something can be heard. The report reads this mark.
+    const listen = () => {
+      const clip = currentClip();
+      if (currentlyReading() !== MINE + id) {
+        if (!performance.getEntriesByName("guide:first-sound").length) setVoiceless(true);
+        return;
+      }
+      if (clip ? clip.currentTime > 0 : window.speechSynthesis?.speaking) return void performance.mark("guide:first-sound");
+      if (performance.now() - started > 4000) {
+        stopSpeaking();
+        return setVoiceless(true);
+      }
+      requestAnimationFrame(listen);
+    };
+    performance.clearMarks("guide:first-sound");
+    listen();
+  }
+
+  async function ask() {
+    const question = text.trim();
+    if (!question || busy || worried || text.length > LIMIT) return;
+    performance.clearMarks("guide:words-done");
+    performance.mark("guide:words-done");
+    hush();
+    tell(null);
+    setAnswer("");
+    const own = fixedAnswer(question, turns.current.filter((t) => t.role === "user").map((t) => t.content))
+      ?? (asksWhatItIs(question) ? copy[/[א-ת]/.test(question) ? "he" : lang].truth : null);
+    let reply = own;
+    if (!reply) {
+      const controller = new AbortController();
+      request.current = controller;
+      setBusy(true);
+      feel("thinking");
+      try {
+        const out = await askCoach(question, turns.current, chat.current, controller.signal);
+        if (controller.signal.aborted) return;
+        if ("problem" in out) {
+          feel("calm");
+          return tell(out.problem === "notice" ? { say: words.notice, coach: true } : { say: out.say ?? words.failed });
+        }
+        chat.current = out.chat;
+        reply = honest(out.text, lang);
+      } catch {
+        return feel("calm");
+      } finally {
+        if (request.current === controller) {
+          request.current = null;
+          setBusy(false);
+        }
+      }
+    }
+    turns.current = [...turns.current, { role: "user" as const, content: question }, { role: "assistant" as const, content: reply }].slice(-20);
+    write("");
+    gate.reset();
+    setAnswer(reply);
+    if (standsAlone(reply)) return feel("calm");
+    feel("glad");
+    await say("answer", reply);
+  }
+
+  function leave(next: "small" | "gone") {
+    request.current?.abort();
+    hush();
+    tour.stop();
+    show(next);
+  }
+
+  const large = shown === "large" || tour.on;
+  const talking = !!reading;
+  const face: Mood = tour.on ? (mood === "proud" || mood === "glad" ? mood : "calm") : busy ? "thinking" : focused && !talking ? "listening" : mood;
+  const spot = usePlace(!large && !away, lang === "he");
+
+  // One holder that moves between the corner, his own column and an open window, so the figure is never loaded twice.
+  const [holder] = useState(() => {
+    const el = document.createElement("div");
+    el.className = "tavi-holder";
+    el.setAttribute("data-guide", "");
+    return el;
+  });
+  const corner = useRef<HTMLDivElement>(null);
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const settle = () => {
+      const dialog = tour.on ? openDialog() : undefined;
+      const home = large ? dialog ?? slot.current : corner.current;
+      holder.toggleAttribute("data-in-window", !!dialog);
+      if (home && holder.parentElement !== home) {
+        if (dialog) home.prepend(holder);
+        else home.append(holder);
+      }
+    };
+    settle();
+    if (!tour.on) return;
+    const timer = window.setInterval(settle, 150);
+    return () => window.clearInterval(timer);
+  }, [large, tour.on, holder]);
+  useEffect(() => () => holder.remove(), [holder]);
+
+  const figure = <Figure mood={face} still={still} large={large && !tour.on} speaking={talking} mouth={mouth} aim={aim} />;
+  const stopVoice = talking && <button type="button" className="tavi-main" onClick={() => stopSpeaking()}>{words.stop}</button>;
+  const hear = (id: string, sentence: string) => !talking &&
+    <button type="button" onClick={() => void say(id, sentence)}>{words.hear}</button>;
+  const begin = (one: Tour) => { tell(null); setAnswer(""); hush(); tour.start(one); };
+
+  let card: ReactNode;
+  if (tour.on) {
+    const step = tour.tour!.steps[tour.at];
+    const sentence = finished ? words.done : tour.lost ? words.lost : step.say[lang];
+    card = (
+      <div className="tavi-card" data-tour={tour.tour!.id}>
+        {!finished && <small>{tour.tour!.name[lang]} · {words.step(tour.at + 1, tour.tour!.steps.length)}</small>}
+        <p className="tavi-says" aria-live="polite">{sentence}</p>
+        {voiceless && <small>{words.quiet}</small>}
+        <div className="tavi-row">
+          {finished ? <>
+            <button type="button" className="tavi-main" onClick={() => { tour.stop(); show("small"); }}>{words.close}</button>
+            <button type="button" onClick={() => { tour.stop(); show("large"); turn("tours"); }}>{words.more}</button>
+          </> : tour.lost ? <>
+            <button type="button" className="tavi-main" onClick={tour.again}>{words.again}</button>
+            <button type="button" onClick={tour.stop}>{words.end}</button>
+          </> : <>
+            <button type="button" disabled={tour.at === 0} onClick={tour.back}>{words.back}</button>
+            <button type="button" onClick={tour.skip}>{words.skip}</button>
+            <button type="button" onClick={tour.stop}>{words.end}</button>
+            {stopVoice || hear("step", sentence)}
+          </>}
+        </div>
+      </div>
+    );
+  } else if (large) {
+    card = alone ? (
+      <div className="tavi-alone">
+        {worried ? <Help hint={worried.hint} close={worried.hint ? () => gate.close(worried) : undefined} /> : <>
+          <p dir="auto"><AnswerText text={answer} /></p>
+          <ReplyHelp text={answer} />
+        </>}
+        {worried
+          ? <label>{words.field}<textarea dir="auto" rows={3} value={text} onChange={(e) => write(e.target.value)} /></label>
+          : <button type="button" onClick={() => setAnswer("")}>{words.close}</button>}
+      </div>
+    ) : (
+      <div className="tavi-card">
+        <strong className="tavi-name">Tavi</strong>
+        <small>{words.who}</small>
+        {answer
+          ? <div className="tavi-says" aria-live="polite"><p dir="auto">{answer}</p></div>
+          : <p className="tavi-says">{busy ? words.think : words.hello}</p>}
+        {voiceless && <small>{words.quiet}</small>}
+        <div className="tavi-row">{stopVoice || (!busy && hear(answer ? "answer" : "hello", answer || words.hello))}</div>
+        <div className="tavi-row">
+          <button type="button" aria-expanded={panel === "tours"} onClick={() => turn(panel === "tours" ? "hello" : "tours")}>{words.how}</button>
+          <button type="button" aria-expanded={panel === "ask"} onClick={() => turn(panel === "ask" ? "hello" : "ask")}>{words.ask}</button>
+        </div>
+        {panel === "tours" && <ul className="tavi-tours">
+          {tours.map((one) => <li key={one.id}><button type="button" onClick={() => begin(one)}>{one.name[lang]}</button></li>)}
+        </ul>}
+        {panel === "ask" && <form className="tavi-ask" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
+          <label>{words.field}
+            <textarea dir="auto" rows={2} value={text} readOnly={busy} onFocus={() => focus(true)} onBlur={() => focus(false)}
+              onChange={(event) => write(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                void ask();
+              }} />
+          </label>
+          {text.length > LIMIT && <small>{words.limit}</small>}
+          <div className="tavi-row">
+            <button type="submit" className="tavi-main" disabled={busy || !text.trim() || text.length > LIMIT}>{words.send}</button>
+          </div>
+          <div onClickCapture={() => feel("listening")}><DeviceDictation draft={text} append={(said) => { write(said); feel("calm"); }} /></div>
+        </form>}
+        {problem && <div className="tavi-row"><output>{problem.say}</output>{problem.coach && <button type="button" onClick={() => go("coach")}>{words.coach}</button>}</div>}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div ref={slot} className="tavi-slot" data-guide="" data-open={large && !beside ? "" : undefined} />
+      <div ref={corner} className="tavi-corner" data-guide="" data-still={still || undefined}
+        style={spot ? { left: spot.left, top: spot.top, width: small.width * spot.scale, height: small.height * spot.scale } : { visibility: "hidden", width: small.width, height: small.height }} />
+      {createPortal(
+        <section className="tavi" data-size={tour.on ? "tour" : large ? "large" : "small"} data-alone={alone || undefined} aria-label="Tavi" lang={lang}
+          dir={lang === "he" ? "rtl" : "ltr"}>
+          {large ? <>
+            {!alone && figure}
+            <div className="tavi-tools">
+              {!tour.on && <button type="button" aria-label={words.smaller} title={words.smaller} onClick={() => leave("small")}><Minus aria-hidden="true" /></button>}
+              <button type="button" aria-label={words.away} title={words.away} onClick={() => leave("gone")}><X aria-hidden="true" /></button>
+            </div>
+            {card}
+          </> : <>
+            <button type="button" className="tavi-open" aria-label={talking ? words.stop : words.open}
+              onClick={() => talking ? stopSpeaking() : show("large")}>{figure}</button>
+            <button type="button" className="tavi-away" aria-label={words.away} title={words.away} onClick={() => leave("gone")}><X aria-hidden="true" /></button>
+          </>}
+        </section>, holder)}
+      {tour.ring}
+    </>
+  );
+}
