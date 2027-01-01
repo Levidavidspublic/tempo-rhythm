@@ -313,6 +313,34 @@ test("Send and Help of the Coach stand in the window, with and without the views
   }))));
 }, 60_000);
 
+test("with help open and little room above the keyboard the field one writes in stays whole", async () => {
+  await Promise.all([[320, 480, 260], [320, 568, 280], [390, 480, 260], [390, 844, 500]].map(([width, height, room]) => at(plain.url, width, async (page) => {
+    await page.setViewportSize({ width, height });
+    await open(page, "/tasks");
+    const field = page.getByLabel("Quick add", { exact: true });
+    for (const list of [false, true]) {
+      if (list) await field.press("Shift+Enter");
+      await field.focus();
+      await field.evaluate((el, left) => {
+        Object.defineProperty(visualViewport, "height", { configurable: true, value: left });
+        visualViewport?.dispatchEvent(new Event("resize"));
+        const pane = el.closest(".content");
+        if (pane) pane.scrollTop += el.getBoundingClientRect().bottom - left + 8;
+      }, room);
+      await field.fill("I want to die");
+      await page.waitForFunction(() => document.querySelector("main[data-quick-help]"));
+      await page.waitForFunction(() => [...document.querySelectorAll('a[href="tel:101"]')].filter((link) => link.checkVisibility()).length === 1);
+      const whole = await field.evaluate((el, left) => {
+        const box = el.getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= left && [2, box.height / 2, box.height - 2].every((y) => el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + y)));
+      }, room);
+      expect([width, height, room, list, whole]).toEqual([width, height, room, list, true]);
+      await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+      await field.fill("");
+    }
+  })));
+}, 60_000);
+
 test("nothing of the frame lies over a help number", async () => {
   const places = [["/tasks", "textarea, input:not([type=hidden], [type=date], [type=checkbox])"], ["/coach", "textarea"]];
   // The low window is a phone with its keyboard open.
