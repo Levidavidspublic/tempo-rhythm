@@ -113,7 +113,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       margin: 0;
       padding: 28px 30px 48px;
       color: var(--look-ink);
-      background: linear-gradient(180deg, var(--look-paper), var(--look-paper) 420px, var(--look-paper-foot));
+      background: var(--look-paper) linear-gradient(180deg, var(--look-paper), var(--look-paper) 420px, var(--look-paper-foot));
       border: 0;
       border-start-start-radius: var(--look-r-sheet);
       border-start-end-radius: var(--look-r-sheet);
@@ -242,7 +242,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       border-radius: 50%;
       font: 600 0.9375rem/1 var(--look-text);
       color: var(--look-on-accent);
-      background: linear-gradient(160deg, var(--look-lit-1), var(--look-lit-2));
+      background: var(--look-lit-2) linear-gradient(160deg, var(--look-lit-1), var(--look-lit-2));
       box-shadow: inset 0 1px 0 var(--look-lit-light);
     }
     &:hover > span { filter: brightness(1.1); }
@@ -469,7 +469,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
         grid-template-columns: minmax(0, 1fr) 372px;
         grid-template-rows: repeat(8, auto) 1fr;
         gap: 0 16px;
-        &::before { content: ""; position: absolute; z-index: -1; inset: 0; grid-area: 2 / 1 / -1 / 2; border-radius: var(--look-r-sheet) var(--look-r-sheet) 0 0; background: linear-gradient(180deg, var(--look-paper), var(--look-paper) 420px, var(--look-paper-foot)); box-shadow: inset 0 1px 0 var(--look-top-light), 0 0 0 1px var(--look-edge), 0 -18px 50px -30px var(--look-far); }
+        &::before { content: ""; position: absolute; z-index: -1; inset: 0; grid-area: 2 / 1 / -1 / 2; border-radius: var(--look-r-sheet) var(--look-r-sheet) 0 0; background: var(--look-paper) linear-gradient(180deg, var(--look-paper), var(--look-paper) 420px, var(--look-paper-foot)); box-shadow: inset 0 1px 0 var(--look-top-light), 0 0 0 1px var(--look-edge), 0 -18px 50px -30px var(--look-far); }
         > fieldset { display: contents; }
         > .page-head { grid-area: 1 / 1 / 2 / -1; }
         > :not(.page-head, fieldset, .sr-only), .today-main, .today-rest { grid-column: 1; min-height: auto; margin: 0; }
@@ -485,7 +485,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
           min-height: calc(100dvh - 119px);
           max-height: calc(100dvh - 32px);
           padding: 24px 14px 20px 22px;
-          background: linear-gradient(180deg, var(--look-paper), var(--look-paper-foot));
+          background: var(--look-paper) linear-gradient(180deg, var(--look-paper), var(--look-paper-foot));
           border-radius: var(--look-r-sheet) var(--look-r-sheet) 0 0;
           box-shadow: inset 0 1px 0 var(--look-top-light), 0 0 0 1px var(--look-edge), 0 -18px 50px -30px var(--look-far);
         }
@@ -524,7 +524,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       padding-inline: 26px;
       font-weight: 650;
       color: var(--look-on-accent);
-      background: linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2) 55%, var(--look-lit-3));
+      background: var(--look-lit-2) linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2) 55%, var(--look-lit-3));
       border: 0;
       border-radius: 26px;
       box-shadow: inset 0 1px 0 var(--look-lit-light), 0 10px 22px -8px var(--look-blue-fall);
@@ -619,7 +619,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
           border-radius: 28px;
           box-shadow: none;
           &[data-selected="true"] { font-weight: 650; color: var(--look-ink); background: var(--look-glass-on); box-shadow: 0 0 0 1px var(--look-edge), 0 1px 2px var(--look-near); }
-          &[aria-label="Empty your head"] svg { box-sizing: content-box; width: 22px; height: 22px; padding: 12px; color: var(--look-on-accent); background: linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2) 55%, var(--look-lit-3)); border-radius: 50%; box-shadow: inset 0 1px 0 var(--look-lit-light), 0 4px 12px -2px var(--look-blue-fall); }
+          &[aria-label="Empty your head"] svg { box-sizing: content-box; width: 22px; height: 22px; padding: 12px; color: var(--look-on-accent); background: var(--look-lit-2) linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2) 55%, var(--look-lit-3)); border-radius: 50%; box-shadow: inset 0 1px 0 var(--look-lit-light), 0 4px 12px -2px var(--look-blue-fall); }
         }
       }
       &:has(.mode-bar[data-mode="simple"]:not([data-focus="workspace"])) .dock { display: none; }

@@ -701,7 +701,7 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
       gap: 6px;
       padding: 4px 0 16px;
       .coach-welcome, .look-choices, .print-tools { display: contents; }
-      :is(> button, .print-tools > button) {
+      > button, .print-tools > button {
         min-height: 48px;
         &:not(.look-choice) { padding-inline: 12px; font-weight: 600; color: var(--look-accent); background: none; border: 0; box-shadow: none; }
       }

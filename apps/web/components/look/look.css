@@ -37,7 +37,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   /* ---- Surfaces ---- */
   .look-paper {
     color: var(--look-ink);
-    background: linear-gradient(180deg, var(--look-paper), var(--look-paper-foot));
+    background: var(--look-paper) linear-gradient(180deg, var(--look-paper), var(--look-paper-foot));
     border: 0;
     border-radius: var(--look-r-sheet);
     box-shadow: var(--look-paper-shadow);
@@ -74,7 +74,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     min-height: 316px;
     padding: 34px 36px 32px;
     color: var(--look-hero-ink);
-    background: linear-gradient(158deg, var(--look-hero-1), var(--look-hero-2) 46%, var(--look-hero-3));
+    background: var(--look-hero-2) linear-gradient(158deg, var(--look-hero-1), var(--look-hero-2) 46%, var(--look-hero-3));
     border: 0;
     border-radius: var(--look-r-card);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.26), 0 2px 5px var(--look-near), 0 26px 50px -22px var(--look-blue-fall);
@@ -166,7 +166,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
     font-weight: 650;
     line-height: 1.25;
     color: var(--look-on-accent);
-    background: linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2) 55%, var(--look-lit-3));
+    background: var(--look-lit-2) linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2) 55%, var(--look-lit-3));
     box-shadow: inset 0 1px 0 var(--look-lit-light), inset 0 -1px 0 rgb(6 20 44 / 0.16), 0 12px 26px -8px var(--look-blue-fall), 0 2px 4px var(--look-near);
     &[data-size="small"] { min-height: var(--look-press); padding: 8px 22px; border-radius: 24px; font-size: var(--look-body); }
     &:hover:not(:disabled, [aria-disabled="true"]) { filter: brightness(1.07); transform: translateY(-1px); }
@@ -174,7 +174,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
   }
   .look-hero .look-lit {
     color: var(--look-snow-ink);
-    background: linear-gradient(180deg, var(--look-snow-1), var(--look-snow-2) 55%, var(--look-snow-3));
+    background: var(--look-snow-2) linear-gradient(180deg, var(--look-snow-1), var(--look-snow-2) 55%, var(--look-snow-3));
     box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgb(16 35 63 / 0.1), 0 0 0 1px rgb(255 255 255 / 0.5), 0 10px 30px -6px var(--look-on-hero), 0 2px 5px rgb(6 20 44 / 0.25);
   }
   .look-lit:disabled { color: var(--look-mute); background: var(--look-wash-strong); box-shadow: none; }
@@ -231,7 +231,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       z-index: -1;
       inset: 4px;
       border-radius: 50%;
-      background: linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2) 55%, var(--look-lit-3));
+      background: var(--look-lit-2) linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2) 55%, var(--look-lit-3));
       box-shadow: inset 0 1px 0 var(--look-lit-light), 0 4px 12px -2px var(--look-blue-fall);
     }
     &:hover:not(:disabled)::before { filter: brightness(1.1); }

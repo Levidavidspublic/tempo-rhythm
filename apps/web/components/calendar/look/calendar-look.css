@@ -47,7 +47,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
   /* ---- The paper ---- */
   .cal-sheet {
     position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 420px; padding: 10px 14px 0; color: var(--look-ink);
-    background: linear-gradient(180deg, var(--look-paper), var(--look-paper-foot)); border-radius: var(--look-r-sheet) var(--look-r-sheet) 0 0;
+    background: var(--look-paper) linear-gradient(180deg, var(--look-paper), var(--look-paper-foot)); border-radius: var(--look-r-sheet) var(--look-r-sheet) 0 0;
     box-shadow: inset 0 1px 0 var(--look-top-light), 0 0 0 1px var(--look-edge), 0 -18px 50px -30px var(--look-far);
   }
   .cal-line { display: flex; flex: none; align-items: center; gap: 2px 6px; min-height: 56px; padding-inline: 12px 4px; }
@@ -140,7 +140,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
   :is(.cal-slot:hover, .cal-slot:focus-within) .cal-edge::after { opacity: 0.55; }
   @media (pointer: coarse) { .cal-edge { height: 22px; &::after { opacity: 0.38; } } }
   .cal-plus { position: absolute; z-index: 3; inset-inline-end: 3px; min-height: 48px; font: 650 1rem/1 var(--look-text); color: var(--look-accent); background: var(--look-card); border: 0; border-radius: 12px; box-shadow: var(--look-pill-shadow); cursor: pointer; &:hover { background: var(--look-wash); } }
-  .cal-ghost { position: absolute; z-index: 8; inset-inline: 2px 4px; overflow: hidden; padding: 5px 10px; font-size: 0.9375rem; line-height: 1.3; color: var(--look-on-accent); background: linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2)); border-radius: 12px; box-shadow: 0 14px 30px -10px var(--look-blue-fall), 0 0 0 2px var(--look-paper); pointer-events: none; display: flex; flex-wrap: wrap; gap: 0 10px; align-content: start; b { font-weight: 650; } }
+  .cal-ghost { position: absolute; z-index: 8; inset-inline: 2px 4px; overflow: hidden; padding: 5px 10px; font-size: 0.9375rem; line-height: 1.3; color: var(--look-on-accent); background: var(--look-lit-2) linear-gradient(180deg, var(--look-lit-1), var(--look-lit-2)); border-radius: 12px; box-shadow: 0 14px 30px -10px var(--look-blue-fall), 0 0 0 2px var(--look-paper); pointer-events: none; display: flex; flex-wrap: wrap; gap: 0 10px; align-content: start; b { font-weight: 650; } }
   .cal-new[data-moving] { cursor: grabbing; .cal-event { cursor: grabbing; } .cal-room span { opacity: 0 !important; } .cal-talk { pointer-events: none; } }
 
   /* ---- Beside the day ---- */
@@ -177,7 +177,7 @@ html[data-newlook][data-look="glass"]:not(#_#_) .tf[data-tempo-flow][data-screen
 
   /* ---- Windows ---- */
   [role="dialog"]:has(.cal-card, .cal-when-fields, .cal-loose, .cal-others, .cal-do, .cal-note) {
-    padding: 22px 26px 26px; color: var(--look-ink); font: 400 var(--look-body)/1.45 var(--look-text); background: linear-gradient(180deg, var(--look-paper), var(--look-paper-foot)); border: 0; border-radius: var(--look-r-sheet); box-shadow: var(--look-menu-shadow);
+    padding: 22px 26px 26px; color: var(--look-ink); font: 400 var(--look-body)/1.45 var(--look-text); background: var(--look-paper) linear-gradient(180deg, var(--look-paper), var(--look-paper-foot)); border: 0; border-radius: var(--look-r-sheet); box-shadow: var(--look-menu-shadow);
     [data-slot="dialog-title"] { font: 500 1rem/1.3 var(--look-text); letter-spacing: 0; color: var(--look-sub); }
     /* A window with a form is named like every other form. */
     &:has(.cal-when-fields):not(:has(.cal-card)) [data-slot="dialog-title"] { font: 440 1.75rem/1.15 var(--look-title); letter-spacing: -0.01em; color: var(--look-ink); }
