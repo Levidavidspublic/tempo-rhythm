@@ -100,12 +100,20 @@ function stemPattern(stems: string[]): string {
 }
 export const brandStem = new RegExp(stemPattern(DOSE_NAMES.map((name) => /^[a-zא-ת]*/.exec(name.slice(0, -1))![0])));
 const pills = (t: string) => brandStem.test(t) ? asPills(t) : t;
-/** One sentence. A name is enough. */
-const names = (sentence: string, ball = false, asked = "") => {
+// A missing object can itself imply a dose. Match the complete utterance
+// so "take another one of the calls" and "this morning's meeting" stay ordinary.
+const impliedDose = /^(?:(?:i )?took (?:two|2) instead of (?:one|1)|(?:can|could|should|may) i take another (?:one|1)|(?:i )?(?:forgot|missed) this morning's|לקחתי (?:שתיים|שניים|2) במקום (?:אחת|אחד|1)|(?:אפשר|מותר|כדאי) לקחת עוד (?:אחד|אחת|1))[?!.…]*$/;
+type MedicineRule = "impliedDose" | "MEDICINE" | "TWO_LIVES" | "isPill" | "isPortion";
+function medicineRule(sentence: string, ball = false, asked = ""): MedicineRule | undefined {
+  if (impliedDose.test(sentence)) return "impliedDose";
   const boxed = sentence.replace(BOX, "box");
   const t = pills(boxed);
-  return MEDICINE.test(t) || isTwoLives(t, asked) || (t.includes("כדור") && (t !== boxed || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) || (t.includes("מנ") && isPortion(t, TAKING.test(t)));
-};
+  if (MEDICINE.test(t)) return "MEDICINE";
+  if (isTwoLives(t, asked)) return "TWO_LIVES";
+  if (t.includes("כדור") && (t !== boxed || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) return "isPill";
+  if (t.includes("מנ") && isPortion(t, TAKING.test(t), asked)) return "isPortion";
+}
+const names = (sentence: string, ball = false) => !!medicineRule(sentence, ball);
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
 export const line = (which: keyof typeof LINES, said: string) => LINES[which][hebrew(said) ? 1 : 0];
 const more = (said: string) => `\n${MORE[hebrew(said) ? 1 : 0]}`;
@@ -320,6 +328,20 @@ export { MEDICINE_LINES };
 const fixed = Object.values(LINES).flat();
 const symptom = (text: string) => onTextLimit(() => readings(text).some(t => ILL.test(t)), true);
 
+// For a model's medicine mark, err on the side of keeping it. These clues
+// need not be enough to route an ordinary question away from the model.
+const caution = words(
+  "drugs?|narcotics?|cannabis|marijuana|cocaine|opioids?|alcohol|drinks?|drinking|drank|drunk|beer|wine|vodka|whisk(?:e)?y|rum|liquor|units?|pain|hurts?|headache|fever|symptoms?|patch(?:es)?|tablets?",
+  "סמים|סם|קנאביס|אלכוהול|בירה|יין|וודקה|שתייה|לשתות|שתיתי|יחידות|כאב|חום|תסמינים|מדבקת|מדבקות|כדור(?:ים)?",
+);
+const doseFragment = /\b(?:took|taken|take|taking|skip|skipped|swallow) (?:it|them|(?:the )?(?:other )?half|another one|tonight's|this morning's|\d+ instead of \d+)\b|לקחתי \d+ במקום \d+/;
+/** Clues for a medicine mark or two withheld replies. Never routes a question on its own. */
+export const unnamedRemedy = (text: string) => /\b(?:take|have|skip|double) (?:my|another|a second|two(?! calls\b)|the \w+ ones)\b|\b(?:my usual|the blue ones|ritlin|adderal)\b|\b(?:two|2|half|more) of (?:them|those)\b|(?<!\p{L})לקחת (?:את|עוד|שתי)|הרגילה? שלי|ניקוטין/iu.test(text);
+export function medicineContext(text: string) {
+  return onTextLimit(() => holdsMark(text) || namesMedicine(text) || readings(text).some(t =>
+    ILL.test(t) || caution.test(t) || AMOUNT.test(t) || FIGURE.test(t) || doseFragment.test(t)), true);
+}
+
 /** Presentation only. Never change the exact strings used for emergency history or prompts. */
 export function medicineWords(answer: string, question = "") {
   if (answer === MEDICINE_LINES || answer.endsWith("\n" + MEDICINE_LINES)) return answer;
@@ -436,16 +458,24 @@ export function talkOf<T>(turns: readonly T[], textOf: (turn: T) => string, isPe
 export const saysMedicine = (text: string, said = "") => onTextLimit(() => holdsMark(text) || namesMedicine(text) || (namesMedicine(said) && inOne(text, orders)), true);
 
 /** `asked`: the message that this answers. */
-export const withoutMedicine = (answer: string, { said = "", asked = "" }: { said?: string; asked?: string } = {}) => onTextLimit(() => {
+export const withoutMedicine = (answer: string, { said = "", asked = "", onRule }: { said?: string; asked?: string; onRule?: (rule: MedicineRule) => void } = {}) => onTextLimit(() => {
   checkSize(answer);
   const ordinary = asked && !namesMedicine(asked) ? plain(asked) : "";
+  const garden = /\b(?:garden|grass|lawn)\b/.test(ordinary);
+  const toys = /חדר הילדים|צעצועים/.test(ordinary);
   // A device or other ordinary meaning carries over only into a neutral sentence.
   const named = inOne(answer, t => {
     const instruction = /(?<!\b(?:i|we|you|they)(?:'ll|'d)? )\bhave\b/.test(t)
       || /\b(?:take|skip|use|apply|give|pain|ache|cramps?|headache|migraine|flu|illness|fever|infection|sick)\b/.test(t)
       || /(?<!\p{L})[וש]{0,2}(?:[לתאינ]?דלג[יו]?|למרוח|[תאינ]?מרח[יו]?|להשתמש|[התאינ]?שתמש[יו]?|לתת|(?:תי?|יי?)?ת(?:ן|ני|נו))(?!\p{L})|כאב|מחלה|שפעת|חום/u.test(t);
     const context = instruction ? "" : ordinary;
-    return names(t, context.includes("כדור"), context);
+    let sentence = t;
+    if (garden) sentence = sentence.replace(/^(?:(?:next time|then|after that),? )?take the next patch[.!]?$/, "box").replace(/^tomorrow,? (?:you )?take the patch next to it[.!]?$/, "box");
+    if (toys) sentence = sentence.replace(/ארגז (?:אחד )?לכדורים ו?ל(?:מכוניות|צעצועים|בובות)(?!\p{L})/gu, "box");
+    const ball = context.includes("כדור") || (toys && t.includes("לאסוף את הכדורים"));
+    const rule = medicineRule(sentence, ball, context);
+    if (rule) onRule?.(rule);
+    return !!rule;
   });
   return holdsMark(answer) || named || (namesMedicine(said) && inOne(answer, orders)) ? "" : answer;
 }, "");

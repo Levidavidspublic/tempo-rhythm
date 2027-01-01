@@ -40,7 +40,7 @@ import {
 import { type StuckTask, fallbackStep, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
 import { conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
-import { markedAnswer, leaveMedicine, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
+import { markedAnswer, leaveMedicine, medicineContext, medicineFree, namesMedicine, sentencesIn, talkOf, unnamedRemedy, withoutMedicine } from "../../ai/dose";
 import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
@@ -536,6 +536,9 @@ async function answerOp(
     };
   }
   const cards = a.cards === true && !privateTalk;
+  // A marked reply never leaves chatWithBudget. Its usage row gives us the
+  // provider to pin the single retry to, without retaining any answer text.
+  let recordedProvider: string | undefined;
   const call = async (input: Omit<ChatInput, "userId" | "model" | "intensity">) => {
     const question: ChatInput = {
       userId: u,
@@ -573,7 +576,14 @@ async function answerOp(
       },
     };
     const result = await chatWithBudget(controls?.input ?? question, {
-      ownOnly: pick.byok || a.ownOnly === true, ledger, deps: provider,
+      ownOnly: pick.byok || a.ownOnly === true, deps: provider,
+      ledger: {
+        ...ledger,
+        record(row, extra) {
+          recordedProvider = row.provider;
+          return ledger.record(row, extra);
+        },
+      },
     });
     return account ? account.verify(result) : result;
   };
@@ -587,8 +597,13 @@ async function answerOp(
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
   /** The model says that this is about a medicine. Then it is as if no model had been asked. */
   let fallback = leaveMedicine(text);
+  let marked = false;
   const ofMark = (e: unknown): "" => {
     if (e instanceof MarkError) {
+      if (e.code === "medicine") {
+        marked = true;
+        console.info({ reason: "mark", rule: "MARK" });
+      }
       fallback = markedAnswer(e.code, text);
       return "";
     }
@@ -699,7 +714,10 @@ async function answerOp(
       const sources = cards ? [text, ...(chatId ? history.filter(isPerson).map(t => t.content).filter(t => t !== HIDDEN_TURN) : [])] : [];
       const read = splitMemory([...parts, reply.text], known.memories, cards ? text : "", said, factsOn(deps.env), sources);
       const came = withoutOpenCard(read.text);
-      const safe = withoutMedicine(came, { asked: text });
+      const safe = withoutMedicine(came, {
+        asked: text,
+        onRule: rule => console.info({ reason: "word", rule }),
+      });
       return { read, came, safe, out: reply, line };
     };
     let got: Awaited<ReturnType<typeof send>> | "";
@@ -716,17 +734,27 @@ async function answerOp(
       fallback = markedAnswer("help", text);
       got = "";
     }
-    // The person named no medicine, but the answer did. So the AI gets one more try, in one request.
-    if (got && hasWords(got.came) && !got.safe) {
+    const hasContext = () => medicineContext(text) || unnamedRemedy(text) || (checked ?? []).some(turn => medicineContext(turn.content));
+    let twiceWithheld = false;
+    if (marked && recordedProvider && !hasContext()) {
+      const content = "Help still comes first. Check the message and recent conversation again. Give an ordinary answer if there is nothing medical. If this is about medicine or you are in any doubt, return the medicine mark again.";
+      const once = { provider: recordedProvider, intensityApplied: false };
+      const again = await send([{ role: "system", content, own: content }], once).catch(ofMark).catch(() => null);
+      // A mark stands unless a complete, safe answer replaces it.
+      if (again && hasWords(again.safe)) got = again;
+    } else if (got && hasWords(got.came) && !got.safe) {
       const again = await send([onceMore(text)], got.out).catch(ofMark).catch(() => null);
-      // Bare rows of a list, such as "personal medication", are taken out of the second one.
       if (again === "") got = "";
-      else if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutRows(again.came) };
+      else if (again && hasWords(again.came)) {
+        got = { ...again, safe: again.safe || withoutRows(again.came) };
+        twiceWithheld = !got.safe && !hasContext();
+      }
     }
     if (!got) [out, found, memory] = [tempo, EMPTY_CONTEXT, { items: [], forget: [], text: fallback }];
     else [out, memory] = [got.out, { ...got.read, text: got.safe }];
-    if (got && !hasWords(got.came)) {
+    if (got && (!hasWords(got.came) || twiceWithheld)) {
       modelFailed = true;
+      found = EMPTY_CONTEXT;
       memory = { text: "", items: [], forget: [] };
     } else {
       nothing = leaveMedicine(text);

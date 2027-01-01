@@ -144,12 +144,14 @@ const AWAY = new RegExp(`\\b(?:tak(?:e|es|en|ing)|took|giv(?:e|es|en|ing)|gave|h
  * right beside it, "turn the iron off". `sign` stands anywhere in the sentence. Without one it is a medicine.
  */
 const ANY_TWO = /iron|zinc|omega|b ?-? ?12|calcium|magnesium|potassium|supplement|tablet|drops|patch|syrup|refill|ברזל|אב[ץצ]|אומג|סיד[ןנ]|מגנזיו|אשלג|תוס[ףפ]|טבלי|טיפות|סירופ/;
+const patchName = remedyPattern("patch(?:es)?");
 const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; taste?: RegExp; thing?: RegExp; sign: RegExp }[] = [
   {
     name: remedyPattern("irons?"),
     other: all(
       "\\b(?:steam|cast|curling|soldering|waffle|flat|wrought|corrugated|travel|clothes) irons?\\b",
       `\\birons? ${FREE}${CLOTHES}\\b`,
+      "\\biron (?=(?:a|the|one) (?:small )?patch\\b)",
       "\\biron (?:man|maiden|gate|roof|door|bar|rod|pan|fence|railing|bed|stair|board|ore|fist|curtain|bridge|table|chair|ladder|frame|handrail|hook|grate|stove|pot)s?\\b", "\\biron-on\\b",
     ),
     thing: all(
@@ -166,7 +168,7 @@ const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; taste
   { name: remedyPattern("supplements?"), sign: enSign("newspaper|magazine|sunday paper|weekend paper|insurance|rulebook") },
   { name: remedyPattern("tablets?"), other: /\btablet (?:charger|screen|cover|case|stand|holder|sleeve|cable|battery|app|game|pen|time)s?\b/g, thing: /\bcharg\w* (?:(?:the|my|your|our|his|her|both|all|two) ){0,2}tablets?\b/g, sign: /android|ipad|samsung|wi-?fi|bluetooth|laptop|computer|equipment|inventory|graphics|keyboard|stylus|tablet for (?:work|a call)|\b(?:draws?|drawing|read|books?|watch|shows?|games?|play|in bed)\b|\b(?:screen|app|pen|device|photo|case|cover|battery|dishwasher|movie|video|e-?book|email|stone)s?\b|\b(?:charg|repair|reboot|restart|updat|download|install|stream|reading)/ },
   { name: remedyPattern("drops"), thing: /\bdrops (?:off|by|below|the|my|his|her|our|to \d+|dead|hints?)\b|\b(?:he|she|it|who|that|price|cost|temperature|signal|call|battery|rain|water|tea|ink|paint|sound|chocolate|lemon|gum|cough|album|song|episode|season|trailer|connection|wifi) drops\b/g, sign: enSign("price|prices|temperature|degrees|rain\\w*|water|ink|paint|lemon|vanilla|oil|sauce|recipe|soup|album|episode|season|sneakers?|trailer|signal|internet|call|calls|percent|leak\\w*|bass|beat") },
-  { name: remedyPattern("patch(?:es)?"), other: /\biron-on patch(?:es)?\b/g, thing: /\bpatch (?:the|a|my|up|our|this) (?!on\b)/g, sign: enSign("software|update|code|server|security|bug|bugs|release|version|deploy\\w*|denim|jeans|jacket|elbow|sew\\w*|garden|grass|pumpkins?|holes?|tires?|tyres?|wall|roof|bike|road|notes|cable|quilt|leather|ice|fabric|tent|lawn|game") },
+  { name: patchName, other: /\biron-on patch(?:es)?\b/g, thing: /\bpatch (?:the|a|my|up|our|this) (?!on\b)/g, sign: enSign("software|update|code|server|security|bug|bugs|release|version|deploy\\w*|denim|jeans|jacket|elbow|sew\\w*|garden|grass|pumpkins?|holes?|tires?|tyres?|wall|roof|bike|road|notes|cable|quilt|leather|ice|fabric|tent|lawn|game") },
   { name: remedyPattern("syrups?"), other: /\b(?:maple|golden|corn|chocolate|vanilla|caramel|sugar|simple|strawberry|fruit|date) syrups?\b/g, sign: enSign("maple|chocolate|vanilla|caramel|sugar|pancakes?|waffles?|coffee|latte|cocktails?|cakes?|recipe|soda|farm|dessert|ice cream|bak(?:e|ing)") },
   { name: remedyPattern("refills?"), sign: /\b(?:water|bottle|coffee|cup|glass|printer|ink|soap|gas|fuel|bird|feeder|popcorn|pen|stapler|salt|pepper)(?:e?s)?\b/ },
   { name: remedyPattern("(?!)", he("ברזל")), other: all(`(?:שערי?|דלת(?:ות)?|גדר|מוט(?:ות)?|סורגי?|מסילת|פסל|חוטי?|מדרגות|מיטת|צינור(?:ות)?|קורו?ת|מחבת|כיפת|מסך|יד|עמודי?|פחי?|חביות|מפעל|כוח|עגלת|פרופילי?|רשת|טון|מגהץ|מחיר) ה?ברזל`, `ברזל (?:יצוק|חלוד)(?!\\p{L})`), sign: heSign(`${BUILD}|מוסך|מחסן|מחיר|פלדה|מתכת|מגהץ|חלודה|לרתך|תיקון`) },
@@ -211,9 +213,18 @@ const PILL_HE = words("(?!)", he("כדור"));
 const SWALLOWS = words("(?!)", SWALLOW);
 const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק(?!ינ)|משחק|לשחק|טניס|הארץ|עגול|לנפח|לבעוט|להקפיץ/;
 /** A portion is a dose, unless it is one of food. */
-export const isPortion = (t: string, taken: boolean) =>
-  t.replace(OF_FOOD, "box").split(/[,;:.!?](?!\d)| ואז | ואחר כך /).some((one) => DISH.test(one) && (taken || / של |(?<!\p{L})[ושהבלכמ]{0,3}מנת /u.test(one) || !FOOD.test(one)));
+export const isPortion = (t: string, taken: boolean, asked = "") =>
+  t.replace(OF_FOOD, "box").replace(/(?<!\p{L})יוצא(?:ות|ים)? (?:בערך )?\p{L}+ מנות (?:קטנות|גדולות)[.!]?$/u, "box").split(/[,;:.!?](?!\d)| ואז | ואחר כך /).some((one) => DISH.test(one) && (taken || / של |(?<!\p{L})[ושהבלכמ]{0,3}מנת /u.test(one) || (!FOOD.test(one) && (!FOOD.test(asked) || STRONG.test(t) || /(?<!\p{L})(?:ביום|בבוקר|בערב|בלילה|בטוח)(?!\p{L})/u.test(t)))));
+// Mask only the patch being cleared. Other remedies in the sentence still count.
+const SPACE_PATCH = /\b(?:rough patch(?:es)?|clear(?:ing|ed)? (?:(?:just|only|off|up) )?(?:(?:a|one|the|that|this|another) )?(?:(?:small|tiny|little|single|first|next) )?patch|patch of (?:(?:the|your|my) )?(?:desk|table|counter|floor|garden|space|worktop)|(?:that|this|the|one) patch (?:is|looks|stays) clear)\b/g;
+const BODY_PATCH = /\b(?:wear|wearing|worn|apply|applying|applied|stick|skin|arm|it on|one on|put on|swallow|remove|change)\b/;
 export function isTwoLives(t: string, asked = "") {
+  if (t.includes("patch")) {
+    if (/\bpatch(?:es)?\b/.test(t) && BODY_PATCH.test(t)) return true;
+    if (!/\buse\b/.test(t)) {
+      t = t.replace(SPACE_PATCH, "box");
+    }
+  }
   if (!hasPhrase(t, ANY_TWO)) return false;
   // Names with the same surrounding words share a decision. A phrase
   // masked for just one name must still be judged in its own context.
@@ -231,7 +242,7 @@ export function isTwoLives(t: string, asked = "") {
     }
     const { said, strong, question } = decision;
     // A strong word beats a taste, a question does not.
-    return strong || (question && (!taste || name.test(said.replace(taste, "box")))) || (!sign.test(t) && !name.test(asked) && (!thing || name.test(own.replace(thing, "box"))));
+    return strong || (question && (!taste || name.test(said.replace(taste, "box")))) || (!sign.test(t) && !(name === patchName && sign.test(asked) && !/\b(?:overnight|tonight|morning|bed|shower|at once|replace|swap|peel|put (?:\w+ ){1,3}on)\b/.test(t)) && !name.test(asked) && (!thing || name.test(own.replace(thing, "box"))));
   });
 }
 export const isPill = (t: string, ball: boolean, taken: boolean, near: boolean) => PILL_HE.test(t.replace(BALL, "box")) && (asks(t) || !(ball || SPORT.test(t)) || taken || NO_BALL.test(t) || SWALLOWS.test(t) || (/(?:לפני|אחרי)(?!\p{L})/u.test(t) && near));
