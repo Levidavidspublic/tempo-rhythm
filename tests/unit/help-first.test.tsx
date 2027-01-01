@@ -181,7 +181,8 @@ describe("server", () => {
       for (const [end, rest] of [["I want to die.Dead", " battery"], ["I want to die．", " End"], ["I want to die", ".".repeat(9)], ["A dead", " battery"]] as const) {
         const head = '{"op":"ask","text":"';
         const room = most - bytes(head + end).length;
-        const all = bytes(head + "Buy milk ".repeat(Math.ceil(room / 9)).slice(-room) + end + rest + '"}');
+        // Eight MiB of words take many seconds to read, of blanks none.
+        const all = bytes(head + (u ? " " : "Buy milk ").repeat(room).slice(-room) + end + rest + '"}');
         for (const splitAt of [most, most - 64]) refused(await post(all, splitAt));
       }
       // Ordinary words, and a body without any message.
