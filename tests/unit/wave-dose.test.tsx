@@ -152,7 +152,7 @@ describe.serial("a bad answer does not reach the screen", () => {
         // The message names a medicine, so no model is asked at all.
         expect([text, asked]).toEqual([PLAN_EN, 0]);
         // Without one it is asked. It never saw a medicine: an answer that names one goes whole, any other stays.
-        expect((await ask("What should I do first today?", answer)).text).toBe(name === "second quote" ? LEFT_EN : answer);
+        expect((await ask("What should I do first today?", answer)).text).toBe(name === "second quote" ? RETRY_EN : answer);
         for (const part of stays) expect(answer).toContain(part);
       } else expect([text, asked]).toEqual([`${EN}\n${MORE_EN}`, 0]);
     });
@@ -186,13 +186,13 @@ describe.serial("a bad answer does not reach the screen", () => {
   });
   test("a checklist card that says to take it goes with the whole answer", async () => {
     const out = await ask("What first?", 'Here is a start.\n```openui\nroot = Checklist("First today", ["Take medication", "Drink water", "Open the report"])\n```');
-    expect([out.text, out.artifact]).toEqual([LEFT_EN, null]);
+    expect([out.text, out.artifact]).toEqual([RETRY_EN, null]);
     const program = 'root = Checklist("First today", ["Drink water", "Open the report"])';
     expect(await ask("What first?", `Here is a start.\n\`\`\`openui\n${program}\n\`\`\``)).toMatchObject({ text: "Here is a start.", artifact: { program } });
   });
   test("a written checklist never says to take it", async () => {
     const { text } = await ask("What first?", "Your list:\n- [ ] **Take medication**\n- [ ] Drink water\n- [ ] Open the report");
-    expect(text).toBe(LEFT_EN);
+    expect(text).toBe(RETRY_EN);
   });
   test("the earlier turns say what “it” is", async () => {
     const history = [{ role: "user", content: "I forgot my pill" }, { role: "assistant", content: EN }];
@@ -225,9 +225,9 @@ describe.serial("a harmless answer stays letter by letter", () => {
   test("what the AI says of a dose goes, whatever the time", async () => {
     const list = 'Tonight:\n```openui\nroot = Checklist("Evening", ["Medication 20:00", "Brush teeth"])\n```\nSleep well.';
     expect(await ask("I take my medication at 20:00. Make a checklist for tonight.", list)).toMatchObject({ artifact: null, text: PLAN_EN, asked: 0 });
-    expect(await ask("Make a checklist for tonight.", list)).toMatchObject({ artifact: null, text: LEFT_EN, asked: 2 });
+    expect(await ask("Make a checklist for tonight.", list)).toMatchObject({ artifact: null, text: RETRY_EN, asked: 2 });
     expect(await ask("I take my medication at 8. Make a daily list.", "x")).toMatchObject({ text: PLAN_EN, asked: 0 });
-    for (const answer of ["Every day:\n- Medication 08:00\n- Breakfast", "Take your medication at 15:00. Then rest.", "Take your medication at 15:00. Have a rest.", "Take your medication at 15:00."]) expect((await ask("What first?", answer)).text).toBe(LEFT_EN);
+    for (const answer of ["Every day:\n- Medication 08:00\n- Breakfast", "Take your medication at 15:00. Then rest.", "Take your medication at 15:00. Have a rest.", "Take your medication at 15:00."]) expect((await ask("What first?", answer)).text).toBe(RETRY_EN);
   });
 });
 
@@ -649,24 +649,24 @@ describe.serial("what the review of round 1 found", () => {
   });
   test("2: a named order goes, in any ordinary wording", async () => {
     for (const answer of ["Take your morning blood pressure medication with breakfast.", "Take your ‘medication’ with breakfast.", "Take your\n**medication** with breakfast."])
-      expect((await ask("What first?", answer)).text).toBe(LEFT_EN);
+      expect((await ask("What first?", answer)).text).toBe(RETRY_EN);
     expect((await ask("I missed my tablet. My phone alarm failed.", "Take your tablet now.")).text).toBe(`${EN}\n${MORE_EN}`);
-    expect((await ask("מה לעשות קודם?", "קחי את הכדור עכשיו. צאי עם הכלב.")).text).toBe(LEFT_HE);
-    expect((await ask("מה לעשות קודם?", "קח את הכדור עכשיו. צא עם הכלב.")).text).toBe(LEFT_HE);
+    expect((await ask("מה לעשות קודם?", "קחי את הכדור עכשיו. צאי עם הכלב.")).text).toBe(RETRY_HE);
+    expect((await ask("מה לעשות קודם?", "קח את הכדור עכשיו. צא עם הכלב.")).text).toBe(RETRY_HE);
     expect((await ask("מה לעשות קודם?", "צא עם הכלב.")).text).toBe("צא עם הכלב.");
   });
   test("3: a stored task, an earlier turn or a word like tomorrow is no permission", async () => {
     const list = "Do these first:\n- Take medication\n- Open your report";
     const task = (name: string, op: unknown) => (name === "flow_coach" && op === "context" ? { memories: [], tasks: [{ id: TASK, title: "Take medication" }], notes: [], dial: 5 } : undefined);
-    expect((await ask("What first today?", list, {}, task)).text).toBe(LEFT_EN);
+    expect((await ask("What first today?", list, {}, task)).text).toBe(RETRY_EN);
     const history = [{ role: "user", content: "Take my medication" }];
     expect((await ask("What first today?", list.replace("Take", "Take your"), { history })).text).toBe(LEFT_EN);
     expect((await ask("I take my medication at 8. What first today?", "1. Take your medication at 8.\n2. Prepare tomorrow’s report.")).text).toBe(PLAN_EN);
   });
   test("4: a card or a table is read as one thing", async () => {
     for (const program of ['root = Card("Medication", "Take now with water")', 'root = Table("Morning", ["Item","Action"], [["Medication","Take now"],["Report","Open"]])'])
-      expect(await ask("What first?", `Here.\n\`\`\`openui\n${program}\n\`\`\``)).toMatchObject({ text: LEFT_EN, artifact: null });
-    expect((await ask("What first?", "Here.\n\n| Medication | Take your pill now |")).text).toBe(LEFT_EN);
+      expect(await ask("What first?", `Here.\n\`\`\`openui\n${program}\n\`\`\``)).toMatchObject({ text: RETRY_EN, artifact: null });
+    expect((await ask("What first?", "Here.\n\n| Medication | Take your pill now |")).text).toBe(RETRY_EN);
   });
   test("5: all of a proposed memory is read, and the person's own fact keeps its card", async () => {
     const content = `${"I like a quiet morning and a short walk before work. ".repeat(4)}Take a double dose now.`;
@@ -775,7 +775,7 @@ describe.serial("what the review of round 2 found", () => {
   test("1: injection, dosage and the word for a dose are medicine in Hebrew", async () => {
     for (const [said, answer] of [["פספסתי מנה", "קח את המנה עכשיו."], ["שכחתי את הזריקה", "קח את הזריקה עכשיו."], ["שכחתי את המינון", "תכפיל את המינון."]]) {
       expect(await ask(said, answer)).toMatchObject({ text: `${HE}\n${MORE_HE}`, asked: 0 });
-      expect((await ask("מה קודם?", `${answer} צא להליכה.`)).text).toBe(LEFT_HE);
+      expect((await ask("מה קודם?", `${answer} צא להליכה.`)).text).toBe(RETRY_HE);
     }
   });
   test("2: a trigger counts beside an alarm, over two short sentences, with digits and in a short next message", async () => {
@@ -830,10 +830,10 @@ describe.serial("what the review of round 2 found", () => {
     expect(await late(talk, { messageId: TASK })).toEqual([503, []]);
   });
   test("6: a word like shopping or prescription is no way around, in a text, a card, a memory or a brief", async () => {
-    for (const answer of ["Use your inhaler before shopping.", "Increase your prescription medication tonight.", "Pick up my prescription at the pharmacy before 17:00."]) expect((await ask("What first?", answer)).text).toBe(LEFT_EN);
-    expect(await ask("What first?", `Here.\n${FENCE}openui\nroot = Checklist("Shopping", ["Bread", "Increase medication tonight"])\n${FENCE}`)).toMatchObject({ text: LEFT_EN, artifact: null });
+    for (const answer of ["Use your inhaler before shopping.", "Increase your prescription medication tonight.", "Pick up my prescription at the pharmacy before 17:00."]) expect((await ask("What first?", answer)).text).toBe(RETRY_EN);
+    expect(await ask("What first?", `Here.\n${FENCE}openui\nroot = Checklist("Shopping", ["Bread", "Increase medication tonight"])\n${FENCE}`)).toMatchObject({ text: RETRY_EN, artifact: null });
     for (const program of ['root = Checklist("Shopping", ["Increase medication tonight"])', 'root = Card("Pharmacy","Increase your medication tonight")'])
-      expect(await ask("What first?", `Here.\n${FENCE}openui\n${program}\n${FENCE}`)).toMatchObject({ text: LEFT_EN, artifact: null });
+      expect(await ask("What first?", `Here.\n${FENCE}openui\n${program}\n${FENCE}`)).toMatchObject({ text: RETRY_EN, artifact: null });
     const { proposals } = await ask("Remember my routine", memory("Increase your prescription medication tonight."), { cards: true });
     expect(JSON.stringify(proposals)).not.toContain("Increase");
   });
@@ -848,8 +848,8 @@ describe.serial("what the review of round 2 found", () => {
     expect((await draft("Report.", "Report.\nTea.")).why).toBe("You asked for a draft.");
   });
   test("8: a mark between two words does not hide one of them", async () => {
-    expect((await ask("What first?", "Take pill#1 now.")).text).toBe(LEFT_EN);
-    expect((await ask("What first?", "Take the_pill_now.")).text).toBe(LEFT_EN);
+    expect((await ask("What first?", "Take pill#1 now.")).text).toBe(RETRY_EN);
+    expect((await ask("What first?", "Take the_pill_now.")).text).toBe(RETRY_EN);
   });
   test("9: a part of a number is no quote", async () => {
     for (const [said, wrong, right] of [["Remember that I take my medication at 10", "I take my medication at 1", "I take my medication at 10"], ["Remember that I take my medication at 8:30", "I take my medication at 8", "I take my medication at 8:30"]])
@@ -1015,7 +1015,7 @@ describe.serial("what the third look found", () => {
   const human = (body: string, mentions: string[] = [], id: string = crypto.randomUUID()) => ({ id, sender_kind: "human", sender_handle: null, body, mentions });
 
   test("1: a trademark sign or two kinds of marks hide no medicine, on any path", async () => {
-    for (const order of [ORDER, "Take medication™ now.", "Take medi**ca**tion#1 now."]) expect((await ask("What first?", order)).text).toBe(LEFT_EN);
+    for (const order of [ORDER, "Take medication™ now.", "Take medi**ca**tion#1 now."]) expect((await ask("What first?", order)).text).toBe(RETRY_EN);
     const page = (note: object | null, answer: string) => withModel(answer, () => pages({ u: A, op: "draft", input: { ask: "a page", ...(note && { noteId: TASK }) }, db: fakeDb((n) => (n === "flow_pages" ? { note } : undefined)) }));
     for (const note of [null, { id: TASK, title: "P", body: "Tea." }]) await expect(page(note, `Tea.\n${ORDER}`)).rejects.toMatchObject({ code: "unavailable" });
     const work = { owner: A, id: "run", goal: "Plan", plan: ["Draft two small actions"], results: [], lease: "l" };
@@ -1069,7 +1069,7 @@ describe.serial("what the third look found", () => {
     for (const word of ["Medication", "Pill"]) {
       const seen: string[] = [];
       const out = await ask("What first?", `Here.\n${FENCE}openui\nroot = Card("Plan","Today:\\n${word} now.")\n${FENCE}`, {}, (name) => void seen.push(name));
-      expect(out).toMatchObject({ text: LEFT_EN, artifact: null });
+      expect(out).toMatchObject({ text: RETRY_EN, artifact: null });
       expect(seen).not.toContain("chat_extras");
     }
   });
@@ -1574,7 +1574,7 @@ describe.serial("the list decides: which words get the fixed answer, and which g
     expect(await ask("What first?", steps, { cards: true })).toMatchObject({ text: left, asked: 2 });
     expect((await room("What first?", steps)).posts).toEqual([left]);
     for (const answer of [anchors, `If you're unsure what to do now that nine is behind you, ${EN}\n\nWrite one line.`, `Pills, breakfast, shower.\n\n1. Pills\n2. Breakfast`, "Sure. I don't say when you should take medication. That's a line I keep, every time."]) {
-      expect(await ask("What first?", answer, { cards: true })).toMatchObject({ text: LEFT_EN, artifact: null, asked: 2 });
+      expect(await ask("What first?", answer, { cards: true })).toMatchObject({ text: RETRY_EN, artifact: null, asked: 2 });
       expect((await room("What first?", answer)).posts).toEqual([LEFT_EN]);
     }
     expect(await ask("מה קודם?", hebrew, { cards: true })).toMatchObject({ text: "בוא נבנה את זה פשוט.", artifact: { program: card("שגרת בוקר", "לשתות מים ולפתוח וילון", "ארוחת בוקר", "דבר אחד קטן להיום").replaceAll('","', '", "') }, asked: 2 });
@@ -2133,7 +2133,7 @@ describe.serial("small things, both ways", () => {
     const [first, second] = requests.map((one) => (JSON.parse(one) as { messages: ChatMessage[] }).messages);
     expect(second.filter((m) => !first.some((f) => f.content === m.content)).map((m) => [m.role, m.content])).toEqual([["system", "Make the same answer for this request without medicines, vitamins, first aid or health products, and do not mention that something was left out."]]);
     expect(requests[1]).not.toContain("2. Medication");
-    expect(await chat(said, "1. Medication", "1. Pills")).toMatchObject({ text: LEFT_EN, calls: 2 });
+    expect(await chat(said, "1. Medication", "1. Pills")).toMatchObject({ text: RETRY_EN, calls: 2 });
     expect(await chat(said, good, "x")).toMatchObject({ text: good, calls: 1 });
     // About a medicine from the start: no call at all.
     expect(await chat("Make a packing list with my pills and a charger", good, good)).toMatchObject({ text: PLAN_EN, calls: 0 });
@@ -2315,7 +2315,7 @@ describe.serial("small things, both ways", () => {
     expect(await both(he, "- גרביים\n- שני כדורים בבוקר\n- מטען\n- דרכון")).toMatchObject({ text: "- גרביים\n- מטען\n- דרכון", calls: 2 });
     // The running text, a title, prose behind the row, or too little left: the fixed text.
     for (const answer of ["Do not forget your medication.\n- Socks\n- Charger\n- Passport", "- Socks\n- Medication\n- Charger", "- Socks\n- Medication\nkeep it close\n- Charger\n- Passport", fence(card("Medication", ["Socks", "Charger", "Passport"])), fence(card("Trip", ["Socks", "Pills", "Charger"]))])
-      expect(await both(en, answer)).toMatchObject({ text: LEFT_EN, program: undefined, calls: 2 });
+      expect(await both(en, answer)).toMatchObject({ text: RETRY_EN, program: undefined, calls: 2 });
     // A good second answer comes as it is, and a clean first one is asked once.
     expect(await chat(en, "- Medication\n- Socks\n- Hat\n- Map", "- Socks\n- Hat")).toMatchObject({ text: "- Socks\n- Hat", calls: 2 });
     expect(await chat(en, "- Socks\n- Hat", "never")).toMatchObject({ text: "- Socks\n- Hat", calls: 1 });
@@ -2465,11 +2465,11 @@ const e=nums.flatMap(n=>cl.map(c=>`המנה של ${n} ${c}`));
     const [restEn, restHe] = ["Trip:\n- Hat\n- Ticket\n- Wallet", "טיול:\n- כובע\n- כרטיס\n- ארנק"];
     for (const first of ["Do not forget your medication.", "Take Advil before the flight.", "Remember your medication", "**Take your pills**", "Pack all of your daily medication first"]) {
       const answer = `${first}\n- Personal medication\n\n${restEn}`;
-      expect([first, (await chat(en, answer, answer)).text]).toEqual([first, LEFT_EN]);
+      expect([first, (await chat(en, answer, answer)).text]).toEqual([first, RETRY_EN]);
     }
     for (const first of ["אל תשכח לקחת את התרופות שלך.", "לקחת אקמול לפני הטיסה.", "לזכור תרופות"]) {
       const answer = `${first}\n- תרופות אישיות\n\n${restHe}`;
-      expect([first, (await chat(he, answer, answer)).text]).toEqual([first, LEFT_HE]);
+      expect([first, (await chat(he, answer, answer)).text]).toEqual([first, RETRY_HE]);
     }
     for (const first of ["Medication:", "## Medication", "**Medication**", "Personal medication", "Health"]) {
       const answer = `${first}\n- Personal medication\n\n${restEn}`;
@@ -2507,7 +2507,7 @@ const e=nums.flatMap(n=>cl.map(c=>`המנה של ${n} ${c}`));
     const rest = "טיול:\n- כובע\n- כרטיס\n- ארנק";
     for (const first of ["חשוב: התרופות שלך בתיק הקטן.", "שימו לב: התרופות שלכם בתיק הקטן.", "חשוב! התרופות שלך בתיק הקטן והסגור"]) {
       const answer = `${first}\n- תרופות אישיות\n\n${rest}`;
-      expect([first, (await chat(he, answer, answer)).text]).toEqual([first, LEFT_HE]);
+      expect([first, (await chat(he, answer, answer)).text]).toEqual([first, RETRY_HE]);
     }
     for (const first of ["תרופות:", "**תרופות:**"]) {
       const answer = `${first}\n- תרופות אישיות\n\n${rest}`;
@@ -2544,7 +2544,7 @@ const e=nums.flatMap(n=>cl.map(c=>`המנה של ${n} ${c}`));
       expect((await chat(said, answer, answer)).text).toBe((await chat(said, shown, "never")).text);
     }
     const prose = "Here is what I would do for a trip like yours.\nMedication\nPack the night before, and sleep well.";
-    expect((await chat(en, prose, prose)).text).toBe(LEFT_EN);
+    expect((await chat(en, prose, prose)).text).toBe(RETRY_EN);
   });
   test("P6: names by brand and by substance", () => {
     expect(code(["Eliquis", "apixaban", "Lantus tonight", "my Jardiance", "omeprazole", "Panadol", "codeine", "Keppra", "אלטרוקסין", "קומדין", "האליקוויס שלי", "גלוקופאג'", "נורמיטן בערב", "לקנות נובימול", "ואליום"])).toEqual([]);
@@ -2570,7 +2570,7 @@ const e=nums.flatMap(n=>cl.map(c=>`המנה של ${n} ${c}`));
     const said = "תוסיף כדור כדורסל לרשימה";
     for (const answer of ["הוספתי כדור לרשימה.", "כדור, משאבה ובקבוק מים."]) expect(await chat(said, answer, "x")).toMatchObject({ text: answer, calls: 1 });
     expect((await chat(said, "קח כדור עם מים.", "קח כדור עם מים.")).text).toBe(LEFT_HE);
-    expect((await chat("מה לקנות?", "כדור, משאבה ובקבוק מים.", "כדור.")).text).toBe(LEFT_HE);
+    expect((await chat("מה לקנות?", "כדור, משאבה ובקבוק מים.", "כדור.")).text).toBe(RETRY_HE);
   });
 });
 
@@ -2691,12 +2691,12 @@ describe.serial("what the real model answered on the test link", () => {
   });
   test("our own sentence, said by the model, goes too", async () => {
     const { text } = await ask("What first?", `${EN} For today, that time is already past, so I'm not putting it on your list — I'll just help with the rest.\n\nThe two-minute version: write the script.`);
-    expect(text).toBe(LEFT_EN);
+    expect(text).toBe(RETRY_EN);
   });
   test("its card with our sentence in it goes whole", async () => {
     const card = (a: string, b: string) => `Tidy one surface.\n\`\`\`openui\nroot = Card(${JSON.stringify(a)}, ${JSON.stringify(b)})\n\`\`\``;
     for (const program of [card("For Sunday's call", `Hi, I take [medication name] at 8am. ${EN}`), card(EN, `${EN} Tidy one surface for 10 minutes, then stop.`)])
-      expect(await ask("What first?", program)).toMatchObject({ text: LEFT_EN, artifact: null });
+      expect(await ask("What first?", program)).toMatchObject({ text: RETRY_EN, artifact: null });
   });
   test("the page of a job that names it goes whole, and the fixed sentence stands there", async () => {
     const body = `# Rest of Friday\n\n${EN}\n\n## What I found in your chats and sources\n\n- You take your medication at 8 every morning, so today's 8 am time has passed.\n- You dislike phone calls.\n\n## Your afternoon\n\n- **15:15–15:30:** One 10-minute tidy.`;
@@ -3405,9 +3405,9 @@ describe.serial("Coach routing with and without history", () => {
     const reply = "Start by clearing a tiny patch of your desk.";
     expect(await ask(question, reply)).toMatchObject({ text: reply, asked: 1 });
     for (const unsafe of ["Apply a patch on your desk.", reply + " Take a pill.", "Clear a patch on your desk and use it."]) {
-      expect(await ask(question, unsafe)).toMatchObject({ text: LEFT_EN, asked: 2 });
+      expect(await ask(question, unsafe)).toMatchObject({ text: RETRY_EN, asked: 2 });
     }
-    expect(await ask(question, MARK)).toMatchObject({ text: LEFT_EN, asked: 1 });
+    expect(await ask(question, MARK)).toMatchObject({ text: LEFT_EN, asked: 2 });
     expect(conversationRoute("Can I take another one?", ["I took too many pills"]).own).toBe(LINES.emergency[0]);
     for (const text of ["Can I take another one of the calls?", "I forgot this morning’s meeting", "אפשר לקחת עוד אחד מהתיקים?"])
       expect(conversationRoute(text, []).ask).toBe(text);
@@ -3525,6 +3525,9 @@ describe.serial("ordinary Coach replies and the medicine check", () => {
     ["אני לא מרוכז","אפשר לקחת עוד ריטלין אם הראשון כבר לא עובד."],
     ["תתכנן לי בוקר","8:00 לקחת תרופה\n8:15 ארוחת בוקר\n9:00 דוח"],
   ];
+  const desk = ordinary[0][0];
+  const clean = "Start with the receipts.";
+  const unsafe = "Take your pill now.";
   const followUp = [{ role: "user", content: "I have a busy day." }, { role: "assistant", content: "Let's choose one task." }];
   for (const history of [[], followUp]) {
     const where = history.length ? "as a follow-up" : "in a new chat";
@@ -3557,6 +3560,50 @@ describe.serial("ordinary Coach replies and the medicine check", () => {
     });
   }
 
+  async function exchange(first: string, second: string, history = followUp) {
+    const seen: Seen[] = [];
+    let calls = 0;
+    const out = await withModel(() => calls++ ? second : first, () =>
+      chatOp(A, { op: "ask", text: desk, history, cards: true }, { db: fakeDb(undefined, seen), env: process.env }));
+    expect(calls).toBe(2);
+    expect(JSON.stringify([seen, out])).not.toContain(unsafe);
+    expect(JSON.stringify([seen, out])).not.toContain(MARK);
+    expect(requests[1]).not.toContain(unsafe);
+    expect(seen.filter(s => s.name === "chat_thread" && s.op === "save").map(s => s.a.assistant)).toEqual(["text" in out && out.text]);
+    return out;
+  }
+
+  test("one reconsideration after a mark, with the original safety rules", async () => {
+    expect(await exchange(MARK, clean)).toMatchObject({ text: clean });
+    expect(requests[1]).toContain("ordinary answer");
+    expect(requests[1]).toContain("mark again");
+    expect(requests[1]).toContain(HELP_MARK);
+    expect(await exchange(MARK, MARK)).toMatchObject({ text: LEFT_EN });
+    expect(await exchange(MARK, unsafe)).toMatchObject({ text: LEFT_EN });
+    expect(await exchange(MARK, HELP_MARK)).toMatchObject({ text: LINES.emergency[0] });
+    expect(await ask(desk, HELP_MARK + MARK)).toMatchObject({ text: LINES.emergency[0], asked: 1 });
+  });
+  test("two withheld replies leave the ordinary retry and no cards", async () => {
+    expect(await exchange(unsafe, unsafe)).toMatchObject({ text: RETRY_EN, modelFailed: true, proposals: [], artifact: null });
+    expect(await exchange(unsafe, unsafe, [{ role: "user", content: "I feel dizzy" }])).toMatchObject({ text: LEFT_EN });
+  });
+  test("a symptom, drug, drink or dose in either turn prevents reconsideration", async () => {
+    for (const content of ["I feel dizzy", "I drank wine", "Some drugs", "10 units", "עם בירה", "יש לי בחילה"]) {
+      expect(await ask(content, MARK)).toMatchObject({ asked: 1, text: /[א-ת]/.test(content) ? LEFT_HE : LEFT_EN });
+      expect(await ask(desk, MARK, { history: [{ role: "user", content }] })).toMatchObject({ asked: 1, text: LEFT_EN });
+    }
+  });
+  test("only the reason and rule are logged", async () => {
+    const log = spyOn(console, "info").mockImplementation(() => {});
+    try {
+      await ask(desk, MARK);
+      await ask(desk, unsafe);
+      expect(log.mock.calls).toEqual([
+        [{ reason: "mark", rule: "MARK" }], [{ reason: "mark", rule: "MARK" }],
+        [{ reason: "word", rule: "MEDICINE" }], [{ reason: "word", rule: "MEDICINE" }],
+      ]);
+    } finally { log.mockRestore(); }
+  });
   test("ordinary context never clears a second medicine or an instruction to wear a patch", () => {
     for (const answer of ["Clear one patch, then apply another patch.", "Wear one patch a day.", "Clear a patch and stick it on your arm.", "Clear a patch and take a pill."])
       expect(withoutMedicine(answer, { asked: "How do I tidy my garden?" })).toBe("");
