@@ -565,9 +565,11 @@ for (const how of ["by itself", "online"]) for (const [words, stays] of [[danger
       if (how === "online") expect(await page.evaluate(() => (window as never as { held: number[] }).held)).toEqual([5000]);
       expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
       await page.evaluate(how => {
-        Object.assign(window, { late: Promise.resolve() });
+        let reads = 0;
+        Object.defineProperties(window, { late: { get: () => { reads++; return Promise.resolve(); } }, reads: { get: () => reads } });
         if (how === "online") dispatchEvent(new Event("online"));
       }, how);
+      if (how === "online") expect(await page.evaluate(() => (window as never as { reads: number }).reads)).toBe(1);
       if (!stays) return void await withdrawn(page);
       await page.waitForTimeout(how === "online" ? 600 : 5600);
       await tappable(page);
