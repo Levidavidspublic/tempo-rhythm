@@ -27,10 +27,15 @@ async function program() {
   // The second file is the same program for every browser without the newer instructions.
   for (const name of ["tinyasr-relaxed.wasm", "tinyasr.wasm"]) {
     try {
-      const reply = await fetch(new URL(name, self.location.href));
+      // It is kept beside the packs (lib/ear/packs.ts), so it comes once as well and goes with them. A new program
+      // gets a new number here.
+      const kept = await caches.open("tempo-ear-1");
+      const address = `/ear/${name}?1`;
+      const reply = await kept.match(address) ?? await fetch(address);
       if (!reply.ok) continue;
       const bytes = await reply.arrayBuffer();
       if (!WebAssembly.validate(bytes)) continue;
+      await kept.put(address, new Response(bytes)).catch(() => {});
       return (await WebAssembly.instantiate(bytes, { env })).instance.exports;
     } catch { /* The next file. */ }
   }
