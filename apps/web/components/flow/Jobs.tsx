@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
-import { callFlow } from "@/lib/insforge/flow/operations";
+import { callFlow, openPerson } from "@/lib/insforge/flow/operations";
 import { HelpFirst } from "./HelpFirst";
 import { JobTeam, TeamForm, type TeamJob } from "./JobTeam";
 import { usePlannerText } from "./Pages";
@@ -179,11 +179,12 @@ function JobList() {
   }, [working, refresh]);
 
   async function change(op: string, input: Record<string, unknown>, status?: Job["status"]) {
+    const person = openPerson();
     try {
-      const send = (data: Record<string, unknown>) => callFlow<{ run: Job }>("jobs", op, data);
+      const send = (data: Record<string, unknown>) => callFlow<{ run: Job }>("jobs", op, data, undefined, undefined, person);
       const { run: updated } = await send(input).catch(async (error) => {
         if (op !== "stop" || reason(error) !== "stale") throw error;
-        const fresh = await callFlow<{ run: Job }>("jobs", "get", { id: input.id });
+        const fresh = await callFlow<{ run: Job }>("jobs", "get", { id: input.id }, undefined, undefined, person);
         // A decline must never stop a plan approved in another tab.
         if (fresh.run.status !== status) return fresh;
         return send({ id: input.id, version: fresh.run.version });

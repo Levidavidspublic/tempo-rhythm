@@ -218,19 +218,29 @@ const PERSONAL = [
   "tempo:age-answer:",
   "tempo:manual:",
   "tempo-calendar-view:",
+  "tempo-calendar-sent:",
   "tempo.tracking.logs:v1:",
 ];
-/** Records of this tab with the person's id inside. */
-const OWNED: ReadonlySet<string> = new Set(["tempo:flow:tab:v1", "tempo:open-draft"]);
+/** Records of this tab with the person's id inside. In the last three the mark of the session follows it. */
+const OWNED: Record<string, (raw: string) => unknown> = {
+  "tempo:flow:tab:v1": (raw) => JSON.parse(raw)?.owner,
+  "tempo:open-draft": (raw) => JSON.parse(raw)?.owner,
+  "tempo:tasks:draft": (raw) => before(JSON.parse(raw)?.of),
+  "tempo:brain-dump:session": (raw) => before(JSON.parse(raw)?.of),
+  "tempo:tab-person": before,
+};
+function before(who: unknown) {
+  return typeof who === "string" ? who.split(" ")[0] : undefined;
+}
 
 /** Only a whole id of another person is a yes. Whatever cannot be read or is not known is a no. */
 function belongsToOther(id: string, key: string, read: () => string | null) {
   const start = PERSONAL.find((prefix) => key.startsWith(prefix));
   let owner: unknown;
   if (start) owner = key.slice(start.length).split(":")[0];
-  else if (OWNED.has(key))
+  else if (Object.hasOwn(OWNED, key))
     try {
-      owner = JSON.parse(read() ?? "null")?.owner;
+      owner = OWNED[key](read() ?? "null");
     } catch {
       // Nobody can open it either.
     }

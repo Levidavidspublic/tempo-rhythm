@@ -96,10 +96,11 @@ function build(real: boolean) {
           build.onLoad({ filter: /tempo-backend\\.ts$/ }, () => ({ loader: "js", contents: \`
             // The person's data. Without window.rows it arrives when window.late is called.
             export const createTempoBackend = () => ({
-              restore: id => new Promise(done => {
+              restore: id => new Promise((done, fail) => {
                 window.late = () => done({ status: "approved", client: {},
                   account: { user: { id, emailVerified: true }, access: { status: "approved" } } });
-                if (window.rows) late();
+                if (window.rows === "fail") fail(new Error("offline"));
+                else if (window.rows) late();
               }),
             });
           \` }));
@@ -981,6 +982,433 @@ test(`a touch without a click takes nothing from ${next}`, async () => {
   }
   expect(await page.evaluate("window.called")).toBe(true);
   answer();
+  await context.close();
+}, 40000);
+
+/** A number on the cover, a finger on the glass and what the page hears of it. The cover is not up yet. */
+async function asleep(target: string, height = 844) {
+  const { context, pages, hold } = await tabs(1, live, true);
+  const page = pages[0]!;
+  // High enough that Retry does not move the numbers.
+  await page.setViewportSize({ width: 390, height });
+  let answer = hold();
+  await seenBack(page);
+  const number = page.locator(`a[href="${target}"]${inLines}`);
+  const middle = async (of: typeof number) => {
+    const box = (await of.boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+  const spot = await middle(number);
+  answer();
+  await field(page).waitFor();
+  await page.evaluate(() => {
+    const heard: string[] = [];
+    Object.assign(window, { heard });
+    document.addEventListener("click", (event) => {
+      const to = (event.target as Element).closest("a, button");
+      if (!to) return;
+      if (to.tagName === "A") event.preventDefault();
+      heard.push(to.getAttribute("href") ?? to.textContent!);
+    });
+  });
+  answer = hold();
+  const touch = await context.newCDPSession(page);
+  const send = (type: "touchStart" | "touchEnd" | "touchCancel", ...at: (readonly [number, number])[]) =>
+    touch.send("Input.dispatchTouchEvent", { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
+  return {
+    context, page, number, middle, spot, answer: () => answer(), send, target,
+    down: () => send("touchStart", spot),
+    /** Also long enough for a click that comes late. */
+    up: async () => { await send("touchEnd"); await page.waitForTimeout(300); },
+    wait: (ms: number) => page.clock.runFor(ms),
+    sleep: async (ms: number) => page.clock.setSystemTime(await page.evaluate("Date.now()") as number + ms),
+    heard: () => page.evaluate("heard") as Promise<string[]>,
+    async retry() {
+      await page.clock.runFor(1_650);
+      const button = page.getByRole("button", { name: "Retry" });
+      await button.waitFor();
+      expect(await number.evaluate((node, [x, y]) => node.contains(document.elementFromPoint(x, y)), spot)).toBe(true);
+      return button;
+    },
+  };
+}
+type Asleep = Awaited<ReturnType<typeof asleep>>;
+
+/** A touch that begins and is never heard of again. */
+const unended = (page: Page) => page.evaluate(() => {
+  document.querySelector("main")!.dispatchEvent(
+    new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 77, pointerType: "touch", isPrimary: true }));
+});
+
+/** What happens from the waking touch on, and every click that may be heard of it. */
+const held: [string, (on: Asleep) => Promise<unknown>, ((target: string) => string[])?][] = [
+  ["a held finger", async ({ down, wait, up }) => { await down(); await wait(1_250); await up(); }],
+  ["a mouse next to the held finger", async ({ page, down, wait, up, spot, heard, target }) => {
+    await down();
+    await wait(1_250);
+    await page.mouse.click(240, 830);
+    expect(await heard()).toEqual([]);
+    // Its own press began on the cover.
+    await page.mouse.click(...spot);
+    expect(await heard()).toEqual([target]);
+    await up();
+  }, (target) => [target]],
+  ["Enter on Retry under a held finger", async ({ down, retry, up, page }) => {
+    await down();
+    await (await retry()).press("Enter");
+    await page.waitForTimeout(160);
+    await up();
+  }, () => ["Retry"]],
+  ["Space on Retry under a held finger", async ({ down, retry, up }) => {
+    await down();
+    await (await retry()).press("Space");
+    await up();
+  }, () => ["Retry"]],
+  ["a mouse on Retry next to the held finger", async ({ page, down, retry, middle, up, heard }) => {
+    await down();
+    await page.mouse.click(...await middle(await retry()));
+    expect(await heard()).toEqual(["Retry"]);
+    await up();
+  }, () => ["Retry"]],
+  ["Enter 150 ms after a right click", async ({ page, number, wait, spot }) => {
+    await page.mouse.click(...spot, { button: "right" });
+    await wait(150);
+    await number.press("Enter");
+  }, (target) => [target]],
+  ["Enter on the number under a held finger", async ({ number, down, wait, up, heard, target }) => {
+    await down();
+    await number.press("Enter");
+    expect(await heard()).toEqual([target]);
+    await wait(1_250);
+    await up();
+  }, (target) => [target]],
+  ["a click with detail 0 under a held finger", async ({ number, down, wait, up, heard, target }) => {
+    await down();
+    await number.evaluate((node: HTMLElement) => node.click());
+    expect(await heard()).toEqual([target]);
+    await wait(1_250);
+    await up();
+  }, (target) => [target]],
+  ["a long sleep and another one under the held finger", async ({ down, wait, sleep, up }) => {
+    await sleep(8 * 3_600_000);
+    await down();
+    await wait(1_250);
+    await sleep(3_600_000);
+    await up();
+  }],
+  ["a touch that the browser takes back, and Enter right after it", async ({ page, number, down, send, heard, spot, target }) => {
+    await down();
+    await send("touchCancel");
+    await page.waitForTimeout(300);
+    expect(await heard()).toEqual([]);
+    await number.press("Enter");
+    expect(await heard()).toEqual([target]);
+    // The touch is over for another kind of pointer too.
+    await page.mouse.click(...spot);
+  }, (target) => [target, target]],
+  ["a touch of which nobody hears the end", ({ page }) => unended(page)],
+];
+for (const target of ["tel:101", "tel:1201"])
+for (const [label, act, expected = () => []] of held) {
+  test(`${label} leaves ${target} alone, and the first new press works`, async () => {
+    const on = await asleep(target);
+    // The finger comes down on something in the page, which is gone when the finger goes up.
+    await on.page.evaluate(() => {
+      const under = document.createElement("div");
+      under.style.cssText = "position:fixed;inset:0;z-index:9";
+      document.querySelector("main")!.append(under);
+    });
+    await jump(on.page, 4_000, false);
+    await act(on);
+    expect(await on.heard()).toEqual(expected(target));
+    expect(await field(on.page).count()).toBe(0);
+    await on.page.touchscreen.tap(...await on.middle(on.number));
+    await on.page.waitForTimeout(300);
+    expect(await on.heard()).toEqual([...expected(target), target]);
+    on.answer();
+    await on.context.close();
+  }, 40000);
+}
+
+for (const [label, wakes] of [
+  ["a touch without an end", unended],
+  ["a right click", (page: Page) => page.mouse.click(200, 300, { button: "right" })],
+] as const) {
+  test(`after ${label} the first new press of a mouse works on 101, 1201 and Retry`, async () => {
+    const on = await asleep("tel:101");
+    await jump(on.page, 4_000, false);
+    await wakes(on.page);
+    await covered(on.page);
+    const button = await on.retry();
+    await on.page.mouse.click(...on.spot);
+    await on.page.mouse.click(...await on.middle(on.page.locator(`a[href="tel:1201"]${inLines}`)));
+    await on.page.mouse.click(...await on.middle(button));
+    expect(await on.heard()).toEqual(["tel:101", "tel:1201", "Retry"]);
+    on.answer();
+    await on.context.close();
+  }, 40000);
+}
+
+test("the first new press also counts in a browser whose clicks name no pointer", async () => {
+  const on = await asleep("tel:101");
+  await on.page.evaluate(() => {
+    const { get } = Object.getOwnPropertyDescriptor(PointerEvent.prototype, "pointerId")!;
+    Object.defineProperty(PointerEvent.prototype, "pointerId", {
+      get() { return this.type === "click" ? undefined : get!.call(this); },
+    });
+  });
+  await on.down();
+  await jump(on.page, 4_000, true);
+  await drawn(on.page);
+  await covered(on.page);
+  await on.up();
+  expect(await on.heard()).toEqual([]);
+  await on.page.touchscreen.tap(...await on.middle(on.number));
+  await on.page.waitForFunction("heard.length");
+  expect(await on.heard()).toEqual(["tel:101"]);
+  on.answer();
+  await on.context.close();
+}, 40000);
+
+for (const target of ["/", "tel:101", "tel:1201"]) {
+  test(`a touch on a blank part of the page, held for 1,250 ms, does not reach ${target} that comes under it`, async () => {
+    const on = await asleep(target, 508);
+    await on.page.evaluate(() => {
+      const blank = document.createElement("div");
+      blank.id = "blank";
+      blank.style.cssText = "position:fixed;inset:0;z-index:9";
+      document.querySelector("main")!.append(blank);
+    });
+    expect(await on.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, on.spot)).toBe("blank");
+    await jump(on.page, 4_000, false);
+    await on.down();
+    await on.page.clock.resume();
+    await on.page.waitForTimeout(1_250);
+    expect(await on.number.evaluate((node, [x, y]) => node.contains(document.elementFromPoint(x, y)), on.spot)).toBe(true);
+    await on.up();
+    expect(await on.heard()).toEqual([]);
+    await on.page.touchscreen.tap(...on.spot);
+    await on.page.waitForFunction("heard.length");
+    expect(await on.heard()).toEqual([target]);
+    on.answer();
+    await on.context.close();
+  }, 40000);
+}
+
+test("without a cover a click, a drag, a double click, a label and a long press are as on a page without Tempo", async () => {
+  const on = await asleep("tel:101");
+  const plain = await on.context.newPage();
+  await plain.goto("http://127.0.0.1/");
+  const does = async (page: Page) => {
+    await page.evaluate(() => {
+      const box = document.createElement("div");
+      box.id = "box";
+      box.style.cssText = "position:fixed;inset:0;z-index:9";
+      box.innerHTML = ["one", "two"].map((id, n) =>
+        `<button id="${id}" style="position:absolute;left:20px;top:${n * 200 + 20}px;width:150px;height:100px">x</button>`).join("") +
+        '<label id="label" style="position:absolute;left:20px;top:420px">Read<input id="tick" type="checkbox"></label>';
+      document.body.append(box);
+      const told: unknown[] = [];
+      Object.assign(window, { told });
+      for (const type of ["click", "dblclick", "contextmenu"])
+        document.addEventListener(type, (event) =>
+          told.push([type, (event.target as Element).id, (event as MouseEvent).detail, event.defaultPrevented]));
+    });
+    await page.mouse.click(60, 60);
+    await page.mouse.move(60, 60);
+    await page.mouse.down();
+    await page.mouse.move(60, 260, { steps: 4 });
+    await page.mouse.up();
+    await page.mouse.dblclick(60, 260);
+    await page.mouse.click(30, 430);
+    const touch = await on.context.newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 60, y: 60 }] });
+    await page.waitForTimeout(1_250);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(300);
+    return { told: await page.evaluate("told"), ticked: await page.locator("#tick").isChecked() };
+  };
+  const expected = await does(plain);
+  expect(expected.told).toContainEqual(["click", "one", 1, false]);
+  expect(expected.told).toContainEqual(["click", "box", 1, false]);
+  expect(expected.told).toContainEqual(["dblclick", "two", 2, false]);
+  expect(expected.ticked).toBe(true);
+  await on.page.bringToFront();
+  expect(await does(on.page)).toEqual(expected);
+  on.answer();
+  await on.context.close();
+}, 40000);
+
+test("a finger from before the sleep does nothing on the cover that the clock puts up", async () => {
+  const on = await asleep("tel:101");
+  await on.down();
+  await jump(on.page, 4_000, true);
+  await drawn(on.page);
+  await covered(on.page);
+  await on.up();
+  expect(await on.heard()).toEqual([]);
+  await on.page.touchscreen.tap(...await on.middle(on.number));
+  await on.page.waitForFunction("heard.length");
+  expect(await on.heard()).toEqual(["tel:101"]);
+  on.answer();
+  await on.context.close();
+}, 40000);
+
+for (const [label, press] of [
+  ["the waking finger", (on: Asleep, at: readonly [number, number]) => on.send("touchStart", at)],
+  ["a finger that came down on the cover", async (on: Asleep, at: readonly [number, number]) => {
+    await on.page.keyboard.press("x");
+    await on.send("touchStart", at);
+  }],
+] as const)
+for (const other of ["", ", also after a click of the mouse elsewhere"]) {
+  test(`${label} does not choose Leave when the page comes back under it${other}`, async () => {
+    const on = await asleep("tel:101");
+    const leave = on.page.getByRole("button", { name: "Leave" });
+    const at = await on.middle(leave);
+    await jump(on.page, 4_000, false);
+    await press(on, at);
+    await covered(on.page);
+    on.answer();
+    await leave.waitFor();
+    await on.wait(1_250);
+    expect(await leave.evaluate((node, [x, y]) => node.contains(document.elementFromPoint(x, y)), at)).toBe(true);
+    if (other) await on.page.mouse.click(240, 830);
+    await on.up();
+    expect(await on.heard()).toEqual([]);
+    expect(await field(on.page).inputValue()).toBe(words + 0);
+    // The next one counts.
+    await on.page.touchscreen.tap(...at);
+    await on.page.waitForFunction("heard.length");
+    expect(await on.heard()).toEqual(["Leave"]);
+    await on.context.close();
+  }, 40000);
+}
+
+for (const [label, before, wakes] of [
+  ["letting go of Space", (page: Page) => page.keyboard.down("Space"), (page: Page) => page.keyboard.up("Space")],
+  ["a click with detail 0", async () => {}, (page: Page) =>
+    page.getByRole("button", { name: "Leave" }).evaluate((node: HTMLElement) => node.click())],
+] as const) {
+  test(`${label} on Leave after a sleep only puts the cover up`, async () => {
+    const on = await asleep("tel:101");
+    await on.page.getByRole("button", { name: "Leave" }).focus();
+    await before(on.page);
+    await jump(on.page, 4_000, false);
+    await wakes(on.page);
+    await covered(on.page);
+    expect(await on.heard()).toEqual([]);
+    on.answer();
+    await field(on.page).waitFor();
+    expect(await field(on.page).inputValue()).toBe(words + 0);
+    await on.context.close();
+  }, 40000);
+}
+
+/** The browser refuses to say when this person left, for so many looks or until it is told to answer. `seen` counts the old words. */
+const blind = (page: Page, looks: number) => page.evaluate((looks) => {
+  Object.assign(window, { looks, seen: 0 });
+  const read = Storage.prototype.getItem;
+  Storage.prototype.getItem = function (key) {
+    const left = Reflect.get(window, "looks") as number;
+    if (key === "tempo:flow:sign-out:Cedar" && left > 0) {
+      Object.assign(window, { looks: left - 1 });
+      throw new Error("Not now");
+    }
+    return read.call(this, key);
+  };
+  new MutationObserver(() => {
+    if (document.querySelector("input")?.value) Object.assign(window, { seen: Reflect.get(window, "seen") + 1 });
+  }).observe(document, { subtree: true, childList: true });
+}, looks);
+
+for (const left of [true, false])
+// Until the data is there, the closed screen stays anyway.
+for (const [ended, late] of [[false, true], [false, false], [true, false]] as const) {
+  const before = ended ? "the closed screen" : "the cover";
+  test(`a mark that cannot be read keeps ${before} over the words, ${late ? "with the data still on its way" : "also when the data is there"}, until it ${left ? "says that the person left" : "says that nobody left"}`, async () => {
+    const { context, pages, hold, say } = await tabs(1);
+    const page = pages[0]!;
+    if (ended) {
+      say({ status: 401, body: '{"user":null}' });
+      await focus(page);
+      await away(page, words);
+      say(person("Cedar"));
+    }
+    const answer = hold();
+    if (ended) await focus(page);
+    else await seenBack(page);
+    if (left) await page.evaluate(() => localStorage.setItem("tempo:flow:sign-out:Cedar", "1"));
+    await page.evaluate((rows) => { Object.assign(window, { rows, late: undefined }); }, !late);
+    await blind(page, Infinity);
+    answer();
+    await page.waitForFunction("window.late");
+    await page.clock.runFor(5_000);
+    await paint(page);
+    await away(page, words);
+    expect(await page.evaluate("seen")).toBe(0);
+    if (!late) {
+      await covered(page);
+      await page.getByRole("button", { name: "Retry" }).waitFor();
+    }
+    await page.evaluate("looks = 0");
+    await page.clock.runFor(2_100);
+    if (left) {
+      // Nothing of before comes back. Whoever is signed in now gets a new page.
+      if (late) await helpInReach(page);
+      else {
+        await field(page).waitFor();
+        expect(await field(page).inputValue()).toBe("");
+      }
+      expect(await page.evaluate("seen")).toBe(0);
+    } else {
+      await field(page).waitFor();
+      expect(await field(page).inputValue()).toBe(words + 0);
+    }
+    await context.close();
+  }, 40000);
+}
+
+for (const [looks, until] of [[2, "two looks"], [Infinity, "every look"]] as const)
+for (const rows of ["slow", "fail"]) {
+  test(`with rows that ${rows === "slow" ? "are slow" : "fail"} and ${until} at the mark failing, the words of somebody who left stay covered`, async () => {
+    const { context, pages, hold } = await tabs(1);
+    const page = pages[0]!;
+    const answer = hold();
+    await seenBack(page);
+    await page.evaluate((rows) => {
+      Object.assign(window, { rows: rows === "fail" && rows, late: undefined });
+      localStorage.setItem("tempo:flow:sign-out:Cedar", "1");
+    }, rows);
+    await blind(page, looks);
+    answer();
+    await page.waitForFunction("window.late");
+    for (const ms of [200, 2_200]) {
+      await page.clock.runFor(ms);
+      await paint(page);
+      await away(page, words);
+      expect(await page.evaluate("seen")).toBe(0);
+    }
+    await context.close();
+  }, 40000);
+}
+
+test("an answer older than 55 seconds does not open the page when the mark can be read again", async () => {
+  const { context, pages, hold, say } = await tabs(1);
+  const page = pages[0]!;
+  const answer = hold();
+  await seenBack(page);
+  await blind(page, Infinity);
+  answer();
+  await page.getByRole("button", { name: "Retry" }).waitFor();
+  say("offline");
+  await page.clock.runFor(56_000);
+  await page.evaluate("looks = 0");
+  await page.clock.runFor(3_000);
+  await covered(page);
+  say(person("Cedar"));
+  await asksAgain(page);
+  expect(await field(page).inputValue()).toBe(words + 0);
   await context.close();
 }, 40000);
 

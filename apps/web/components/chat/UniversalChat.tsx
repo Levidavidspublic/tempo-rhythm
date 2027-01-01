@@ -475,7 +475,6 @@ async function post(
     body: JSON.stringify(input),
     signal,
   });
-  checkRefusal(res.status, person);
   if (res.ok) answering?.();
   if (progress && res.body && res.headers.get("content-type")?.includes("application/x-ndjson")) {
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -494,6 +493,7 @@ async function post(
     }
   }
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  checkRefusal(res.status, person, data.help);
   if (!res.ok && typeof data.error !== "string") throw new Error(String(res.status));
   return data;
 }

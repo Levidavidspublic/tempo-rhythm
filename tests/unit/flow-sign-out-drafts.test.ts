@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { VERSION } from "../../apps/web/lib/first-words";
 import { practice } from "../../apps/web/lib/insforge/flow/practice";
 import { TASK_DRAFT_TTL_MS } from "../../apps/web/lib/task-draft-session";
+import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { discardAll, discardWork } from "../../apps/web/lib/self/discard";
 import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
@@ -106,6 +107,12 @@ beforeAll(async () => {
               </ThemeProvider></LocaleProvider>);
             \`,
           }));
+          build.onResolve({ filter: /^next\\/navigation$/ }, () => ({ path: "navigation", namespace: "played" }));
+          build.onLoad({ filter: /.*/, namespace: "played" }, () => ({ loader: "js", contents: \`
+            export const useRouter = () => ({ push: (path) => { window.pushed = path; } });
+            export const usePathname = () => location.pathname;
+            export const useSearchParams = () => new URLSearchParams(location.search);
+          \` }));
           build.onLoad({ filter: /flow\\/adapter\\.ts$/ }, () => ({
             loader: "js",
             contents: \`
@@ -495,6 +502,150 @@ test("a message of one person is refused once somebody else is signed in, and th
   expect(await page.locator("body").innerText()).not.toContain("Quiet words");
   await context.close();
 }, 60000);
+
+for (const [colorScheme, size] of [["light", 100], ["dark", 200]] as const)
+  test(`the help line of a refusal stays in reach when somebody else is let in, ${colorScheme} at ${size} %`, async () => {
+    const { client, server, context, open } = await person();
+    const neighbour = practice();
+    await neighbour.client.updateProfile(neighbour.account.user.id, { onboardedAt: 1 });
+    await context.route("**/api/flow/habits", (route) => server.client !== client && route.request().postDataJSON().op === "create"
+      ? route.fulfill({ status: 403, json: { error: "session", help: LINES.emergency[0] } })
+      : route.fulfill({ json: { day: "2027-01-02", items: [], removed: [], keep: null, seen: null, mood: null, blocks: [] } }));
+    const page = await open("/habits");
+    await page.emulateMedia({ colorScheme });
+    await page.getByRole("button", { name: "New habit", exact: true }).first().click();
+    await page.getByLabel("Habit", { exact: true }).fill("Quiet words");
+    server.client = neighbour.client;
+    await page.locator(".habit-form button[type=submit]").click();
+    const line = page.locator("[data-component=RefusedHelp]");
+    await line.waitFor();
+    await page.getByRole("button", { name: "New habit", exact: true }).first().waitFor();
+    // With the keyboard open.
+    await page.setViewportSize({ width: 390, height: 420 });
+    await page.evaluate((size) => { document.documentElement.style.fontSize = size + "%"; scrollTo(0, 0); }, size);
+    for (const number of ["101", "1201"]) {
+      const link = line.getByRole("link", { name: number, exact: true });
+      expect(await link.getAttribute("href")).toBe("tel:" + number);
+      await link.click({ trial: true, timeout: 2000 });
+    }
+    expect(await page.locator("body").innerText()).not.toContain("Quiet words");
+    await line.getByRole("button", { name: "Close", exact: true }).click();
+    await line.waitFor({ state: "detached" });
+    await context.close();
+  }, 60000);
+
+const card = (n: number, status = "pending") => ({
+  id: `10000000-0000-4000-8000-0000000000b${n}`, kind: "task", title: `Pack ${n}`, payload: { title: `Pack ${n}` }, confidence: 1, why: null,
+  from: { area: "capture", id: null }, status, createdAt: 4e12 + n, undoUntil: null,
+});
+test("a second refused tap asks anew who is here, also right after the first question was answered", async () => {
+  const { client, server, context, open } = await person();
+  const neighbour = practice();
+  const second = neighbour.account.user.id;
+  await neighbour.client.updateProfile(second, { onboardedAt: 1 });
+  let refuse = false;
+  const people: (string | undefined)[] = [];
+  await context.route("**/api/{chat,sources/upload}", (route) => {
+    people.push(route.request().headers()["x-tempo-person"]);
+    return refuse || (server.client !== client && people.at(-1) !== second)
+      ? route.fulfill({ status: 403, json: {} }) : route.fulfill({ json: { models: [], chats: [] } });
+  });
+  const page = await open("/coach");
+  await page.evaluate(() => addEventListener("tempo:insforge-session-changed", () => Object.assign(window, { asked: (Reflect.get(window, "asked") ?? 0) + 1 })));
+  const asked = () => page.evaluate(() => Reflect.get(window, "asked") ?? 0);
+  const box = page.locator("[data-component=Composer] textarea").first();
+  await box.waitFor();
+  await expectSoon(() => people.length > 2);
+  refuse = true;
+  await page.locator("input[type=file]").first().setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("Quiet file") });
+  await page.waitForFunction(() => Reflect.get(window, "asked") === 1);
+  // Still the first person. What the page loads again is refused as well, and that alone asks nothing.
+  await page.waitForTimeout(1000);
+  expect(await asked()).toBe(1);
+  refuse = false;
+  server.client = neighbour.client;
+  await box.fill("Quiet words");
+  await box.press("Enter");
+  await page.waitForFunction(() => Reflect.get(window, "asked") === 2, undefined, { timeout: 3000 });
+  await page.waitForFunction(() => !(document.querySelector("[data-component=Composer] textarea") as HTMLTextAreaElement | null)?.value);
+  await expectSoon(() => people.at(-1) === second);
+  await context.close();
+}, 60000);
+
+/** Each has a first request that is held. Somebody else is let in, and only then the answer comes. */
+const jobId = "10000000-0000-4000-8000-0000000000aa";
+const habit = { id: jobId, version: 1, name: "Water", cadence: "daily", amount: 8, unit: "glasses", part: null, days: null, after: null, history: {} };
+const reachSettings = { timezone: null, morningAt: "08:00", eveningAt: "20:00", quietFrom: "22:00", quietTo: "07:00", maxPerDay: 3, pausedUntil: null, browserOn: false, pushKey: null, coachOff: false };
+const delayed: { name: string; path: string; op: string; answer: object; status?: number; act: (page: Page) => Promise<void>; other?: Record<string, object>; next: string }[] = [
+  { name: "the agents of a new room", path: "/rooms", op: "create", answer: { room: { id: jobId } }, next: "add_agent", other: { list: { rooms: [] } }, async act(page) {
+    await page.getByRole("button", { name: "New room", exact: true }).first().click();
+    await page.getByLabel("Room name").fill("Quiet room");
+    await page.getByLabel(/@conductor/).check();
+    await page.getByRole("button", { name: "Create room", exact: true }).click();
+  } },
+  { name: "a second tap on a habit", path: "/habits", op: "add", answer: { seen: "a" }, next: "add", other: { list: { day: "2027-01-02", items: [habit], removed: [], keep: null, seen: null, mood: null, blocks: [] } }, async act(page) {
+    const add = page.locator(".habit-row button").filter({ hasText: /\+|Add|glass/i }).first();
+    await add.click();
+    await add.click();
+  } },
+  { name: "a tap on a habit after midnight", path: "/habits", op: "add", answer: { newDay: "2027-01-03" }, next: "add", other: { list: { day: "2027-01-02", items: [habit], removed: [], keep: null, seen: null, mood: null, blocks: [] } }, async act(page) {
+    await page.locator(".habit-row button").filter({ hasText: /\+|Add|glass/i }).first().click();
+  } },
+  { name: "the stop of a job", path: "/jobs", op: "get", answer: { run: { id: jobId, status: "running", version: 2 } }, next: "stop", other: {
+    list: { runs: [{ id: jobId, goal: "Quiet job", doneWhen: null, status: "running", version: 1, plan: ["Look"], completed: 0 }] }, "proposals.list": { proposals: [] },
+  }, async act(page) {
+    await page.getByRole("button", { name: "Stop", exact: true }).first().click();
+  } },
+  { name: "the next of several cards", path: "/brain-dump", op: "proposals.accept", answer: { proposal: card(1, "accepted") }, next: "proposals.accept", other: {
+    waiting: { proposals: [], already: [] }, undoable: { proposals: [] }, split: { proposals: [card(1), card(2)], already: [], later: [] },
+  }, async act(page) {
+    await page.getByLabel("What’s on your mind?").first().fill("Pack tape\nPack glue");
+    await page.getByRole("button", { name: "Sort it for me", exact: true }).click();
+    await page.getByRole("button", { name: /^Accept (all|2)/ }).first().click();
+  } },
+  { name: "the time zone after the hours of the coach", path: "/notifications", op: "settings", answer: { settings: reachSettings }, next: "seen", other: { inbox: { items: [] } }, async act(page) {
+    await page.locator(".reach-times input[name=app]").click();
+    await page.locator(".reach-times button[type=submit]").click();
+  } },
+];
+for (const { name, path, op, answer, act, other = {}, next } of delayed)
+  test(`what is left of an action stops when somebody else is let in: ${name}`, async () => {
+    const { uid, server, context, open } = await person();
+    const neighbour = practice();
+    await neighbour.client.updateProfile(neighbour.account.user.id, { onboardedAt: 1 });
+    const asked: { op: string; person?: string; change?: object }[] = [];
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    let armed = false;
+    await context.route(/\/api\/(rooms|flow\/(capture|habits|jobs|reach|rooms))$/, async (route) => {
+      const body = route.request().postDataJSON();
+      const person = route.request().headers()["x-tempo-person"];
+      asked.push({ op: body.op, person, change: body.change });
+      if (path === "/jobs" && body.op === "stop") return route.fulfill({ status: 409, json: { error: "stale" } });
+      if (armed && person === uid && body.op === op) {
+        armed = false;
+        await held;
+        return route.fulfill({ json: answer });
+      }
+      return route.fulfill({ json: other[body.op] ?? (body.op === "settings" ? { settings: reachSettings, here: false } : body.op === op ? answer : {}) });
+    });
+    const page = await open(path);
+    await page.locator(".tf").waitFor();
+    await page.waitForTimeout(300);
+    armed = true;
+    asked.length = 0;
+    await act(page);
+    await expectSoon(() => !armed);
+    const before = asked.filter((one) => one.op === next).length;
+    server.client = neighbour.client;
+    await page.evaluate(() => dispatchEvent(new Event("tempo:insforge-session-changed")));
+    await expectSoon(() => asked.some(({ person }) => person === neighbour.account.user.id));
+    release();
+    await page.waitForTimeout(500);
+    expect(asked.filter((one) => one.op === next).length).toBe(before);
+    expect(await page.evaluate(() => Reflect.get(window, "pushed"))).toBeUndefined();
+    await context.close();
+  }, 60000);
 
 test("every screen names the person whose workspace is open", async () => {
   const { uid, context, open } = await person();

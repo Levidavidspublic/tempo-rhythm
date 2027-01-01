@@ -1,5 +1,6 @@
 // Reads a request for words of danger without keeping one that is too large.
-import { type Danger, dangerScan } from "../ai/help-scan";
+import { LINES } from "../ai/dose-lines";
+import { type Danger, dangerScan, findDanger } from "../ai/help-scan";
 
 /** Takes the message, the top "text" of a JSON object, out of a body that is too large to keep. */
 function messageOf(take: (words: string) => void) {
@@ -87,4 +88,28 @@ export async function readTurn(request: Request, keep: number, most: number): Pr
   }
   if (raw !== null) return { raw: raw + decoder.decode(), danger: null, unread: false };
   return { raw, danger: scan.found(true), unread: false };
+}
+
+/**
+ * The fixed line beside the refusal of a screen that names somebody else, or nothing. Every text in the request is read, no
+ * more than that. What is too large or broken was not read, and then the line comes in any case.
+ */
+export async function refusedHelp(request: Request): Promise<{ help?: string }> {
+  if (!request.headers.has("x-tempo-person")) return {};
+  const line = (hebrew: boolean) => ({ help: LINES.emergency[hebrew ? 1 : 0] });
+  const { raw } = await readTurn(request, 512 * 1024, 1024 * 1024);
+  if (raw === "") return {};
+  const words: string[] = [];
+  const collect = (value: unknown) => {
+    if (typeof value === "string") words.push(value);
+    else if (value && typeof value === "object") Object.values(value).forEach(collect);
+  };
+  try {
+    if (raw === null) throw Error("Too large");
+    collect(JSON.parse(raw));
+  } catch {
+    return line(raw === null ? /^he\b/i.test(request.headers.get("accept-language") ?? "") : /\p{Script=Hebrew}/u.test(raw));
+  }
+  const danger = findDanger(words.join("\n"));
+  return danger ? line(/\p{Script=Hebrew}/u.test(danger.words)) : {};
 }
