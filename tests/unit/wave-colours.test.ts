@@ -232,7 +232,7 @@ const direct =
   /#[\da-f]{3,8}\b|(?:^|[^\w])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(\s*(?:[-.\d]|var\(|from |display-p3|srgb|calc\(|none|[a-z]+-rgb)|(?:color|background(?:Color|-color)?|fill|stroke|shadow)\s*[:=]\s*["\x27]?(?:white|black|red|blue|orange|green|gray|grey|purple|yellow|pink|indigo|navy)\b|\b(?:bg|text|border|ring|shadow|outline|decoration|divide|from|via|to|fill|stroke|accent|caret|placeholder)(?:-[\w]+)*-(?:black|white|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d+)\b/i;
 /** The public pages of the live site keep its own paint. File by file, so a new one is still read. */
 const LIVE_PAINT = new Set([
-  "apps/web/app/live-paint.css",
+  "packages/ui/src/theme/live-paint.css",
   "apps/web/lib/live-viewport.ts",
   "apps/web/app/pricing/pricing-design.css",
   "apps/web/components/coming-soon/export.generated.css",
