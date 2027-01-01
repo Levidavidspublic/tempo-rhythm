@@ -49,6 +49,12 @@ async function here(page: Page) {
 async function large(page: Page) {
   await page.evaluate(() => localStorage.setItem("tempo:guide:size", "large"));
 }
+/** The app can look for its connection while somebody types. Then the words are typed once more. */
+const type = (page: Page, text: string) => expect(async () => {
+  const field = page.locator(".tavi textarea");
+  await field.fill(text, { timeout: 5000 });
+  await expect(field).toHaveValue(text, { timeout: 1000 });
+}).toPass({ timeout: 45_000 });
 /** One tap on Stop. A short sentence can end by itself in the same moment. */
 const quiet = (page: Page) => mine(page, words.stop).click({ timeout: 1500 }).catch(() => {});
 /** What lies under the small figure and can be pressed, written in or dialled. */
@@ -128,14 +134,13 @@ export const steps: AreaStep[] = [{
     await shot(page, "3-large", width);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflow large");
     await mine(page, words.ask).click();
-    const field = page.locator(".tavi textarea");
-    await field.fill("Are you real?");
+    await type(page, "Are you real?");
     await mine(page, words.send).click();
     await expect(page.locator(".tavi-says")).toContainText("computer program");
     const times: number[] = [];
     for (let n = 0; n < 10; n++) {
       await quiet(page);
-      await field.fill("What is a good first step for my desk, number " + n + "?");
+      await type(page, "What is a good first step for my desk, number " + n + "?");
       await mine(page, words.send).click();
       const ms = await page.waitForFunction(() => {
         const [done] = performance.getEntriesByName("guide:words-done"), [sound] = performance.getEntriesByName("guide:first-sound");
@@ -169,7 +174,7 @@ export const steps: AreaStep[] = [{
       await mine(page, words.ask).click();
       await mine(page, words.hear).click();
       await expect(mine(page, words.stop)).toBeVisible();
-      await page.locator(".tavi textarea").fill(said);
+      await type(page, said);
       if (name.startsWith("medicine")) await mine(page, words.send).click();
       const alone = page.locator(".tavi-alone");
       await expect(alone).toContainText(call);

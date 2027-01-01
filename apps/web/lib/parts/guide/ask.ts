@@ -1,6 +1,6 @@
 import { DEFAULT_MODEL_ID } from "@/lib/ai/models";
 import { checkRefusal, openPerson, personHeader } from "@/lib/insforge/flow/operations";
-import { answerWords } from "@/lib/sources/search";
+import { answerWords, parseChips } from "@/lib/sources/search";
 
 export type Turn = { role: "user" | "assistant"; content: string };
 export type Answer = { text: string; chat: string | null } | { problem: "notice" | "failed"; say?: string };
@@ -24,7 +24,7 @@ export async function askCoach(text: string, earlier: readonly Turn[], chat: str
     if (typeof out.help === "string") return { text: out.help, chat };
     if (out.code === "first_words") return { problem: "notice" };
     if (response.ok && typeof out.text === "string" && out.text.trim())
-      return { text: answerWords(out.text, []), chat: typeof out.chatId === "string" ? out.chatId : chat };
+      return { text: answerWords(out.text, parseChips(out.sources)), chat: typeof out.chatId === "string" ? out.chatId : chat };
     return { problem: "failed", say: out.code === "budget" && typeof out.error === "string" ? out.error : undefined };
   } catch {
     signal.throwIfAborted();

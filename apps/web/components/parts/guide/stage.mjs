@@ -178,7 +178,7 @@ export async function createStage(canvas, { url, signal, mouth, lost, patient = 
     },
     /** -1 to 1 from the figure's own middle. `point`: an arm goes up as well. */
     look(x, y, point = false) {
-      aim = { x: MathUtils.clamp(x, -1, 1), y: MathUtils.clamp(y, -1, 1), point };
+      aim = { x: MathUtils.clamp(x, -1, 1), y: MathUtils.clamp(y * 0.7, -0.3, 0.7), point };
       if (still) wake();
     },
   };
