@@ -63,7 +63,7 @@ async function start() {
     revision: 1, rest: [], travel: 0, pause: 0, sharing: ask.has("shared"),
     feeds: [{ id: "f1", name: "Work calendar", colour: "Indigo", refreshed: Date.now(), broken: false, zone, entries: [{ title: "Board meeting", start: day(0, "18:00"), end: day(0, "19:00"), allDay: false }] }],
   };
-  if (live) window.fetch = async (url, init) => {
+  if (live) window.fetch = (async (url, init) => {
     const at = String(url), body = init?.body ? JSON.parse(String(init.body)) : {}, answer = (value: unknown, status = 200) => Response.json(value, { status });
     state.sent.push(at + " " + (body.op ?? body.change?.op ?? ""));
     if (at.endsWith("/api/parts/calendars")) return state.others === "fail" ? answer({}, 503) : answer(calendars);
@@ -80,7 +80,7 @@ async function start() {
     }
     if (at.endsWith("/reach")) return answer({ error: "unavailable" }, 503);
     return answer({});
-  };
+  }) as typeof fetch;
   const root = createRoot(document.body);
   const open = (path: string) => root.render(
     <LocaleProvider><ThemeProvider>
