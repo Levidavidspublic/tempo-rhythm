@@ -6,6 +6,7 @@ import { EditHistory } from "./EditHistory";
 import { RecentlyRemoved } from "./RecentlyRemoved";
 import { reconcile, type TextVersion } from "@/lib/insforge/flow/two-edits";
 import { PageCover } from "./PageCover";
+import { Spoken } from "@/components/ear/Ear";
 import { PageSpeak } from "@/components/ear/PageSpeak";
 import { dictation } from "@/lib/ear/on";
 import { parseTempoBlocks, projectPageText } from "@tempo/utils";
@@ -1241,7 +1242,7 @@ export function Pages() {
           {reflection.notice}
           <Field label="Title" name="title" placeholder={day} {...reflection.title} />
           <HelpFirst as="div" className="contents" goal={reflection.description.value}>
-            <Area required name="body" label="Reflection" {...reflection.description} />
+            <Spoken><Area required name="body" label="Reflection" {...reflection.description} /></Spoken>
           </HelpFirst>
         </Form>
       ) : (

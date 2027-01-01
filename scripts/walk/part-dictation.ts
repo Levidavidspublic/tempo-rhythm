@@ -130,17 +130,20 @@ export const steps: AreaStep[] = [
       await expect(page.locator(".milkdown").first()).toContainText(sentence);
     },
   },
-  ...(process.env.TEMPO_WALK_ALL_PARTS === "1" ? [{
-    name: "speak into the journal",
-    async run(walk: AreaWalk) {
-      const { page, flow } = walk;
+  {
+    name: "speak into the journal, and nothing is added before the press",
+    async run(walk) {
+      const { page, flow, rows, user } = walk;
       await flow("journal");
-      const field = page.locator(".journal-kit textarea").first();
-      await field.fill("");
-      await speak(walk, "journal", page.locator(".journal-kit"), field);
-      await expect(page.getByText("Use my voice")).toHaveCount(0);
+      const count = async () => Number((await rows`select count(*) as n from notes where user_id=${user.id} and page_type='journal'`)[0].n);
+      const before = await count();
+      const field = page.getByLabel("Reflection", { exact: true });
+      await speak(walk, "journal", page.locator("form").filter({ has: field }), field);
+      expect(await count()).toBe(before);
+      await page.getByRole("button", { name: "Add reflection" }).click();
+      await expect.poll(count).toBe(before + 1);
     },
-  }] : []),
+  },
   ...(process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1" ? [{
     name: "speak into the report",
     async run(walk: AreaWalk) {

@@ -266,7 +266,7 @@ for (const [width, height, size] of [[390, 844, 100], [390, 664, 100], [390, 844
   }, { width, height, packs: false }));
 
 test("the button is the same in every place", async () => {
-  for (const path of ["/tasks", "/brain-dump", "/coach"]) await at(path, async (page) => {
+  for (const path of ["/tasks", "/brain-dump", "/coach", "/journal"]) await at(path, async (page) => {
     expect(await page.locator(".ear-button:visible").count()).toBe(1);
     expect(await mic(page).getAttribute("aria-label")).toBe("Speak instead of typing");
   });
