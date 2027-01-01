@@ -1048,7 +1048,7 @@ type Fault = readonly ["getItem" | "setItem", string];
 const TAB = "tempo:flow:tab:v1", LEFT = "tempo:flow:sign-out:", WHO = "tempo:tab-person", DEVICE = "tempo:planner:";
 test(`${lanes * orders} random orders with one failed read or write each`, async () => {
   // About a thousand loads. A server of its own lets the browser keep the script, which a played request does not.
-  /** Every failure that really happened, told by the page before it throws. It outlives every load. */
+  /** Every failure that really happened, told by the page once it was caught. It outlives every load. */
   const threw: { order: string; fault: string }[] = [];
   const site = Bun.serve({
     port: 0, hostname: "127.0.0.1",
@@ -1095,15 +1095,27 @@ test(`${lanes * orders} random orders with one failed read or write each`, async
       Object.assign(window, { fault: next });
       for (const how of ["getItem", "setItem"] as const) {
         const real = Storage.prototype[how] as (...args: string[]) => string | null;
-        Object.defineProperty(Storage.prototype, how, { configurable: true, value(this: Storage, ...args: string[]) {
-          const armed = Reflect.get(window, "fault") as { order: string; fault: [string, string] } | undefined;
+        type Armed = { order: string; fault: [string, string] } | undefined;
+        /** The storage as the app meets it: it fails where a failure is planned. */
+        const access = function (this: Storage, armed: Armed, ...args: string[]) {
           if (!armed || armed.fault[0] !== how || !args[0].startsWith(armed.fault[1])) return real.apply(this, args);
           Object.assign(window, { fault: undefined });
-          // It waits for the answer, so the count is right before anything else happens.
-          const tell = new XMLHttpRequest();
-          tell.open("POST", "/threw", false);
-          tell.send(JSON.stringify({ order: armed.order, fault: armed.fault.join(" ") }));
-          throw new DOMException("Not now");
+          throw new DOMException("Not now", "PlannedFailure");
+        };
+        Object.defineProperty(Storage.prototype, how, { configurable: true, value(this: Storage, ...args: string[]) {
+          const armed = Reflect.get(window, "fault") as Armed;
+          try {
+            return access.call(this, armed, ...args);
+          } catch (error) {
+            // Counted is only what was really thrown, by this method and for this key.
+            if (armed && (error as Error).name === "PlannedFailure" && how === armed.fault[0] && args[0].startsWith(armed.fault[1])) {
+              // It waits for the answer, so the count is right before anything else happens.
+              const tell = new XMLHttpRequest();
+              tell.open("POST", "/threw", false);
+              tell.send(JSON.stringify({ order: armed.order, fault: `${how} ${armed.fault[1]}` }));
+            }
+            throw error;
+          }
         } });
       }
     });
