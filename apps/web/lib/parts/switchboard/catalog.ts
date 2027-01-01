@@ -75,6 +75,7 @@ export const parts: readonly Part[] = [
   row(null, "Links", "NEXT_PUBLIC_TEMPO_PART_LINKS", account, false, "Type @ and some letters in a page, pick a task and open it.", pending),
   row(null, "Start something new", "NEXT_PUBLIC_TEMPO_PART_HOBBY", account, false, "Make a path, say yes and undo it.", pending),
   row(null, "The guide", "NEXT_PUBLIC_TEMPO_PART_GUIDE", account, false, "Open Tavi, take one tour and send him away.", pending),
+  row(null, "Live voice", "NEXT_PUBLIC_TEMPO_PART_LIVEVOICE", account, false, "Download the voice, read one answer and delete the voice.", pending),
   row(null, "Roadmap", "NEXT_PUBLIC_TEMPO_PART_ROADMAP", account, false, "Save a path and reopen it.", pending),
 ];
 
