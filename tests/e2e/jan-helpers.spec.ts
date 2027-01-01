@@ -1,11 +1,20 @@
 import { expect, type Page, test } from "@playwright/test";
 
 const inviteBeta = process.env.TEMPO_SURFACE === "invite-beta";
+// The beta opens these to visitors only with this exact server setting. Every other surface is as before.
+const openPages = !inviteBeta || process.env.TEMPO_BETA_OPEN_PAGES === "1";
 const betaOnly = ["/features", "/about", "/about/amit"];
 
 async function expectSignIn(page: Page, path: string) {
   await expect(page).toHaveURL(url => url.pathname === "/sign-in" && url.searchParams.get("next") === path);
   await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+}
+
+async function expectClosed(page: Page, paths: string[]) {
+  for (const path of paths) {
+    await page.goto(path);
+    await expectSignIn(page, path);
+  }
 }
 
 async function open(page: Page, path: string, title: RegExp) {
@@ -23,6 +32,7 @@ for (const width of [390, 1280]) {
 
     for (const colorScheme of ["light", "dark"] as const) {
       test(`Helpers is short and private in ${colorScheme}`, async ({ page }) => {
+        if (!openPages) return expectClosed(page, ["/helpers"]);
         await page.emulateMedia({ colorScheme });
         const requests: string[] = [];
         page.on("request", request => {
@@ -124,6 +134,7 @@ for (const width of [390, 1280]) {
     });
 
     test("Features and About show public content on beta and keep the return path on app", async ({ page }) => {
+      if (!openPages) return expectClosed(page, ["/features", "/download"]);
       await open(page, "/download", /^Open Tempo in your browser\.$/);
       if (!inviteBeta) {
         for (const path of betaOnly) {
@@ -153,6 +164,81 @@ for (const width of [390, 1280]) {
       await expect(page.getByRole("contentinfo").getByRole("link", { name: "Contact", exact: true })).toHaveAttribute("href", "/contact");
     });
 
+    test("contact offers a working fallback when mail is unavailable", async ({ page }) => {
+      await open(page, "/contact", /Write to Amit/);
+      const main = page.getByRole("main");
+      const mail = main.locator('a[href^="mailto:"]');
+      const configured = process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim();
+      if (configured || await mail.count()) {
+        if (configured) await expect(mail).toHaveAttribute("href", "mailto:" + configured);
+        await expect(mail).toHaveAttribute("href", /^mailto:[^@?\s]+@[^@?\s]+\.[a-z]+$/i);
+        await expect(mail).toBeVisible();
+        return;
+      }
+      await expect(main).toContainText("Email contact is currently unavailable");
+      await main.getByRole("link", { name: /Where to use Tempo/ }).click();
+      await expect(page).toHaveURL("/download");
+      await expect(main.getByRole("heading", { level: 1, name: /^Open Tempo in your browser\.$/ })).toBeVisible();
+      await page.goBack();
+      await main.getByRole("link", { name: "Explore features" }).click();
+      if (inviteBeta) await expect(main.getByRole("heading", { name: /Inside Tempo Flow/ })).toBeVisible();
+      else await expectSignIn(page, "/features");
+    });
+
+    test("contact offers both help numbers without opening email", async ({ page }) => {
+      await open(page, "/contact", /Write to Amit/);
+      for (const number of ["101", "1201"]) {
+        const phone = page.locator(`main a[href="tel:${number}"]`);
+        await expect(phone).toHaveCount(1);
+        await expect(phone).toBeVisible();
+        await expect(phone).toContainText(number);
+      }
+    });
+
+    for (const colorScheme of ["light", "dark"] as const)
+      for (const scale of [100, 200])
+        test(`both help numbers can be tapped in ${colorScheme} at ${scale}%`, async ({ page }) => {
+          await page.emulateMedia({ colorScheme });
+          await open(page, "/contact", /Write to Amit/);
+          if (scale === 200)
+            await page.evaluate(() => {
+              const all = [...document.querySelectorAll<HTMLElement>("body *")];
+              const sizes = all.map((el) => parseFloat(getComputedStyle(el).fontSize));
+              all.forEach((el, i) => el.style.setProperty("font-size", `${(sizes[i] ?? 16) * 2}px`, "important"));
+            });
+          await expect(page.getByRole("heading", { level: 2, name: "Need help now?" })).toBeVisible();
+          await expect(page.getByText("For an emergency, call your local emergency number. In Israel, you can call these numbers.", { exact: true })).toBeVisible();
+          // Count real presses, without starting a call.
+          await page.evaluate(() => {
+            const pressed: string[] = [];
+            Object.assign(window, { pressed });
+            addEventListener("click", (event) => {
+              const link = (event.target as Element).closest("a");
+              if (link) pressed.push(link.getAttribute("href") ?? "");
+              event.preventDefault();
+            }, true);
+          });
+          for (const [href, words] of [["tel:101", "101 for an emergency"], ["tel:1201", "1201 for emotional support"]]) {
+            const line = page.locator(`main a[href="${href}"]`);
+            await expect(line).toHaveText(words);
+            await line.scrollIntoViewIfNeeded();
+            await expect(line).toBeInViewport({ ratio: 1 });
+            const box = await line.boundingBox();
+            expect(box?.height).toBeGreaterThanOrEqual(44);
+            expect(box?.width).toBeGreaterThanOrEqual(44);
+            await line.click();
+          }
+          expect(await page.evaluate(() => (window as unknown as { pressed: string[] }).pressed)).toEqual(["tel:101", "tel:1201"]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+        });
+
+    test("sign-in offers a new account only where sign-up is open", async ({ page }) => {
+      await open(page, "/sign-in", /^Sign in$/);
+      await expect(page.getByRole("link", { name: "Create one" })).toHaveCount(openPages ? 1 : 0);
+      if (!openPages) await expectClosed(page, ["/sign-up"]);
+      else await open(page, "/sign-up", /^Create your account$/);
+    });
+
     test("contact shows the one live address and the way back", async ({ page }) => {
       await open(page, "/contact", /Write to Amit/);
       const main = page.getByRole("main");
@@ -175,6 +261,7 @@ for (const width of [390, 1280]) {
     });
 
     test("news has dated entries, newest first", async ({ page }) => {
+      if (!openPages) return expectClosed(page, ["/changelog"]);
       await open(page, "/changelog", /What's new in Tempo/);
       const entries = page.locator("article time");
       await expect(entries.first()).toBeVisible();
@@ -234,7 +321,9 @@ test("front page links respect the surface at tablet width", async ({ page }) =>
 
 test("only exact help and news reads are public", async ({ request }) => {
   for (const path of ["/helpers", "/changelog"]) {
-    expect((await request.get(path, { maxRedirects: 0 })).status()).toBe(200);
+    const exact = await request.get(path, { maxRedirects: 0 });
+    expect(exact.status()).toBe(openPages ? 200 : 307);
+    if (!openPages) expect(new URL(exact.headers().location!, exact.url()).search).toBe(`?next=${encodeURIComponent(path)}`);
     const child = await request.get(path + "/private", { maxRedirects: 0 });
     expect(child.status()).toBe(307);
     const redirect = new URL(child.headers().location, child.url());

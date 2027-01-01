@@ -66,6 +66,12 @@ async function account(page: Page, path: string) {
   await english(page);
 }
 
+// On the beta, Download is open to visitors only with this exact setting. jan-helpers.spec.ts pins it closed.
+test.skip(
+  process.env.TEMPO_SURFACE === "invite-beta" && process.env.TEMPO_BETA_OPEN_PAGES !== "1",
+  "Download is closed on this beta",
+);
+
 // Select the actual server surface before Playwright starts Next. A forwarded host
 // alone cannot turn the default app into a self-hosted instance.
 for (const viewport of viewports) {

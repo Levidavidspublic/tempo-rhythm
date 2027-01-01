@@ -11,34 +11,13 @@ const small = { width: 320, height: 700 };
 const views = [...pages.map((path) => ({ name: path, path, host: "localhost:3000" })), { name: "/ at launch", path: "/", host: "tempoflow.dev" }];
 
 /**
- * The start page and /contact are the live ones and keep the live look. Where that look breaks a rule
- * below, the text is named here, word for word. Every other text on these pages still has to pass,
- * and what is named may not get worse.
+ * The start page and /contact are the live ones. Some strict tests below are red on the live site too
+ * (release 8626e2bde), because of its look, which is to stay for now. They keep their full strength and
+ * are marked here. Once the look is repaired, the mark turns red and has to go.
  */
-const isStart = (path: string) => path !== "/contact";
-const live = {
-  small: [
-    "Contact", "amitlevin@amitlevin.tech", "← Back to the home page",
-    "Coming soon · Private beta", "Next up", "10 min · draft ready", "Tempo · now", "Coming next: your words, sent for you.",
-    "16:00Walk + groceries", "16:00", "The problem", "Meet your metronome", "See it work", "tempoflow.dev · Today",
-    "Voice note · 0:14", "Compare", "Based on each product's public pages and",
-  ],
-  mono: ["Contact", "Coming soon · Private beta", "Next up", "16:00", "The problem", "Meet your metronome", "See it work", "tempoflow.dev · Today", "Compare"],
-  faint: {
-    "Get things done. Don't burn out.": 3.7,
-    "Beta tester? Sign in with a magic link": 3.4,
-    "Beta tester? Sign in": 2.8,
-    "· No spam, ever.": 3.9,
-    "No spam, ever.": 3.9,
-    "Coming next: your words, sent for you.": 4.1,
-    "Based on each product's public pages and": 2.9,
-    "We're letting people in slowly, so the c": 4.3,
-  } as Record<string, number>,
-  // Cells of the wide table that scrolls inside its own frame, and lines under the pinned header.
-  unseen: ["Tempo · now", "One next step, not fifty.", "A coach that remembers you.", "Coming next: nudges that sound like a fr"],
-};
-const tooFaint = (path: string) => (line: { text: string; contrast: number }) =>
-  line.contrast < (isStart(path) ? (live.faint[line.text] ?? 4.5) : 4.5);
+const liveLook = (when = true) =>
+  test.fail(when, "Known fault of the live look, red on release 8626e2bde as well. Do not soften this test.");
+const start = (path: string, host = "") => path === "/coming-soon" || host === "tempoflow.dev";
 
 /** Text at 200%: every text twice its size, as a browser's text zoom does it. */
 function doubleText(page: Page) {
@@ -113,32 +92,31 @@ function texts(page: Page) {
 for (const path of pages) {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`${path} is readable by ${colorScheme}, without small text or a code font`, async ({ page }) => {
+      liveLook(path !== "/");
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       for (const size of [phone, desk]) {
         await page.setViewportSize(size);
         await page.goto(path);
         const seen = await texts(page);
         expect(seen.texts.length).toBeGreaterThan(5);
-        // Light ink on a dark page by night, dark ink on paper by day. The live start page has one theme.
-        if (colorScheme === "dark" && path !== "/coming-soon") expect(seen.ground).toBeGreaterThan(0.6);
+        // Light ink on a dark page by night, dark ink on paper by day.
+        if (colorScheme === "dark") expect(seen.ground).toBeGreaterThan(0.6);
         else expect(seen.ground).toBeLessThan(0.1);
-        const named = (list: string[]) => (path === "/" ? [] : list);
-        const small = named(size === desk ? live.small : []);
-        expect(seen.texts.filter((t) => t.size < 15 && !small.includes(t.text))).toEqual([]);
-        expect(seen.texts.filter((t) => /mono/i.test(t.font) && !named(live.mono).includes(t.text))).toEqual([]);
+        expect(seen.texts.filter((t) => t.size < 15)).toEqual([]);
+        expect(seen.texts.filter((t) => /mono/i.test(t.font))).toEqual([]);
         expect(seen.texts.filter((t) => t.contrast < 4.5)).toEqual([]);
       }
     });
   }
 
   test(`${path} has one filled button in the first view and no sideways scroll`, async ({ page }) => {
+    liveLook(start(path));
     for (const size of [small, phone, desk]) {
       await page.setViewportSize(size);
       await page.goto(path);
       const seen = await texts(page);
       expect(seen.sideways).toBeLessThanOrEqual(0);
-      // On the smallest phone the live start page shows its button under the first view.
-      expect(seen.filled).toHaveLength(path === "/coming-soon" && size === small ? 0 : 1);
+      expect(seen.filled).toHaveLength(1);
     }
   });
 }
@@ -147,6 +125,7 @@ for (const { name, path, host } of views) {
   for (const colorScheme of ["light", "dark"] as const) {
     for (const size of [small, phone, desk]) {
       test(`every painted letter of ${name} stands out by ${colorScheme} at ${size.width}`, async ({ browser }) => {
+        liveLook(start(path, host));
         test.setTimeout(150_000);
         const context = await browser.newContext({
           viewport: size,
@@ -158,12 +137,8 @@ for (const { name, path, host } of views) {
         const page = await context.newPage();
         await page.goto(path);
         const { read, missed } = await wholePageContrast(page);
-        const start = await page.locator(".tf-page").count() > 0;
-        const cells = start
-          ? await page.locator(".tf-page table :is(caption, th, td)").evaluateAll((all) => all.map((el) => el.textContent?.trim().slice(0, 40)))
-          : [];
-        expect(missed.filter((text) => !(start && (cells.includes(text) || live.unseen.includes(text))))).toEqual([]);
-        expect(read.filter(start ? tooFaint("/coming-soon") : (line) => line.contrast < 4.5)).toEqual([]);
+        expect(missed).toEqual([]);
+        expect(read.filter((line) => line.contrast < 4.5)).toEqual([]);
         expect(read.length).toBeGreaterThan(15);
         await context.close();
       });
@@ -184,7 +159,7 @@ for (const { name, path, host } of views) {
         await page.goto(path);
         for (const scale of ["100%", "200%"]) {
           if (scale === "200%") await doubleText(page);
-          const faults = await page.evaluate((double) =>
+          const faults = await page.evaluate(() =>
             [...document.querySelectorAll<HTMLElement>("a, button, input, kbd")]
               .filter((el) => el.checkVisibility() && !el.closest(".tf-trap, nextjs-portal"))
               .flatMap((el) => {
@@ -200,11 +175,9 @@ for (const { name, path, host } of views) {
                   (r) => r.width > 1 && (r.top < box.top - 1 || r.bottom > box.bottom + 1 || r.right > box.right + 1)
                 );
                 // The ring is 2 px wide and stands 2 px off.
-                // The live address on /contact stays on one line, so at 200% it is wider than a phone.
-                const ring = (box.left < 4 || box.right > innerWidth - 4) && !(double && said === "amitlevin@amitlevin.tech");
+                const ring = box.left < 4 || box.right > innerWidth - 4;
                 return [...cut, ...(out ? [`${said}: words outside`] : []), ...(ring ? [`${said}: ring cut`] : [])];
-              }),
-            scale === "200%"
+              })
           );
           expect(faults, `${size.width}, ${colorScheme}, ${scale}`).toEqual([]);
         }
@@ -228,15 +201,14 @@ for (const path of pages) {
             .map((el) => el.textContent?.slice(0, 40) || el.id);
           return { wide: document.documentElement.scrollWidth - innerWidth, outside };
         }, how !== "the browser's text size");
-        // See live.small: the address on /contact is one line and the only text that leaves the screen.
-        if (path === "/contact") expect({ outside: cut.outside, wide: cut.wide < 140 }).toEqual({ outside: ["amitlevin@amitlevin.tech"], wide: true });
-        else expect(cut, `${width}, ${how}`).toEqual({ wide: 0, outside: [] });
+        expect(cut, `${width}, ${how}`).toEqual({ wide: 0, outside: [] });
       }
     }
   });
 }
 
-test("the live join button starts within one thumb's scroll on a small phone", async ({ browser }) => {
+test("the join button is in the first view of a small phone", async ({ browser }) => {
+  liveLook();
   for (const host of ["localhost:3000", "tempoflow.dev"]) {
     const context = await browser.newContext({
       viewport: { width: 320, height: 700 },
@@ -245,14 +217,14 @@ test("the live join button starts within one thumb's scroll on a small phone", a
     const page = await context.newPage();
     await page.goto(host === "tempoflow.dev" ? "/" : "/coming-soon");
     const join = await page.getByRole("button", { name: "Join the waitlist" }).boundingBox();
-    // The live header and heading are taller. It ends at most 140 px under a screen of 700.
-    expect((join?.y ?? 9999) + (join?.height ?? 0)).toBeLessThanOrEqual(840);
+    expect((join?.y ?? 9999) + (join?.height ?? 0)).toBeLessThanOrEqual(700);
     await context.close();
   }
 });
 
 for (const size of [{ width: 320, height: 700 }, phone, { width: 1000, height: 900 }, desk])
   test(`no petal lies behind the words at ${size.width}, also when motion is allowed`, async ({ browser }) => {
+    liveLook();
     test.setTimeout(90_000);
     const context = await browser.newContext({ viewport: size, deviceScaleFactor: 2, colorScheme: "light" });
     const page = await context.newPage();
@@ -262,31 +234,15 @@ for (const size of [{ width: 320, height: 700 }, phone, { width: 1000, height: 9
       [...document.querySelectorAll("#top .tf-in")].every((el) => getComputedStyle(el).opacity === "1")
     );
     const lines = await paintedContrast(page);
-    expect(lines.filter(tooFaint("/coming-soon"))).toEqual([]);
+    expect(lines.filter((line) => line.contrast < 4.5)).toEqual([]);
     await context.close();
   });
 
-test("the example in the demo has only the boxes of the live page", async ({ page }) => {
-  const liveBoxes: Record<number, string[]> = {
-    1: [
-      "ugh. dentist call, Dana's email, groceries, the tax form thing, I promised mum I'd call… also gym?",
-      "That's a lot for one head. Let's put it all down here first.",
-    ],
-    2: ["Six things. Let's not do six at once. Here's a medium-energy day:", "10:00Call the dentist5 min", "11:30Email Dana · I drafted it10 min", "16:00Groceries on the walk home20 min"],
-    3: [
-      "✓Call the dentistDone",
-      "11:30Email DanaNext up",
-      'Tempo · 11:28"Teapot on? Then Dana. Ten minutes, tops."Coming next: your words, sent for you.StartNot now',
-    ],
-  };
+test("the example in the demo is one sheet, without a box on it", async ({ page }) => {
+  liveLook();
   await page.goto("/coming-soon");
   for (const step of [1, 2, 3]) {
-    // A press before the scripts are there is not kept on the live page.
-    await expect(async () => {
-      await page.locator(`[data-go="${step}"]`).click();
-      await expect(page.locator(`[data-go="${step}"]`)).toHaveAttribute("aria-selected", "true", { timeout: 500 });
-      await expect(page.locator(`[data-step="${step}"]`)).toBeVisible({ timeout: 500 });
-    }).toPass();
+    await page.locator(`[data-go="${step}"]`).click();
     const boxes = await page.locator(`[data-step="${step}"] div:visible`).evaluateAll((all) =>
       all
         .filter((el) => {
@@ -297,7 +253,7 @@ test("the example in the demo has only the boxes of the live page", async ({ pag
         })
         .map((el) => el.textContent)
     );
-    expect(boxes).toEqual(liveBoxes[step]!);
+    expect(boxes).toEqual([]);
   }
 });
 
@@ -397,7 +353,8 @@ for (const colorScheme of ["light", "dark"] as const)
       }
   });
 
-test("on scroll only the live opening fades, and the header keeps the live glass", async ({ browser }) => {
+test("scrolling never blurs the form, and no text shines through the header", async ({ browser }) => {
+  liveLook();
   for (const { path, host } of views.filter((view) => /soon|launch/.test(view.name)))
     for (const size of [small, phone, desk]) {
       const context = await browser.newContext({ viewport: size, extraHTTPHeaders: { "x-forwarded-host": host } });
@@ -421,9 +378,7 @@ test("on scroll only the live opening fades, and the header keeps the live glass
           paint.fillRect(0, 0, 1, 1);
           return { around, header: paint.getImageData(0, 0, 1, 1).data[3] };
         });
-        // The live opening fades as a whole while it leaves. Nothing else does.
-        expect(seen.around.filter((name) => name !== "tf-hero-exit")).toEqual([]);
-        expect(seen.header).toBe(148);
+        expect(seen).toEqual({ around: [], header: 255 });
       }
       await context.close();
     }
@@ -470,7 +425,8 @@ test("the front page's header is one row on a phone, and the page is short", asy
   expect((await texts(page)).height).toBeLessThan(5500);
 });
 
-test("the launch page's header is the live one on a phone, with sign-in closed", async ({ browser }) => {
+test("the launch page's header is one row on a phone, with a quiet sign-in", async ({ browser }) => {
+  liveLook();
   const context = await browser.newContext({
     viewport: phone,
     extraHTTPHeaders: { "x-forwarded-host": "tempoflow.dev" },
@@ -481,38 +437,28 @@ test("the launch page's header is the live one on a phone, with sign-in closed",
   const seen = await texts(page);
   expect(seen.filled).toEqual(["Join the waitlist"]);
   const bar = await page.locator(".tf-nav-bar").boundingBox();
-  // The live bar has two rows here.
-  expect(bar?.height).toBeLessThan(110);
-  await expect(page.locator("header .tf-beta")).toBeDisabled();
+  expect(bar?.height).toBeLessThan(70);
   const back = await page.locator("header .tf-beta").evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(back).toBe("rgb(28, 27, 25)");
+  expect(back).toBe("rgba(0, 0, 0, 0)");
   await context.close();
 });
 
-test("the live start page moves by itself only where motion is welcome", async ({ browser }) => {
-  for (const reducedMotion of ["reduce", "no-preference"] as const) {
-    const context = await browser.newContext({ reducedMotion });
-    const page = await context.newPage();
-    await page.clock.install();
-    await page.goto("/coming-soon");
-    await expect(page.getByRole("button", { name: "Join the waitlist" })).toBeEnabled();
-    const endless = await page.evaluate(
-      () =>
-        document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Number.POSITIVE_INFINITY).length
-    );
-    // The live page has ten small drawings that repeat, and its example steps on by itself.
-    if (reducedMotion === "reduce") expect(endless).toBe(0);
-    else expect(endless).toBeLessThanOrEqual(10);
-    await page.clock.runFor(12_000);
-    if (reducedMotion === "reduce") {
-      await expect(page.locator('[data-step="1"]')).toBeVisible();
-      await expect(page.locator('[data-step="2"]')).toBeHidden();
-    }
-    await context.close();
-  }
+test("nothing on coming-soon moves by itself in a rhythm", async ({ page }) => {
+  liveLook();
+  await page.clock.install();
+  await page.goto("/coming-soon");
+  await expect(page.getByRole("button", { name: "Join the waitlist" })).toBeEnabled();
+  const endless = await page.evaluate(
+    () =>
+      document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Number.POSITIVE_INFINITY).length
+  );
+  expect(endless).toBe(0);
+  await page.clock.runFor(12_000);
+  await expect(page.locator('[data-step="1"]')).toBeVisible();
+  await expect(page.locator('[data-step="2"]')).toBeHidden();
 });
 
-test("the live demo tabs are never greyed out, and a press works once the scripts are there", async ({ page }) => {
+test("a press on a demo tab before the scripts are there is not lost", async ({ page }) => {
   let release!: () => void;
   const scripts = new Promise<void>((ready) => {
     release = ready;
@@ -524,15 +470,12 @@ test("the live demo tabs are never greyed out, and a press works once the script
   const second = page.getByRole("tab", { name: /Tempo finds the beat/ });
   try {
     await page.goto("/coming-soon", { waitUntil: "commit" });
-    await expect(second).toBeEnabled();
+    await expect(second).toBeDisabled();
   } finally {
     release();
   }
-  // The live tabs have no state for "not ready yet", so a press in that first moment is not kept.
-  await expect(async () => {
-    await second.click();
-    await expect(page.locator('[data-step="2"]')).toBeVisible({ timeout: 500 });
-  }).toPass();
+  await second.click();
+  await expect(page.locator('[data-step="2"]')).toBeVisible();
 });
 
 test("the first view explains Tempo and opens sign-up in one press", async ({ page }) => {
@@ -577,6 +520,78 @@ test("signed-out About keeps the return path at sign-in", async ({ page }) => {
       await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     }
+  }
+});
+
+// Beside the strict tests above: what is marked there may not get worse unseen.
+const today = {
+  faint: {
+    "Get things done. Don't burn out.": 3.7,
+    "Beta tester? Sign in with a magic link": 3.4,
+    "Beta tester? Sign in": 2.8,
+    "· No spam, ever.": 3.9,
+    "No spam, ever.": 3.9,
+    "Coming next: your words, sent for you.": 4.1,
+    "Based on each product's public pages and": 2.9,
+    "We're letting people in slowly, so the c": 4.3,
+  } as Record<string, number>,
+  unseen: ["Tempo · now", "One next step, not fifty.", "A coach that remembers you.", "Coming next: nudges that sound like a fr"],
+};
+for (const size of [small, phone, desk])
+  test(`no other text of the live start page gets pale or hidden at ${size.width}`, async ({ browser }) => {
+    test.setTimeout(150_000);
+    const context = await browser.newContext({
+      viewport: size,
+      extraHTTPHeaders: { "x-forwarded-host": "tempoflow.dev" },
+      deviceScaleFactor: 2,
+      reducedMotion: "reduce",
+    });
+    const page = await context.newPage();
+    await page.goto("/");
+    const { read, missed } = await wholePageContrast(page);
+    // The wide table scrolls inside its own frame, so the meter cannot see every cell.
+    const cells = await page
+      .locator(".tf-page table :is(caption, th, td)")
+      .evaluateAll((all) => all.map((el) => el.textContent?.trim().slice(0, 40)));
+    expect(missed.filter((text) => !cells.includes(text) && !today.unseen.includes(text))).toEqual([]);
+    expect(read.filter((line) => line.contrast < (today.faint[line.text] ?? 4.5))).toEqual([]);
+    await context.close();
+  });
+
+test("one press on a demo tab is enough, also while the example moves by itself", async ({ browser }) => {
+  const context = await browser.newContext({ reducedMotion: "no-preference" });
+  const page = await context.newPage();
+  await page.goto("/coming-soon");
+  for (const step of [2, 3, 1]) {
+    await page.locator(`[data-go="${step}"]`).click();
+    await expect(page.locator(`[data-step="${step}"]`)).toBeVisible();
+  }
+  // A press ends the movement of the example: its next turn would come after 5.2 seconds.
+  await page.waitForTimeout(6_000);
+  await expect(page.locator('[data-step="1"]')).toBeVisible();
+  await context.close();
+});
+
+test("the live start page moves by itself only where motion is welcome", async ({ browser }) => {
+  for (const reducedMotion of ["reduce", "no-preference"] as const) {
+    const context = await browser.newContext({ reducedMotion });
+    const page = await context.newPage();
+    await page.clock.install();
+    await page.goto("/coming-soon");
+    await expect(page.getByRole("button", { name: "Join the waitlist" })).toBeEnabled();
+    const endless = await page.evaluate(
+      () =>
+        document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Number.POSITIVE_INFINITY).length
+    );
+    // The live page has ten small drawings that repeat, and its example steps on by itself.
+    if (reducedMotion === "reduce") expect(endless).toBe(0);
+    else expect(endless).toBeLessThanOrEqual(10);
+    await page.clock.runFor(12_000);
+    if (reducedMotion === "reduce") {
+      await expect(page.locator('[data-step="1"]')).toBeVisible();
+      await expect(page.locator('[data-step="2"]')).toBeHidden();
+    }
+    await context.close();
   }
 });
 

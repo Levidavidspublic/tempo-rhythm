@@ -28,7 +28,7 @@ test.beforeAll(() => {
       import Verify from "@/app/sign-in/verify/page";
       function Entry() {
         const path = usePathname();
-        return <BetaEntry access={document.body.dataset.access}>
+        return <BetaEntry access={document.body.dataset.access} openPages>
           {path === "/sign-up" && <SignUp/>}
           {path === "/sign-in/verify" && <Verify/>}
           {path === "/sign-in" && <SignIn/>}
