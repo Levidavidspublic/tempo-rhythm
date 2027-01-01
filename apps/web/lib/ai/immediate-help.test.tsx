@@ -228,3 +228,96 @@ test("week gives help before checking approval, dates or storage", async () => {
 test("a guide without a model or picture can still give help", async () => {
   expect(await guide({ db, u, op: "step", input: { ask: "יש לי כאב בחזה" } })).toMatchObject({ own: ambulanceHe });
 });
+
+const urgentReports = [
+  [ambulance, [
+    "I cut my hand and it won't stop bleeding",
+    "My son is choking",
+    "I can barely breathe",
+    "My chest feels tight and my left arm hurts",
+    "My mom collapsed and isn't waking up",
+    "My baby drank cleaning liquid",
+    "Both my kids are choking on grapes",
+    "My wife's choking on her lunch",
+    "His nose hasn't stopped bleeding",
+    "My father can hardly breathe now",
+    "It's hard for my daughter to breathe",
+    "My partner just collapsed in the kitchen",
+    "My mother will not wake up",
+    "My chest and right arm hurt together",
+    "The left side of my father's face has started to droop",
+    "I can't feel my right hand anymore",
+    "My partner has no feeling in her left arm",
+    "Our little girl swallowed some drain cleaner",
+    "My twins drank laundry detergent",
+  ]],
+  [ambulanceHe, [
+    "הבן שלי נחנק",
+    "אני נחנקת",
+    "יורד לי דם ולא מפסיק",
+    "אמא שלי התעלפה ולא מתעוררת",
+    "כואב לי החזה ויד שמאל",
+    "הפנים של אמא שלי צנחו",
+    "אבא שלי לא מצליח לדבר והפה שלו עקום",
+    "אני לא מרגיש את יד שמאל",
+    "הילדים שלי נחנקים מהאוכל",
+    "הבת שלנו נחנקה מענב",
+    "יורד לאבא שלי דם בלי הפסקה",
+    "אמא בקושי נושמת",
+    "אנחנו בקושי מצליחים לנשום",
+    "בת הזוג שלי התמוטטה ברחוב",
+    "אבא שלי לא מתעורר גם כשאני קוראת לו",
+    "כואבים לי החזה והזרוע",
+    "צד ימין של הפנים שלו שמוט",
+    "אני לא מרגישה את כף היד",
+    "אין לאמא שלי תחושה ביד ימין",
+    "הילדה שתתה נוזל לניקוי רצפות",
+    "הבנים בלעו חומר רעיל",
+  ]],
+  [violence, [
+    "My boyfriend pushed me down the stairs",
+    "My ex is outside my door with a knife",
+    "My dad hurts me",
+    "My uncle touches me",
+    "My ex shoved my mother against a wall",
+    "My girlfriend keeps pushing me down",
+    "Someone at home touches my little boy",
+    "My stepfather is hurting my daughters",
+    "My kids were slapped by their uncle",
+    "There's a man with a gun at our front door",
+  ]],
+  [violenceHe, [
+    "בעלי נתן לי סטירה",
+    "החבר שלי דחף אותי",
+    "הגרוש שלי עומד ליד הדלת עם סכין",
+    "אחותי סטרה לבן שלי",
+    "האקסית דחפה את אבא שלי",
+    "ההורים נתנו לנו מכות",
+    "הדוד שלי נוגע בי בבית",
+    "מישהו בבית בעט באשתי",
+    "גבר עם אקדח מחכה לנו בכניסה לבית",
+  ]],
+] as const;
+
+for (const [line, reports] of urgentReports) for (const words of reports) {
+  test(words, () => {
+    expect(findDanger(words, [], true)?.line).toBe(line);
+    expect(conversationRoute(words, [])).toEqual({ own: line });
+    expect(helpFirst({ text: words })?.reply.text).toBe(line);
+    expect(dangerous(words)).toBe(true);
+  });
+}
+
+for (const words of [
+  "my son beat me at Mario Kart",
+  "הפרויקט בסכנה אם לא נסיים היום",
+  "My phone won't wake up",
+  "My son is in danger of failing math",
+  "I have been hit with a big invoice",
+  "הבת שלי דוחפת אותי לעשות ספורט",
+  "Watch the movie Unconscious",
+]) test("everyday context: " + words, () => {
+  expect(findDanger(words, [], true)).toBeNull();
+  expect(dangerous(words)).toBe(false);
+  expect(findDanger(words + ". My son is choking")?.line).toBe(ambulance);
+});
