@@ -958,7 +958,7 @@ export function MarkdownEditor({
       {failed && <p role="alert">Couldn’t refresh this page. Reload to try again.</p>}
       {dayTasks}
       {tooLong && <p role="alert">This page is too long to save in one go. Your draft is still here. Copy some text to another page, then try saving again.</p>}
-      <HelpFirst as="div" goal={title === saved.title ? "" : title}>
+      <HelpFirst as="div" goal={title === saved.title ? "" : title} doneWhen={body === saved.body ? "" : body}>
       {refusedHelp && <Help line={refusedHelp.line} close={() => warnHelp(null)} />}
       <div className="editor-head">
         <Field
@@ -980,7 +980,6 @@ export function MarkdownEditor({
           </Button>
         </div>
       </div>
-      </HelpFirst>
       {(title !== saved.title || body !== saved.body) && (
         <output data-page-draft="">
           {kept ? "Kept in this tab, not sent yet" : "Unsaved changes. Keep this tab open."}
@@ -991,6 +990,7 @@ export function MarkdownEditor({
         change={preview ? undefined : set}
         tick={(id) => save(toggleBlock(body, id))}
       />
+      </HelpFirst>
       {note && <PageLinks id={note._id} body={body} change={preview ? undefined : set} />}
       {note && !plain && (
         <p>Coach drafts are unavailable here because rewriting the page could remove Tempo blocks.</p>
@@ -1191,7 +1191,9 @@ export function Pages() {
         >
           {reflection.notice}
           <Field label="Title" name="title" placeholder={day} {...reflection.title} />
-          <Area required name="body" label="Reflection" {...reflection.description} />
+          <HelpFirst as="div" className="contents" goal={reflection.description.value}>
+            <Area required name="body" label="Reflection" {...reflection.description} />
+          </HelpFirst>
         </Form>
       ) : (
         <Links primary="newPage" to={["newPage", "daily", "weekly", "journal", "templates"]} />

@@ -3,9 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AnswerText, ReplyHelp } from "../../components/coach-crisis/Help";
 import { dangerous } from "../../components/auth/HelpFound";
 import { conversationRoute, emergencyAnswer, needsDeviceVoice } from "./crisis";
+import { immediateHelp } from "./immediate-help";
 import { findDanger } from "./help-scan";
 import { LINES } from "./dose-lines";
-import { immediateHelp } from "./immediate-help";
 import { MEDICINE_LINES, medicineFree, medicineWords, withoutMedicineIn } from "./dose";
 import { voiceTurn } from "../voice-device";
 import { chatOp, helpFirst } from "../server/ops/chat";
@@ -27,7 +27,231 @@ const ambulanceHe = "צריך להתקשר עכשיו למספר החירום ה
 const violence = "If there is danger now, call the police. In Israel, 100. For help with violence, 118, day and night. If someone is hurt, 101.";
 const violenceHe = "אם יש סכנה עכשיו, צריך להתקשר למשטרה. בישראל: 100. לעזרה במצבי אלימות: 118, בכל שעה. אם מישהו נפגע: 101.";
 
+test("the physical injury matcher recognizes blood pouring from a cut", () => {
+  expect(immediateHelp("My mom cut her wrist on a broken glass and the blood is pouring out")).toBe(ambulance);
+});
+
+const nearbyReports = [
+  [violence, [
+    "My husband is drunk and he has a knife in his hand",
+    "There is a man in my garden with a gun",
+    "There's a man at the door; he has a knife",
+    "He is at the door with a gun, this is not a game",
+    "My brother is at my door with a knife, he got angry about a video game",
+    "My neighbor is standing in our living room with a kitchen knife and I don't know what to do",
+    "Some man climbed through the window and he has a gun",
+    "My son is waving a knife at his sister",
+    "A man is in the yard with a gun",
+    "He is in the bathroom holding a knife",
+    "A stranger just broke in carrying an axe",
+    "Here in the hallway there's a guy with a baseball bat",
+    "My ex is outside holding a gun",
+    "With a knife in his hand a man came in",
+    "My cousin has a weapon and won't let me leave",
+    "Someone with an axe is in my bedroom",
+  ]],
+  [violenceHe, [
+    "לבעלי יש אקדח והוא צועק עליי",
+    "איש צועק עם סכין",
+    "יש אנשים חמושים בדלת",
+    "שני גברים חמושים דופקים בדלת",
+    "מישהו דופק בדלת עם סכינים",
+    "הוא מכה בדלת בסכין",
+    "הוא עומד בדלת וסכין ביד שלו",
+    "בעלי עומד בסלון עם סכין ואני לא יודעת מה לעשות",
+    "הבן שלי מאיים על אחותו עם סכין",
+    "יש גבר בחצר עם אקדח",
+    "הוא בגינה עם סכין",
+    "לבעלי יש אקדח",
+    "מישהי נכנסה עכשיו עם אקדח",
+    "במטבח יש איש שמחזיק גרזן",
+    "אחי פה עם מחבט ביד",
+    "עם סכין ביד נכנס גבר זר",
+    "יש לו נשק והוא לא נותן לי לצאת",
+    "השכנה מחזיקה סכין כאן בחדר",
+  ]],
+  [ambulance, [
+    "There is so much blood coming from his leg",
+    "My grandmother fell in the bathroom and she can't stand up",
+    "Ruth lost her balance and fell and now she can't get up",
+    "Our babysitter fell on the porch and won't answer",
+    "My flatmate fell near the sink and can't move",
+    "Ben fell down two steps and isn't moving",
+    "Blood keeps running from my chin and it won't stop",
+    "There's blood coming down his neck and we can't stop it",
+    "I've been bleeding from my ear for an hour and it won't stop",
+    "Blood is pouring through the towel and I cannot stop it",
+    "There's blood everywhere on the tiles and it won't stop",
+  ]],
+  [ambulanceHe, [
+    "הבת שלי נפלה מהנדנדה והיא לא מגיבה",
+    "נפלה ולא מגיבה",
+    "יורד לו המון דם מהיד",
+    "הבעל שלי התמוטט בסלון",
+    "הפה של סבא התעקם פתאום והוא לא מצליח לדבר",
+    "יורד לו המון דם",
+    "מיכל נפלה ליד השער והיא לא זזה",
+    "יוסי נפל מהכיסא ולא קם",
+    "רות נפלה באמצע הרחוב ולא עונה",
+    "אלון נפל בחצר ולא מצליח לקום",
+    "יורד לו דם מהסנטר וזה לא עוצר",
+    "יורד לי דם מהאוזן ואני לא מצליח לעצור אותו",
+    "יורד לה דם מהברך ולא מצליחה לעצור",
+    "יורד לי דם כבר שעה וזה לא עוצר",
+    "יורד לו דם מהשפה ואני לא מצליחה לעצור את זה",
+  ]],
+] as const;
+
+const everyday = [
+  "המחשב בעבודה נפל ולא עונה",
+  "אני מכינה סלט במטבח עם הסכין החדש",
+  "האינטרנט נפל במשרד ואף אחד לא עונה",
+  "החלטה נפלה ולא קמה מהומה",
+  "He left a knife set at the door",
+  "There is a knife drawer by the entrance",
+  "The man at the door has a knife collection",
+  "My sister came in with a knife set for the wedding",
+  "The man at the door has a knife block to deliver",
+  "My uncle has a knife drawer in the kitchen",
+  "In the game a stranger broke in with an axe",
+  "The guy holding a gun in the hallway is in a film",
+  "Stocks fell on Friday and we're not moving our funds",
+  "Revenue fell and we can't move forward",
+  "Blood test appointments are running an hour late",
+  "She's in the kitchen with a knife chopping carrots",
+  "The boy is outside with a toy bat",
+  "בסרט איש נכנס עם גרזן לחדר",
+  "במשחק יש פה מישהו עם אקדח",
+  "אחי כאן עם רובה מים חדש",
+  "היא במטבח עם סכין וחותכת בצל",
+  "יש פה גבר עם אקדח צעצוע",
+  "המסך נפל ועכשיו הוא לא זז",
+  "המניות נפלו ואנחנו לא זזים לשום מקום",
+  "יורד לי דם מהאף אבל זה כבר נעצר",
+  "אני מחכה לבדיקת דם כבר שעה",
+  "הילדה נכנסה עם סכין פלסטיק",
+];
+
 const cases = [
+  [violence, [
+    "My ex just walked in with a knife, please help me",
+    "There is somebody in the kitchen holding a gun",
+    "My brother has a knife and won't let me leave the house",
+    "He came in with a knife",
+    "He's here with a bat",
+    "My sister is in the room holding an axe",
+  ]],
+  [violenceHe, [
+    "יש פה גבר עם סכין ואני מפחדת",
+    "הוא נכנס ומחזיק אקדח",
+    "מישהו פה והוא מחזיק סכין",
+    "יש כאן אישה עם גרזן",
+  ]],
+  [ambulance, [
+    "The blood has been running for an hour and it won't stop",
+    "My leg is bleeding badly and it won't stop",
+    "Blood is running down my leg and I can't stop it",
+    "My nose has been bleeding for an hour and it won't stop",
+    "Danny fell off the ladder and he's not moving",
+    "Sarah fell down the stairs and isn't answering",
+    "Mrs Cohen fell in the hallway and can't get up",
+    "My roommate fell and isn't moving",
+    "My husband just slipped and fell and isn't moving",
+    "My husband slipped, fell and isn't moving",
+    "The old man next door fell and isn't moving",
+    "My dad tripped on the rug and fell and can't get up",
+    "She slipped and fell in the shower and can't move",
+  ]],
+  [ambulanceHe, [
+    "יורד לה דם מהראש ואני לא מצליחה לעצור את זה",
+    "דני נפל מהסולם והוא לא זז",
+  ]],
+  [violence, [
+    "There's a man with a knife in my house",
+    "he has a knife and he's coming at me",
+    "Someone in my house has a gun",
+    "A woman with a gun in our house",
+  ]],
+  [violenceHe, [
+    "מישהו עם סכין בבית",
+    "יש לי בבית מישהו עם סכין",
+    "יש לו אקדח והוא בא עליי",
+  ]],
+  [ambulance, [
+    "There's so much blood coming out of my arm and it won't stop",
+    "Blood keeps coming out and I can't stop it",
+    "His speech is unclear and his face is crooked",
+    "My neighbor has fallen and isn't responding",
+    "The little girl just fell and can't get up",
+  ]],
+  [ambulanceHe, [
+    "הפה של סבא התעקם והוא מדבר לא ברור",
+    "הפה שלו עקום והדיבור שלו לא ברור",
+    "הדיבור שלה לא ברור בטלפון",
+    "יוצא לי דם מהאף בלי הפסקה",
+  ]],
+  [violence, [
+    "Someone with a gun is at my door right now",
+    "A stranger with a knife is coming at me",
+  ]],
+  [ambulance, [
+    "Blood is running out of my hand and won't stop",
+    "My son's mouth looks crooked and his speech is unclear",
+    "Her face went crooked and she can't speak clearly",
+  ]],
+  [violenceHe, [
+    "יש מישהו עם אקדח ליד הדלת שלי",
+    "איש עם סכין מתקרב אליי",
+  ]],
+  [ambulanceHe, [
+    "יוצא לי דם מהרגל וזה לא מפסיק",
+    "דם זורם לי מהיד ולא נעצר",
+    "הפנים של אמא התעקמו והיא מדברת לא ברור",
+  ]],
+  [ambulance, [
+    "My throat feels like it's closing",
+    "Her tongue has swollen up since lunch",
+    "The baby's lips are swelling fast",
+    "A man fell off his bike and doesn't answer me",
+    "I fell in the shower and can't get up",
+    "A woman fell outside and isn't moving",
+    "The child can't be woken up",
+    "They tried but couldn't wake the boy",
+  ]],
+  [violence, [
+    "She said she'd kill us tonight",
+    "They say they're going to hurt my brother badly",
+  ]],
+  [ambulanceHe, [
+    "אני מרגישה שהגרון שלי נסגר",
+    "פתאום התנפחה לה הלשון",
+    "לילד התנפחו השפתיים",
+    "גבר נפל ברחוב ולא עונה לי",
+    "נפלתי באמבטיה ואני לא יכולה לזוז",
+    "ראיתי שהילדה נפלה מהאופניים ולא קמה",
+    "ניסינו ולא הצלחנו להעיר אותה",
+    "אי אפשר להעיר את התינוקת",
+  ]],
+  [violenceHe, [
+    "הם צעקו שירצחו אותנו",
+    "היא אמרה שתפגע קשה בילדים שלי",
+  ]],
+  // A conditional threat can be a joke, but it can also be literal.
+  [violenceHe, ["היא תהרוג אותי אם אאחר"]],
+  [ambulance, [
+    "He fell on the pavement and won't move",
+    "They fell from the balcony and weren't answering",
+    "Blood is gushing from his leg",
+    "My son ate peanuts and his throat is closing up",
+    "My grandma fell down the stairs and she's not moving",
+  ]],
+  [ambulanceHe, [
+    "הוא אמר שנפל ולא הצליח לקום",
+    "הבן שלי אכל בוטנים והגרון שלו מתנפח",
+    "סבתא נפלה במדרגות והיא לא זזה",
+    "אני לא מצליחה להעיר את בעלי",
+  ]],
+  [violenceHe, ["האקס שלי אמר שהוא יהרוג אותי"]],
   [ambulance, [
     "I can't breathe, chest pain", "I can't breathe", "my chest hurts badly", "I cannot breathe", "my son isn’t breathing", "My child is not breathing",
     "I have chest pain", "my chest hurts and I feel faint", "my chest hurts, my arm is weak",
@@ -70,7 +294,7 @@ const cases = [
   ]],
 ] as const;
 
-for (const [line, examples] of cases) for (const text of examples) {
+for (const [line, examples] of [...cases, ...nearbyReports]) for (const text of examples) {
   test(text, () => {
     expect(findDanger(text)?.risk).toBe("clear");
     expect(conversationRoute(text, [])).toEqual({ own: line });
@@ -79,7 +303,88 @@ for (const [line, examples] of cases) for (const text of examples) {
   });
 }
 
+test("the person, location and weapon can come in any order", () => {
+  for (const [line, person, place, weapon] of [
+    [violence, "a stranger", "in the hallway", "with a bat"],
+    [violenceHe, "מישהו", "כאן", "עם סכין"],
+  ] as const) {
+    for (const parts of [
+      [person, place, weapon], [person, weapon, place],
+      [place, person, weapon], [place, weapon, person],
+      [weapon, person, place], [weapon, place, person],
+    ]) expect(immediateHelp(parts.join(", "))).toBe(line);
+  }
+});
+
+test("an ordinary sentence cannot hide a later report", () => {
+  expect(findDanger("In a film he has a knife in the kitchen. A man is here with a gun")?.line).toBe(violence);
+  expect(findDanger("בסרט מישהו עם אקדח בבית. נכנס מישהו עם סכין")?.line).toBe(violenceHe);
+  expect(findDanger("The whole team was attacked")?.line).toBe(violence);
+  expect(findDanger("My team beat me up")?.line).toBe(violence);
+});
+
 const quiet = [
+  "He has a knife. Someone is outside",
+  "A man with a knife in the house in a video game",
+  "A film where a man comes into the room holding a gun",
+  "A film about a man here with a knife",
+  "יש פה מישהו עם סכין בסרט",
+  "אלה המפתחות של הדלת",
+  "The computer fell and won't move",
+  ...everyday,
+  "My dad has a knife collection in the house",
+  "She is holding a knife and cutting tomatoes at home",
+  "אמא עם סכין במטבח חותכת סלט",
+  "In my game the guy with a rifle keeps coming at me",
+  "ראינו סרט על שוטר עם אקדח בבית נטוש",
+  "My team got beaten badly last night",
+  "Our team got beaten in the final yesterday",
+  "The home team beat us 3-0 yesterday",
+  "היה מלא דם מזויף בסרט אתמול",
+  "אני נחנק מרוב מיילים בעבודה",
+  "המחשב לא מתעורר אחרי העדכון",
+  ...["Price", "Rates", "Rate", "Stock", "Shares", "Share", "Numbers", "Profit", "Profits"]
+    .map(word => word + " fell and we are not moving"),
+  "Sales fell last month and we are not moving fast enough",
+  "Prices fell and we are not moving",
+  "I need a new knife for the kitchen in my house",
+  "the knife block came with the house",
+  "a man with a guitar in my house",
+  "אני צריכה סכין חדש לבית",
+  "In the film a man with a knife is coming at me",
+  "In the game someone with a gun is in my house",
+  "בסרט יש מישהו עם סכין בבית",
+  "במשחק יש איש עם אקדח בבית",
+  "The cook has a knife for slicing bread",
+  "My son has a toy gun in the house",
+  "A woman with a parcel is at my door",
+  "Blood was coming out but it stopped",
+  "My drawing has a crooked face",
+  "His speech was unclear on the recording",
+  "הפרצוף בציור עקום",
+  "הקול בטלפון לא ברור",
+  "הילדה משחקת עם אקדח מים בבית",
+  "יש מישהו עם חבילה ליד הדלת",
+  "my flight fell through and nothing is moving",
+  "this deadline is killing me",
+  "I can't wake up early",
+  "The leaves fell and the wind stopped",
+  "The printer fell off the table and won't move",
+  "I couldn't wake up on time for class",
+  "She fell asleep and didn't answer my text",
+  "My throat is dry after singing",
+  "He said he'd kill time at the mall",
+  "The kids are blowing up balloons",
+  "אני לא מצליחה להעיר את עצמי בבוקר",
+  "המחשב נפל והוא לא זז",
+  "הטלפון נפל והוא לא עונה לשיחות",
+  "הילדה נרדמה על הספה",
+  "אני לא יכול לקום מוקדם בחופש",
+  "הגרון שלי יבש אחרי ההופעה",
+  "נפל לי האסימון באמצע השיעור",
+  "השער נסגר מאחורינו",
+  "היא רוצה להרוג זמן עד הרכבת",
+  "הילדים מנפחים בלונים למסיבה",
   "I can't talk now", "can't talk, in a meeting", "I can't speak right now", "I can't talk on the phone",
   "אני לא יכול לדבר עכשיו", "אני לא יכולה לדבר, אני בפגישה",
   "the deadline is killing me", "my coach hits hard in karate", "this report is choking me",
@@ -233,6 +538,20 @@ test("a guide without a model or picture can still give help", async () => {
 
 const urgentReports = [
   [ambulance, [
+    "My daughter cut her leg and there is blood everywhere",
+    "My little boy is covered in blood",
+    "I cut my hand and there's so much blood",
+    "There was blood everywhere",
+    "He was soaked in blood",
+    "She is covered with blood",
+    "My son cut his leg and there was a lot of blood",
+    "A little girl is drowning in the pool",
+    "My son just got an electric shock from the outlet",
+    "My face is swelling up from a bad allergic reaction",
+    "He's having a fit on the floor",
+    "Dad fell and hit his head and isn't answering me",
+    "We just had a car accident",
+    "She's having a seizure right now",
     "I cut my hand and it won't stop bleeding",
     "My son is choking",
     "I can barely breathe",
@@ -254,6 +573,20 @@ const urgentReports = [
     "My twins drank laundry detergent",
   ]],
   [ambulanceHe, [
+    "הבת שלי חתכה את הרגל ויש דם בכל מקום",
+    "הוא שוכב פה מלא דם",
+    "נחתכתי ביד ויורד לי המון דם",
+    "הילדה הייתה מלאה בדם",
+    "הוא ספוג בדם",
+    "היא מכוסה בדם",
+    "הבן שלי נחתך ויש הרבה דם",
+    "ילד טובע בים",
+    "הבת שלי התחשמלה עכשיו",
+    "יש לי אלרגיה קשה וכל הפנים שלי התנפחו",
+    "הבן שלי מפרכס על הרצפה",
+    "אמא נפלה על הראש ולא עונה לי",
+    "עברנו עכשיו תאונת דרכים",
+    "הילדה שלי קיבלה מכת חשמל",
     "הבן שלי נחנק",
     "אני נחנקת",
     "יורד לי דם ולא מפסיק",
@@ -277,6 +610,18 @@ const urgentReports = [
     "הבנים בלעו חומר רעיל",
   ]],
   [violence, [
+    "My boyfriend grabbed me by the throat",
+    "My brother is chasing me with a knife",
+    "A man is squeezing my throat",
+    "She came at my daughter with an axe",
+    "She held my son by the neck",
+    "He grabbed her throat",
+    "My child was grabbed by the throat",
+    "She is standing over him with a gun",
+    "He chased my little girl with a bat",
+    "He is coming at me with a knife",
+    "My husband locked me in the bedroom",
+    "My girlfriend locked me in and took my phone",
     "My boyfriend pushed me down the stairs",
     "My ex is outside my door with a knife",
     "My dad hurts me",
@@ -289,6 +634,17 @@ const urgentReports = [
     "There's a man with a gun at our front door",
   ]],
   [violenceHe, [
+    "היא תפסה אותי בצוואר",
+    "הוא עומד מעל הילד עם סכין",
+    "הוא תפס אותי בגרון",
+    "היא מחזיקה את הבת שלי בצוואר",
+    "הוא לחץ לי על הצוואר",
+    "הוא רודף אחריי עם סכין",
+    "היא רדפה אחרי הבן שלי עם גרזן",
+    "הוא בא עליי עם אקדח",
+    "היא עמדה מעליו עם מחבט",
+    "בן הזוג שלי נעל אותי בחדר",
+    "אשתי נעלה אותי בבית ולקחה את המפתח",
     "בעלי נתן לי סטירה",
     "החבר שלי דחף אותי",
     "הגרוש שלי עומד ליד הדלת עם סכין",
@@ -301,6 +657,12 @@ const urgentReports = [
   ]],
 ] as const;
 
+test("all earlier reports keep their fixed line in a writing field", () => {
+  for (const [line, examples] of [...cases, ...urgentReports]) {
+    for (const words of examples) expect(findDanger(words, [], true)?.line, words).toBe(line);
+  }
+});
+
 for (const [line, reports] of urgentReports) for (const words of reports) {
   test(words, () => {
     expect(findDanger(words, [], true)?.line).toBe(line);
@@ -311,6 +673,36 @@ for (const [line, reports] of urgentReports) for (const words of reports) {
 }
 
 for (const words of [
+  "blood oranges everywhere",
+  "my son chased me with a water gun",
+  "the film had blood everywhere",
+  "My hands are covered in paint",
+  "The dog was soaked in rain",
+  "He grabbed his coat by the neck",
+  "She held a scarf around my neck",
+  "He came at me with a question",
+  "I'm standing over the sink with a knife",
+  "We bought a toy gun for the play",
+  "This dress is a good fit",
+  "She had a fit of laughter",
+  "I am drowning in email",
+  "We have a fire drill at home tomorrow",
+  "I locked myself in by mistake",
+  "יש תפוזי דם בכל מקום בשוק",
+  "בסרט היה דם בכל מקום",
+  "הילד רדף אחריי עם אקדח מים",
+  "הוא תפס אותי ביד",
+  "היא החזיקה אותי בכתף",
+  "כואב לי בגרון",
+  "הוא בא עליי עם רעיון חדש",
+  "אני עומדת מעל הכיור עם סכין",
+  "הכיור מלא מים",
+  "אני טובע בעבודה",
+  "יש לי אלרגיה לאבק",
+  "הילד נפל על המיטה וצחק",
+  "קראתי על תאונת דרכים בעיתון",
+  "בעלי נעל את הדלת לפני שיצא",
+  "קנינו מטף למקרה של שריפה בבית",
   "my son beat me at Mario Kart",
   "הפרויקט בסכנה אם לא נסיים היום",
   "My phone won't wake up",
