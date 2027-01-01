@@ -161,6 +161,10 @@ function Living({ lang, still: asked, go }: GuideProps) {
   useEffect(() => { if (tourAt > 0) feel("glad"); }, [tourAt]);
   useEffect(() => { if (finished) feel("proud"); }, [finished]);
 
+  // An answer starts at its first word, also where the card is taller than the phone.
+  const slot = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (answer || alone) slot.current?.scrollTo(0, 0); }, [answer, alone]);
+
   const mouth = useCallback(() => {
     const id = currentlyReading();
     if (!id) return { level: 0, shape: "aa" as const };
@@ -268,7 +272,6 @@ function Living({ lang, still: asked, go }: GuideProps) {
     return el;
   });
   const corner = useRef<HTMLDivElement>(null);
-  const slot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const settle = () => {
       const dialog = tour.on ? openDialog() : undefined;

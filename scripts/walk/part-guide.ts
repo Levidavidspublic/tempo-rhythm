@@ -89,17 +89,25 @@ export const steps: AreaStep[] = [{
     await here(page);
     await mine(page, words.away).click();
     await expect(page.locator(".tavi")).toHaveCount(0);
-    const asked: string[] = [];
-    const note = (request: { url(): string }) => { asked.push(request.url()); };
-    page.on("request", note);
-    await flow("today");
-    await page.waitForTimeout(1500);
-    page.off("request", note);
-    assert(!asked.some((url) => url.includes("tavi.vrm")), "missing silence after he was sent away");
+    const load = async () => {
+      await flow("today");
+      await page.waitForTimeout(3500);
+      return page.evaluate(async () => {
+        const files = performance.getEntriesByType("resource").filter((e) => /\.js(\?|$)|\.vrm$/.test(e.name)) as PerformanceResourceTiming[];
+        return Promise.all(files.map(async (e) => ({ name: new URL(e.name).pathname, size: e.decodedBodySize,
+          three: e.name.endsWith(".vrm") || (await (await fetch(e.name)).text()).includes("WebGLRenderer") })));
+      });
+    };
+    const without = await load();
+    assert(!without.some((file) => file.three), "missing silence after he was sent away");
     await expect(page.locator(".tavi")).toHaveCount(0);
     await flow("settings");
     await page.getByLabel(words.call).check();
     await here(page);
+    const added = (await load()).filter((file) => !without.some((old) => old.name === file.name));
+    assert(added.some((file) => file.name.endsWith(".js") && file.three) && added.some((file) => file.name.endsWith(".vrm")), "missing figure");
+    const kb = (files: typeof without) => Math.round(files.reduce((n, file) => n + file.size, 0) / 1024);
+    console.log(`film and weight: page without him ${kb(without)} KB of scripts, with him ${kb(added.filter((f) => f.name.endsWith(".js")))} KB more and a figure of ${kb(added.filter((f) => f.name.endsWith(".vrm")))} KB`);
   },
 }, {
   name: "large he tells what he is, answers and speaks after a tap, and one tap stops him",
