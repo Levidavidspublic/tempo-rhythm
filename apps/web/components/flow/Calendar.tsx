@@ -21,7 +21,10 @@ import { Drafts, usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, useDay } from "./Plan";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
 import { calendar, shift, validDay } from "@/lib/insforge/flow/dates";
-import { Button, Context, Empty, Field, Form, Select, Sheet, To, useFlow, value } from "./ui";
+import { Button, Context, Empty, Field, Form, Loading, Select, Sheet, To, useFlow, value } from "./ui";
+import { Choice, DateField, Lit, Quiet, Switch, TextField, TimeField } from "@/components/look";
+import { newLook, useNewLook } from "@/components/look/mark";
+import { splitPlace, withPlace } from "@/lib/calendar/sentence";
 
 type EventRow = Row<"calendar_events">;
 type Block = Row<"time_blocks">;
@@ -202,7 +205,7 @@ export function Calendar() {
   if (flow.screen === "plan") return <PlanScreen />;
   // Planner captures its starting date on mount. Wait for the owner's edge
   // once, then leave any manual navigation and drafts in place.
-  if (!ready && !error) return null;
+  if (!ready && !error) return newLook ? <Loading rows={5}>Opening your calendar…</Loading> : null;
   const day = workDay(flow.cal, Date.now(), settings.edge);
   return (
     <Context.Provider value={{ ...flow, day }}>
@@ -255,6 +258,19 @@ function PlanScreen() {
     </>
   );
 }
+/** An event has one line of words. The place is its end, after an @, and has a field of its own here. */
+function NamePlace({ name, place, write }: { name: string; place: string; write: (title: string) => void }) {
+  const [at, set] = useState({ name, place });
+  // While somebody types, the spaces at the ends stay. Words that come from elsewhere are taken over.
+  const shown = withPlace(at.name, at.place) === withPlace(name, place) ? at : { name, place };
+  const change = (next: typeof at) => { set(next); write(withPlace(next.name, next.place)); };
+  return (
+    <>
+      <TextField label="What is it" required value={shown.name} onChange={(event) => change({ ...shown, name: event.target.value })} />
+      <TextField label="Place, if there is one" value={shown.place} onChange={(event) => change({ ...shown, place: event.target.value })} />
+    </>
+  );
+}
 function EventEditor({
   items,
   event: e,
@@ -266,8 +282,13 @@ function EventEditor({
   tell,
   busy,
   message,
+  start: begin,
+  saved: told,
+  removeIt,
+  ask,
 }: EventProps) {
-  const { cal, run, remove, create, update, uid, mock, client } = useFlow();
+  const { cal, run, remove, create, update, uid, mock, client, prefs } = useFlow();
+  const fresh = useNewLook();
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -296,6 +317,19 @@ function EventEditor({
     };
   }
   const text = usePlannerText(scope, e?.title, "", defaults(e));
+  // A press on a free hour, or a sentence that should be changed first, fills the form. Words from before stay.
+  const filled = useRef(!begin || !!e || !!entry);
+  useEffect(() => {
+    if (filled.current) return;
+    filled.current = true;
+    const { at, what, title } = begin!;
+    const until = what ? what.endsAtMs : null;
+    if (what?.allDay) text.writeTitle(title ?? "", { mode: "All day", start: what.day, end: shift(what.day, what.days) });
+    else if (at !== undefined) text.writeTitle(title ?? "", {
+      start: cal.date(at), startTime: cal.time(at),
+      end: cal.date(until ?? at + 3600000), endTime: cal.time(until ?? at + 3600000),
+    });
+  });
   // usePlannerText keeps live fields locally. Persist only forms with new
   // words, and retain the same create id through edits, Back and reload.
   useLayoutEffect(() => {
@@ -328,6 +362,7 @@ function EventEditor({
       return "";
     }
   }
+  const [farEnd, showFarEnd] = useState(false);
   const overlap = hint();
   const finish = () => {
     if (!mounted.current) return;
@@ -335,6 +370,13 @@ function EventEditor({
     close();
   };
   function dismiss() {
+    // In the new look closing never throws words away, so it has nothing to ask.
+    if (fresh && !removed) {
+      const kept = drafts?.pages.has(key);
+      close();
+      if (kept) tell("Your words are kept. Open it again to go on.");
+      return;
+    }
     if (drafts?.pages.has(key)) {
       const discard = window.confirm(
         removed
@@ -346,14 +388,50 @@ function EventEditor({
     }
     close();
   }
+  function freshFields() {
+    const { name, place } = splitPlace(text.title.value);
+    const week = prefs.weekStartsOn ?? 1;
+    const today = cal.date();
+    // An all-day event ends before a day. People say its last day.
+    const last = validDay(text.fields.end) ? shift(text.fields.end, -1) : text.fields.start;
+    return (
+      <>
+        <input type="hidden" name="title" value={text.title.value} />
+        <NamePlace name={name} place={place} write={(title) => text.writeTitle(title, {})} />
+        <Switch label="All day" checked={all} onChange={(on) => {
+          const { start, end } = text.fields;
+          const nextEnd = validDay(end) ? shift(end, on ? 1 : -1) : end;
+          text.change({ mode: on ? "All day" : "Timed", end: nextEnd < start ? start : nextEnd });
+        }} />
+        <div className="cal-when-fields" data-days={all || undefined}>
+          <DateField name="start" label={all ? "First day" : "Day"} value={text.fields.start} now={today} weekStart={week} onChange={(start) => {
+            // The end moves along, so the length stays.
+            const { start: was, end } = text.fields;
+            const by = validDay(was) ? (Date.parse(start) - Date.parse(was)) / 86400000 : 0;
+            text.change({ start, end: validDay(end) ? shift(end, by) : start });
+          }} />
+          {!all && <TimeField name="startTime" label="From" value={text.fields.startTime} onChange={(startTime) => text.change({ startTime })} />}
+          {all ? <><DateField label="Last day" value={last} min={text.fields.start} now={today} weekStart={week} onChange={(day) => text.change({ end: shift(day, 1) })} /><input type="hidden" name="end" value={text.fields.end} /></>
+            : <><TimeField name="endTime" label="Until" value={text.fields.endTime} onChange={(endTime) => {
+              const { start, startTime, end } = text.fields;
+              // An earlier hour means the next morning, and a later one on the same day comes back.
+              text.change({ endTime, ...(end === start && endTime <= startTime ? { end: shift(start, 1) } : end === shift(start, 1) && endTime > startTime ? { end: start } : {}) });
+            }} />
+            {farEnd || text.fields.end !== text.fields.start
+              ? <DateField name="end" label="Ends on" value={text.fields.end} min={text.fields.start} now={today} weekStart={week} onChange={(end) => text.change({ end })} />
+              : <><input type="hidden" name="end" value={text.fields.end} /><Quiet className="cal-far" onClick={() => showFarEnd(true)}>Ends on another day</Quiet></>}</>}
+        </div>
+      </>
+    );
+  }
   if (text.review && !removed)
     return (
-      <Sheet close={dismiss} label="Event">
+      <Sheet close={dismiss} label={fresh && !e ? "New event" : "Event"}>
         {text.review}
       </Sheet>
     );
   return (
-    <Sheet close={dismiss} label="Event">
+    <Sheet close={dismiss} label={fresh && !e ? "New event" : "Event"}>
       <form
         onInvalid={(ev) => {
           if ((ev.target as HTMLInputElement).name !== "title") {
@@ -418,9 +496,8 @@ function EventEditor({
               const hi = event.endsAtMs ?? (all ? cal.startOfDay(fields.endDate ?? end) : lo + 1800000);
               return bands(quiet.settings.rules, lo, hi);
             });
-            if (overlap.length && !window.confirm(
-              "This event overlaps " + overlap[0].names.join(" and ") + ". Save anyway?"
-            )) throw new ScheduleNotice("Your event is still here.");
+            const question = overlap.length ? "This event overlaps " + overlap[0].names.join(" and ") + ". Save anyway?" : "";
+            if (question && !(ask ? await ask(question) : window.confirm(question))) throw new ScheduleNotice("Your event is still here.");
             const creating = version.current === undefined;
             const current = await verifyDraft(
               async () => {
@@ -467,6 +544,7 @@ function EventEditor({
               }
             );
             offerSeparate(false);
+            told?.({ ids: events ? events.map((one) => one.id) : [id], before: creating ? undefined : (e ?? undefined), after: current });
             // A length editor can reopen before the range refresh completes.
             if (!creating) acknowledge({ ...current, id: current._id, version: current.updatedAt });
             await confirmDraft(drafts, key, id, element, d, async () => {
@@ -503,6 +581,7 @@ function EventEditor({
         ) : (
           <>
             {text.notice}
+            {fresh ? freshFields() : <>
             <Field label="Title" required name="title" {...text.title} />
             <FieldLabel>
               <Checkbox
@@ -567,10 +646,22 @@ function EventEditor({
                 />
               )}
             </div>
+            </>}
             {!all && (text.fields.startTime === "00:00" || text.fields.endTime === "00:00") &&
               <p>00:00 is midnight. Did you mean 12:00?</p>}
             {overlap && <output dir="auto">{overlap}</output>}
-            {!mock && !e && !all && version.current === undefined && (
+            {!mock && !e && !all && version.current === undefined && fresh && (
+              <div className="cal-again">
+                <p id="cal-again">Again</p>
+                {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would take the styles and the lock of a form */}
+                <div className="look-choices" role="group" aria-labelledby="cal-again">
+                  {([["once", "Once"], ["daily", "Each day, for a week"], ["weekly", "Each week, 4 times"]] as const).map(([key, words]) => (
+                    <Choice key={key} pressed={(text.fields.repeat ?? "once") === key} onClick={() => text.change({ repeat: key })}>{words}</Choice>
+                  ))}
+                </div>
+              </div>
+            )}
+            {!mock && !e && !all && version.current === undefined && !fresh && (
               <Select label="Repeat" name="repeat" {...text.field("repeat")}
                 items={{ once: "Once", daily: "Daily for a week", weekly: "Weekly for four weeks" }} />
             )}
@@ -587,9 +678,10 @@ function EventEditor({
           (conflict || message !== "This changed in another tab") && <p role="alert">{message}</p>}
         {conflict && <p>Close and reopen to decide later.</p>}
         {!quiet.ready && <output>Quiet times aren’t available yet. You can still save.</output>}
-        <Button type="submit" className="primary" disabled={busy || !!conflict}>
+        {fresh ? <div className="cal-do"><Lit type="submit" busy={busy} disabled={!!conflict}>Save</Lit>
+          {e && !removed && !conflict && removeIt && <Quiet danger busy={busy} onClick={removeIt}>Remove</Quiet>}</div> : <Button type="submit" className="primary" disabled={busy || !!conflict}>
           Save
-        </Button>
+        </Button>}
         {canSeparate && (
           <SeparateSave
             busy={busy}
@@ -602,7 +694,7 @@ function EventEditor({
           />
         )}
       </form>
-      {e && !removed && !conflict && (
+      {e && !removed && !conflict && !fresh && (
         <Button
           className="remove"
           onClick={() => run(() => remove("calendar_events", e._id), finish)}

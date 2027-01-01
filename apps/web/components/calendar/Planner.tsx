@@ -18,7 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Button, Empty, Field, Sheet, To, useFlow, value } from "../flow/ui";
 import { Drafts, type SessionDrafts } from "../flow/Pages";
-import { checkTime as checkPlacement } from "@/lib/insforge/flow/operations";
+import { checkDays, checkTime as checkPlacement } from "@/lib/insforge/flow/operations";
 import { callToday } from "../flow/Plan";
 import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
@@ -42,6 +42,11 @@ import { overlapHint } from "@/lib/calendar/overlap";
 import { Timeline } from "./Timeline";
 import { useDrag } from "./useDrag";
 import type { CalendarPort } from "@/lib/parts/calendars/model";
+import { Lit, Quiet, TextField } from "@/components/look";
+import { WhenFields } from "./look/Fields";
+import { useNewLook } from "@/components/look/mark";
+import { editEvent } from "@/lib/calendar/editEvent";
+import { splitPlace, type Understood } from "@/lib/calendar/sentence";
 import {
   verifyDraft,
   invalidTime,
@@ -51,9 +56,12 @@ import {
   changedDuringSave,
   confirmDraft,
   ScheduleNotice,
+  entry,
   useSchedule,
 } from "./useSchedule";
 
+/** The new look, and its fields. Without its switch nothing of it is loaded. */
+const Look = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? lazy(() => import("./look/Look")) : null;
 const Month = lazy(() => import("./Month").then((m) => ({ default: m.Month })));
 const OtherCalendars =
   process.env.NEXT_PUBLIC_TEMPO_PART_CALENDARS === "1"
@@ -62,6 +70,7 @@ const OtherCalendars =
 
 type OutsideFeed = {
   id: string;
+  name?: string;
   entries: { title: string; start: number; end: number; allDay: boolean }[];
 };
 function outsideItems(feeds: OutsideFeed[], cal: ReturnType<typeof calendar>): Item[] {
@@ -96,6 +105,9 @@ function outsideItems(feeds: OutsideFeed[], cal: ReturnType<typeof calendar>): I
   return items;
 }
 
+/** For a warning about the hours: names without their places, and nothing that is there all day. */
+const plainNames = (items: Item[]) => items.filter((item) => !item.startDate).map((item) => ({ ...item, title: splitPlace(item.title).name }));
+
 type Task = Row<"tasks">;
 type EventRow = Omit<Row<"calendar_events">, "createdAt">;
 function asEvent(item?: Item): EventRow | undefined {
@@ -113,6 +125,11 @@ export type EventProps = {
   acknowledge: ReturnType<typeof useSchedule>["acknowledge"];
   message: string;
   busy: boolean;
+  /** Only in the new look: where the form starts, and what it did, so that it can be undone. */
+  start?: { at?: number; what?: Understood; title?: string };
+  saved?: (change: { ids: string[]; before?: EventRow; after: EventRow }) => void;
+  removeIt?: () => void;
+  ask?: (text: string) => Promise<boolean>;
 };
 type Block = Row<"time_blocks">;
 function blockBase(block?: Block) {
@@ -209,7 +226,7 @@ function recoveredEvent(uid: string, day: string) {
 }
 
 export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps> }) {
-  const { uid, day: today, id, cal, prefs, client, mock, rows, go } = useFlow();
+  const { uid, day: today, id, cal, prefs, client, mock, rows, go, create: createRow } = useFlow();
   const [phone, resize] = useState(isPhone);
   const storage = "tempo-calendar-view:" + uid;
   const [view, setView] = useState<Mode>(() => {
@@ -220,24 +237,26 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       return "Day";
     }
   });
-  const mode = phone && view === "Week" ? "Day" : view;
+  const fresh = useNewLook() && !!Look;
+  // The new look has a list for a week on a phone.
+  const mode = phone && view === "Week" && !fresh ? "Day" : view;
   const [day, choose] = useState(id && validDay(id) ? id : today);
   const drafts = useContext(Drafts);
   const [draft, edit] = useState<Draft & { key: string; restored?: Record<string, string> }>();
   const newButton = useRef<HTMLButtonElement>(null);
-  const [event, setEvent] = useState<Pick<EventProps, "event" | "scope">>();
-  async function openEvent(row?: EventRow | null) {
+  const [event, setEvent] = useState<Pick<EventProps, "event" | "scope" | "start">>();
+  async function openEvent(row?: EventRow | null, on = day, start?: EventProps["start"]) {
     const current = changeEditor();
     if (row === undefined) return setEvent(undefined);
     offer(undefined);
-    const scope = "event:" + (row?._id ?? day);
+    const scope = "event:" + (row?._id ?? on);
     const key = "form:" + scope;
     if (!row && drafts) {
       // Prefer active edits and older tab-only copies before device recovery.
       const removed = [...drafts.pages].find(
-        ([name, edit]) => name.startsWith("removed:event:") && edit.fields?.start === day
+        ([name, edit]) => name.startsWith("removed:event:") && edit.fields?.start === on
       );
-      const recovery = !mock && !removed && !drafts.pages.has(key) ? recoveredEvent(uid, day) : undefined;
+      const recovery = !mock && !removed && !drafts.pages.has(key) ? recoveredEvent(uid, on) : undefined;
       const saved = drafts.pages.get(key) ?? removed?.[1] ?? recovery?.edit;
       if (saved) {
         try {
@@ -262,15 +281,16 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         }
       }
     }
-    setEvent({ event: row, scope });
+    setEvent({ event: row, scope, start });
   }
   const [creating, create] = useState(false);
   const [picker, pick] = useState(false);
   const [summary, summarize] = useState("");
   const [timing, setTiming] = useState<{ at: number; length: number }>();
-  const [undo, offer] = useState<{ restore: () => void }>();
+  const [undo, offer] = useState<{ restore: () => void; words?: string }>();
   useEffect(() => {
-    if (!undo) return;
+    // In the new look it stays until the next change, or until somebody closes it.
+    if (!undo || undo.words) return;
     const timer = setTimeout(() => offer(undefined), 8000);
     return () => clearTimeout(timer);
   }, [undo]);
@@ -292,8 +312,30 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     }
     const next = await response.json();
     setFeeds(Array.isArray(next.feeds) ? next.feeds : []);
+    setShared(next.sharing === true);
     return next;
   };
+  // Somebody else can read these events, so moving one asks first.
+  const [shared, setShared] = useState(false);
+  const [question, pose] = useState<{ text: string; yes: () => void; no?: () => void }>();
+  /** A question in the look of the page. It waits for the person, and closing it is a no. */
+  const inquire = (text: string) => new Promise<boolean>((done) => pose({ text, yes: () => done(true), no: () => done(false) }));
+  const [outsideFailed, failOutside] = useState(false);
+  async function readOutside() {
+    failOutside(false);
+    try {
+      const known = await calendarPort({ op: "read" }, 0, cal.timeZone);
+      if (known.feeds?.some((feed) => feed.zone !== cal.timeZone || Date.now() - feed.refreshed >= 900000))
+        await calendarPort({ op: "refresh" }, known.revision, cal.timeZone);
+    } catch (error) {
+      // A 403 is for the whole account and has its own place.
+      failOutside(!(error instanceof Error && error.message === "403"));
+    }
+  }
+  const readLatest = useRef(readOutside);
+  useEffect(() => { readLatest.current = readOutside; });
+  const freshOutside = fresh && !!OtherCalendars && !mock;
+  useEffect(() => { if (freshOutside) void readLatest.current(); }, [freshOutside]);
   const [now, tick] = useState(Date.now);
   useEffect(() => {
     const media = window.matchMedia?.(phoneQuery);
@@ -309,6 +351,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   const dates = datesFor(day, mode, first);
   const {
     data,
+    last,
     busy,
     save,
     message,
@@ -329,6 +372,22 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       startsAtMs: span.start, endsAtMs: span.end,
     }));
   const shown = [...(data?.items ?? []), ...outside, ...quietItems(false)];
+  // The newest copy of everything that is known, so that a slow or a failed read never empties the page.
+  const gone = useRef(new Set<string>());
+  function everything(): Item[] {
+    const known = new Map<string, Item>();
+    for (const item of [...rows.calendar_events.map(entry), ...rows.time_blocks.map(entry), ...(last?.items ?? [])])
+      if ((known.get(item.id)?.version ?? -1) <= item.version) known.set(item.id, item);
+    if (data) {
+      // What was read for these days is complete for them.
+      const read = new Set(data.items.map((item) => item.id));
+      const [from, to] = [dates[0], dates[dates.length - 1]];
+      for (const [id, item] of known)
+        if (!read.has(id) && dates.some((date) => date >= from && date <= to && itemsOn(cal, date, [item]).length)) known.delete(id);
+    }
+    return [...known.values()].filter((item) => !gone.current.has(item.id));
+  }
+  const all = fresh ? [...everything(), ...outside] : [];
   const entries = new Map(dates.map((date) => [date, itemsOn(cal, date, shown)]));
   const clock = words(cal.timeZone);
   const zone = (date: string) =>
@@ -482,14 +541,23 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       !window.confirm("This overlaps a quiet time. Save anyway?"))
       throw new ScheduleNotice("The time is unchanged.");
   }
+  const onDay = (at: number) => clock.day(cal.date(at)) + " at " + clock.time(at);
+  /** The same before anything is sent. In the new look it is asked on the page. */
+  async function askQuiet(at: number, length: number) {
+    if (!fresh) return checkQuiet(at, length);
+    if (bands(quiet.settings.rules, at, at + length * minute).length && !(await inquire("This is in a quiet time. Put it there anyway?")))
+      throw new ScheduleNotice("Nothing has changed.");
+  }
   function move(
     item: Item,
     at: number,
     length: number,
     drag = false,
     restoring = false,
-    checkForm?: (saved: Item) => void
+    checkForm?: (saved: Item) => void,
+    done?: () => void
   ) {
+    const said = (to: number) => fresh ? splitPlace(item.title).name + ": " + onDay(to) + (duration(item) === length ? "" : ", " + (length < 60 ? "" : Math.floor(length / 60) + " h ") + (length % 60 ? (length % 60) + " min" : "")).trimEnd() + "." : undefined;
     save(
       async () => {
         offer(undefined);
@@ -502,7 +570,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         if (item.id.startsWith("feed:") || item.id.startsWith("quiet:"))
           throw new ScheduleNotice("This time stays as it is.");
         const input = moveInput(item, at, length);
-        if (!restoring) checkQuiet(at, length);
+        if (!restoring) await askQuiet(at, length);
         if (!mock) {
           if (item.localDate) {
             const sourceZone = zone(item.localDate);
@@ -536,17 +604,28 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           previous.current = { before: item, after };
           checkForm?.(after);
           if (!restoring)
-            offer({ restore: () => move(after, item.startsAtMs!, duration(item), false, true) });
+            offer({ words: said(at), restore: () => move(after, item.startsAtMs!, duration(item), fresh, true) });
           return;
         }
-        if (!item.localDate)
-          return client.update(uid, "calendar_events", item.id, {
+        const back = async (key: "calendar_events" | "time_blocks") => {
+          if (!fresh) return;
+          const row = (await client.list(uid, key)).find((one) => one._id === item.id);
+          if (!row) return;
+          const after = { ...item, startsAtMs: at, endsAtMs: input.endsAtMs, version: row.updatedAt };
+          acknowledge(after);
+          previous.current = { before: item, after };
+          if (!restoring) offer({ words: said(at), restore: () => move(after, item.startsAtMs!, duration(item), true, true) });
+        };
+        if (!item.localDate) {
+          await client.update(uid, "calendar_events", item.id, {
             startsAtMs: at,
             endsAtMs: input.endsAtMs,
           });
+          return back("calendar_events");
+        }
         const row = rows.time_blocks.find((b) => b._id === item.id);
         if (!row) return fail("missing");
-        return client.writeTimeBlock(uid, {
+        await client.writeTimeBlock(uid, {
           action: "edit",
           id: item.id,
           version: item.version,
@@ -557,6 +636,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           startsAtMs: at,
           endsAtMs: input.endsAtMs,
         });
+        return back("time_blocks");
       },
       () => {
         if (
@@ -566,10 +646,82 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         )
           choose(cal.date(at));
         if (!drag && !restoring) close();
+        done?.();
       },
       "move",
       item.id
     );
+  }
+  /* ---- Only the new look uses these ---- */
+  function restoring(words: string, write: () => Promise<unknown>) {
+    return { words, restore: () => save(async () => { await write(); offer(undefined); }, () => {}, "event") };
+  }
+  /** Before a change that others see. Only events are in the address that was given to them. */
+  function asking(item: Item | undefined, text: string, yes: () => void) {
+    if (shared && !item?.localDate) pose({ text, yes });
+    else yes();
+  }
+  function shiftTo(item: Item, at: number, length: number, done?: () => void) {
+    const { name } = splitPlace(item.title);
+    asking(item, "People who have your calendar address will see it. Move “" + name + "” to " + clock.range(at, at + length * minute) + "?",
+      () => move(item, at, length, true, false, undefined, done));
+  }
+  async function takeOut(ids: string[]) {
+    for (const id of ids) {
+      await client.archive(uid, "calendar_events", id, false);
+      gone.current.add(id);
+    }
+  }
+  const sending = useRef({ key: "", id: "" });
+  function put(what: Understood, title: string, done: () => void) {
+    const key = JSON.stringify([title, what.day, what.startsAtMs, what.endsAtMs, what.days]);
+    // The same sentence keeps its id, so a second try after a lost answer never makes a second event.
+    if (sending.current.key !== key) sending.current = { key, id: uuid() };
+    const { id } = sending.current;
+    let date = what.day;
+    save(async () => {
+      offer(undefined);
+      const fields = { title, startsAtMs: what.startsAtMs, endsAtMs: what.endsAtMs, startDate: what.allDay ? what.day : null, endDate: what.allDay ? shift(what.day, what.days) : null };
+      if (!mock && fields.startsAtMs != null) {
+        const at = await checkPlacement("event:" + id, fields.startsAtMs, fields.endsAtMs!);
+        fields.endsAtMs! += at - fields.startsAtMs;
+        fields.startsAtMs = at;
+      } else if (!mock && fields.startDate) {
+        const at = await checkDays("event:" + id, fields.startDate, fields.endDate!);
+        if (at != null) { fields.startDate = cal.date(at); fields.endDate = shift(fields.startDate, what.days); }
+      }
+      if (fields.startsAtMs != null) await askQuiet(fields.startsAtMs, (fields.endsAtMs! - fields.startsAtMs) / minute);
+      const there = (await client.list(uid, "calendar_events")).some((row) => row._id === id);
+      if (!there) await createRow("calendar_events", fields, id);
+      sending.current = { key: "", id: "" };
+      date = fields.startDate ?? cal.date(fields.startsAtMs!);
+      offer(restoring(splitPlace(title).name + " is in: " + (fields.startsAtMs == null ? clock.day(date) : onDay(fields.startsAtMs)) + ".", () => takeOut([id])));
+    }, () => { if (!dates.includes(date) || mode === "Month") choose(date); done(); }, "event");
+  }
+  function takeAway(item: Item, done: () => void) {
+    const { name } = splitPlace(item.title);
+    asking(item, "People who have your calendar address will see it. Remove “" + name + "”?", () => save(async () => {
+      offer(undefined);
+      const at = await client.archive(uid, "calendar_events", item.id, false);
+      gone.current.add(item.id);
+      offer(restoring(name + " is removed.", async () => {
+        await client.archive(uid, "calendar_events", item.id, true, at);
+        gone.current.delete(item.id);
+      }));
+    }, done, "event"));
+  }
+  const edited = useRef<Parameters<NonNullable<EventProps["saved"]>>[0] | undefined>(undefined);
+  function offerEdit() {
+    const change = edited.current;
+    edited.current = undefined;
+    if (!change) return;
+    const { before, after, ids } = change;
+    const { name } = splitPlace(after.title);
+    if (!before) return offer(restoring(name + (ids.length > 1 ? " is in, " + ids.length + " times." : " is in."), () => takeOut(ids)));
+    offer(restoring(name + " is changed.", () => {
+      const fields = { title: before.title, startsAtMs: before.startsAtMs ?? null, endsAtMs: before.endsAtMs ?? null, startDate: before.startDate ?? null, endDate: before.endDate ?? null };
+      return mock ? client.update(uid, "calendar_events", after._id, fields) : editEvent(uid, after._id, after.updatedAt, fields);
+    }));
   }
   function plan(task: Task, date: string, point?: number) {
     offer(undefined);
@@ -618,7 +770,9 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       throw new ScheduleNotice("The earlier version was saved. Your newer time is still here.");
     }
     if (d.item) {
-      move(d.item, at, length, false, false, checkTime);
+      const { item } = d;
+      if (fresh) asking(item, "People who have your calendar address will see it. Move it to " + clock.range(at, at + length * minute) + "?", () => move(item, at, length, false, false, checkTime));
+      else move(item, at, length, false, false, checkTime);
       return;
     }
     save(
@@ -634,7 +788,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               ". That time falls on a different day there. Choose another time."
           );
         const { startMinute } = local;
-        checkQuiet(at, length);
+        await askQuiet(at, length);
         if (d.task && !mock) {
           const blocks = await client.list(uid, "time_blocks");
           if (
@@ -665,6 +819,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             throw new ScheduleNotice("Saved at a different time: " + clock.when(block.startsAtMs!));
           }
           checkTime(block);
+          if (fresh) offer(restoring(splitPlace(d.task.title).name + " has a place: " + onDay(at) + ".", () => client.writeTimeBlock(uid, { action: "remove", id: block.id, version: block.version })));
           return;
         }
         const details = {
@@ -734,6 +889,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         );
         if (d.existing) acknowledge({ ...row, id: row._id, version: row.updatedAt });
         if (!d.task) await confirmDraft(drafts, key, d.id, element, form, async () => adopt(row));
+        if (fresh && !d.existing) offer(restoring(splitPlace(row.title).name + " is in: " + onDay(at) + ".", () => client.writeTimeBlock(uid, { action: "remove", id: row._id, version: row.updatedAt })));
       },
       () => {
         choose(cal.date(at));
@@ -848,7 +1004,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   }).format(new Date(day));
   const editingEvent = asEvent(draft?.item);
   const proposed = timing ?? (draft && !draft.restored ? draft : undefined);
-  const overlap = proposed && draft && overlapHint(cal, [...(data?.items ?? []), ...outside], draft.item?.id ?? draft.id,
+  const overlap = proposed && draft && overlapHint(cal, fresh ? plainNames(all) : [...(data?.items ?? []), ...outside], draft.item?.id ?? draft.id,
     proposed.at, proposed.at + proposed.length * minute);
   const emptyList = mode === "List" && !dates.some((date) => entries.get(date)?.length);
   function changeView(next: Mode) {
@@ -864,6 +1020,201 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     <div role="alert">
       Couldn’t load the calendar. <Button onClick={retry}>Try again</Button>
     </div>
+  );
+  function typed(form: HTMLFormElement, draft: Draft & { key: string }) {
+    const fields = new FormData(form);
+    // Keep edits across workspace navigation, using the account's existing tab store.
+    const title = String(fields.get("title") ?? "");
+    const date = value(fields, "date"),
+      time = value(fields, "time"),
+      length = value(fields, "length");
+    if (!draft.item && !draft.task && drafts) {
+      if (!title.trim()) drafts.pages.delete(draft.key);
+      else
+        drafts.pages.set(draft.key, {
+          title,
+          body: "",
+          inline: draft.id,
+          // An offer is not consent to edit the other tab's row.
+          base: blockBase(draft.copy === "offer" ? undefined : draft.existing),
+          fields: { title, date, time, length },
+        });
+      drafts.flush();
+    }
+    try {
+      const at = cal.at(value(fields, "date"), value(fields, "time"));
+      setTiming({ at, length: Number(length) });
+      summarize(clock.range(at, at + Number(length) * minute));
+    } catch {
+      setTiming(undefined);
+      summarize("Choose a valid time.");
+    }
+  }
+  const forms = (
+    <>
+      {event !== undefined && (
+        <EventEditor
+          items={fresh ? plainNames(all) : (data?.items ?? [])}
+          {...{ message, busy, acknowledge, tell }}
+          save={(write, finish) =>
+            save(
+              !(fresh && shared && event.event) ? write : async () => {
+                if (!(await inquire("People who have your calendar address will see this change. Save it?"))) throw new ScheduleNotice("Nothing is saved yet. Your words are still here.");
+                return write();
+              },
+              () => {
+                offer(undefined);
+                finish();
+                if (fresh) offerEdit();
+              },
+              "event"
+            )
+          }
+          day={fresh && validDay(event.scope.slice("event:".length)) ? event.scope.slice("event:".length) : day}
+          {...(fresh && { ask: inquire, saved: (change) => { edited.current = change; }, removeIt: () => { const item = all.find((one) => one.id === event.event?._id); if (item) takeAway(item, () => openEvent(undefined)); } })}
+          {...event}
+          close={() => openEvent(undefined)}
+        />
+      )}
+      {draft && (
+        <Sheet
+          label={
+            draft.item
+              ? "Move or change length"
+              : draft.task
+                ? "A place for this task"
+                : "Add block"
+          }
+          close={close}
+        >
+          {retryLoad}
+          {draft.compare && draft.existing && draft.restored ? (
+            <DraftComparison
+              saved={{
+                title: draft.existing.title,
+                times: Object.values(blockFields(draft.existing)).slice(1).map(clock.wall).join(" · "),
+              }}
+              title={draft.restored.title}
+              times={[draft.restored.date, clock.wall(draft.restored.time), draft.restored.length].join(" · ")}
+              keep={() => chooseBlock(true)}
+              useSaved={() => chooseBlock(false)}
+            />
+          ) : (
+            <form
+              onInvalid={(ev) => {
+                if ((ev.target as HTMLInputElement).name !== "title") {
+                  ev.preventDefault();
+                  tell(invalidTime);
+                }
+              }}
+              onChange={(e) => typed(e.currentTarget, draft)}
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit(e.currentTarget, draft);
+              }}
+            >
+              {draft.restored && !draft.existing && !message && (
+                <p>Restored unsaved changes. Check the time before saving.</p>
+              )}
+              {draft.item || draft.task ? (
+                <>
+                  {fresh ? <h3 className="look-title" dir="auto">{splitPlace(draft.item?.title ?? draft.task?.title ?? "").name}</h3> : <strong>{draft.item?.title ?? draft.task?.title}</strong>}
+                  <p>{summary || clock.range(draft.at, draft.at + draft.length * minute)}</p>
+                </>
+              ) : fresh ? (
+                <TextField name="title" label="What is it" required defaultValue={draft.restored?.title} />
+              ) : (
+                <Field name="title" label="Title" required defaultValue={draft.restored?.title} />
+              )}
+              {fresh ? (
+                <WhenFields key={draft.id} day={draft.restored?.date ?? cal.date(draft.at)} time={draft.restored?.time ?? cal.time(draft.at)} length={String(draft.restored?.length ?? draft.length)}
+                  least={editingEvent ? 1 : 5} most={editingEvent ? undefined : 720} now={today} weekStart={first} changed={(form) => typed(form, draft)} />
+              ) : <><Field
+                name="date"
+                type="date"
+                label="Day"
+                required
+                defaultValue={draft.restored?.date ?? cal.date(draft.at)}
+              />
+              <Field
+                name="time"
+                type="time"
+                label={"Start (" + cal.timeZone + ")"}
+                required
+                defaultValue={draft.restored?.time ?? cal.time(draft.at)}
+              />
+              <Field
+                name="length"
+                type="number"
+                label="Minutes"
+                required
+                min={editingEvent ? 1 : 5}
+                max={editingEvent ? undefined : 720}
+                defaultValue={draft.restored?.length ?? draft.length}
+              /></>}
+              {proposed && cal.time(proposed.at) === "00:00" &&
+                <p>00:00 is midnight. Did you mean 12:00?</p>}
+              {overlap && <output dir="auto">{overlap}</output>}
+              {message && <p role="alert">{message}</p>}
+              {fresh ? <Lit type="submit" busy={busy}>{draft.task ? "Yes, put it there" : "Save"}</Lit> : <Button disabled={busy} type="submit" className="primary">
+                {draft.task ? "Yes, schedule it" : "Save"}
+              </Button>}
+              {draft.copy === "offer" && (
+                <SeparateSave
+                  busy={busy}
+                  choose={() => {
+                    const id = uuid();
+                    const saved = drafts?.pages.get(draft.key);
+                    if (saved && drafts) {
+                      saved.inline = id;
+                      saved.base = blockBase();
+                      drafts.flush();
+                    }
+                    edit({ ...draft, existing: undefined, id, copy: "separate" });
+                    tell("");
+                  }}
+                />
+              )}
+              {draft.item?.localDate && (
+                <Button onClick={() => go("plan", draft.item?.localDate)}>Open in Plan</Button>
+              )}
+              {editingEvent && !fresh && (
+                <Button
+                  onClick={() => {
+                    edit(undefined);
+                    openEvent(editingEvent);
+                  }}
+                >
+                  Edit event
+                </Button>
+              )}
+              {!draft.task && !draft.item && <To screen="plan" id={day} />}
+            </form>
+          )}
+        </Sheet>
+      )}
+    </>
+  );
+  if (fresh && Look) return (
+    <Suspense fallback={<output className="cal-opening">Opening your calendar…</output>}>
+      <Look {...{ uid, cal, mode, phone, day, today, now, dates, first, busy, choose, tasks: data?.tasks ?? last?.tasks, earlier: earlierError, dismissEarlier: dismissError, failed: loadFailed, outsideFailed }}
+        items={all} quiet={quietItems(false)} ready={!!data} message={message === "Saved" ? (undo?.words ?? "Saved.") : message} undo={undo?.restore}
+        hush={() => { offer(undefined); tell(""); }} retry={() => { retry(); if (freshOutside) void readOutside(); }} view={changeView} step={navigate}
+        event={(item, on, at, draft) => openEvent(item ? asEvent(item) : null, on, { at, ...draft })} block={(date) => add(date)}
+        exact={(item) => begin({ id: uuid(), at: item.startsAtMs!, item, length: duration(item) })} plan={plan} openPlan={(item) => go("plan", item.localDate)}
+        move={shiftTo} put={put} remove={takeAway} sourceOf={(item) => feeds.find((feed) => feed.id === item.id.split(":")[1])?.name} editing={event !== undefined || !!draft}
+        others={OtherCalendars && !mock ? () => (
+          <Suspense fallback={<output>Opening your calendars…</output>}>
+            <OtherCalendars key={uid} uid={uid} cal={cal} day={day} items={plainNames(all)} port={calendarPort} opened />
+          </Suspense>
+        ) : undefined}>
+        {forms}
+        {question && <Sheet label="One question" close={() => { pose(undefined); question.no?.(); }}>
+          <p dir="auto">{question.text}</p>
+          <div className="cal-do"><Lit size="small" onClick={() => { pose(undefined); question.yes(); }}>Yes</Lit><Quiet onClick={() => { pose(undefined); question.no?.(); }}>No, leave it</Quiet></div>
+        </Sheet>}
+      </Look>
+    </Suspense>
   );
   return (
     <fieldset className="cal" data-view={mode} aria-busy={busy || refreshing}>
@@ -1032,165 +1383,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           {panel}
         </Sheet>
       )}
-      {event !== undefined && (
-        <EventEditor
-          items={data?.items ?? []}
-          {...{ message, busy, acknowledge, tell }}
-          save={(write, finish) =>
-            save(
-              write,
-              () => {
-                offer(undefined);
-                finish();
-              },
-              "event"
-            )
-          }
-          day={day}
-          {...event}
-          close={() => openEvent(undefined)}
-        />
-      )}
-      {draft && (
-        <Sheet
-          label={
-            draft.item
-              ? "Move or change length"
-              : draft.task
-                ? "A place for this task"
-                : "Add block"
-          }
-          close={close}
-        >
-          {retryLoad}
-          {draft.compare && draft.existing && draft.restored ? (
-            <DraftComparison
-              saved={{
-                title: draft.existing.title,
-                times: Object.values(blockFields(draft.existing)).slice(1).map(clock.wall).join(" · "),
-              }}
-              title={draft.restored.title}
-              times={[draft.restored.date, clock.wall(draft.restored.time), draft.restored.length].join(" · ")}
-              keep={() => chooseBlock(true)}
-              useSaved={() => chooseBlock(false)}
-            />
-          ) : (
-            <form
-              onInvalid={(ev) => {
-                if ((ev.target as HTMLInputElement).name !== "title") {
-                  ev.preventDefault();
-                  tell(invalidTime);
-                }
-              }}
-              onChange={(e) => {
-                const fields = new FormData(e.currentTarget);
-                // Keep edits across workspace navigation, using the account's existing tab store.
-                const title = String(fields.get("title") ?? "");
-                const date = value(fields, "date"),
-                  time = value(fields, "time"),
-                  length = value(fields, "length");
-                if (!draft.item && !draft.task && drafts) {
-                  if (!title.trim()) drafts.pages.delete(draft.key);
-                  else
-                    drafts.pages.set(draft.key, {
-                      title,
-                      body: "",
-                      inline: draft.id,
-                      // An offer is not consent to edit the other tab's row.
-                      base: blockBase(draft.copy === "offer" ? undefined : draft.existing),
-                      fields: { title, date, time, length },
-                    });
-                  drafts.flush();
-                }
-                try {
-                  const at = cal.at(value(fields, "date"), value(fields, "time"));
-                  setTiming({ at, length: Number(length) });
-                  summarize(clock.range(at, at + Number(length) * minute));
-                } catch {
-                  setTiming(undefined);
-                  summarize("Choose a valid time.");
-                }
-              }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                submit(e.currentTarget, draft);
-              }}
-            >
-              {draft.restored && !draft.existing && !message && (
-                <p>Restored unsaved changes. Check the time before saving.</p>
-              )}
-              {draft.item || draft.task ? (
-                <>
-                  <strong>{draft.item?.title ?? draft.task?.title}</strong>
-                  <p>{summary || clock.range(draft.at, draft.at + draft.length * minute)}</p>
-                </>
-              ) : (
-                <Field name="title" label="Title" required defaultValue={draft.restored?.title} />
-              )}
-              <Field
-                name="date"
-                type="date"
-                label="Day"
-                required
-                defaultValue={draft.restored?.date ?? cal.date(draft.at)}
-              />
-              <Field
-                name="time"
-                type="time"
-                label={"Start (" + cal.timeZone + ")"}
-                required
-                defaultValue={draft.restored?.time ?? cal.time(draft.at)}
-              />
-              <Field
-                name="length"
-                type="number"
-                label="Minutes"
-                required
-                min={editingEvent ? 1 : 5}
-                max={editingEvent ? undefined : 720}
-                defaultValue={draft.restored?.length ?? draft.length}
-              />
-              {proposed && cal.time(proposed.at) === "00:00" &&
-                <p>00:00 is midnight. Did you mean 12:00?</p>}
-              {overlap && <output dir="auto">{overlap}</output>}
-              {message && <p role="alert">{message}</p>}
-              <Button disabled={busy} type="submit" className="primary">
-                {draft.task ? "Yes, schedule it" : "Save"}
-              </Button>
-              {draft.copy === "offer" && (
-                <SeparateSave
-                  busy={busy}
-                  choose={() => {
-                    const id = uuid();
-                    const saved = drafts?.pages.get(draft.key);
-                    if (saved && drafts) {
-                      saved.inline = id;
-                      saved.base = blockBase();
-                      drafts.flush();
-                    }
-                    edit({ ...draft, existing: undefined, id, copy: "separate" });
-                    tell("");
-                  }}
-                />
-              )}
-              {draft.item?.localDate && (
-                <Button onClick={() => go("plan", draft.item?.localDate)}>Open in Plan</Button>
-              )}
-              {editingEvent && (
-                <Button
-                  onClick={() => {
-                    edit(undefined);
-                    openEvent(editingEvent);
-                  }}
-                >
-                  Edit event
-                </Button>
-              )}
-              {!draft.task && !draft.item && <To screen="plan" id={day} />}
-            </form>
-          )}
-        </Sheet>
-      )}
+      {forms}
     </fieldset>
   );
 }

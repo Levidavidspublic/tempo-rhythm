@@ -237,7 +237,7 @@ function Float({ children, label, ...props }: ComponentProps<typeof PopoverPart.
   );
 }
 /** A day, as "2027-01-03" in and out. Our own picker, never the browser's. */
-export function DateField({ value, onChange, name, disabled, locale = "en-GB", min, max, weekStart = 0, pill, clear, ...named }: Picker & {
+export function DateField({ value, onChange, name, disabled, locale = "en-GB", min, max, weekStart = 0, pill, clear, now, ...named }: Picker & {
   min?: string;
   max?: string;
   weekStart?: 0 | 1 | 6;
@@ -245,6 +245,8 @@ export function DateField({ value, onChange, name, disabled, locale = "en-GB", m
   pill?: string;
   /** Words for taking the day away again, such as "No day". Without them a day stays. */
   clear?: string;
+  /** Today where the person's clock is, when that is not the clock of this device. */
+  now?: string;
 }) {
   const id = useId();
   const [open, set] = useState(false);
@@ -259,7 +261,7 @@ export function DateField({ value, onChange, name, disabled, locale = "en-GB", m
           </button>
         </PopoverTrigger>
         <Float label={named.label}>
-          <Month value={value} locale={locale} min={min} max={max} weekStart={weekStart} clear={value ? clear : undefined} choose={(day) => {
+          <Month value={value} locale={locale} min={min} max={max} weekStart={weekStart} now={now} clear={value ? clear : undefined} choose={(day) => {
             set(false);
             onChange(day);
           }} />
@@ -269,11 +271,24 @@ export function DateField({ value, onChange, name, disabled, locale = "en-GB", m
     </Frame>
   );
 }
-/** The days of one month, for a picker or a window of its own. An empty string is "no day". */
-export function Month({ value, choose, locale = "en-GB", min, max, weekStart = 0, clear }: {
-  value: string; choose: (day: string) => void; locale?: string; min?: string; max?: string; weekStart?: 0 | 1 | 6; clear?: string;
+/** The same month behind a button of your own, for going to a day. `children` is the button. */
+export function DayPicker({ label, value, onChange, children, locale = "en-GB", weekStart = 0, now }: {
+  label: string; value: string; onChange: (day: string) => void; children: ReactNode; locale?: string; weekStart?: 0 | 1 | 6; now?: string;
 }) {
-  const now = today();
+  const [open, set] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={set}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <Float label={label}>
+        <Month value={value} locale={locale} weekStart={weekStart} now={now} choose={(day) => { set(false); onChange(day); }} />
+      </Float>
+    </Popover>
+  );
+}
+/** The days of one month, for a picker or a window of its own. An empty string is "no day". */
+export function Month({ value, choose, locale = "en-GB", min, max, weekStart = 0, clear, now = today() }: {
+  value: string; choose: (day: string) => void; locale?: string; min?: string; max?: string; weekStart?: 0 | 1 | 6; clear?: string; now?: string;
+}) {
   const [at, move] = useState(value || now);
   const grid = useRef<HTMLTableElement>(null);
   const focus = useRef(true);

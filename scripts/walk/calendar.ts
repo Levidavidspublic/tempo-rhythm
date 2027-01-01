@@ -5,6 +5,7 @@ import { expect, type Page, type Route } from "@playwright/test";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import { words } from "../../apps/web/lib/time/words";
 import type { AreaStep } from "../tempo-walk";
+import { steps as newLook } from "./calendar-look";
 
 const folder = process.env.TEMPO_CALENDAR_PICTURES || "/tmp/tempo-calendar";
 const seen = expect.configure({ timeout: 15000 });
@@ -182,7 +183,7 @@ async function checkPicker(page: Page, width: number, theme: string) {
 	);
 }
 
-export const steps: AreaStep[] = [
+const steps: AreaStep[] = [
 	{
 		name: "five views, persisted moves and placement",
 		async run({ page, rows, user, other, width, flow }) {
@@ -2593,3 +2594,7 @@ for (const step of steps) {
 		}
 	};
 }
+
+// The new look has other buttons, so it has steps of its own. Without its switch these run as before.
+const walked = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? newLook : steps;
+export { walked as steps };
