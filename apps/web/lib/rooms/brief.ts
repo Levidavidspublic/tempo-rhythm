@@ -436,9 +436,10 @@ export function editFromInput(a: Record<string, unknown>): BriefEdit | null {
 export function applyUserEdit(current: Brief, edit: BriefEdit): Brief {
   const next: Brief = { ...current };
   if ("purpose" in edit) next.purpose = clip(edit.purpose ?? "", BRIEF_LIMITS.purpose) || null;
-  const keepBy = (old: BriefItem[], text: string): BriefItem => ({
+  const keepBy = (old: BriefItem[], text: string, question = false): BriefItem => ({
     text: clip(text, BRIEF_LIMITS.text),
-    by: old.find((o) => o.text === clip(text, BRIEF_LIMITS.text))?.by ?? "user",
+    // Only open questions can be removed automatically. A case edit protects one too.
+    by: old.find(o => question ? o.text === clip(text, BRIEF_LIMITS.text) : sameText(o.text, text))?.by ?? "user",
   });
   if (edit.decisions)
     next.decisions = uniqueItems(
@@ -451,7 +452,7 @@ export function applyUserEdit(current: Brief, edit: BriefEdit): Brief {
     next.open_questions = uniqueItems(
       edit.open_questions
         .filter((q) => clip(q, BRIEF_LIMITS.text))
-        .map((q) => keepBy(current.open_questions, q)),
+        .map((q) => keepBy(current.open_questions, q, true)),
       BRIEF_LIMITS.questions
     );
   if (edit.roles)
