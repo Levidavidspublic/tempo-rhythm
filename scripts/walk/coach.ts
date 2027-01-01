@@ -1636,7 +1636,7 @@ for (const screen of ["coach", "tasks", "brain-dump"]) {
 		const field = coach ? w.page.locator("[data-component=Composer] textarea")
 			: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
 			: w.page.getByLabel("Quick add", { exact: true });
-		if (screen === "tasks" && (look ? !await w.button("Review tasks").count() : await field.evaluate(el => el.tagName === "INPUT"))) await field.press("Shift+Enter");
+		if (screen === "tasks" && (look || await field.evaluate(el => el.tagName === "INPUT"))) await field.press("Shift+Enter");
 		const restored = dump && !!(await field.inputValue());
 		if (!restored) await field.fill("tape\nglue");
 		const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
@@ -1701,7 +1701,7 @@ for (const screen of ["coach", "tasks", "brain-dump"]) {
 			const field = coach ? w.page.locator("[data-component=Composer] textarea")
 				: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
 				: w.page.getByLabel("Quick add", { exact: true });
-			if (screen === "tasks" && (look ? !await w.button("Review tasks").count() : await field.evaluate(el => el.tagName === "INPUT"))) await field.press("Shift+Enter");
+			if (screen === "tasks" && (look || await field.evaluate(el => el.tagName === "INPUT"))) await field.press("Shift+Enter");
 			await field.fill("tape\nglue");
 			const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
 			await plan.click();
@@ -1783,7 +1783,7 @@ for (const screen of ["coach", "tasks", "brain-dump"]) {
 			const field = coach ? w.page.locator("[data-component=Composer] textarea")
 				: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
 				: w.page.getByLabel("Quick add", { exact: true });
-			if (screen === "tasks" && (look ? !await w.button("Review tasks").count() : await field.evaluate(el => el.tagName === "INPUT"))) await field.press("Shift+Enter");
+			if (screen === "tasks" && (look || await field.evaluate(el => el.tagName === "INPUT"))) await field.press("Shift+Enter");
 			const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
 			const back = w.button(coach ? "Cancel" : dump ? "Start over" : "Back");
 			const rows = w.page.locator(".coach-task-review li");
