@@ -90,6 +90,9 @@ begin
 end $$;
 revoke all on function public.executor_cleanup(text,jsonb) from public,anon,authenticated;
 
--- Seals stay in executor_retired for the original worker.
+-- Seals stay in executor_retired for the original worker. It drops a seal after 24 hours, so one that waited
+-- longer for its provider starts a new day of attempts here instead of being dropped without one.
+update public.executor_retired set created_at=clock_timestamp(),next_try=clock_timestamp()
+  where id in (select retired from public.account_retries);
 drop table public.account_retries;
 alter table public.tempo_account_grants drop column previous_subject;
