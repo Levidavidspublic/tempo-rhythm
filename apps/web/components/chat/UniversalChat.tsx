@@ -8,6 +8,7 @@
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
 import { useNewLook } from "../look/mark";
 import { didNotCome } from "@/lib/ai/cut";
+import { dictation } from "@/lib/ear/on";
 import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
@@ -1195,7 +1196,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
       ...batch, proposals: batch.proposals?.map(p => p.id === proposal.id ? proposal : p) ?? null,
     }))),
   };
-  const dictate = coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried;
+  const dictate = !dictation && coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried;
   if (coach)
     return (
       <CoachThread

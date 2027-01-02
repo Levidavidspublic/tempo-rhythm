@@ -73,6 +73,32 @@ describe("invite-beta proxy", () => {
     }
   }));
 
+  test("the files for speaking open for an approved person only, by exact name, and only with the part on", async () => {
+    const before = process.env.NEXT_PUBLIC_TEMPO_PART_DICTATION;
+    const files = ["worker.js", "microphone.js", "tinyasr.wasm", "tinyasr-relaxed.wasm", "en.pack", "he.pack", "voice.pack"];
+    const status = async (path: string, approval_status: string | null, method = "GET") => (await betaProxy(request(path, method),
+      async () => (approval_status ? { user, gate: { ...gate, approval_status } } : null))).status;
+    try {
+      for (const value of [undefined, "0", "true", " 1"]) {
+        if (value === undefined) delete process.env.NEXT_PUBLIC_TEMPO_PART_DICTATION;
+        else process.env.NEXT_PUBLIC_TEMPO_PART_DICTATION = value;
+        for (const file of files) expect(await status("/ear/" + file, "approved"), file).toBe(404);
+      }
+      process.env.NEXT_PUBLIC_TEMPO_PART_DICTATION = "1";
+      for (const file of files) {
+        expect(await status("/ear/" + file, "approved"), file).toBe(200);
+        expect(await status("/ear/" + file, "approved", "POST"), file).toBe(404);
+        expect(await status("/ear/" + file, "pending"), file).toBe(307);
+        expect(await status("/ear/" + file, null), file).toBe(307);
+      }
+      for (const path of ["/ear", "/ear/", "/ear/LICENSE.txt", "/ear/fr.pack", "/ear/worker.js/x", "/ear/../worker.js", "/worker.js"])
+        expect(await status(path, "approved"), path).toBe(404);
+    } finally {
+      if (before === undefined) delete process.env.NEXT_PUBLIC_TEMPO_PART_DICTATION;
+      else process.env.NEXT_PUBLIC_TEMPO_PART_DICTATION = before;
+    }
+  });
+
   test("a verified, approved owner needs no legacy identity or allowlist match", async () => {
     for (const is_active of [true, null]) {
       const read = async () => ({ user, gate: { ...gate, is_active } });

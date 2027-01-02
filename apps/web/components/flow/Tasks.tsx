@@ -1,5 +1,6 @@
 import { AddBox } from "./AddBox";
 import { repeats, TaskList } from "./TaskList";
+import { Spoken } from "@/components/ear/Ear";
 import { useRemovalRows } from "./Removal";
 import { Choice, Quiet } from "@/components/look";
 import { useNewLook } from "@/components/look/mark";
@@ -517,6 +518,7 @@ export function QuickAdd({ project, primary = !project, reload, list: asked = 0 
       event.preventDefault();
       submit();
     }}>
+      <Spoken>
       {multiline ? (
         <Area label="Quick add" aria-label="Quick add" name={id ? "nextTask" : "task"} rows={3} required
           ref={listBox} value={draft} onChange={event => {
@@ -540,6 +542,7 @@ export function QuickAdd({ project, primary = !project, reload, list: asked = 0 
             insert(event.currentTarget, "\n");
           }} />
       )}
+      </Spoken>
       {id && <Field label={busy ? "Saving" : "Unconfirmed task"} name="task" disabled value={text.title.value} />}
       {warning && showHelp && <Help typing={help === "typing"} line={warning.line} hint={warning.hint} close={() => {
         gate.close(warning);

@@ -13,6 +13,8 @@ import { useNewLook } from "../look/mark";
 import { Volume2, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCallback, useContext, useEffect, useId, useSyncExternalStore } from "react";
+import { stopListening } from "@/lib/ear/listen";
+import { dictation } from "@/lib/ear/on";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { Switch } from "@/components/you/Controls";
 import { en as enCopy, he as heCopy } from "@/lib/i18n-groups/universal-chat";
@@ -96,6 +98,8 @@ function reportVoice(status: typeof voiceStatus) {
 const playListeners = new Set<() => void>();
 
 function setPlaying(id: string | null) {
+  // Nobody is heard and read to at the same time.
+  if (id && dictation) stopListening();
   playingId = id;
   for (const listen of playListeners) listen();
 }

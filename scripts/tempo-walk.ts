@@ -35,6 +35,7 @@ if (process.env.NEXT_PUBLIC_TEMPO_PART_HOBBY === "1") walkAreas.push("part-hobby
 if (process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1") walkAreas.push("part-calm" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1") walkAreas.push("part-medtimes" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM === "1") walkAreas.push("part-agents" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_DICTATION === "1") walkAreas.push("part-dictation" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_LINKS === "1") walkAreas.push("part-links" as FlowArea);
 if (process.env.TEMPO_WALK_AREAS?.split(",").includes("all-parts")) walkAreas.push("all-parts" as FlowArea);
 /** TEMPO_WALK_ALL_PARTS=1 switches on every part there is, also those that no site has on yet, such as Controls, where
@@ -156,6 +157,8 @@ const env = {
 	NEXT_PUBLIC_TEMPO_PART_AGENTTALK: process.env.NEXT_PUBLIC_TEMPO_PART_AGENTTALK ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_SENDTASK: process.env.NEXT_PUBLIC_TEMPO_PART_SENDTASK ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_NEWLOOK: process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_DICTATION: process.env.NEXT_PUBLIC_TEMPO_PART_DICTATION ?? "0",
+	TEMPO_EAR_FILES: "skip",
 	NEXT_PUBLIC_TEMPO_PART_LINKS: process.env.NEXT_PUBLIC_TEMPO_PART_LINKS ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_WORKFLOWS: process.env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS ?? "0",
 	HOME: root,

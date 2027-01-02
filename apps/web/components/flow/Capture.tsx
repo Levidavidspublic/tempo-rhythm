@@ -1,3 +1,5 @@
+import { Spoken } from "@/components/ear/Ear";
+import { dictation } from "@/lib/ear/on";
 import { MapKit } from "../parts/map/Door";
 import { Hold, MessagesDoor } from "../parts/messages/Door";
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -618,6 +620,7 @@ export function Capture() {
   const dump = !reviewing ? (
       <div className="capture-layout">
         <div className="capture stack">
+          <Spoken off={sorting}>
           <div data-style-host="">
           <Area
             ref={holdBox}
@@ -630,13 +633,14 @@ export function Capture() {
             onChange={(e) => edit(e.target.value)}
           />
           </div>
+          </Spoken>
           {showHelp && (
             <Help line={worried.line} hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
               <p>Your text stays here. It was not sent to the AI.</p>
               {hold && <output>{holdSort}</output>}
             </Help>
           )}
-          {(tools || voice.listening) && partsOn && voice.canTalk && (
+          {!dictation && (tools || voice.listening) && partsOn && voice.canTalk && (
             <Button
               disabled={sorting}
               onClick={() => {
@@ -646,7 +650,7 @@ export function Capture() {
               {voice.listening ? "Stop listening" : "Speak"}
             </Button>
           )}
-          {tools && partsOn && voice.error && <p role="alert">Voice is unavailable. You can still type.</p>}
+          {!dictation && tools && partsOn && voice.error && <p role="alert">Voice is unavailable. You can still type.</p>}
           {MapKit && tools &&
             <Button ref={mapBtn} disabled={sorting} onClick={() => !stopForOpenCard() && openMap(true)}>Mind map and tools</Button>}
           {tools && <MessagesDoor owner={uid} draft={text} edit={edit} locked={sorting} />}

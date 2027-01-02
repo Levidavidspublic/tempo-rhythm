@@ -225,6 +225,12 @@ export function sameOriginSignOut(request: Request) {
     !request.headers.has("next-action");
 }
 
+const EAR_FILE = /^\/ear\/(?:worker\.js|microphone\.js|tinyasr(?:-relaxed)?\.wasm|(?:en|he|voice)\.pack)$/;
+/** The files that turn speech into words on the device. Exact names, and closed while the part is off. */
+export function isEarFile(pathname: string) {
+  return process.env.NEXT_PUBLIC_TEMPO_PART_DICTATION === "1" && EAR_FILE.test(pathname);
+}
+
 /** The wave 3 areas, each with its own POST /api/flow/<area> (docs/specs/tempo-wave/wave3.md). */
 export const wave3Areas = ["rooms", "updates", "keys", "guide"] as const;
 

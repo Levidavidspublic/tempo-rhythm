@@ -1,6 +1,7 @@
 import { ArrowUp } from "lucide-react";
 import { type ReactNode, type RefObject, useLayoutEffect } from "react";
 import { WritingArea } from "@/components/coach-crisis/WritingField";
+import { Ear, EarLine } from "@/components/ear/Ear";
 import { DateField, Round, TimeField } from "@/components/look";
 
 /** One field that adds tasks. Enter adds, Shift and Enter begins a list. `line`: everything on one line, for a long page. */
@@ -44,6 +45,7 @@ export function AddBox({ box, line, value, onChange, list, busy, off, send, name
           event.currentTarget.form?.requestSubmit();
         }} />
       {notes}
+      <EarLine />
       <div className="look-message-foot" data-line={line || undefined}>
         <div className="look-choices">
           {children}
@@ -51,6 +53,7 @@ export function AddBox({ box, line, value, onChange, list, busy, off, send, name
           {time && <TimeField label="Time" pill clear="No time" value={time.value} locale={day.locale} disabled={day.off} onChange={time.onChange} />}
         </div>
         <div className="look-message-go">
+          <Ear off={busy} />
           <Round type="submit" aria-label={send} busy={busy} disabled={off}>{!busy && <ArrowUp aria-hidden="true" size={20} />}</Round>
         </div>
       </div>

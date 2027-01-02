@@ -7,6 +7,13 @@ export function isTestSite(address: string | undefined, backend: string = testBa
     address?.trim().replace(/\/$/, "") === backend;
 }
 
+export const dictationFlag = "NEXT_PUBLIC_TEMPO_PART_DICTATION";
+/** Speaking is on with an exact 1, and on the test site when nobody has set it. Every other value is off. The build
+    of the page and the download before it ask the same question here. */
+export function dictationWanted(env: Readonly<Record<string, string | undefined>>, testSite: boolean) {
+  return env[dictationFlag] === "1" || (testSite && env[dictationFlag] === undefined);
+}
+
 /** Not here: ACCOUNTS CONTROLS ROUTER PLANS WAYS MESSAGES. Nor AGENT_CONNECT and AGENT_KNOWS, which do nothing without
     WAYS, nor AGENTTALK until a real agent has been seen answering. */
 export const testSiteParts = [
@@ -57,4 +64,5 @@ export const testSiteParts = [
   "NEXT_PUBLIC_TEMPO_PART_AGENT_YES",
   "NEXT_PUBLIC_TEMPO_PART_AGENT_BOX",
   "NEXT_PUBLIC_TEMPO_PART_NEWLOOK",
+  "NEXT_PUBLIC_TEMPO_PART_DICTATION",
 ] as const;

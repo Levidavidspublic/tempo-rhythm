@@ -14,15 +14,18 @@ import type { AreaStep, AreaWalk } from "../tempo-walk";
 async function refusals<T>({ page }: AreaWalk, work: () => Promise<T>) {
 	const told: string[] = [];
 	const hear = async (r: import("@playwright/test").Response) => {
-		if (r.status() !== 429) return;
-		const { code, error, stop } = await r.json().catch(() => ({}));
-		told.push(JSON.stringify({ path: new URL(r.url()).pathname, code, error, stop }));
+		const path = new URL(r.url()).pathname;
+		if (r.status() !== 429 && path !== "/api/chat") return;
+		// The Coach can answer in lines. The last one says how it ended.
+		const last = (await r.text().catch(() => "")).trim().split("\n").at(-1) ?? "";
+		const { code, error, stop } = (() => { try { return JSON.parse(last); } catch { return {}; } })();
+		if (error) told.push(JSON.stringify({ path, status: r.status(), code, error, stop }));
 	};
 	page.on("response", hear);
 	try {
 		return await work();
 	} catch (failed) {
-		if (told.length) console.log("refused with 429:", told.join(" "));
+		if (told.length) console.log("refused:", told.join(" "));
 		throw failed;
 	} finally {
 		page.off("response", hear);

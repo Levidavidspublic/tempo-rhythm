@@ -1,3 +1,4 @@
+import { Spoken } from "@/components/ear/Ear";
 import { overlapHint } from "@/lib/calendar/overlap";
 import { useQuiet } from "@/lib/quiet-store";
 import { bands, workDay } from "@/lib/quiet";
@@ -268,7 +269,7 @@ function NamePlace({ name, place, write }: { name: string; place: string; write:
   const change = (next: typeof at) => { set(next); write(withPlace(next.name, next.place)); };
   return (
     <>
-      <TextField label="What is it" required value={shown.name} onChange={(event) => change({ ...shown, name: event.target.value })} />
+      <Spoken><TextField label="What is it" required value={shown.name} onChange={(event) => change({ ...shown, name: event.target.value })} /></Spoken>
       <TextField label="Place, if there is one" value={shown.place} onChange={(event) => change({ ...shown, place: event.target.value })} />
     </>
   );
@@ -585,7 +586,7 @@ function EventEditor({
           <>
             {text.notice}
             {fresh ? freshFields() : <>
-            <Field label="Title" required name="title" {...text.title} />
+            <Spoken><Field label="Title" required name="title" {...text.title} /></Spoken>
             <FieldLabel>
               <Checkbox
                 checked={all}

@@ -1,4 +1,4 @@
-import { isTestSite, testSiteParts } from "./lib/parts/test-site";
+import { dictationFlag, dictationWanted, isTestSite, testSiteParts } from "./lib/parts/test-site";
 import { buildSwitches, type Environment } from "./lib/parts/switchboard/catalog";
 import { CONTACT_EMAIL } from "./lib/contact";
 import { isReleaseBuild } from "./lib/release-build";
@@ -46,7 +46,7 @@ export function buildPartSettings(env: Environment, backend?: string) {
   const settings = { ...env };
   if (testSite) {
     for (const flag of testSiteParts) {
-      if (env[flag]?.trim() !== "0") settings[flag] = "1";
+      if (flag === dictationFlag ? dictationWanted(env, testSite) : env[flag]?.trim() !== "0") settings[flag] = "1";
     }
   }
   return { ...buildSwitches(settings), TEMPO_BUILD_TEST_SITE: testSite ? "1" : "0" };

@@ -1,3 +1,4 @@
+import { Spoken } from "@/components/ear/Ear";
 import { bands } from "@/lib/quiet";
 import { HelpBeforeSave } from "./look/HelpBeforeSave";
 import { useQuiet } from "@/lib/quiet-store";
@@ -1126,9 +1127,9 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
                   <p>{summary || clock.range(draft.at, draft.at + draft.length * minute)}</p>
                 </>
               ) : fresh ? (
-                <TextField name="title" label="What is it" required defaultValue={draft.restored?.title} />
+                <Spoken><TextField name="title" label="What is it" required defaultValue={draft.restored?.title} /></Spoken>
               ) : (
-                <Field name="title" label="Title" required defaultValue={draft.restored?.title} />
+                <Spoken><Field name="title" label="Title" required defaultValue={draft.restored?.title} /></Spoken>
               )}
               {fresh ? (
                 <WhenFields key={draft.id} day={draft.restored?.date ?? cal.date(draft.at)} time={draft.restored?.time ?? cal.time(draft.at)} length={String(draft.restored?.length ?? draft.length)}

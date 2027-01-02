@@ -701,3 +701,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+## Files that are not packages
+
+### TinyASR (speaking instead of typing)
+
+- Files: `apps/web/public/ear/tinyasr.wasm`, `apps/web/public/ear/tinyasr-relaxed.wasm` (from the source at commit
+  82df8aaa266baacd80f54f80459028dd24e55b31), and the English and Hebrew packs that `scripts/ear-files.ts` puts beside
+  the app (revision 688bb321efd4609a4ff1378647faba0a6ce4e48e). Unchanged.
+- License: Apache-2.0, text in `apps/web/public/ear/LICENSE.txt`
+- Source: https://github.com/dkaraush/tinyasr and https://huggingface.co/TelegramMessenger/TinyASR
+- Its makers trained the packs mainly on YODAS v3 (ESPnet, CC BY 3.0).
+
+### Silero VAD
+
+- File: `voice.pack`, put beside the app by `scripts/ear-files.ts`. Unchanged.
+- License: MIT. Copyright (c) 2020-present Silero Team
+- Source: https://github.com/snakers4/silero-vad

@@ -53,6 +53,7 @@ export async function serveFixture(fixture: string, parts: string[] = [], root =
       const file = decodeURIComponent(url.search.slice(1));
       if (/^[^?]*\/apps\/web\/(?:fonts|public|components\/flow\/art)\/[^.]+\.(?:woff2|webp|svg)$/.test(file)) return send(open(file), types[file.split(".").pop() ?? ""]);
     }
+    if (/^\/ear\/[\w-]+\.(?:js|wasm|pack)$/.test(url.pathname)) return send(open(join(web, "public", url.pathname)), url.pathname.endsWith(".js") ? types.js : "application/octet-stream");
     if (url.pathname.startsWith("/people/")) return send(open(join(web, "public/people", basename(url.pathname))), "image/webp");
     return url.pathname === "/" || !url.pathname.includes(".") ? send(page, "text/html; charset=utf-8") : new Response(null, { status: 404 });
   } });

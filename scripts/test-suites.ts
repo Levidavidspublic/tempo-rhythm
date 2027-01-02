@@ -58,6 +58,7 @@ const BUNDLE_SUITES = [
   "tests/unit/artifacts.test.tsx",
   "tests/unit/crew-control.test.tsx",
   "tests/unit/dashboards-layout.test.ts",
+  "tests/unit/ear-button.test.tsx",
   "tests/unit/entry-view.test.ts",
   "tests/unit/goalboard-screens.test.tsx",
   "tests/unit/help-first.test.tsx",

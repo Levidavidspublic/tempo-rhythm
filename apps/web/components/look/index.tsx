@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
+import { Ear, EarLine } from "@/components/ear/Ear";
 import { portalHome } from "@/components/ui/portal";
 import { Slider } from "@/components/ui/slider";
 import { Switch as SwitchPart } from "@/components/ui/switch";
@@ -466,7 +467,7 @@ export function MessageBox({ editor, sendDisabled, value, onChange, onSend, onSt
   disabled?: boolean;
   /** For a board: one line of glass, without the glow. */
   glass?: boolean;
-  /** The microphone and its like, before Send. */
+  /** Small buttons before Send. The microphone is always there when its part is on. */
   tools?: ReactNode;
   /** Small choices under the words. */
   children?: ReactNode;
@@ -492,10 +493,12 @@ export function MessageBox({ editor, sendDisabled, value, onChange, onSend, onSt
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit();
         }} />}
+      <EarLine />
       <div className="look-message-foot">
         {children && <div className="look-choices">{children}</div>}
         <div className="look-message-go">
           {tools}
+          <Ear off={disabled || busy} />
           {busy && onStop ? <Round key="stop" aria-label="Stop" onClick={event => { event.preventDefault(); onStop(); }}><Square aria-hidden="true" size={15} fill="currentColor" /></Round>
             : <Round key="send" type="submit" aria-label="Send" busy={busy} disabled={disabled || sendDisabled || empty}>{!busy && <ArrowUp aria-hidden="true" size={20} />}</Round>}
         </div>
