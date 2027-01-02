@@ -37,6 +37,7 @@ function fakeDb() {
     if (name === "ai_key") return { keys: [] };
     // The lookup for corrected and forgotten facts. Without an answer a search shows nothing.
     if (name === "flow_coach" && args.op === "retired") return { gone: [], live: [] };
+    if (name === "flow_self" && args.op === "words") return { words: [] };
     if (name !== "chat_thread") throw new Error(`unexpected ${name}`);
     const u = String(args.u);
     const op = String(args.op);
@@ -276,8 +277,9 @@ describe("P06 saved chats (op layer)", () => {
   });
 
   test("if saving fails the answer still comes back, marked not saved", async () => {
-    const db = async (name: string) => {
+    const db = async (name: string, args: Record<string, unknown>) => {
       if (name === "ai_key") return { keys: [] };
+      if (name === "flow_self" && args.op === "words") return { words: [] };
       throw new Error("no function yet");
     };
     const out = (await chatOp(
