@@ -551,7 +551,7 @@
 }
 /* The welcome guide and Find scroll as one sheet, behind the same row, in the part of the
    window that the keyboard leaves free. */
-.tf[data-tempo-flow] [data-help-sheet]:is(dialog, [role="dialog"]):has(> .writing-phones) {
+.tf[data-tempo-flow] [data-help-sheet=""]:is(dialog, [role="dialog"]):has(> .writing-phones) {
   top: calc(var(--help-top) + 8px);
   bottom: auto;
   margin-block: 0;
