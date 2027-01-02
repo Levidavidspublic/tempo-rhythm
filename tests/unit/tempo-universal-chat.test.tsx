@@ -48,6 +48,7 @@ function ledger(spent = 0) {
 function keysDb(keys: { label: string; models: string[] }[] = []) {
   return async (name: string, _args: Record<string, unknown>) => {
     if (name === "ai_key") return { keys };
+    if (name === "source_context") return { hits: [], failed: [] };
     if (name === "flow_self" && _args.op === "words") return { words: [] };
     if (name === "flow_coach" && _args.op === "retired") return { gone: [], live: [] };
     throw new Error(`unexpected ${name}`);

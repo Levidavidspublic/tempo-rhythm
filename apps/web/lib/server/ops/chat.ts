@@ -76,6 +76,7 @@ import {
   parseChips,
   type SourceChip,
   searchContext,
+  searchNotice,
 } from "../../sources/search";
 import { findDanger } from "../../ai/help-scan";
 import { readBodyLimited } from "../read-body";
@@ -525,7 +526,7 @@ async function answerOp(
     // Check the same medicine history as conversationRoute, before model filtering.
     const earlier = talk.words.slice(-MEDICINE_HISTORY).join("\n\n");
     if (namesMedicine(earlier)) deps.holdPreviews?.();
-    // P09: sources that match the question. A failed search just means no sources.
+    // P09: sources that match the question. Keep the failure notice even if a guide matches.
     // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
     const search: Rpc = async (name, args) => {
       const raw = await deps.db(name, args);
@@ -537,7 +538,7 @@ async function answerOp(
     // The zone is read once for the day and the clock line. withFreshClock reads it again for every send.
     const zoned = savedZone ?? clockNow.zone();
     const [sources, { known, dial }, day, words] = await Promise.all([
-      searchContext(u, text, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
+      searchContext(u, text, chatId, { db: search }).catch(() => ({ ...EMPTY_CONTEXT, unavailable: true as const })),
       flowSql(deps.db, "flow_coach", u, "context", { text }).then(
         async (raw) => {
           const { memories, tasks, notes } = contextWithoutRetired(raw, await guard());
@@ -553,7 +554,7 @@ async function answerOp(
     if (help) return help;
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
-    found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
+    found = { ...sources, items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
     // A guide of Tempo's own is not the person's text, so it only loses the sentence with a medicine.
     found.items = found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: sentencesIn(item.text).map((s) => s.text).filter((s) => !namesMedicine(s)).join(" ") } : item));
     const { zone, known: zoneKnown } = await zoned;
@@ -645,9 +646,12 @@ async function answerOp(
   const split = splitArtifact(memory.text);
   const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
   const answer = finishAnswer(spoken, found, factsOn(deps.env));
-  const answerText = wordsNotice && out !== tempo && spoken !== nothing && answer.text
-    ? answer.text + "\n\n" + wordsNotice
-    : answer.text || nothing;
+  let answerText = answer.text || nothing;
+  if (out !== tempo && spoken !== nothing) {
+    for (const notice of [found.unavailable && searchNotice(text), wordsNotice]) {
+      if (notice && !answerText.includes(notice)) answerText += "\n\n" + notice;
+    }
+  }
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;

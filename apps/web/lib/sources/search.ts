@@ -133,6 +133,7 @@ async function searchOwnContext(
     q,
     a: { conversation_id: chatId, n: MAX_ITEMS },
   });
+  if (out.error) return { ...EMPTY_CONTEXT, unavailable: true };
   const ctx = parseContext(out);
   if (!deps.embed || ctx.items.length >= MAX_ITEMS) return ctx;
   try {
@@ -170,10 +171,15 @@ const KIND_WORD: Record<SourceItemKind, string> = {
   knowledge: "Tempo guide",
 };
 
+export const searchNotice = (question: string) => /\p{Script=Hebrew}/u.test(question)
+  ? "לא הצלחתי לחפש במקורות שלך כרגע."
+  : "I couldn't search your sources right now.";
+
 /** The system message with the hits and the unread links. Null when there is nothing to add. */
 export function contextMessage(ctx: SourceContext): string | null {
-  if (ctx.items.length === 0 && ctx.failed.length === 0) return null;
-  const lines = [DATA_NOT_INSTRUCTIONS];
+  const lines = ctx.unavailable ? [searchNotice("")] : [];
+  if (ctx.items.length === 0 && ctx.failed.length === 0) return lines[0] ?? null;
+  lines.push(DATA_NOT_INSTRUCTIONS);
   if (ctx.items.length) {
     lines.push(
       "Use it only to answer. When you use a source, cite its tag, for example [S1]. Never cite a tag that is not listed.",

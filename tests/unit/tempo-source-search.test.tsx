@@ -275,3 +275,31 @@ describe("screen", () => {
     expect(html(createElement(SourceChips, { sources: [] }))).toBe("");
   });
 });
+
+for (const [text, notice] of [
+  ["Where are my notes?", "I couldn't search your sources right now."],
+  ["איפה ההערות שלי?", "לא הצלחתי לחפש במקורות שלך כרגע."],
+]) {
+  for (const failure of [new Error("offline"), { error: "unavailable" }]) {
+    test("chat distinguishes an empty search from " + (failure instanceof Error ? "a rejected search" : "an error result") + " for " + text, async () => {
+      for (const context of [{ hits: [], failed: [] }, failure]) {
+        const f = fakeDb(context);
+        const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
+        const prompts: string[] = [];
+        const provider: ProviderDeps = {
+          env, sleep: async () => {}, resolveUserEndpoint: async () => null,
+          fetch: async (_, init) => {
+            prompts.push(String(init?.body));
+            return Response.json({ choices: [{ message: { content: "Try the folder." } }], usage: {} });
+          },
+        };
+        const out = await chatOp(U, { op: "ask", text }, { db: f.db, env, ledger: ledger(), provider });
+        if (!("text" in out)) throw Error("missing reply");
+        expect(prompts).toHaveLength(1);
+        expect(prompts[0].includes("I couldn't search your sources right now.")).toBe(context === failure);
+        expect(out.text).toBe(context === failure ? "Try the folder.\n\n" + notice : "Try the folder.");
+        expect(f.saved[0]?.assistant).toBe(out.text);
+      }
+    });
+  }
+}
