@@ -26,13 +26,17 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       position: sticky;
       z-index: 5;
       top: 0;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: end;
+      display: flex;
+      flex-flow: row wrap;
+      align-items: flex-end;
       gap: 0 4px;
+      /* With large letters the small choices go under the words instead of pressing them into a column. */
+      > textarea { flex: 1 1 6.5rem; width: auto; min-width: 0; }
+      > .look-message-foot { flex: 0 1 auto; margin-inline-start: auto; }
+      > :not(textarea, .look-message-foot) { order: 2; flex: 1 0 100%; }
       padding: 6px;
       border-radius: 32px;
       textarea { min-height: 52px; padding: 12px 16px; }
-      > :not(textarea, .look-message-foot) { grid-column: 1 / -1; grid-row: 2; }
       .look-message-foot { min-height: 52px; > .look-choices { flex: none; padding: 0; } }
     }
     /* Help is never under something that stays in its place. */
