@@ -426,6 +426,7 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
   const noteId = note?._id;
   const [snapshot, update] = useState<{
     base: typeof rows;
+    noteId: typeof noteId;
     note?: Note;
     tasks?: Row<"tasks">[];
     failed?: boolean;
@@ -440,9 +441,13 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
           daily ? readPlannedTasks() : undefined,
         ]);
         if (generation === current)
-          update({ base: rows, note: notes.find(n => n._id === noteId), tasks });
+          update({ base: rows, noteId, note: notes.find(n => n._id === noteId), tasks });
       } catch {
-        if (generation === current) update({ base: rows, failed: true });
+        if (generation === current) {
+          update(previous => previous?.base === rows && previous.noteId === noteId
+            ? { ...previous, failed: true }
+            : { base: rows, noteId, failed: true });
+        }
       }
     }
     function refresh() {
@@ -461,7 +466,7 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [rows, client, uid, mock, noteId, daily, readPlannedTasks]);
-  const active = snapshot?.base === rows ? snapshot : undefined;
+  const active = snapshot?.base === rows && snapshot.noteId === noteId ? snapshot : undefined;
   return { note: active?.note ?? note, tasks: active?.tasks ?? rows.tasks, failed: active?.failed };
 }
 
@@ -719,7 +724,8 @@ export function MarkdownEditor({
     }, () => {
       if (needsChoice) return;
       markSaved(target);
-      // Rebase typing since the click on the actual result of the retry.
+      // A retry can add remote prose. Merge it with typing since the click
+      // before considering the task-only fallback or showing both versions.
       const base = { title, body };
       const current = latest.current;
       const merged = reconcile(base, current, target);

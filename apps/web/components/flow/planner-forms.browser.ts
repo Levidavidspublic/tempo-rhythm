@@ -134,7 +134,7 @@ async function slowPage(path: string, operation: string) {
     const {client,account}=practice();
     const uid=account.user.id;
     await client.updateProfile(uid, {onboardedAt:1, name:"Alice"});
-    await client.create(uid,"notes",{id:"${noteId}",title:"Garden",body:"Seeds",pageType:"plain"});
+    await client.create(uid,"notes",{id:"${noteId}",title:"Garden",body:location.search==="?retry" ? "Seeds\\n\\nSoil" : "Seeds",pageType:"plain"});
     const updateProfile=client.updateProfile;
     client.updateProfile=async(...args)=>{
       if(args[1].name) await window.pause("name");
@@ -153,6 +153,11 @@ async function slowPage(path: string, operation: string) {
       const id=await create(...args);
       if(args[1]==="tasks") ids.push(id);
       return id;
+    };
+    const list=client.list;
+    client.list=async(...args)=>{
+      if(args[1]==="notes" && document.body.dataset.failNotes) fail("unavailable");
+      return list(...args);
     };
     window.changeNote=body=>client.update(uid,"notes","${noteId}",{body});
     const exit=()=>{};
@@ -194,6 +199,18 @@ async function slowPage(path: string, operation: string) {
     const input = req.method() === "POST" ? req.postDataJSON() : {};
     const { op } = input;
     if (op === "work_hours" && !input.start) return route.fulfill({ json: { start: "09:00", end: "17:00" } });
+    if (op === "save_tasks" && operation === "retry") {
+      if (input.before === "Seeds\n\nSoil") {
+        await page.evaluate(() => Reflect.get(window, "changeNote")("Plants\n\nSoil"));
+        return route.fulfill({ status: 409, json: { error: "stale" } });
+      }
+      await pause("retry");
+      await page.evaluate(async body => {
+        await Reflect.get(window, "changeNote")(body);
+        document.body.dataset.saved = body;
+      }, input.body);
+      return route.fulfill({ json: { saved: true, noteId } });
+    }
     await pause(op);
     if (op === "proposals.accept" || op === "proposals.undo") {
       const undo = op === "proposals.undo";
@@ -301,5 +318,47 @@ test("returning to the original name during save survives reopening settings", a
   expect(await page.evaluate(() => Reflect.get(window, "reopenSettings")())).toBe("Bob");
   await page.waitForFunction(node => !node?.isConnected, previous);
   expect(await field.inputValue()).toBe("Alice");
+  await page.close();
+}, 30000);
+
+test("failed refresh keeps the last successful page", async () => {
+  const { page } = await slowPage("/notes/" + noteId, "refresh");
+  const editor = page.locator(".page-paper [contenteditable=true]").first();
+  await editor.waitFor();
+  expect(await editor.innerText()).toContain("Seeds");
+  await page.evaluate(async () => {
+    await Reflect.get(window, "changeNote")("Plants");
+    window.dispatchEvent(new Event("focus"));
+  });
+  await editor.filter({ hasText: "Plants" }).waitFor();
+  await page.evaluate(() => {
+    document.body.dataset.failNotes = "yes";
+    window.dispatchEvent(new Event("focus"));
+  });
+  await page.getByText("Couldn’t refresh this page.", { exact: false }).waitFor();
+  expect(await editor.innerText()).toContain("Plants");
+  await page.close();
+}, 30000);
+
+test("typing during a stale page retry keeps remote prose on the next save", async () => {
+  const { page, waiting, release, done } = await slowPage("/notes/" + noteId + "?retry", "retry");
+  const editor = page.locator(".page-paper [contenteditable=true]").first();
+  const save = page.getByRole("button", { name: "Save page" });
+  await editor.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" here");
+  await page.locator("[data-page-draft]").waitFor();
+  await save.click();
+  await waiting();
+  await editor.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" today");
+  release();
+  await done();
+  expect(await editor.innerText()).toContain("Plants");
+  expect(await editor.innerText()).toContain("Soil here today");
+  await save.click();
+  await done();
+  expect(await page.evaluate(() => document.body.dataset.saved)).toBe("Plants\n\nSoil here today");
   await page.close();
 }, 30000);
