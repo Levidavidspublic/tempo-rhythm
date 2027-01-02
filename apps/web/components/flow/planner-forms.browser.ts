@@ -752,6 +752,26 @@ test("a name put back on another device is shown, and Undo writes that one", asy
   await page.close();
 }, 30000);
 
+test("a name being typed stays when one read brings the same name and the next read another", async () => {
+  const { page, done } = await slowPage("/settings", "nothing");
+  const field = page.getByLabel("Display name", { exact: true });
+  await field.fill("Bob");
+  for (const name of ["Bob", "Dana"]) {
+    await page.evaluate(n => Reflect.get(window, "otherDevice")(n), name);
+    await page.waitForTimeout(200);
+    expect(await field.inputValue()).toBe("Bob");
+  }
+  // Leaving the field saves it, and Undo knows the name from the last read.
+  await field.blur();
+  await quiet(page, done);
+  expect(await page.evaluate(() => Reflect.get(window, "savedName")())).toBe("Bob");
+  await undoOf(page, field).click();
+  await quiet(page, done);
+  expect(await page.evaluate(() => Reflect.get(window, "savedName")())).toBe("Dana");
+  expect(await field.inputValue()).toBe("Dana");
+  await page.close();
+}, 30000);
+
 test("the sign-in check that started before a save does not bring the old name back, and the next one is believed", async () => {
   const { page, done } = await slowPage("/settings?signin", "nothing");
   const field = page.getByLabel("Display name", { exact: true });

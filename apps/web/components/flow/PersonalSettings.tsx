@@ -64,8 +64,8 @@ function useSettingText(key: string, loaded?: string, answer?: object | null) {
     const before = save.saved;
     save.saved = loaded;
     save.at = started;
-    if (!save.running) show((current) => current === before ? loaded : current);
-  }, [loaded, answer, save]);
+    if (!save.running && !drafts?.pages.has(key)) show((current) => current === before ? loaded : current);
+  }, [loaded, answer, save, drafts, key]);
   const coming = () => save.asked ?? save.saved;
   function edit(value: string) {
     show(value);
