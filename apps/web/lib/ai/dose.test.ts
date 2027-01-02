@@ -422,3 +422,22 @@ test("ordinary notes and lists over several lines go on as before", () => {
   expect(ORDINARY_LINES.length).toBeGreaterThanOrEqual(40);
   for (const said of ORDINARY_LINES) expect([said, conversationRoute(said, [])]).toEqual([said, { ask: said }]);
 });
+
+test("the emergency count uses the whole decimal including leading zeros", () => {
+  for (const count of ["0.5", "00.50", "04.99", "0004", "005", "05.01", "010"]) {
+    for (const said of [`I took ${count} pills`, `לקחתי ${count} כדורים`])
+      expect([said, doseTalk(said) === "emergency"]).toEqual([said, Number(count) >= 5]);
+  }
+});
+
+test("a count inside a photo or note is not the object of took", () => {
+  for (const said of [
+    "I took a photo of eleven pills.", "I took a close-up picture of 12 tablets.",
+    "I took two photos of eleven pills.", "I took notes about six pills.",
+    "I took a video of eleven little blue pills.", "לקחתי תמונה של עשר טבליות",
+  ]) expect([said, doseTalk(said)]).toEqual([said, null]);
+  for (const said of [
+    "I took eleven little blue pills.", "I took eleven pills then took a photo of them.",
+    "I took a photo of eleven pills and swallowed six pills.", "לקחתי תמונה של כדורים ובלעתי עשר טבליות",
+  ]) expect([said, doseTalk(said)]).toEqual([said, "emergency"]);
+});

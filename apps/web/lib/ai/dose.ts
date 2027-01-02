@@ -153,9 +153,15 @@ const NO_MORE = "(?: (?:now|by mistake|by accident|at once|עכשיו|בטעות
 /** Without a word for a medicine. */
 const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallowed|took|taken) (?:(?:\\w+ )?too (?:many|much)|(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}|the lot|everything|all of (?:it|them)|(?:it|them) all)${NO_MORE}`, `(?:בלע|לקח|נטל)\\p{L}* (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))${NO_MORE}`);
 // A photo or note is itself the thing counted. Keep unfamiliar pill descriptions eligible for help.
-const MODIFIER_EN = "(?!(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\\b)[\\w-]+";
+const RECORD_EN = String.raw`(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\b`;
+const MODIFIER_EN = String.raw`(?!${RECORD_EN})[\w-]+`;
+// In "took a photo of eleven pills", took belongs to the photo. Leave
+// any later ingestion verb in place so its own count still triggers help.
+const RECORDING = new RegExp(String.raw`\b(?:took|taken|had) (?:(?:a|the|my|some|${NUMBER_EN}) )?(?:[\w-]+ )?${RECORD_EN}(?: (?:${NUMBER_EN}|dozen))?|(?<!\p{L})ו?לקח(?:תי|נו|ת|ה|ו)? (?:תמונ(?:ה|ות)|סרטו(?:ן|נים)) של `, "gu");
 const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
 const TOOK_WORD = new RegExp(String.raw`\b(?:${TOOK_EN})\b`);
+// Both languages compare the integer part from the start of the token.
+// The digits after a decimal point cannot start another count.
 // A group like 123 can start its own count. Only carry groups like 000
 // forward, so a long number before a unit isn't rescanned from every comma.
 const COUNT = String.raw`(?<![\d.])(?:[1-9]\d{0,2}(?:[, ]0\d{2})+|0*(?:[5-9]|[1-9]\d+))(?:\.\d+)?`;
@@ -251,7 +257,7 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   const spoken = [...new Set(partsOfText().flatMap(loud))];
   for (const part of spoken) {
     const p = pills(part);
-    const act = actOf(p.replace(NO_TRIGGER, "then"));
+    const act = actOf(p.replace(NO_TRIGGER, "then")).replace(RECORDING, " ");
     if ((much(act) || (TOOK.test(act) && MUCH_HE.test(act))) && named(p)) return "emergency";
   }
   if (emergencyOnly) return null;
@@ -262,7 +268,11 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   if (keeps(parts)) return TIMING.test(t) || (HOW_MUCH.test(t) && taking(t)) || (TOOK.test(t) && TWICE.test(t)) ? "dose" : null;
   if (parts.some(asksToTake)) return "dose";
   if (remembers(t)) return null;
-  return (length(t) <= 12 ? [t] : parts.map((part) => part.replace(NO_TRIGGER, "then"))).some((part) => DO_IT.test(part) || (names(part) && OTHERWISE.test(part))) ? "dose" : null;
+  const candidates = length(t) <= 12 ? [t] : parts.map((part) => part.replace(NO_TRIGGER, "then"));
+  return candidates.some((part) => {
+    const action = part.replace(RECORDING, " ");
+    return DO_IT.test(action) || (names(action) && OTHERWISE.test(action));
+  }) ? "dose" : null;
 }
 // A draft needs every emergency check but never uses the scheduling decision.
 export const emergencyDose = (said: string) => onTextLimit(() => classify(said, true) === "emergency", true);
