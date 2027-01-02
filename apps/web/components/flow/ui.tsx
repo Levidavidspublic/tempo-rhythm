@@ -620,6 +620,10 @@ function wayBack() {
     });
   };
 }
+/**
+ * It is drawn inside the page's own fieldset (see `portalHome`), so a running save switches its fields off as well.
+ * While help shows in it, `data-help-sheet` keeps the words and both numbers above the keyboard of a phone.
+ */
 export function Sheet({
   close,
   label,
@@ -636,6 +640,7 @@ export function Sheet({
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
         hideCloseButton
+        data-help-sheet=""
         aria-describedby={undefined}
         // A press beside it must not throw away what is typed. Escape and Close do close it.
         onInteractOutside={(e) => e.preventDefault()}
