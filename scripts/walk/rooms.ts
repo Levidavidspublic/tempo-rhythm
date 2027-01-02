@@ -191,7 +191,7 @@ export const steps: AreaStep[] = [
       await checkFold(fold, false);
       await pictures(page, "proposal");
       if (process.env.TEMPO_WALK_PICTURES) {
-        const queue = await page.context().newPage();
+        const queue = await walk.newPage(page.context());
         try {
           await queue.goto(beta + "/needs-you");
           await queue.locator(".room-change").waitFor();
@@ -275,7 +275,7 @@ export const steps: AreaStep[] = [
   {
     name: "decline then approve from two tabs",
     needs: ["two replies and an exact change"],
-    async run({ page, button, rows, user }) {
+    async run({ newPage, page, button, rows, user }) {
       const roomId = new URL(page.url()).pathname.split("/").at(-1)!;
       await button("Decline").click();
       await page.getByText(/Declined · @conductor/).waitFor();
@@ -285,7 +285,7 @@ export const steps: AreaStep[] = [
         .fill("@conductor propose that line again.");
       await button("Send").click();
       await button("Approve").waitFor();
-      const tab = await page.context().newPage();
+      const tab = await newPage(page.context());
       try {
         await tab.goto(page.url());
         const second = tab.getByRole("button", { name: "Approve", exact: true });
@@ -379,7 +379,7 @@ export const steps: AreaStep[] = [
       const { page, button, rows, user } = walk;
       const id = new URL(page.url()).pathname.split("/").at(-1)!;
       const purpose = page.getByLabel("Purpose", { exact: true });
-      const tab = await page.context().newPage();
+      const tab = await walk.newPage(page.context());
       try {
         await tab.goto(page.url());
         await page.getByText(brief, { exact: true }).waitFor();
@@ -638,7 +638,7 @@ export const steps: AreaStep[] = [
   {
     name: "both tabs see a receipt saved after the second tab reloaded",
     needs: ["reload and check the other account"],
-    async run({ page, button, rows, user, width, beta }) {
+    async run({ newPage, page, button, rows, user, width, beta }) {
       const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
       const url = beta + "/api/flow/rooms";
       const headers = { "accept-encoding": "identity" };
@@ -647,7 +647,7 @@ export const steps: AreaStep[] = [
       await page.getByRole("textbox", { name: "Message", exact: true }).fill("@conductor propose that line again.");
       await button("Send").click();
       await button("Approve").waitFor();
-      const tab = await page.context().newPage();
+      const tab = await newPage(page.context());
       const writing = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       let writes = 0;
@@ -703,9 +703,9 @@ export const steps: AreaStep[] = [
   {
     name: "keep Stop available across the gap between approved turns",
     needs: ["reload and check the other account"],
-    async run({ page, rows, user, width, beta }) {
+    async run({ newPage, page, rows, user, width, beta }) {
       const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
-      const tab = await page.context().newPage();
+      const tab = await newPage(page.context());
       const done = Promise.withResolvers<void>();
       let decisions = 0;
       let second = false;
@@ -746,9 +746,9 @@ export const steps: AreaStep[] = [
   ...[-1, 1].map((hours): AreaStep => ({
     name: `receipt waits use time in this tab with the clock ${hours} hour off`,
     needs: ["reload and check the other account"],
-    async run({ page, rows, user, width, beta }) {
+    async run({ newPage, page, rows, user, width, beta }) {
       const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
-      const tab = await page.context().newPage();
+      const tab = await newPage(page.context());
       const created_at = new Date().toISOString();
       const note = (key: string, body: string) => ({
         id: key, created_at, body, sender_kind: "system", artifact: { changeId: key[0] },

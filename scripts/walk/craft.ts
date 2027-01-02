@@ -56,7 +56,12 @@ async function helpOnClosedScreen(tab: Page, name: string) {
     await tab.emulateMedia({ colorScheme });
     for (const size of [100, 200]) {
       await tab.evaluate((percent) => { document.documentElement.style.fontSize = percent + "%"; }, size);
-      for (const number of ["101", "1201"]) await tab.locator(`a[href="tel:${number}"]:visible`).click({ trial: true });
+      // The access header and the closed workspace each show both numbers.
+      for (const section of ["[data-help-now]", ".access-sheet"]) {
+        for (const number of ["101", "1201"]) {
+          await tab.locator(`${section} a[href="tel:${number}"]:visible`).click({ trial: true });
+        }
+      }
       if (folder) await tab.screenshot({ path: `${folder}/${name}-${colorScheme}-${size}.png`, fullPage: true });
     }
   }
@@ -146,9 +151,10 @@ export const steps: AreaStep[] = [
   },
   ...(["insforge", "account_gate", "expired"] as const).map((fault): AreaStep => ({
     name: "Coach draft survives proxy refusal during " + fault,
-    async run({ page, width, beta, signedInTab, failInsforge, user }) {
+    async run({ newPage, expectFailure, page, width, beta, signedInTab, failInsforge, user }) {
       const expired = fault === "expired";
-      const tab = expired ? await signedInTab() : await page.context().newPage();
+      const context = (expired ? await signedInTab() : page).context();
+      const tab = await newPage(context);
       const words = "Keep this thought " + fault + width;
       const text = tab.getByRole("textbox", { name: "Message", exact: true });
       try {
@@ -161,6 +167,7 @@ export const steps: AreaStep[] = [
           expect(names).not.toContain("insforge_access_token");
           expect(names).toContain("insforge_refresh_token");
         } else failInsforge(fault);
+        expectFailure(tab, "POST", "/api/auth/insforge/refresh", 403);
         const response = tab.waitForResponse("**/api/auth/insforge/refresh");
         await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
         expect((await response).status()).toBe(403);
@@ -172,6 +179,7 @@ export const steps: AreaStep[] = [
           await expect(tab.getByText("Connecting again...", { exact: true })).toBeVisible();
           await expect(text).toHaveValue(words);
           await expect(text).toBeFocused();
+          expectFailure(tab, "GET", "/coach", 503);
           const cold = await tab.reload();
           expect(cold?.status()).toBe(503);
           await expect(tab).toHaveURL(beta + "/coach");
@@ -196,16 +204,19 @@ export const steps: AreaStep[] = [
   })),
   ...["offline", "503"].map((fault): AreaStep => ({
     name: "Coach draft survives an access check while " + fault,
-    async run({ page, width, beta, user }) {
-      const tab = await page.context().newPage();
+    async run({ newPage, expectFailure, failRoute, page, width, beta, user }) {
+      const tab = await newPage(page.context());
       const refresh = "**/api/auth/insforge/refresh";
       const words = "Keep this thought " + fault + width;
       const text = tab.getByRole("textbox", { name: "Message", exact: true });
       try {
         await tab.goto(beta + "/coach");
         await text.fill(words);
-        if (fault === "offline") await tab.context().setOffline(true);
-        else await tab.route(refresh, (route) => route.fulfill({ status: 503 }));
+        if (fault === "offline") {
+          await tab.context().setOffline(true);
+          expectFailure(tab, "POST", "/api/auth/insforge/refresh", "net::ERR_INTERNET_DISCONNECTED");
+        }
+        else await tab.route(refresh, (route) => failRoute(route, { status: 503 }));
         await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
         const connecting = tab.getByText("Connecting again...", { exact: true });
         await expect(connecting).toBeVisible();
@@ -216,7 +227,10 @@ export const steps: AreaStep[] = [
           // Finish the intercepted retry before restoring the real session route.
           const [response] = await Promise.all([tab.waitForResponse(refresh), retry.click()]);
           expect(response.status()).toBe(503);
-        } else await retry.click();
+        } else {
+          expectFailure(tab, "POST", "/api/auth/insforge/refresh", "net::ERR_INTERNET_DISCONNECTED");
+          await retry.click();
+        }
         const stored = await tab.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"));
         if (fault === "503") await tab.unrouteAll({ behavior: "wait" });
         else await tab.context().setOffline(false);
@@ -232,8 +246,8 @@ export const steps: AreaStep[] = [
   })),
   {
     name: "a minute without an answer hides the Coach draft and shows help",
-    async run({ page, width, beta }) {
-      const tab = await page.context().newPage();
+    async run({ newPage, failRoute, page, width, beta }) {
+      const tab = await newPage(page.context());
       const refresh = "**/api/auth/insforge/refresh";
       const words = "Keep this thought hidden" + width;
       const text = tab.getByRole("textbox", { name: "Message", exact: true });
@@ -241,7 +255,7 @@ export const steps: AreaStep[] = [
         await tab.clock.install();
         await tab.goto(beta + "/coach");
         await text.fill(words);
-        await tab.route(refresh, (route) => route.fulfill({ status: 503 }));
+        await tab.route(refresh, (route) => failRoute(route, { status: 503 }));
         await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
         await expect(tab.getByText("Connecting again...", { exact: true })).toBeVisible();
         await expect(text).toHaveValue(words);
@@ -258,8 +272,8 @@ export const steps: AreaStep[] = [
   },
   {
     name: "failure while closed marks Coach until reopened",
-    async run({ page, beta }) {
-      const tab = await page.context().newPage();
+    async run({ newPage, failRoute, page, beta }) {
+      const tab = await newPage(page.context());
       const button = (name: string) => tab.getByRole("button", { name, exact: true });
       let release!: () => void;
       const held = new Promise<void>((resolve) => { release = resolve; });
@@ -269,7 +283,7 @@ export const steps: AreaStep[] = [
         await tab.route("**/api/chat", async (route) => {
           if (route.request().postDataJSON().op !== "ask") return route.fallback();
           await held;
-          await route.fulfill({ status: 503, json: { error: "Unavailable" } });
+          await failRoute(route, { status: 503, json: { error: "Unavailable" } });
         });
         await tab.getByRole("textbox", { name: "Message", exact: true }).fill("Check this");
         await button("Send").click();
@@ -289,10 +303,10 @@ export const steps: AreaStep[] = [
   },
   {
     name: "sign-out during an answer and a save clears both tabs",
-    async run({ signedInTab, user, other, rows, width, beta }) {
+    async run({ newPage, expectFailure, signedInTab, user, other, rows, width, beta }) {
       const tab = await signedInTab();
-      const second = await tab.context().newPage();
-      const unsent = await tab.context().newPage();
+      const second = await newPage(tab.context());
+      const unsent = await newPage(tab.context());
       const words = "Private trail question " + width;
       const task = "Private trail plan " + width;
       const text = (p: typeof tab) => p.getByRole("textbox", { name: "Message", exact: true });
@@ -330,6 +344,7 @@ export const steps: AreaStep[] = [
         const mark = "tempo:flow:sign-out:" + user.id;
         expect(Number(await tab.evaluate((key) => localStorage.getItem(key), mark))).toBeGreaterThan(0);
         expect(await second.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toContain(words);
+        expectFailure(second, "POST", "/api/auth/insforge/refresh", 403);
         await second.bringToFront();
         await second.evaluate(() => window.dispatchEvent(new Event("focus")));
         // The beta proxy refuses refresh with 403 after logout. Check the
@@ -362,8 +377,8 @@ export const steps: AreaStep[] = [
   ...["reopen", "leave page", "find", "closed", "away", "two moves", "stop", "stop hidden", "save", "save closed", "save find", "save two moves"].map(
     (way): AreaStep => ({
       name: "held Coach reply " + way,
-      async run({ page, width, beta, rows, user }) {
-        const tab = await page.context().newPage();
+      async run({ newPage, page, width, beta, rows, user }) {
+        const tab = await newPage(page.context());
         const button = (name: string) => tab.getByRole("button", { name, exact: true }).first();
         const press = (name: string) => button(name).click();
         const saving = way.startsWith("save");
@@ -463,9 +478,9 @@ export const steps: AreaStep[] = [
   ),
   {
     name: "A unconfirmed save keeps the open review through Reload",
-    async run({ page, width, beta, rows, user }) {
+    async run({ newPage, failRoute, page, width, beta, rows, user }) {
       // Isolate deliberate network faults from the other signed-in steps.
-      const tab = await page.context().newPage();
+      const tab = await newPage(page.context());
       const press = (name: string) => tab.getByRole("button", { name, exact: true }).first().click();
       try {
         for (const screen of ["tasks", "coach"]) {
@@ -482,7 +497,7 @@ export const steps: AreaStep[] = [
           await text.fill(lines);
           await press("Plan tasks");
           const plan = "**/api/database/rpc/flow_add_plan*";
-          await tab.route(plan, (route) => route.request().method() === "POST" ? route.abort() : route.fallback());
+          await tab.route(plan, (route) => route.request().method() === "POST" ? failRoute(route, "failed") : route.fallback());
           await press("Accept and save");
           await expect(tab.locator("#flow-error")).toContainText("Save unconfirmed");
           await tab.unroute(plan);
@@ -512,7 +527,7 @@ export const steps: AreaStep[] = [
             if (route.request().method() !== "POST") return route.fallback();
             writes++;
             await route.fetch();
-            await route.abort();
+            await failRoute(route, "failed");
           });
           await press("Accept and save");
           await expect(tab.locator("#flow-error")).toContainText("Save unconfirmed");
@@ -532,8 +547,8 @@ export const steps: AreaStep[] = [
   },
   {
     name: "B failed Today load keeps both coach inputs",
-    async run({ page, width, beta, rows, user }) {
-      const tab = await page.context().newPage();
+    async run({ newPage, failRoute, page, width, beta, rows, user }) {
+      const tab = await newPage(page.context());
       const press = (name: string) => tab.getByRole("button", { name, exact: true }).first().click();
       try {
         await tab.goto(beta + "/tasks");
@@ -546,7 +561,7 @@ export const steps: AreaStep[] = [
         await obstacle.fill("Need time");
         if (width === 390) await press("Close coach");
         const reads = "**/api/database/records/day_plans*";
-        await tab.route(reads, (route) => route.abort());
+        await tab.route(reads, (route) => failRoute(route, "failed"));
         await press("Today");
         await expect(tab.locator("#flow-error")).toBeVisible();
         await tab.unroute(reads);

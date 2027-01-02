@@ -131,7 +131,7 @@ async function quickPhones(walk: AreaWalk, screen: QuickPage = "today", keyboard
 	if (width !== 390) return;
 	const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
 	try {
-		const page = await browser.newPage({ hasTouch: true, ignoreHTTPSErrors: true });
+		const page = await walk.newPage(await browser.newContext({ hasTouch: true, ignoreHTTPSErrors: true }));
 		await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname)
 			? route.continue() : route.abort());
 		await signedInTab(page);
@@ -274,14 +274,14 @@ function phoneProbe(page: Page, failures: string[]) {
 }
 
 // Use viewport coordinates throughout. Locator.tap would scroll a covered link into view.
-async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) {
+async function phoneTargets({ newPage, signedInTab, beta, width, rows, user }: AreaWalk) {
 	if (width !== 390) return;
 	const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
 		values(${user.id},'Read the outline','todo','medium',1,1) returning id`;
 	// The default headless browser hides scrollbars and gives the panel extra width.
 	const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
 	try {
-		const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true, ignoreHTTPSErrors: true });
+		const page = await newPage(await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, ignoreHTTPSErrors: true }));
 		await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname)
 			? route.continue() : route.abort());
 		await signedInTab(page);

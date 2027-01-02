@@ -72,10 +72,10 @@ export const steps: AreaStep[] = [
   {
     name: "closed tab and duplicate tick",
     needs: ["review plan"],
-    async run({ page, beta, flow, tick, rows, user, width, api }) {
+    async run({ newPage, page, beta, flow, tick, rows, user, width, api }) {
       const [run] = await rows`select id, version from harness_runs where user_id=${user.id} and goal=${goal(width)}`;
       await flow("today");
-      const tab = await page.context().newPage();
+      const tab = await newPage(page.context());
       await tab.goto(beta + "/jobs");
       await tab.getByRole("region", { name: goal(width) }).getByRole("button", { name: "Approve plan" }).click();
       await tab.getByRole("button", { name: "Stop", exact: true }).waitFor();
@@ -391,7 +391,7 @@ export const steps: AreaStep[] = [
     async run(walk) {
       const { page, beta, flow, tick, width, rows, user, api } = walk;
       await flow("today");
-      const tab = await page.context().newPage();
+      const tab = await walk.newPage(page.context());
       await tab.goto(beta + "/jobs");
       const there = tab.getByRole("region", { name: shared(width) });
       await there.getByRole("button", { name: "Approve plan" }).click();

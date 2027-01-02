@@ -15,9 +15,11 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
    CodeRabbit reviews only PRs into `release`: the integration → release PR and recovery PRs ("Recover the live site").
    Nobody (agent or script) asks it to review any other PR.
    **Changed by Amit, 26 December, 22:14:** CodeRabbit reviews twice. First every branch, before it counts for the preview, and
-   the parts that bring the December build into `integration`. Then the release PR. See `docs/contracts/week-28-dec.md`, section 2b.
-   The build lead checks the six conditions in `docs/contracts/crews-27-dec.md`, section 5, and
-   hands the current head to Amit. Only Amit (Division6066) adds `release-approved` and merges.
+   the parts that bring the December build into `integration`. Then the release PR.
+   **Decision by Amit, 27 December, 11:37.** Amit allowed the build lead to add `release-approved`
+   and release at most once every five hours if all six conditions were met and the lead recorded the approval in a comment.
+   **Current procedure.** The guards do not implement that delegation. The build lead hands the checked head to Amit.
+   Only Amit (Division6066) adds `release-approved` and merges.
    The older production workflow (`release.yml`) also requires Division6066 as both actor and triggering actor.
    Automatic re-review is off, so after every push to a PR
    into `release`, comment `@coderabbitai review` on it once to get a review of the new head commit.

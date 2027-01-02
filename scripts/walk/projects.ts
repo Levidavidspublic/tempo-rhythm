@@ -345,7 +345,7 @@ function quickSteps(project: boolean): AreaStep[] {
       const f = await form(walk);
       const words = f.title("Lost"), renamed = f.title("Other");
       const gate = await dropLostReply(walk);
-      const other = await page.context().newPage();
+      const other = await walk.newPage(page.context());
       try {
         await f.submit(words);
         await expect.poll(async () => (await rows`select id from tasks where user_id=${user.id} and title=${words}`).length).toBe(1);
@@ -872,7 +872,7 @@ export const steps: AreaStep[] = [
       const { page, width, beta } = walk;
       await openProject(walk, "Kitchen " + width);
       await page.getByRole("tab", { name: "Board" }).click();
-      const other = await page.context().newPage();
+      const other = await walk.newPage(page.context());
       await other.goto(beta + "/projects");
       await other.getByRole("button", { name: "Kitchen " + width }).first().click();
       await other.getByRole("tab", { name: "Board" }).click();

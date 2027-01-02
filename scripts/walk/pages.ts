@@ -723,7 +723,7 @@ const keepSteps: AreaStep[] = [
 			await page.keyboard.type(" across tabs", {delay: 30});
 			const focus = await page.context().newCDPSession(page);
 			await focus.send("Emulation.setFocusEmulationEnabled", { enabled: false });
-			const other = await page.context().newPage();
+			const other = await area.newPage(page.context());
 			try {
 				await other.goto(new URL("/tasks", page.url()).href);
 				await other.getByRole("checkbox", { name: title, exact: true }).click();
@@ -996,41 +996,49 @@ const keepSteps: AreaStep[] = [
 export const steps: AreaStep[] = [
 	{
 		name: "two devices",
-		async run({ page, signedInTab, user, rows, flow, button, width }) {
+		async run({ newPage, expectFailure, page: desktop, signedInTab, user, rows, flow, width }) {
 			const [{ id }] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
 				values(${user.id},'Two endings','Opening',1,1) returning id`;
-			const desktop = await signedInTab();
+			const login = await signedInTab();
+			const context = login.context();
 			const read = async () => (await rows`select body from notes where id=${id}`)[0].body;
 			try {
 				await flow("notes/" + id);
-				await desktop.goto(page.url());
-				for (const tab of [page, desktop]) {
+				// Only the phone goes offline and submits a stale save (409).
+				const phone = await newPage(context);
+				await login.close();
+				expect((await phone.goto(desktop.url()))?.status()).toBe(200);
+				await expect(phone).toHaveURL(desktop.url());
+				await phone.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+				await expect(phone.locator(".tf [role=alert]")).toHaveCount(0);
+				const button = (name: string) => phone.getByRole("button", { name, exact: true }).first();
+				for (const tab of [phone, desktop]) {
 					const editor = tab.locator(".milkdown .ProseMirror");
 					await expect(editor).toContainText("Opening");
-					if (tab === page) await page.context().setOffline(true);
+					if (tab === phone) await context.setOffline(true);
 					await editor.click();
 					await tab.keyboard.press("Control+End");
-					await tab.keyboard.type(tab === page ? " phone" : " computer");
+					await tab.keyboard.type(tab === phone ? " phone" : " computer");
 					const draft = tab.locator("[data-page-draft]");
 					await expect(draft).toBeVisible();
 					await expect(draft).toHaveText("Kept in this tab, not sent yet");
 				}
 				await desktop.getByRole("button", { name: "Save page" }).click();
 				await expect.poll(read).toContain("computer");
-				await page.context().setOffline(false);
+				await context.setOffline(false);
+				expectFailure(phone, "POST", "/api/flow/pages", 409, "save_tasks");
 				await button("Save page").click();
-				await expect(page.locator(".content > fieldset[aria-busy=false]")).toBeVisible();
+				await expect(phone.locator(".content > fieldset[aria-busy=false]")).toBeVisible();
 				expect(await read()).toContain("computer");
 				await expect(button("Keep both")).toBeVisible();
-				page.once("dialog", dialog => dialog.accept());
-				await page.reload();
+				phone.once("dialog", dialog => dialog.accept());
+				await phone.reload();
 				await expect(button("Keep both")).toBeVisible();
-				await page.screenshot({path: "playwright-report/choice-" + width + ".png", fullPage:true});
+				await phone.screenshot({path: "playwright-report/choice-" + width + ".png", fullPage:true});
 				await button("Keep both").press("Enter");
 				await expect.poll(read).toMatch(/Opening computer\s+---\s+Opening phone/);
 			} finally {
-				await page.context().setOffline(false);
-				await desktop.context().close();
+				await context.close();
 			}
 		},
 	},
