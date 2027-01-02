@@ -83,19 +83,18 @@ export function HabitAction({ habit, day, record }: { habit: Habit; day: string;
   const focus: HabitTimer | undefined = useFlow().focus;
   const timing = focus?.habitId === habit.id;
   // Undo never pushes the action from under a thumb: it comes before it in a row and below it on a phone.
-  // The page has them in the order they are seen, so Tab goes the same way.
+  // The page has them in the order they are seen, so Tab goes the same way. The keys keep the focus when a phone is turned.
   const below = useSyncExternalStore(watchPhone, () => phone().matches, () => false);
   const undoButton = !!entry?.count && open &&
-    <Button className="text" aria-label={habit.name + " Undo"} onClick={undo}>Undo</Button>;
+    <Button key="undo" className="text" aria-label={habit.name + " Undo"} onClick={undo}>Undo</Button>;
+  const actionButton = timing || (label === "Start" && open) ? <Minutes key="action" habit={habit} record={record} /> :
+    <Button key="action" aria-label={habit.name + " " + (open ? label : "Undo")}
+      aria-pressed={toggles ? !open : undefined} onClick={open ? () => record("add",habit,{confirm}) : undo}>
+      {open ? label : "Undo"}
+    </Button>;
   return (
     <div className="habit-actions">
-      {!below && undoButton}
-      {timing || (label === "Start" && open) ? <Minutes habit={habit} record={record} /> :
-        <Button aria-label={habit.name + " " + (open ? label : "Undo")}
-          aria-pressed={toggles ? !open : undefined} onClick={open ? () => record("add",habit,{confirm}) : undo}>
-          {open ? label : "Undo"}
-        </Button>}
-      {below && undoButton}
+      {below ? [actionButton, undoButton] : [undoButton, actionButton]}
     </div>
   );
 }
