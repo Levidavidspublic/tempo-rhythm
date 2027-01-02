@@ -101,6 +101,8 @@ export type ChatDeps = {
 export type SavedChatTurn = SavedTurn & { artifact?: ChatArtifact; sources?: SourceChip[] };
 
 export type SavedChat = {
+  /** The text opened, but cards and sources need a retry. */
+  extrasUnavailable?: true;
   private?: true;
   id: string;
   title: string;
@@ -247,15 +249,11 @@ async function addExtras(
   id: string,
   turns: SavedChatTurn[],
   deps: ChatDeps
-): Promise<void> {
-  if (!turns.some((turn) => turn.role === "assistant")) return;
-  let rows: unknown[] = [];
-  try {
-    const out = await deps.db("chat_extras", { u, op: "list", a: { id } });
-    rows = Array.isArray(out.extras) ? out.extras : [];
-  } catch {
-    return;
-  }
+): Promise<boolean> {
+  if (!turns.some((turn) => turn.role === "assistant")) return true;
+  const out = await deps.db("chat_extras", { u, op: "list", a: { id } });
+  if (!Array.isArray(out.extras)) return false;
+  const rows: unknown[] = out.extras;
   const byId = new Map<string, Record<string, unknown>>();
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
@@ -270,6 +268,7 @@ async function addExtras(
     const sources = parseChips(extra.sources);
     if (sources.length) turn.sources = sources;
   }
+  return true;
 }
 
 /** One saved chat of this user, or null. */
@@ -284,9 +283,10 @@ async function openChat(
   if (!chat || typeof chat !== "object") return null;
   const archived = chat.archived_at;
   const turns: SavedChatTurn[] = parseSavedTurns(chat.messages);
-  if (withExtras) await addExtras(u, id, turns, deps);
+  const complete = !withExtras || await addExtras(u, id, turns, deps).catch(() => false);
   return {
     id,
+    ...(!complete && { extrasUnavailable: true as const }),
     ...(isPrivate(chat) && { private: true as const }),
     title: typeof chat.title === "string" ? chat.title : "",
     archivedAt: archived === null || archived === undefined ? null : Number(archived),
@@ -663,7 +663,7 @@ async function answerOp(
   } catch {
     saved = false;
   }
-  // P11: the card and chips go on the saved answer. If that fails, they still show now.
+  // saved covers the complete answer. A failed card or source write keeps it visible with a warning.
   if (saved && chatId && (split.artifact || answer.sources.length > 0)) {
     try {
       if (!messageId) throw Error("Missing answer id");
