@@ -626,11 +626,13 @@ function wayBack() {
  */
 function aboveKeyboard(box: HTMLElement | null) {
   const view = window.visualViewport;
-  if (!box?.dataset.helpSheet || !view) return;
+  if (!box || !view) return;
+  // Upright or on its side. It can be turned while the sheet is open, so this is asked each time.
+  const phone = matchMedia("(max-width: 640px), (max-height: 480px)");
   let timer: ReturnType<typeof setTimeout> | undefined;
   let held = false;
   const fit = () => {
-    if (!held) box.dataset.helpSheet = view.height * view.scale < innerHeight - 100 ? "" : "rest";
+    if (!held) box.dataset.helpSheet = phone.matches && view.height * view.scale < innerHeight - 100 ? "" : "rest";
   };
   const hold = () => {
     if (box.dataset.helpSheet || !box.querySelector(":scope > .writing-phones")) return;
@@ -652,6 +654,7 @@ function aboveKeyboard(box: HTMLElement | null) {
   const stop = new AbortController();
   const { signal } = stop;
   view.addEventListener("resize", fit, { signal });
+  phone.addEventListener("change", fit, { signal });
   box.addEventListener("pointerdown", hold, { signal });
   window.addEventListener("pointerup", release, { signal });
   window.addEventListener("pointercancel", release, { signal });
@@ -677,13 +680,12 @@ export function Sheet({
   const { failure } = useFlow();
   // It opens as soon as it is drawn, so remember what had the focus, and give it back.
   const [back] = useState(() => (typeof document === "undefined" ? undefined : wayBack()));
-  const [phone] = useState(() => typeof matchMedia === "function" && matchMedia("(max-width: 640px)").matches);
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
         hideCloseButton
         ref={aboveKeyboard}
-        data-help-sheet={phone ? "rest" : undefined}
+        data-help-sheet="rest"
         aria-describedby={undefined}
         // A press beside it must not throw away what is typed. Escape and Close do close it.
         onInteractOutside={(e) => e.preventDefault()}
