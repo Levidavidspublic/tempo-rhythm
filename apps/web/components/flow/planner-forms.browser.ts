@@ -401,3 +401,25 @@ test("time zone typed after the write survives the delayed reload", async () => 
   expect(await field.inputValue()).toBe(original);
   await page.close();
 }, 30000);
+
+test("working hours edited in a reopened section survive the first save", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "work_hours");
+  const field = page.getByLabel("Work starts");
+  const search = page.getByLabel("Search settings");
+  async function reopen() {
+    await search.fill("theme");
+    await field.waitFor({ state: "detached" });
+    await search.fill("");
+    await field.waitFor();
+  }
+  await field.fill("08:00");
+  await page.getByText("Save working hours", { exact: true }).click();
+  await waiting();
+  await reopen();
+  await field.fill("07:00");
+  release();
+  await done();
+  await reopen();
+  expect(await field.inputValue()).toBe("07:00");
+  await page.close();
+}, 30000);

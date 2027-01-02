@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { minutes } from "@/lib/insforge/flow/dates";
 import { callFlow, openPerson, stillOpen } from "@/lib/insforge/flow/operations";
 import type { ReachSettings } from "@/lib/reach/types";
 import { words } from "@/lib/time/words";
-import { usePlannerText } from "./Pages";
+import { Drafts, usePlannerText } from "./Pages";
 import { callToday } from "./Plan";
 import { firstZone } from "./TaskReminder";
 import { Button, Field, useFlow } from "./ui";
@@ -38,6 +38,7 @@ export function WorkHours({ quiet, schedule }: {
     return () => { live = false; };
   }, []);
   const { cal, prefs, client, uid, run, create } = useFlow();
+  const drafts = useContext(Drafts);
   const draft = usePlannerText("work-hours", "", "", initial ?? {});
   const latest = useRef(draft.fields);
   useLayoutEffect(() => { latest.current = draft.fields; });
@@ -62,7 +63,9 @@ export function WorkHours({ quiet, schedule }: {
       // back to the original time while the request was pending.
       const submitted = { start, end };
       set(submitted);
-      draft.write("", "", latest.current, submitted);
+      // Search can remount this section. Its replacement edits the same tab draft.
+      const current = drafts ? drafts.pages.get("form:work-hours")?.fields ?? initial : latest.current;
+      draft.write("", "", current, submitted);
     });
   }
   function finish(id: string) {
