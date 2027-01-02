@@ -451,6 +451,27 @@ if (socket) {
         console.log("OK", label);
       }
     }
+    // The agent leaves between the look at the room and the send. The send is saved with a word about it, and is done.
+    for (const left of ["one", "one of two"] as const) {
+      const place = ((await real("room", { op: "create", a: { title: "Left" } })).room as { id: string }).id;
+      await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } });
+      let calls = 0;
+      const adapters: EngineDeps["adapters"] = { builtin: { kind: "builtin", async send() { calls++; return { kind: "final", text: "Done." }; } } };
+      const said = async () => (await db`select body from room_messages where room_id=${place} and sender_kind<>'human' order by created_at`).map((m) => m.body);
+      if (left === "one of two") await real("room", { op: "add_agent", a: { room: place, handle: "fern", display_name: "Fern", kind: "builtin" } });
+      const requestId = crypto.randomUUID();
+      const send = (link: Rpc) => postMessage(person, { room: place, sender: { kind: "human", handle: "human" }, body: left === "one" ? "@reed hello" : "@reed @fern hello", requestId }, { db: link, adapters })
+        .then((out) => (out.ok ? "ok" : out.error), (error: Error) => error.message);
+      let gone = false;
+      const first = await send(async (name, args) => {
+        if (args.op === "post" && !gone) { gone = true; await real("room", { op: "remove_agent", a: { room: place, handle: "reed" } }); }
+        return real(name, args);
+      });
+      const label = `${left} left before the send: ${first}`;
+      assert.deepEqual([first, await send(real), calls], ["ok", "ok", left === "one" ? 0 : 1], label);
+      assert.deepEqual(await said(), ["@reed was removed before it answered.", ...(left === "one" ? [] : ["Done."])], label);
+      console.log("OK", label);
+    }
     await db`reset role`;
     await db`delete from auth.users where id=${person}`;
     for (const who of people) await db`delete from auth.users where id=${who}`;
