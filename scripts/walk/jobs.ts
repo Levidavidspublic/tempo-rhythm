@@ -336,7 +336,8 @@ export const steps: AreaStep[] = [
         await button("Plan it for two").focus();
         await page.keyboard.press("Enter");
         await expect(help.locator('a[href="tel:101"]')).toBeFocused();
-        expect((await help.boundingBox())!.y).toBeLessThan((await button("Plan it for two").boundingBox())!.y);
+        await expect(help.locator('a[href="tel:1201"]')).toBeVisible();
+        await expect(help).toBeInViewport({ ratio: 1 });
         await fits(walk);
         if (close === "Enter") await help.getByRole("button", { name: "Close" }).focus();
         await page.keyboard.press(close);
