@@ -179,6 +179,26 @@ async function reload(page: Page) {
 	await page.locator(".keys-row").first().waitFor();
 }
 
+// A refused address, a stale write or an invalid request produces a real HTTP
+// error. Keep these checks in their own tab in the signed-in browser.
+function inRefusalTab(run: AreaStep["run"]): AreaStep["run"] {
+	return async walk => {
+		const page = await walk.page.context().newPage();
+		try {
+			const flow = async (path: string) => {
+				const url = walk.beta + "/" + path;
+				assert.equal((await page.goto(url))?.status(), 200);
+				await expect(page).toHaveURL(url);
+				await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+				await expect(page.locator(".tf [role=alert]")).toHaveCount(0);
+			};
+			await run({ ...walk, page, flow });
+		} finally {
+			await page.close();
+		}
+	};
+}
+
 export const steps: AreaStep[] = [
 	{
 		name: "list from Settings, without the other tester's key",
@@ -197,10 +217,13 @@ export const steps: AreaStep[] = [
 			}
 			const { data } = await flowKeys(page, "providers", { u: other.id, userId: other.id });
 			assert(data.providers.every((p: { connected: boolean }) => !p.connected));
-			for (const input of [{ op: "remove" }, { op: "replace", key: RIGHT }, { op: "test" }]) {
-				const answer = await call(page, { ...input, id: planted(width), u: other.id });
-				assert(answer.data.removed === false || answer.data.code === "missing" || answer.data.reason === "missing");
-			}
+			await inRefusalTab(async ({ page: tab, flow }) => {
+				await flow("settings/ai-keys");
+				for (const input of [{ op: "remove" }, { op: "replace", key: RIGHT }, { op: "test" }]) {
+					const answer = await call(tab, { ...input, id: planted(width), u: other.id });
+					assert(answer.data.removed === false || answer.data.code === "missing" || answer.data.reason === "missing");
+				}
+			})(walk);
 			const [theirs] = await rows`select secret_ciphertext, version, deleted_at from ai_keys where id=${planted(width)}`;
 			assert.deepEqual({ ...theirs }, { secret_ciphertext: "invented", version: 1, deleted_at: null });
 			await sound(page);
@@ -299,10 +322,13 @@ export const steps: AreaStep[] = [
 			assert.equal(rest.length, 0);
 			assert(after.id === before.id && after.secret_hint === "bb22" && after.version === 2 && after.secret_ciphertext !== before.secret_ciphertext);
 			// Another tab that still has the first version.
-			for (const op of ["replace", "remove"]) {
-				const late = await call(page, { op, id: after.id, key: RIGHT, version: 1 });
-				assert.deepEqual([late.status, late.data.code], [409, "stale"]);
-			}
+			await inRefusalTab(async ({ page: tab, flow }) => {
+				await flow("settings/ai-keys");
+				for (const op of ["replace", "remove"]) {
+					const late = await call(tab, { op, id: after.id, key: RIGHT, version: 1 });
+					assert.deepEqual([late.status, late.data.code], [409, "stale"]);
+				}
+			})(walk);
 			assert.deepEqual({ ...(await mine(walk))[0] }, { ...after });
 			await reload(page);
 			await opener(page, "xai").click();
@@ -312,8 +338,9 @@ export const steps: AreaStep[] = [
 	{
 		name: "a custom address stays outside",
 		needs: ["test and replace"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page } = walk;
+			await walk.flow("settings/ai-keys");
 			await opener(page, "custom").click();
 			const form = row(page, "custom");
 			await types(page, form.getByLabel("Name", { exact: true }), "Elsewhere");
@@ -328,7 +355,7 @@ export const steps: AreaStep[] = [
 			}
 			await sound(page);
 			assert.equal((await mine(walk)).length, 1);
-		},
+		}),
 	},
 	{
 		name: "a lost answer, then another key and model",
@@ -384,7 +411,7 @@ export const steps: AreaStep[] = [
 	{
 		name: "two tabs: replaced elsewhere after a lost answer",
 		needs: ["test and replace"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page } = walk;
 			for (const edited of [false, true]) {
 				await lostSave(walk);
@@ -429,12 +456,12 @@ export const steps: AreaStep[] = [
 				}
 				await cleanKimi(walk);
 			}
-		},
+		}),
 	},
 	{
 		name: "two tabs: removed elsewhere after a lost answer",
 		needs: ["test and replace"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page } = walk;
 			for (const edited of [false, true]) {
 				await lostSave(walk);
@@ -461,7 +488,7 @@ export const steps: AreaStep[] = [
 				assert.deepEqual(fresh.model_list, [edited ? "second" : "first"]);
 				await cleanKimi(walk);
 			}
-		},
+		}),
 	},
 	{
 		name: "a lost answer, nobody else, the same form again",
@@ -479,7 +506,7 @@ export const steps: AreaStep[] = [
 	{
 		name: "two tabs at the same moment, and an old tab that removes",
 		needs: ["test and replace"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page } = walk;
 			for (const edited of [false, true]) {
 				await lostSave(walk);
@@ -518,12 +545,12 @@ export const steps: AreaStep[] = [
 			assert.deepEqual(await kimi(walk), kept);
 			await tab.close();
 			await cleanKimi(walk);
-		},
+		}),
 	},
 	{
 		name: "review: replace after a conflict keeps the typed models",
 		needs: ["two tabs: replaced elsewhere after a lost answer"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page, rows, user, flow } = walk;
 			const live = () =>
 				rows`select id, version, model_list, secret_hint from ai_keys where user_id=${user.id} and provider='zai' and deleted_at is null order by created_at`;
@@ -570,7 +597,7 @@ export const steps: AreaStep[] = [
 			assert.deepEqual(saved.find((r: { model_list: string[] }) => r.model_list.includes("second"))?.model_list, ["second"]);
 			await sound(page);
 			await rows`delete from ai_keys where user_id=${user.id} and provider='zai'`;
-		},
+		}),
 	},
 	{
 		name: "a saved key whose list could not be read",
@@ -745,7 +772,7 @@ export const steps: AreaStep[] = [
 	{
 		name: "save it as a new key, and again after a lost answer",
 		needs: ["two tabs: replaced elsewhere after a lost answer"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page } = walk;
 			try {
 				for (const lose of ["the save", "the list"]) {
@@ -790,7 +817,7 @@ export const steps: AreaStep[] = [
 			} finally {
 				await cleanKimi(walk);
 			}
-		},
+		}),
 	},
 	{
 		name: "a form that was changed after it was sent stays open",
@@ -986,7 +1013,8 @@ export const steps: AreaStep[] = [
 	{
 		name: "whose key answered",
 		needs: ["test and replace"],
-		async run({ page, rows, user, other }) {
+		async run(walk) {
+			const { page, rows, user, other } = walk;
 			const made: string[] = [];
 			const save = async (id: string, byok: boolean) => {
 				const [{ out }] = await rows`select chat_thread(${id},'save',${JSON.stringify({ title: "Keys walk", user: "Hello", assistant: "Hi", model: MODEL, intensity: "fast", provider: byok ? "xai" : "deepinfra", byok })}::text::jsonb) as out`;
@@ -1001,7 +1029,10 @@ export const steps: AreaStep[] = [
 					{ messageId: own, whose: "yours", provider: "xai" },
 				],
 			});
-			assert.deepEqual(await flowKeys(page, "answered", { messageIds: [] }), { status: 400, data: { error: "validation" } });
+			await inRefusalTab(async ({ page: tab, flow }) => {
+				await flow("settings/ai-keys");
+				assert.deepEqual(await flowKeys(tab, "answered", { messageIds: [] }), { status: 400, data: { error: "validation" } });
+			})(walk);
 			// Made-up chats of this step only: later steps look at the newest chat.
 			for (const id of made) {
 				await rows`delete from messages where conversation_id=${id}`;
