@@ -27,14 +27,15 @@ import { Mascot } from "./Zen";
 export { crisis };
 
 // A modal select disables every link outside its popup. Keep these choices in the form.
-function TaskChoice({ tasks, value, choose }: {
-  tasks: Row<"tasks">[]; value: string; choose: (id: string) => void;
+/** `none` is what it says while `value` is not one of the choices. It never names another choice then. */
+function TaskChoice({ tasks, value, none, choose }: {
+  tasks: Row<"tasks">[]; value: string; none: string; choose: (id: string) => void;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const choices = [{ _id: "", title: "Something else" }, ...tasks];
-  const selected = choices.find(task => task._id === value) ?? choices[0]!;
+  const selected = choices.find(task => task._id === value);
   function finish() {
     setOpen(false);
     trigger.current?.focus();
@@ -52,7 +53,7 @@ function TaskChoice({ tasks, value, choose }: {
       <Button ref={trigger} id={id} role="combobox" style={{ width: "100%", justifyContent: "space-between" }} aria-expanded={open} aria-controls={id + "-list"}
         onClick={() => setOpen(!open)}
         onKeyDown={event => { if (event.key === "ArrowDown") setOpen(true); }}>
-        {selected.title}<ChevronDown aria-hidden size={16} />
+        {selected?.title ?? none}<ChevronDown aria-hidden size={16} />
       </Button>
       {open && <div id={id + "-list"} role="listbox" aria-label="Which task?" style={{ maxHeight: "12rem", overflowY: "auto" }}
         onKeyDown={event => {
@@ -64,7 +65,7 @@ function TaskChoice({ tasks, value, choose }: {
         }}>
         {choices.map(task => (
           <Button key={task._id} role="option" style={{ width: "100%" }} aria-selected={task === selected}
-            autoFocus={task === selected} tabIndex={task === selected ? 0 : -1}
+            autoFocus={task === (selected ?? choices[0])} tabIndex={task === (selected ?? choices[0]) ? 0 : -1}
             onClick={() => { choose(task._id); finish(); }}>
             {task.title}
           </Button>
@@ -101,20 +102,26 @@ function lastTask(drafts: SessionDrafts | null, key: string) {
 
 /** One step of two minutes or less, then the next. Open it on a task with go("coach", taskId). */
 function useStuck(active: boolean, key: string, persist: (key: string, value: string) => void, open: () => void) {
-  const { client, uid, id, screen } = useFlow();
+  const { client, uid, id, screen, asked: request } = useFlow();
   /** The task that go("coach", task) asks for. On other screens `id` is theirs. */
   const asked = screen === "coach" || screen === "chat" ? id : "";
-  const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
+  const [listed, list] = useState<{ attempt: number; tasks: Row<"tasks">[] }>();
+  const tasks = listed?.tasks ?? [];
   const [failedAttempt, setFailedAttempt] = useState<number>();
   const [attempt, retryTasks] = useState(0);
   const drafts = useContext(Drafts);
   const [taskId, pick] = useState(() => id || (lastTask(drafts, key) ?? ""));
+  const task = tasks.find(t => t._id === taskId);
+  /** The list was read since the last request for a task, so a task that is not in it is gone. */
+  const checked = listed?.attempt === attempt;
+  const [early, setEarly] = useState(false);
   const words = (task: string) => drafts?.pages.get(draftKey(key, task))?.body ?? "";
   const [text, setText] = useState(() => words(taskId));
   const revision = useRef(0);
   function invalidate() {
     revision.current++;
     setBusy(false);
+    setEarly(false);
     warn("");
   }
   function write(value: string, task = taskId) {
@@ -156,13 +163,13 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   // The coach stays mounted, so a later go("coach", other) has to change the task here.
   const follow = useEffectEvent((next: string) => {
     open();
-    if (next === taskId) return;
+    if (next === taskId && (task || !listed)) return;
     change(next);
-    if (!tasks.some(task => task._id === next)) retryTasks(n => n + 1);
+    if (!tasks.some(t => t._id === next)) retryTasks(n => n + 1);
   });
   useLayoutEffect(() => {
-    if (asked) follow(asked);
-  }, [asked]);
+    if (asked) follow(request?.id ?? asked);
+  }, [asked, request]);
   useEffect(() => {
     if (!active) return;
     let live = true;
@@ -170,15 +177,16 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       (rows) => {
         if (!live) return;
         setFailedAttempt(undefined);
-        setTasks(
-          rows
+        list({
+          attempt,
+          tasks: rows
             .filter((t) => t.status === "todo" || t.status === "in_progress")
             .sort(
               (a, b) =>
                 Number(b.status === "in_progress") - Number(a.status === "in_progress") ||
                 b.updatedAt - a.updatedAt
-            )
-        );
+            ),
+        });
       },
       () => { if (live) setFailedAttempt(attempt); }
     );
@@ -191,7 +199,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
     if (active && step) heading.current?.focus();
   }, [active, step]);
 
-  const title = tasks.find((task) => task._id === taskId)?.title ?? "";
+  const title = task?.title ?? "";
   const gate = useHelpGate();
   const field = useRef<HTMLInputElement>(null);
   const worried = gate.read(text, [title], title);
@@ -205,6 +213,11 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       return;
     }
     if (text.length > 1000) return;
+    // Only a task that the picker shows is sent.
+    if (taskId && !task) {
+      setEarly(true);
+      return;
+    }
     const submitted = revision.current;
     setBusy(true);
     warn("");
@@ -226,11 +239,8 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       show({ ...next, question: [title, text].filter(Boolean).join("\n") });
     } catch (e) {
       if (submitted !== revision.current) return;
-      warn(
-        reason(e) === "missing"
-          ? "That task is not there anymore. Pick another one."
-          : "That didn’t work. Try again in a moment."
-      );
+      if (task && reason(e) === "missing") list(old => old && { ...old, tasks: old.tasks.filter(t => t._id !== task._id) });
+      else warn("That didn’t work. Try again in a moment.");
     } finally {
       if (submitted === revision.current) setBusy(false);
     }
@@ -263,6 +273,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   if (!active) return { panel: null, help };
   const editing = !step || naming;
   const contacts = (editing || held) && (help || <StepHelp failure={!!problem} />);
+  const unread = failedAttempt === attempt;
   const panel = (
     <>
     <section className="coach-stuck" aria-busy={busy}>
@@ -281,11 +292,21 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
         </div>
       )}
       {!step && <h2>Stuck on something?</h2>}
+      {taskId && !task && (checked || unread) && (
+        <div className="line">
+          {checked && <p role="alert">That task is not in your list anymore.</p>}
+          <Button onClick={() => {
+            change("");
+            requestAnimationFrame(() => field.current?.focus());
+          }}>Go on without a task</Button>
+        </div>
+      )}
+      {early && !task && !checked && !unread && <output>Your tasks are still loading.</output>}
       {!step || naming ? (
         <form onSubmit={begin}>
-          {failedAttempt === attempt && <p role="alert">Couldn’t load tasks. <Button onClick={() => retryTasks(n => n + 1)}>Try again</Button></p>}
+          {unread && <p role="alert">Couldn’t load tasks. <Button onClick={() => retryTasks(n => n + 1)}>Try again</Button></p>}
           {tasks.length > 0 && (
-            <TaskChoice tasks={tasks} value={taskId}
+            <TaskChoice tasks={tasks} value={taskId} none={checked ? "Choose a task" : "Loading tasks…"}
               choose={id => change(id, true)} />
           )}
           <Field

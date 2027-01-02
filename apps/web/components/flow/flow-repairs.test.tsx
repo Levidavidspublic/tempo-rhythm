@@ -109,7 +109,7 @@ beforeAll(async () => {
           try { await write(); after?.(); } catch (error) { fail(error.code ?? "unavailable"); } finally { lock.current = false; }
         };
         const { zone, rows, ...rest } = patch;
-        const view = { ...base, ...rest, run, failure, rows: { ...base.rows, ...rows },
+        const view = { ...base, ...rest, asked: patch, run, failure, rows: { ...base.rows, ...rows },
           cal: zone ? calendar(zone) : base.cal, reload: () => window.calls.push({ name: "reload" }) };
         const Screen = screens[name];
         return <Context.Provider value={view}><Drafts.Provider value={drafts}><div className="tf"><Screen {...patch} /></div>
@@ -399,6 +399,109 @@ test("Coach: words typed before a task was picked go with the pick, but never ov
     expect(await way(page).inputValue()).toBe("The letter is long");
     await pickTask(page, "Something else");
     expect(await way(page).inputValue()).toBe("Other words");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+const gone = (page: Page) => page.getByRole("alert").filter({ hasText: "That task is not in your list anymore." });
+const aside = (page: Page) => button(page, "Go on without a task");
+
+test.each([1, 0])("Coach: a remembered task that is not there anymore is not sent, and its words are kept (%d others)", async (others) => {
+  const page = await open();
+  try {
+    await page.evaluate(coachTasks());
+    await coach(page, "A");
+    await way(page).fill("For A");
+    await page.evaluate(`show("nothing")`);
+    await choice(page).waitFor({ state: "detached" });
+    await page.evaluate(`lists.tasks = lists.tasks.filter(t => t._id === "B").slice(0, ${others})`);
+    await page.evaluate(`show("coach", { screen: "coach", id: "" })`);
+    await gone(page).waitFor();
+    expect(await way(page).inputValue()).toBe("For A");
+    if (others) expect(await choice(page).textContent()).toBe("Choose a task");
+    else expect(await choice(page).count()).toBe(0);
+    await button(page, "I’m stuck").click();
+    await page.waitForTimeout(100);
+    expect(await calls(page, "coach.stuck")).toHaveLength(0);
+
+    await aside(page).click();
+    expect(await gone(page).count()).toBe(0);
+    expect(await way(page).inputValue()).toBe("");
+    if (others) expect(await choice(page).textContent()).toBe("Something else");
+    await way(page).fill("My own words");
+    await button(page, "I’m stuck").click();
+    await page.getByRole("heading", { name: "Open the letter" }).waitFor();
+    const sent = await calls(page, "coach.stuck");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toHaveProperty("taskId");
+    expect(JSON.stringify(sent[0])).not.toContain("For A");
+
+    // The words of the first task still wait under it.
+    await page.evaluate(`lists.tasks = [{ _id: "A", title: "Task A", status: "todo", updatedAt: 1 }]`);
+    await coach(page, "A");
+    expect(await way(page).inputValue()).toBe("For A");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach: a task is sent only after the list was read, and a list that failed leaves a way on", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(coachTasks());
+    await page.evaluate(`window.read = Promise.withResolvers(); lists.tasks = read.promise; show("coach", { screen: "coach", id: "A" })`);
+    await button(page, "I’m stuck").click();
+    await page.getByText("Your tasks are still loading.").waitFor();
+    expect(await calls(page, "coach.stuck")).toHaveLength(0);
+    await page.evaluate(`read.reject(new Error("offline"))`);
+    await page.getByText("Couldn’t load tasks.").waitFor();
+    await button(page, "I’m stuck").click();
+    await page.waitForTimeout(100);
+    expect(await calls(page, "coach.stuck")).toHaveLength(0);
+    await aside(page).click();
+    await button(page, "I’m stuck").click();
+    await page.getByRole("heading", { name: "Open the letter" }).waitFor();
+    expect((await calls(page, "coach.stuck"))[0]).not.toHaveProperty("taskId");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach: a task that the server does not find is named as gone, with a way on", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(coachTasks());
+    await page.evaluate(`{
+      const real = window.fetch;
+      window.fetch = (url, init) => init?.body?.includes('"taskId":"A"')
+        ? Promise.resolve(Response.json({ error: "missing" }, { status: 404 })) : real(url, init);
+    }`);
+    await coach(page, "A");
+    await way(page).fill("For A");
+    await button(page, "I’m stuck").click();
+    await gone(page).waitFor();
+    await pickTask(page, "Task B");
+    expect(await gone(page).count()).toBe(0);
+    expect(await way(page).inputValue()).toBe("");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach: the same task asked for again is selected again", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(coachTasks());
+    await coach(page, "A");
+    await way(page).fill("For A");
+    await pickTask(page, "Task B");
+    await way(page).fill("For B");
+    await coach(page, "A");
+    expect(await way(page).inputValue()).toBe("For A");
+    await button(page, "I’m stuck").click();
+    await page.getByRole("heading", { name: "Open the letter" }).waitFor();
+    expect((await calls(page, "coach.stuck"))[0]!.taskId).toBe("A");
   } finally {
     await page.close();
   }

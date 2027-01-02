@@ -67,6 +67,8 @@ export type View = ReturnType<typeof operations> & {
   taskSaved?: () => void;
   screen: Screen;
   id: string;
+  /** One object for each go(screen, id), so that the same id asked for twice counts twice. */
+  asked?: { id: string };
   rows: Tables;
   uid: string;
   client: Backend;
