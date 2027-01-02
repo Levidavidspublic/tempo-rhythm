@@ -1,11 +1,33 @@
+import assert from "node:assert/strict";
 import { expect, type Page } from "@playwright/test";
+import { BudgetError, chatWithBudget, rpcLedger } from "../../apps/web/lib/ai/budget";
+import { VERSION } from "../../apps/web/lib/first-words";
 import { look } from "./look-day";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 // TEMPO_WALK_ALL_PARTS=1 TEMPO_WALK_AREAS=all-parts bun scripts/tempo-walk.ts
+// TEMPO_WALK_ALL_PARTS=site: the same with exactly the parts of the test site.
 // The main paths of one ordinary person, with every part switched on. Each one saves something, and it is still there
 // after a reload.
 
+/** Says why the server refused an answer: a limit of money and a setting that is off have the same 429. */
+async function refusals<T>({ page }: AreaWalk, work: () => Promise<T>) {
+	const told: string[] = [];
+	const hear = async (r: import("@playwright/test").Response) => {
+		if (r.status() !== 429) return;
+		const { code, error, stop } = await r.json().catch(() => ({}));
+		told.push(JSON.stringify({ path: new URL(r.url()).pathname, code, error, stop }));
+	};
+	page.on("response", hear);
+	try {
+		return await work();
+	} catch (failed) {
+		if (told.length) console.log("refused with 429:", told.join(" "));
+		throw failed;
+	} finally {
+		page.off("response", hear);
+	}
+}
 /** A screen with parts on can hold cards that read by themselves, so only what a person sees counts. */
 async function open({ page, beta }: AreaWalk, path: string) {
 	const response = await page.goto(beta + "/" + path);
@@ -57,8 +79,10 @@ export const steps: AreaStep[] = [
 		async run(w) {
 			await open(w, "brain-dump");
 			await w.page.getByLabel("What’s on your mind?").fill("Buy blue paint\nReturn the book");
-			await w.button("Sort it for me").click();
-			await w.button("Accept 2").click();
+			await refusals(w, async () => {
+				await w.button("Sort it for me").click();
+				await w.button("Accept 2").click();
+			});
 			await expect
 				.poll(async () => (await w.rows`select 1 from tasks where user_id=${w.user.id} and title in ('Buy blue paint','Return the book')`).length)
 				.toBe(2);
@@ -136,10 +160,12 @@ export const steps: AreaStep[] = [
 			await open(w, "coach");
 			const box = w.page.locator("[data-component=Composer] textarea");
 			await box.fill("Good morning");
-			await w.button("Send").click();
-			await expect
-				.poll(async () => (await w.rows`select 1 from messages where user_id=${w.user.id} and role='assistant' and deleted_at is null`).length, { timeout: 15000 })
-				.toBeGreaterThan(0);
+			await refusals(w, async () => {
+				await w.button("Send").click();
+				await expect
+					.poll(async () => (await w.rows`select 1 from messages where user_id=${w.user.id} and role='assistant' and deleted_at is null`).length, { timeout: 15000 })
+					.toBeGreaterThan(0);
+			});
 			await again(w);
 			await expect(box).toBeVisible();
 		},
@@ -159,6 +185,49 @@ export const steps: AreaStep[] = [
 					await find().fill("");
 				}
 			}
+		},
+	},
+	{
+		name: "Money: several questions at once stay under the limit of the day, and one person is far from it",
+		async run({ rows, user }) {
+			const db = async (_: string, { op, a }: Record<string, unknown>) =>
+				(await rows`select public.ai_budget(${op as string},${JSON.stringify(a)}::text::jsonb) as result`)[0].result;
+			const readReceipt = async () => ({ owner: user.id, version: VERSION, accepted: 1 });
+			let sent = 0;
+			/** The checked price and the real lock in the database. Only the provider is a stand-in, which takes a while. */
+			const ask = (limit: string) => chatWithBudget(
+				{ userId: user.id, intensity: "think", messages: [{ role: "system", content: "You are a coach. ".repeat(600) }, { role: "user", content: "How can I start?" }] },
+				{
+					app: "walk-money", ledger: { ...rpcLedger(db, async () => null), readReceipt },
+					deps: {
+						env: { NODE_ENV: "production", DEEPINFRA_API_KEY: "local-test", TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214", TEMPO_AI_DAILY_BUDGET_USD: limit },
+						fetch: async () => {
+							sent++;
+							await new Promise((done) => setTimeout(done, 400));
+							return Response.json({ choices: [{ message: { content: "Open your notebook." }, finish_reason: "stop" }], usage: { prompt_tokens: 2400, completion_tokens: 30 } });
+						},
+					},
+				},
+			).then(() => "answer", (error) => {
+				if (!(error instanceof BudgetError)) throw error;
+				return "limit";
+			});
+			assert.equal(await ask("5"), "answer");
+			const [{ usd }] = await rows`select max(usd)::float as usd from ai_holds where user_id=${user.id}`;
+			assert(usd > 0 && usd < 0.02, "one question sets aside " + usd);
+			// Room for three at one time: the others are refused before anything is sent, and later there is room again.
+			const spent = Number((await db("", { op: "spent_today", a: { app: "walk-money" } })).usd);
+			const small = String(spent + usd * 3.5);
+			sent = 0;
+			const twelve = await Promise.all(Array.from({ length: 12 }, () => ask(small)));
+			const answered = twelve.filter((one) => one === "answer").length;
+			assert.equal(answered, 3);
+			assert.equal(sent, 3);
+			assert.equal(await ask(small), "answer");
+			// The limit of the test site: forty at the same moment are far more than one person sends.
+			const forty = await Promise.all(Array.from({ length: 40 }, () => ask("5")));
+			assert(forty.every((one) => one === "answer"));
+			console.log(`one question sets aside $${usd}, so $5 holds ${Math.floor(5 / usd)} at one time; 12 at once with room for 3: ${answered} answers; 40 at once with $5: all answered`);
 		},
 	},
 	{

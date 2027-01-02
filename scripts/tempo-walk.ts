@@ -18,6 +18,7 @@ import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../a
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { VERSION } from "../apps/web/lib/first-words";
 import { parts } from "../apps/web/lib/parts/switchboard/catalog";
+import { testSiteParts } from "../apps/web/lib/parts/test-site";
 import { firstWordsStore } from "../apps/web/lib/server/first-words";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
@@ -36,8 +37,10 @@ if (process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1") walkAreas.push("part-me
 if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM === "1") walkAreas.push("part-agents" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_LINKS === "1") walkAreas.push("part-links" as FlowArea);
 if (process.env.TEMPO_WALK_AREAS?.split(",").includes("all-parts")) walkAreas.push("all-parts" as FlowArea);
-/** TEMPO_WALK_ALL_PARTS=1 switches every part on, as on the test site. */
-const allParts = process.env.TEMPO_WALK_ALL_PARTS === "1";
+/** TEMPO_WALK_ALL_PARTS=1 switches on every part there is, also those that no site has on yet, such as Controls, where
+    AI is off until a person switches it on. TEMPO_WALK_ALL_PARTS=site is what a tester meets: exactly the parts of the test site. */
+const sitePartsOnly = process.env.TEMPO_WALK_ALL_PARTS === "site";
+const allParts = process.env.TEMPO_WALK_ALL_PARTS === "1" || sitePartsOnly;
 if (process.env.TEMPO_WALK_AREAS?.split(",").includes("screens")) walkAreas.push("screens" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
@@ -169,7 +172,7 @@ const env = {
 	AI_PROVIDER: "fake",
 	...(process.env.NEXT_PUBLIC_TEMPO_CREW === "1" ? { NEXT_PUBLIC_TEMPO_CREW: "1" } : {}),
 	NODE_EXTRA_CA_CERTS: join(root, "local.crt"),
-	...(allParts ? Object.fromEntries(parts.map(({ flag }) => [flag, process.env[flag] ?? "1"])) : {}),
+	...(allParts ? Object.fromEntries(parts.map(({ flag }) => [flag, process.env[flag] ?? (!sitePartsOnly || (testSiteParts as readonly string[]).includes(flag) ? "1" : "0")])) : {}),
 };
 /** Which check failed, and where. Never the values: an assertion can hold saved text or a code. */
 function failure(error: unknown) {
