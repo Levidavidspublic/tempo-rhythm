@@ -102,7 +102,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const [undo, setUndo] = useState<(Undo & { path: string })[]>([]);
   const [saved, setSaved] = useState<string>();
   const [focus, showFocus] = useState<View["focus"]>(drafts.focus);
-  const setFocus: View["setFocus"] = (timer) => {
+  const setFocus: View["setFocus"] = (next) => {
+    const timer = typeof next === "function" ? next(drafts.focus) : next;
     drafts.focus = timer;
     drafts.flush();
     showFocus(timer);

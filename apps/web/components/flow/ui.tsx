@@ -84,7 +84,8 @@ export type View = ReturnType<typeof operations> & {
   preferences: (fields: Fields["user_preferences"]) => Promise<void>;
   refreshAccount: () => Promise<void>;
   focus?: Timer;
-  setFocus: (timer?: Timer) => void;
+  /** A function gets the timer that runs now. Late work uses it, so it can only end its own timer. */
+  setFocus: (timer?: Timer | ((now?: Timer) => Timer | undefined)) => void;
   memoryReview: ReturnType<typeof candidates>;
   setMemoryReview: React.Dispatch<React.SetStateAction<View["memoryReview"]>>;
   draft: string;
