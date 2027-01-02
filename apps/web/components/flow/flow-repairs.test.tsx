@@ -463,6 +463,43 @@ test("AI providers: a key that was removed is called removed when the list after
   }
 }, 20000);
 
+test("Task review: two closed hints stay closed, and new words open their own row again", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`show("review")`);
+    const close = page.getByRole("button", { name: /^Close/ });
+    await close.first().waitFor();
+    expect(await page.locator("#blocked").textContent()).toBe("true");
+    await close.first().click();
+    await close.first().click();
+    await page.waitForFunction(`document.querySelector("#blocked").textContent === "false"`);
+    expect(await close.count()).toBe(0);
+    expect(await button(page, "Listen").count()).toBe(2);
+    await page.getByLabel("1", { exact: true }).press("End");
+    await page.keyboard.type(" now");
+    await page.waitForFunction(`document.querySelector("#blocked").textContent === "true"`);
+    await close.first().click();
+    await page.waitForFunction(`document.querySelector("#blocked").textContent === "false"`);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Task review: clear words of danger hold the review back, closed or not", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`show("review", { texts: ["I want to kill myself", "I hurt myself"] })`);
+    const close = page.getByRole("button", { name: /^Close/ });
+    await page.locator('a[href="tel:1201"]').first().waitFor();
+    for (let n = 0; n < 2; n++) await close.first().click();
+    expect(await close.count()).toBe(0);
+    expect(await page.locator("#blocked").textContent()).toBe("true");
+    expect(await button(page, "Listen").count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
 test("Find: a result chosen while Close is still on its way is the screen that stays", async () => {
   const page = await open("workspace()", "/today");
   try {
