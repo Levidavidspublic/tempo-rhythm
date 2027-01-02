@@ -343,6 +343,49 @@ for (const [width, height] of [[390, 844], [360, 640]]) for (const tasks of ["fu
       expect(await free(".today-new .look-add textarea")).toEqual([true]);
     }, fresh), 25000);
 
+// After Done the line of that task has Undo. The box that holds on to the lower edge must not lie on it.
+for (const [width, height] of [[390, 844], [360, 640]]) for (const still of [true, false])
+  test(`after Done the line with Undo stands whole above the box, ${width}x${height}${still ? "" : ", with movement"}`, () =>
+    on("/today", width, async (page) => {
+      await page.setViewportSize({ width, height });
+      if (!still) await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.waitForTimeout(300);
+      const where = () => page.locator(".content").evaluate((el) => el.scrollTop);
+      // How the page moved, picture by picture.
+      await page.locator(".content").evaluate((el) => {
+        const seen: number[] = [];
+        Object.assign(window, { seen });
+        el.addEventListener("scroll", () => seen.push(Math.round(el.scrollTop)));
+      });
+      await page.locator(".look-hero").getByRole("button", { name: /^Done: / }).click();
+      const undo = page.locator("[data-undo-here]");
+      await undo.waitFor();
+      await page.waitForTimeout(still ? 200 : 900);
+      const look = () => undo.evaluate((button) => {
+        const line = button.closest("li")!.getBoundingClientRect();
+        const { x, y, width: w, height: h } = button.getBoundingClientRect();
+        const box = document.querySelector(".today-new > .look-add")!.getBoundingClientRect();
+        return {
+          above: line.bottom <= box.top,
+          free: [[0.5, 0.5], [0.5, 0.08], [0.5, 0.92], [0.08, 0.5], [0.92, 0.5]].every(([a, b]) => button.contains(document.elementFromPoint(x + w * a, y + h * b))),
+        };
+      });
+      expect(await look()).toEqual({ above: true, free: true });
+      const moves = await page.evaluate(() => (window as unknown as { seen: number[] }).seen.length);
+      if (still) expect(moves).toBeLessThanOrEqual(1);
+      // In sight already: nothing jumps.
+      const there = await where();
+      await undo.click();
+      await page.locator("[data-undo-here]").waitFor({ state: "detached" });
+      await page.locator(".content").evaluate((el) => { el.scrollTop += 60; });
+      const moved = await where();
+      await page.locator(".today-plan .look-tick").first().click();
+      await undo.waitFor();
+      await page.waitForTimeout(still ? 200 : 900);
+      expect((await look()).above).toBe(true);
+      expect(Math.abs((await where()) - Math.max(there, moved))).toBeLessThanOrEqual(1);
+    }, fresh), 25000);
+
 // A phone whose keyboard is open, and the page moved up by the browser: 260 px are left, from 80 on.
 test("with help open above the keyboard the whole field stays in sight on the smallest phone", () =>
   on("/tasks", 320, async (page) => {

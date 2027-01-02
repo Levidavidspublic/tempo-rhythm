@@ -67,6 +67,19 @@ export function shortDay(task: Pick<Task, "dueAt" | "dueOn" | "doOn">, day: stri
 }
 const long = (minutes: number) => minutes % 60 ? `${minutes} min` : `${minutes / 60} ${minutes === 60 ? "hour" : "hours"}`;
 
+/** On a phone the box of Today holds on to the lower edge and lies over the list. The line with Undo is moved above it, and only
+    as far as it is covered. There is always room for that: the line comes before the box, and at the end the box lies under it. */
+function showWhole(line: HTMLElement | null) {
+  const box = line?.closest(".today-new")?.querySelector<HTMLElement>(":scope > .look-add");
+  const page = line?.closest<HTMLElement>(".content");
+  if (!line?.isConnected || !page || !box || getComputedStyle(box).position !== "sticky") return;
+  const under = line.getBoundingClientRect().bottom + 12 - box.getBoundingClientRect().top;
+  const before = !!(line.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING);
+  if (under <= 0 || !before) return;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches || !!line.closest(".tf[data-still='true']");
+  page.scrollBy({ top: under, behavior: still ? "instant" : "smooth" });
+}
+
 /** One task on one line: a circle to tick, its name to open it, one short note, and the rest behind three dots. */
 export function PlanRow({ task, note, select, take, letGo, onTick, trouble }: {
   task: Task;
@@ -109,6 +122,7 @@ export function PlanRow({ task, note, select, take, letGo, onTick, trouble }: {
           if (!button || ticked !== task._id || button.matches(":disabled")) return;
           ticked = "";
           if (document.activeElement === document.body) button.focus({ preventScroll: true });
+          requestAnimationFrame(() => showWhole(button.closest("li")));
         }}>Undo</Quiet>
       )}
       {trouble}
