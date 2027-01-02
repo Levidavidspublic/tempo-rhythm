@@ -224,6 +224,7 @@ const serviceFunctions = new Set([
 	"source_context",
 	"source_vector_search",
 	"flow_proposal",
+	"capture_breakdown",
 	"flow_access",
 	...walkAreas.map((area) => "flow_" + area),
 ]);
