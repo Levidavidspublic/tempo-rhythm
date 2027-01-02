@@ -151,3 +151,16 @@ test("short unfinished markup keeps the visible words and final line break", () 
 test("custom elements do not swallow the rest of the article", () => {
   expect(htmlToText("<svg-icon></svg-icon><p>More words</p>").text).toContain("More words");
 });
+
+test("comment markers inside raw text leave the following paragraph visible", () => {
+  for (const tag of ["script", "style"]) {
+    expect(htmlToText(`<${tag}>s = "<!--"</${tag}><!--omit--><p>Keep</p>`).text).toBe("Keep");
+  }
+});
+
+test("nested hidden containers stay hidden through the outer close", () => {
+  for (const tag of ["template", "svg", "math", "object", "canvas"]) {
+    const body = `<${tag}><${tag}>inner</${tag}>hidden<script>"</${tag}>"</script>still hidden</${tag}>`;
+    expect(htmlToText(body + "<p>Keep</p>").text).toBe("Keep");
+  }
+});

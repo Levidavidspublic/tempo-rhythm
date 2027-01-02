@@ -405,42 +405,52 @@ function separator(tag: string) {
 
 /** Read each tag once. An unfinished tag stops at the next "<" and stays visible. */
 export function htmlToText(html: string, xhtml = false): { title: string; text: string } {
-  const page = html.replace(/<!--[\s\S]*?(?:-->|$)/g, " ");
-  const tags = new RegExp(`<(${DROP_TAGS.join("|")})(?=[\\s/>]|$)|</?[a-z!?][^<>]*>`, "gi");
+  // Only markup can start a comment. Skip raw text in one jump, even inside a hidden container.
+  const tags = new RegExp(`<!--|<(/?)(${DROP_TAGS.join("|")})(?=[\\s/>]|$)|</?[a-z!?][^<>]*>`, "gi");
+  const containers: string[] = [];
   let title: string | undefined;
   let visible = "";
   let at = 0;
-  for (let match = tags.exec(page); match; match = tags.exec(page)) {
-    visible += page.slice(at, match.index);
-    const hidden = match[1]?.toLowerCase();
-    if (!hidden) {
-      visible += separator(match[0]);
-      at = tags.lastIndex;
+  for (let match = tags.exec(html); match; match = tags.exec(html)) {
+    if (!containers.length) visible += html.slice(at, match.index);
+    at = tags.lastIndex;
+    if (match[0] === "<!--") {
+      const end = html.indexOf("-->", at);
+      at = tags.lastIndex = end < 0 ? html.length : end + 3;
+      if (!containers.length) visible += " ";
       continue;
     }
-
-    // Skip the entire element. If it has no end, the rest belongs to it.
-    visible += " ";
-    const from = page.indexOf(">", tags.lastIndex) + 1;
+    const hidden = match[2]?.toLowerCase();
+    if (!hidden) {
+      if (!containers.length) visible += separator(match[0]);
+      continue;
+    }
+    const from = html.indexOf(">", at) + 1;
     if (!from) {
-      at = page.length;
+      at = html.length;
       break;
     }
-    const empty = VOID_TAGS.has(hidden) || (page[from - 2] === "/" && (xhtml || SELF_CLOSING.has(hidden)));
-    at = from;
-    if (!empty) {
-      const close = new RegExp(`</${hidden}\\s*>`, "gi");
-      close.lastIndex = from;
-      const end = close.exec(page);
-      at = end ? close.lastIndex : page.length;
-      if (hidden === "title" && title === undefined && end) {
-        const inner = page.slice(from, end.index).replace(/<[^<>]*>/g, " ");
-        title = decodeEntities(inner).replace(/\s+/g, " ").trim();
-      }
+    at = tags.lastIndex = from;
+    if (match[1]) {
+      if (containers.at(-1) === hidden) containers.pop();
+      continue;
     }
-    tags.lastIndex = at;
+    if (!containers.length) visible += " ";
+    if (VOID_TAGS.has(hidden) || (html[from - 2] === "/" && (xhtml || SELF_CLOSING.has(hidden)))) continue;
+    if (hidden !== "script" && hidden !== "style" && hidden !== "title" && hidden !== "iframe") {
+      containers.push(hidden);
+      continue;
+    }
+    const close = new RegExp(`</${hidden}\\s*>`, "gi");
+    close.lastIndex = from;
+    const end = close.exec(html);
+    at = tags.lastIndex = end ? close.lastIndex : html.length;
+    if (!containers.length && hidden === "title" && title === undefined && end) {
+      const inner = html.slice(from, end.index).replace(/<[^<>]*>/g, " ");
+      title = decodeEntities(inner).replace(/\s+/g, " ").trim();
+    }
   }
-  const s = decodeEntities(visible + page.slice(at))
+  const s = decodeEntities(visible + (containers.length ? "" : html.slice(at)))
     // biome-ignore lint/suspicious/noControlCharactersInRegex: strips control characters on purpose
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
     .replace(/\r\n?/g, "\n");

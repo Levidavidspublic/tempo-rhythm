@@ -84,6 +84,7 @@ function memoryDb(contextHits: Record<string, unknown>[] = []) {
     if (name === "ai_key") return { keys: [] };
     // The lookup for corrected and forgotten facts. Without an answer a search shows nothing.
     if (name === "flow_coach" && args.op === "retired") return { gone: [], live: [] };
+    if (name === "flow_self" && args.op === "words") return { words: [] };
     if (name === "source_context") return { hits: contextHits, failed: [] };
     if (name === "chat_thread" && args.op === "save") {
       const id = (a.id as string | null) ?? CHAT;

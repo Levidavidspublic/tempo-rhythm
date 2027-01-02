@@ -41,3 +41,11 @@ test("a long note keeps original offsets across punctuation and line breaks", ()
   expect(result.items[0].payload.body).toBe(note);
   expect(result.later).toEqual(["Supplies", "Finish"]);
 });
+
+test("a changed symbol in a task title keeps the original quote", () => {
+  for (const [amount, changed] of [["€30", "$30"], ["30%", "30"], ["30", "£30"], ["-30", "30"]]) {
+    const quote = "Pay Alice " + amount;
+    const result = read([{ quote, title: "Pay Alice " + changed }], quote);
+    expect(result.items[0].payload.description).toBe(quote);
+  }
+});

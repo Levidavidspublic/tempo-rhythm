@@ -62,6 +62,7 @@ function fakeDb(context: Record<string, unknown> | Error) {
   const db = async (name: string, args: Record<string, unknown>) => {
     calls.push({ name, args });
     if (name === "ai_key") return { keys: [] };
+    if (name === "flow_self" && args.op === "words") return { words: [] };
     // The lookup for corrected and forgotten facts. Without an answer a search shows nothing.
     if (name === "flow_coach" && args.op === "retired") return { gone: [], live: [] };
     if (name === "source_context") {

@@ -196,8 +196,11 @@ const widen = (text: string, { start, end }: Span): Span => {
 const whole = (text: string, spans: Span[]) =>
   spans.filter((s) => !inWord(text, s.start) && !inWord(text, s.end));
 
+const symbols = (v: string) => v.match(/[\p{S}%‰٪#@]|[-.,:/](?=\p{N})/gu)?.join("") ?? "";
+
 /** Where a card's title is in its own quote. A title often starts with a capital that the text does not have. */
 function titleIn(quote: string, title: string): Span | undefined {
+  if (symbols(title) !== symbols(quote)) return;
   const found = quoteIndex(quote).foldedWords(title);
   return found.find((s) => quote.slice(s.start + 1, s.end) === title.slice(1)) ?? found[0];
 }
@@ -247,8 +250,9 @@ function unsaved(text: string, { start, end }: Span, saved: Uint8Array, loose: S
   return parts;
 }
 
-/** Does the title have every word of the quote, as often as the quote? Marks and big letters do not count. */
+/** Does the title have every word of the quote, as often as the quote? Keep symbols in order, including signs and units on amounts. */
 function holds(title: string, quote: string): boolean {
+  if (symbols(title) !== symbols(quote)) return false;
   const list = (v: string): string[] => v.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const has = list(title);
   return list(quote).every((word) => has.includes(word) && has.splice(has.indexOf(word), 1).length);
