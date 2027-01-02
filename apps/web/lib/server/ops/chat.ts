@@ -247,11 +247,13 @@ const GONE = {
   code: "bad_input",
 } as const;
 
+type ExtraTurn = Pick<SavedChatTurn, "id" | "role" | "artifact" | "sources">;
+
 /** P11: puts each answer's saved card and chips back on its turn. No extras: the text still opens. */
 async function addExtras(
   u: string,
   id: string,
-  turns: SavedChatTurn[],
+  turns: ExtraTurn[],
   deps: ChatDeps
 ): Promise<boolean> {
   if (!turns.some((turn) => turn.role === "assistant")) return true;
@@ -273,6 +275,13 @@ async function addExtras(
     if (sources.length) turn.sources = sources;
   }
   return true;
+}
+
+/** Only the stored assistant message can supply a replay's card and citations. */
+export async function replayExtras(u: string, id: string, messageId: unknown, deps: ChatDeps) {
+  const turn: ExtraTurn = { id: isChatId(messageId) ? messageId : "", role: "assistant" };
+  const saved = !turn.id || await addExtras(u, id, [turn], deps).catch(() => false);
+  return { replayed: true as const, saved, sources: turn.sources ?? [], artifact: turn.artifact ?? null };
 }
 
 /** One saved chat of this user, or null. */
@@ -674,8 +683,8 @@ async function answerOp(
     // generation's sources, artifact or proposals to the winning answer.
     if (row.replayed === true && isChatId(row.id) && typeof row.answer === "string") {
       return {
-        text: row.answer, meta: row.meta as AnswerMeta, chatId: row.id, saved: true,
-        replayed: true, sources: [], artifact: null, ...(cards ? { proposals: [], forget: [] } : {}),
+        text: row.answer, meta: row.meta as AnswerMeta, chatId: row.id,
+        ...await replayExtras(u, row.id, row.message_id, deps), ...(cards ? { proposals: [], forget: [] } : {}),
       };
     }
     if (isChatId(row.id)) {

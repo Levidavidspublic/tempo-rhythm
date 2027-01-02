@@ -875,7 +875,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         const sources = parseChips(out.sources);
         const reply = answerWords(out.text, sources);
         const words = medicineWords(reply, text);
-        announce(reply);
+        announce(words);
         const meta = out.meta as AnswerMeta;
         const answerId = newId();
         setTurns((all) => [
@@ -981,7 +981,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         askVoice={send}
         stopForHelp={stopForHelp}
         phase={phase}
-        announcement={announcement}
+        announcement={announcement || (visible.at(-1)?.id.endsWith("-medicine") ? MEDICINE_LINES : "")}
         limited={limited}
         failureCode={failureCode}
         stop={stop}

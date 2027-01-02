@@ -31,7 +31,7 @@ import {
 import { matches } from "@/lib/projects/match";
 import { liveStore, loadExtras, mockSnapshot, saveNote, saveTask, shownVersion } from "@/lib/projects/store";
 import { MarkdownEditor, usePlannerText } from "../flow/Pages";
-import { askForStep } from "../flow/Today";
+import { askForStep, timerLabel } from "../flow/Today";
 import { QuickAdd, TaskRow, open } from "../flow/Tasks";
 import {
   Button,
@@ -295,7 +295,7 @@ function OneProject({
                     status: "in_progress",
                     waitingFor: null,
                   });
-                  setFocus({ taskId: next._id, label: next.title, startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
+                  setFocus({ taskId: next._id, label: timerLabel(next.title), startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
                   go("tracking");
                 });
               }}
@@ -357,7 +357,7 @@ function OneProject({
               Add the first small step for this project.
             </Empty>
           )}
-          {tasks.map((task) => (
+          {tasks.filter(task => task.status !== "cancelled").map((task) => (
             <div key={task._id}>
               <TaskRow task={task} removable />
               <small>{dateWords({ compact: "list", doOn: task.doOn, dueAt: task.dueAt, dueOn: task.dueOn, today: day, cal, open: open(task) })}</small>

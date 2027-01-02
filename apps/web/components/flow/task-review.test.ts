@@ -21,7 +21,7 @@ test("split at the caret and join preserve words, day and minutes", () => {
   expect(parts[1].minutes).toBe("14");
   expect(joinRow(parts, 0)[0].title).toBe("one and two");
   expect(readRows(JSON.stringify(parts))).toEqual(parts);
-  expect(readRows("[{}]")).toEqual([]);
+  expect(readRows("[{}]")).toBeNull();
   expect(planItems(parts, calendar("UTC"))).toEqual(parts.slice(0, 2).map(({ id, title }) => ({
     id, title, timeEstimate: 14, ...calendar("UTC").onlyDay(day),
   })));
@@ -39,7 +39,7 @@ test("reopening a changed source preserves edited words, selection, day and minu
   prior[1].minutes = "25";
   prior[1].decision = "drop";
   prior[1].day = "2030-01-03";
-  const next = replan("tape\nglue!", day, readRows(JSON.stringify(prior)));
+  const next = replan("tape\nglue!", day, readRows(JSON.stringify(prior))!);
   expect(next).toEqual([prior[0], { ...prior[1], title: "glue!", sourceLine: "glue!" }]);
   expect(replan("foil\ntape\nglue!", day, next).slice(1)).toEqual(next);
   const conflict = replan("wide tape\nglue!", day, next);
@@ -95,7 +95,7 @@ for (const [source, text] of [
     const next = replan(text, day, prior);
     expect(next.at(-1)).toMatchObject({ ...prior[0], sourceLine: "", decision: "drop", earlier: true });
     expect(planItems(next, calendar("UTC")).map(item => item.title)).toEqual(text.split("\n"));
-    expect(replan(text, day, readRows(JSON.stringify(next)))).toEqual(next);
+    expect(replan(text, day, readRows(JSON.stringify(next))!)).toEqual(next);
   });
 }
 
@@ -121,7 +121,7 @@ for (const single of [true, false]) {
     const earlier = { ...other[0], sourceLine: "", decision: "drop", earlier: true } as const;
     const switched = replan(source, day, [], single, other);
     expect(switched.filter(row => row.earlier)).toEqual([earlier]);
-    const restored = readRows(JSON.stringify(switched));
+    const restored = readRows(JSON.stringify(switched))!;
     const next = replan("Buy the tapes", day, restored, single);
     expect(next.map(row => row.title)).toEqual(["Buy the tapes", earlier.title]);
     expect(next[1]).toEqual(earlier);
@@ -132,3 +132,12 @@ for (const single of [true, false]) {
     expect(replan(source, day, [], single, removed).some(row => row.earlier)).toBe(false);
   });
 }
+
+test("Unreadable review data differs from an empty review", () => {
+  expect(readRows()).toEqual([]);
+  expect(readRows("")).toEqual([]);
+  expect(readRows("[]")).toEqual([]);
+  expect(readRows("{")).toBeNull();
+  expect(readRows("null")).toBeNull();
+  expect(readRows(JSON.stringify([...reviewRows("Pack", day), {}]))).toBeNull();
+});

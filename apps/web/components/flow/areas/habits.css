@@ -125,7 +125,7 @@
     gap: var(--tp-space-2);
   }
   .tf .habit-actions {
-    flex-direction: column-reverse;
+    flex-direction: column;
     gap: 0;
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import type { Backend } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
@@ -30,6 +30,12 @@ export function TaskReminder({ taskId, draftGate, showingHelp }: {
   const [attempt, retry] = useState(0);
   const [endpoint, remember] = useState<string>();
   const [preview, allow] = useState(false);
+  /** Counts the changes in this form. A change made while a save runs is newer than that save. */
+  const edits = useRef(0);
+  const edited = () => {
+    edits.current++;
+    show(undefined);
+  };
   const ownGate = useHelpGate();
   // Saving still checks the saved task. A matching draft shares its dismissal.
   const gate = draftGate ?? ownGate;
@@ -69,7 +75,7 @@ export function TaskReminder({ taskId, draftGate, showingHelp }: {
       ).join(", ")}.</p>}
       <Field type="time" label="Reminder time" value={time} onChange={event => {
         setDraft(event.target.value);
-        show(undefined);
+        edited();
       }} />
       <p>Next occurrence in {cal.timeZone}. Uses the saved description.</p>
       {failure}
@@ -78,12 +84,16 @@ export function TaskReminder({ taskId, draftGate, showingHelp }: {
       {status?.coachOff && <p>Reminders are off. Turn on “Let the coach write first” in Inbox to receive them.</p>}
       {status?.settings.slowed && <p>After two skips, the coach slows down. A held reminder will be tried again.</p>}
       {status && (!endpoint ? <Button className="link" onClick={() => go("notifications")}>Notifications off or unverified here. Check settings</Button> :
-        !warning && !status?.coachOff && <label><input type="checkbox" checked={preview} onChange={e => allow(e.target.checked)} /> Show notes on this lock screen</label>)}
+        !warning && !status?.coachOff && <label><input type="checkbox" checked={preview} onChange={e => {
+          allow(e.target.checked);
+          edited();
+        }} /> Show notes on this lock screen</label>)}
       <p>Quiet hours, pauses and daily limits can delay reminders.</p>
       {warning ? !showingHelp && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
         !status?.coachOff &&
         <Button disabled={!task || !status || !time || !!saved} onClick={() => run(async () => {
           const person = openPerson();
+          const sent = edits.current;
           const today = cal.date();
           const at = cal.at(today, time);
           const dueAt = draft === undefined && times.length ? times[0] : at > Date.now() ? at : cal.at(shift(today, 1), time);
@@ -95,10 +105,10 @@ export function TaskReminder({ taskId, draftGate, showingHelp }: {
           if (result.coachOff) report(current => current && { ...current, coachOff: true });
           if (result.dueAt) {
             const reminderAt = result.dueAt;
-            setDraft(undefined);
+            if (edits.current === sent) setDraft(undefined);
             report(current => current && { ...current, reminderAt, reminderTimes: [reminderAt] });
           }
-          show(result.dueAt);
+          if (edits.current === sent) show(result.dueAt);
         })}>{status?.reminderAt ? "Change reminder" : "Save reminder"}</Button>}
       {saved && !status?.coachOff && <output>Saved for {cal.date(saved)} at {cal.time(saved)}.</output>}
     </div>

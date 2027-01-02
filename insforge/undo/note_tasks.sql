@@ -1,4 +1,7 @@
 -- Tasks and links that were made stay. The entry points go back to what they were.
+-- pages_task_changed stays as it is now: see the step.
+-- Nobody begins a turn from here on, in the order in which the room functions lock.
+lock table public.room_agents, public.room_messages, public.room_approvals in access exclusive mode;
 -- A yes that had not reached its agent waits again, because nobody else would go on with it.
 update public.room_approvals set status='pending',decided_at=null where status='approved' and turn_id is not null and not turn_asked;
 do $$
@@ -14,23 +17,24 @@ begin
     return jsonb_build_object('ok',found);
 $old$,
       $new$    if a ? 'start' then
-      -- One worker takes the turn. Only this same worker can take it again, as long as it has asked nobody.
+      -- One worker takes the turn. It may say so twice, but not after it went on to ask. Another one can follow it only
+      -- by its name in from: a server names a worker that gave up and is known to have asked nobody.
       update public.room_agents set turns=turns||jsonb_build_object(tid,clock_timestamp()+lease),
         owners=owners||jsonb_build_object(tid,jsonb_build_object('by',a->>'worker'))
         where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle' and turns->>tid is not null
-          and coalesce(owners->tid->>'by',a->>'worker')=a->>'worker';
+          and a->>'worker' is not null and (owners->tid->>'by' is null or owners->tid->>'by'=a->>'from'
+            or (owners->tid->>'by'=a->>'worker' and owners->tid->>'asked' is null));
       if not found then return '{"ok":false}'; end if;
       perform public.room_turn_went(u,rid,tid,null);
       return '{"ok":true}';
     elsif a ? 'release' then
-      -- This worker asked nobody: the turn of its yes ends, and the card waits again.
+      -- Nobody was asked: the turn of this yes ends, and the card waits again. Once it is asked, a yes is never given back.
       update public.room_agents set turns=turns-tid,owners=owners-tid,updated_at=clock_timestamp(),
         status=case when turns-tid='{}' then a->>'release' else 'working' end
         where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle' and turns ? tid
-          and coalesce(owners->tid->>'by',a->>'worker')=a->>'worker'
-          and exists(select from public.room_approvals where user_id=u and room_id=rid and turn_id=tid::uuid);
+          and coalesce(owners->tid->>'by',a->>'worker')=a->>'worker' and owners->tid->>'asked' is null
+          and exists(select from public.room_approvals where user_id=u and room_id=rid and turn_id=tid::uuid and not turn_asked);
       if not found then return '{"ok":false}'; end if;
-      perform public.room_turn_went(u,rid,tid,null);
       perform public.room_turn_went(u,rid,tid,'notice');
       return '{"ok":true}';
     end if;
@@ -58,7 +62,8 @@ end $new$),
       $old$        and turns ? tid and (a->>'phase' is distinct from 'callback' or kind='webhook')
 $old$,
       $new$        and turns ? tid and (a->>'phase' is distinct from 'callback' or kind='webhook')
-        and (a->>'phase' is not distinct from 'callback' or coalesce(owners->tid->>'by',a->>'worker') is not distinct from a->>'worker')
+        and (a->>'phase' is not distinct from 'callback' or owners->tid->>'by' is not distinct from a->>'worker'
+          or (owners->tid->>'by' is null and op='post' and a->>'sender_kind'='system'))
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$    update public.room_agents set turns=turns-tid,updated_at=clock_timestamp(),
@@ -73,25 +78,7 @@ $old$,
       owners=case when tid is null or a->>'worker' is null then owners
         else owners||jsonb_build_object(tid,jsonb_build_object('by',a->>'worker','asked',true)) end
       where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle'
-        and coalesce(owners->tid->>'by'=a->>'worker',true)
-$new$),
-    ('public.pages_task_changed()'::regprocedure,
-      $old$  replacement := E'```json tempo\n' || payload::text || E'\n```' || coalesce(substring(link.source from E'(\r?\n)$'),'');
-$old$,
-      $new$  replacement := '```json tempo' || parts[1] || payload::text || parts[1] || '```' || coalesce(parts[4],'');
-$new$),
-    ('public.pages_task_changed()'::regprocedure,
-      $old$  payload := substring(link.source from '(?s)^[^\n]*\n(.*)\n```')::jsonb;
-$old$,
-      $new$  -- The lines of a block may end in LF, CRLF or CR. What is written back ends as it did.
-  parts := regexp_match(link.source,'^[^\r\n]*(\r\n|\r|\n)(.*)(\r\n|\r|\n)```[\t ]*(\r\n|\r|\n)?$');
-  payload := parts[2]::jsonb;
-$new$),
-    ('public.pages_task_changed()'::regprocedure,
-      $old$  body_text text;
-$old$,
-      $new$  body_text text;
-  parts text[];
+        and (tid is null or turns is null or not turns ? tid or owners->tid->>'by' is not distinct from a->>'worker')
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$    return jsonb_build_object('message',to_jsonb(receipt)-'user_id');
@@ -102,9 +89,9 @@ $old$,
       select u,rid,'system','report','@'||g.handle||' was removed before it answered.'
       from jsonb_each_text(a->'turns') x join public.room_agents g on g.id=x.key::uuid and g.user_id=u and g.room_id=rid
       where g.deleted_at is not null;
-    update public.room_messages set turns=(select jsonb_object_agg(x.value,case when g.id is null then 'notice' end)
-      from jsonb_each_text(a->'turns') x left join public.room_agents g on g.id=x.key::uuid and g.user_id=u and g.room_id=rid
-        and g.deleted_at is null and g.turns ? x.value) where id=receipt.id;
+    update public.room_messages set turns=(select jsonb_object_agg(x.value,case when g.deleted_at is not null then 'notice' end)
+      from jsonb_each_text(a->'turns') x left join public.room_agents g on g.id=x.key::uuid and g.user_id=u and g.room_id=rid)
+      where id=receipt.id;
     with made as (insert into public.room_approvals(user_id,room_id,message_id,reason,payload)
       select u,rid,receipt.id,c->>'reason',c->'payload' from jsonb_array_elements(a->'cards') c returning *)
       select coalesce(jsonb_agg(to_jsonb(made)-'user_id'),'[]') into result from made;
@@ -130,13 +117,20 @@ $new$),
 $old$,
       $new$    perform public.room_turn_went(u,rid,k,'notice') from public.room_agents g, jsonb_object_keys(g.turns) k
       where g.user_id=u and g.room_id=rid and g.deleted_at is null and g.handle=a->>'handle';
-    update public.room_agents set turns='{}',status='idle'
+    update public.room_agents set turns='{}',owners='{}',status='idle'
+$new$),
+    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
+      $old$e.value::timestamptz<=clock_timestamp() as expired
+$old$,
+      $new$e.value::timestamptz<=clock_timestamp()
+      -- What the person ends now, by Stop or by removing the agent, is not told as run out.
+      and e.key<>all(coalesce(wanted,'{}')) and not (op='remove_agent' and g.handle=a->>'handle') as expired
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$    if t.expired or t.key=any(wanted) then
 $old$,
       $new$    if t.expired or t.key=any(wanted) then
-      perform public.room_turn_went(u,rid,t.key,case when t.expired then 'notice' else 'stopped' end);
+      perform public.room_turn_went(u,rid,t.key,case when t.expired then 'expired' else 'stopped' end);
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$        and (a->>'handle' is null or g.handle=a->>'handle') and (tid is null or k=tid);
@@ -180,6 +174,7 @@ $new$),
     execute replace(body,edit.original,edit.replacement);
   end loop;
 end $$;
+drop function public.capture_breakdown(uuid,text,jsonb);
 drop function public.room_cards_back(uuid);
 drop function public.room_yes(uuid,jsonb);
 drop function public.room_turn_went(uuid,uuid,text,text);
