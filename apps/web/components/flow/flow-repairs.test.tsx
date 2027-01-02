@@ -495,6 +495,104 @@ test("Time block: after a move that was saved and a change that was not, the nex
   }
 }, 20000);
 
+// A move to 08:00 on the next day is saved, the change after it is not.
+async function movedBlock(page: Page) {
+  const morning = Date.UTC(2026, 9, 25, 9);
+  const nextDay = Date.UTC(2026, 9, 26, 8);
+  const row = JSON.stringify({ ...blockAt(morning), startMinute: 540 });
+  await page.evaluate(`
+    api["today.check_time"] = ({ key, start, end }) => start !== ${morning} ? {} :
+      ({ overlap: { key, start, end, nearest: ${nextDay}, zone: "UTC", hits: [{ title: "Lunch", at: start, minutes: 5, key: "l" }] } });
+    api["today.move"] = async ({ startsAtMs, endsAtMs }) => {
+      if (window.hold) await new Promise(done => window.go = done);
+      return { item: { version: 6, startsAtMs, endsAtMs } };
+    };
+    window.refuse = true;
+    show("block", { block: ${row} })`);
+  return { row, nextDay, start: page.getByLabel(/^Start/) };
+}
+const saved = /This block is on .*26 October.* now/;
+
+test("Time block: after a saved move the form shows the time that Save writes, also when it is opened again", async () => {
+  const page = await open();
+  try {
+    const { row, nextDay, start } = await movedBlock(page);
+    await page.getByLabel("Title").fill("Read more");
+    await button(page, "Save").click();
+    await page.getByText(/^Use /).click();
+    await page.getByText(saved).waitFor();
+    expect(await start.inputValue()).toBe("08:00");
+    await button(page, "Close").click();
+    await page.evaluate(`show("block", { block: ${row} })`);
+    expect(await start.inputValue()).toBe("08:00");
+    await button(page, "Save").click();
+    await page.waitForFunction(`calls.filter(c => c.name === "write").length === 2`);
+    expect((await calls(page, "write"))[1]).toMatchObject({ startsAtMs: nextDay, startMinute: 480, version: 6 });
+    // The old clock time typed on purpose is a new time, and is written as shown.
+    await start.fill("09:00");
+    expect(await start.inputValue()).toBe("09:00");
+    await button(page, "Save").click();
+    await page.waitForFunction(`calls.filter(c => c.name === "write").length === 3`);
+    expect((await calls(page, "write"))[2]).toMatchObject({ startsAtMs: nextDay + 3600000, startMinute: 540, version: 6 });
+    expect(await start.inputValue()).toBe("09:00");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test.each(["10:00", "09:00"])("Time block: what is typed while the move is on its way stays (%s)", async (typed) => {
+  const page = await open();
+  try {
+    const { start } = await movedBlock(page);
+    await page.evaluate("window.hold = true");
+    await button(page, "Save").click();
+    await page.getByText(/^Use /).click();
+    await page.waitForFunction("window.go");
+    await start.fill("11:00");
+    await start.fill(typed);
+    await page.getByLabel("Title").fill("Typed later");
+    await page.evaluate("go()");
+    await page.getByText(saved).waitFor();
+    expect(await start.inputValue()).toBe(typed);
+    expect(await page.getByLabel("Title").inputValue()).toBe("Typed later");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Time block: a start typed in an editor that was opened again during the move stays", async () => {
+  const page = await open();
+  try {
+    const { row, start } = await movedBlock(page);
+    await page.evaluate("window.hold = true");
+    await button(page, "Save").click();
+    await page.getByText(/^Use /).click();
+    await page.waitForFunction("window.go");
+    await page.evaluate(`show("nothing")`);
+    await start.waitFor({ state: "detached" });
+    await page.evaluate(`show("block", { block: ${row} })`);
+    await start.fill("10:00");
+    await page.evaluate("go()");
+    await page.getByText(saved).waitFor();
+    expect(await start.inputValue()).toBe("10:00");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Time block: Reopen that moved the block and then failed shows the new time", async () => {
+  const page = await open();
+  try {
+    const { start } = await movedBlock(page);
+    await button(page, "Reopen").click();
+    await page.getByText(/^Use /).click();
+    await page.getByText(saved).waitFor();
+    expect(await start.inputValue()).toBe("08:00");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
 test("Messages: a look that a newer one has overtaken does not save its older clock", async () => {
   const page = await open();
   try {
