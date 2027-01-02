@@ -294,3 +294,94 @@ test("Coach: words that raise the help lines stay, with the lines, when another 
     await page.close();
   }
 }, 20000);
+
+test("Day: first steps that could not be read are not shown as a task without one", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`
+      window.range = { error: "unavailable" };
+      api["today.open_day"] = () => ({ blocks: [], tasks: [{ id: "T", title: "Write" }], load: { minutes: 0, limit: 9 },
+        plan: { date: "2026-10-25", timezone: "Asia/Tokyo", doneKeys: [], mood: null, mode: "normal", undoUntil: null } });
+      api["today.range"] = () => window.range;
+      api["today.proposals.list"] = () => ({ proposals: [] });
+      show("day")`);
+    await page.getByRole("alert").filter({ hasText: "Some first steps didn’t load." }).waitFor();
+    expect(await page.locator(".small-steps li").first().textContent()).toBe("Write: its first step didn’t load");
+    await button(page, "Load them again").click();
+    expect(await calls(page, "reload")).toHaveLength(1);
+
+    // A day that was read and has no step keeps the ordinary words.
+    await page.evaluate(`window.range = { blocks: [] }; show("day", { rows: { tasks: [] } })`);
+    await page.getByText("two minutes to start").waitFor();
+    expect(await page.getByText("Some first steps didn’t load.").count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+// In Berlin 02:30 comes twice on this night. Read from the clock alone it is always the same one of the two.
+const twice = [Date.UTC(2026, 9, 25, 0, 30), Date.UTC(2026, 9, 25, 1, 30)];
+const blockAt = (at: number) => ({
+  _id: "block", title: "Read", kind: "focus", status: "planned", localDate: "2026-10-25", startMinute: 150,
+  startsAtMs: at, endsAtMs: at + 1800000, updatedAt: 5, taskId: null, habitId: null,
+});
+
+test.each(twice)("Time block: a new title in an hour that comes twice keeps the time (%d)", async (at) => {
+  const page = await open();
+  try {
+    await page.evaluate(`show("block", { zone: "Europe/Berlin", block: ${JSON.stringify(blockAt(at))} })`);
+    await page.getByLabel("Title").fill("Read more");
+    await button(page, "Save").click();
+    await page.waitForFunction(`calls.some(c => c.name === "write")`);
+    expect((await calls(page, "write"))[0]).toMatchObject({
+      action: "edit", title: "Read more", startsAtMs: at, endsAtMs: at + 1800000, startMinute: 150, version: 5,
+    });
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test.each(twice)("Day list: Move time without a new time keeps the one of two equal hours (%d)", async (at) => {
+  const page = await open();
+  try {
+    await page.evaluate(`show("agenda", { zone: "Europe/Berlin", rows: { time_blocks: [${JSON.stringify(blockAt(at))}] } })`);
+    await button(page, "Move Read").press("Enter");
+    await button(page, "Move time").click();
+    await page.waitForFunction(`calls.some(c => c.name === "today.move")`);
+    expect((await calls(page, "today.move"))[0]).toMatchObject({ startsAtMs: at, endsAtMs: at + 1800000 });
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Time block: after a move that was saved and a change that was not, the next try goes on from the new place", async () => {
+  const page = await open();
+  const morning = Date.UTC(2026, 9, 25, 9);
+  const nextDay = Date.UTC(2026, 9, 26, 8);
+  const row = JSON.stringify({ ...blockAt(morning), startMinute: 540 });
+  try {
+    // The server offers a free time on the next day.
+    await page.evaluate(`
+      api["today.check_time"] = ({ key, start, end }) => start === ${nextDay} ? {} :
+        ({ overlap: { key, start, end, nearest: ${nextDay}, zone: "UTC", hits: [{ title: "Lunch", at: start, minutes: 5, key: "l" }] } });
+      api["today.move"] = ({ version, startsAtMs, endsAtMs }) =>
+        version === 5 ? { item: { version: 6, startsAtMs, endsAtMs } } : { error: "stale" };
+      window.refuse = true;
+      show("block", { block: ${row} })`);
+    await page.getByLabel("Title").fill("Read more");
+    await button(page, "Save").click();
+    await page.getByText(/^Use /).click();
+    await page.getByText(/Couldn’t save/).waitFor();
+    await page.getByText(/This block is on .*26 October.* now/).waitFor();
+
+    // The same after the editor was closed and opened again on the old row.
+    await button(page, "Close").click();
+    await page.evaluate(`window.refuse = false; show("block", { block: ${row} })`);
+    await button(page, "Save").click();
+    await page.waitForFunction(`calls.filter(c => c.name === "write").length === 2`);
+    expect(await calls(page, "today.move")).toHaveLength(1);
+    expect((await calls(page, "write"))[1]).toMatchObject({ action: "edit", title: "Read more", version: 6, startsAtMs: nextDay });
+  } finally {
+    await page.close();
+  }
+}, 20000);

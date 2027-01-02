@@ -31,6 +31,8 @@ export function callToday<T = Record<string, unknown>>(op: string, input: Record
 
 type DayBlock = { taskId: string | null; firstStep: string | null; status: string };
 type DayState = {
+  /** The first steps of the screen's own clock could not be read. Then a task without one is not known to have none. */
+  stepsUnread?: boolean;
   blocks: DayBlock[];
   tasks: { id: string; title: string }[];
   plan: { date: string; timezone: string; doneKeys: string[]; mood: number | null; mode: "normal" | "small"; undoUntil: number | null };
@@ -179,7 +181,7 @@ async function readDay(date: string, today: string, zone: string) {
       // The plan keeps the clock it was made with. A block near midnight can be today on this screen and
       // another day on the plan. `range` reads the same day on the screen's clock, so its first step shows too.
       const here = await callToday<{ blocks: DayBlock[] }>("range", { from: date, to: date }).catch(() => null);
-      return here ? { ...day, blocks: [...here.blocks, ...day.blocks] } : day;
+      return here ? { ...day, blocks: [...here.blocks, ...day.blocks] } : { ...day, stepsUnread: true };
     }),
     callToday<Cards>("proposals.list", { from: { area: "coach", id: "today:" + date } }),
   ]);
@@ -200,7 +202,7 @@ export async function refreshDay(uid: string, today: string, zone: string) {
 }
 
 export function useDay(date: string, hint?: { taskId: string; text: string }, editing = false, chosen?: () => void) {
-  const { mock, rows, run, day: today, cal, screen, uid } = useFlow();
+  const { mock, rows, run, reload, day: today, cal, screen, uid } = useFlow();
   const zone = cal.timeZone;
   const [state, set] = useState<DayState>();
   const [list, setList] = useState<Proposal[]>([]);
@@ -299,7 +301,12 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
       }
     });
   }
-  const feeling = (about?: ReactNode) => !mock && (
+  const feeling = (about?: ReactNode) => !mock && (<>
+    {state?.stepsUnread && (
+      <p role="alert">
+        Some first steps didn’t load. <Button className="link" onClick={reload}>Load them again</Button>
+      </p>
+    )}
     <MoodPick
       about={about}
       mood={state?.plan.mood ?? null}
@@ -321,7 +328,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
         run(() => callToday("set_mood", { date, mood: n }));
       }}
     />
-  );
+  </>);
   const proposals = !mock && today === date && (
     <section className="day-ideas">
       <h2>{screen === "today" ? "Ideas for your day" : "Three main things"}</h2>
@@ -355,7 +362,8 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
     state && (
       <SmallSteps
         firstSteps={state.tasks.slice(0, 3).map((t) =>
-          hint?.taskId === t.id ? hint.text : savedStep(state.blocks, t.id))}
+          hint?.taskId === t.id ? hint.text : savedStep(state.blocks, t.id) ??
+            (state.stepsUnread ? "its first step didn’t load" : undefined))}
         titles={state.tasks.map((t) => t.title)}
         taskIds={state.tasks.map((t) => t.id)}
         doneKeys={state.plan.doneKeys}
@@ -459,6 +467,13 @@ export function SmallSteps({ titles, firstSteps, taskIds, doneKeys, saving, onSt
 }
 
 type Block = Row<"time_blocks">;
+/** Where a block is now. `time` is what the form shows for it: as long as that stands, the block keeps its instant. */
+type Place = { date: string; time: string; startsAtMs: number; endsAtMs: number; version: number };
+/**
+ * Moves that were saved while the change after them was not. The screen can still hold the old row then, also after the
+ * editor was closed, so the next try goes on from here. A newly read row has another version, and with it another key.
+ */
+const placed = new Map<string, Place>();
 export function Plan({ day }: { day: string }) {
   const { rows, cal, create, update } = useFlow();
   const plan = rows.day_plans.find((p) => p.localDate === day);
@@ -539,6 +554,22 @@ export function BlockEditor({
     kind: b?.kind ?? "focus",
     link: b?.taskId ?? b?.habitId ?? "",
   });
+  const key = b ? [uid, b._id, b.updatedAt].join() : "";
+  const waiting = placed.get(key);
+  const place: Place | undefined = b ? waiting ?? {
+    date, time: calendar(zone).time(b.startsAtMs), startsAtMs: b.startsAtMs, endsAtMs: b.endsAtMs, version: b.updatedAt,
+  } : undefined;
+  async function move(from: Place, startsAtMs: number, endsAtMs: number, time: string) {
+    const { item } = await callToday<{ item: { version: number; startsAtMs?: number; endsAtMs?: number } }>("move", {
+      kind: "block", id: b?._id, version: from.version, startsAtMs, endsAtMs,
+    });
+    const start = item.startsAtMs ?? startsAtMs;
+    const next = {
+      date: calendar(zone).date(start), time, startsAtMs: start, endsAtMs: item.endsAtMs ?? endsAtMs, version: item.version,
+    };
+    placed.set(key, next);
+    return next;
+  }
   const kind = text.fields.kind as Details["kind"];
   const { current, earlier, future } = dayLists(
     rows.tasks.filter((r) => r.status === "todo" || r.status === "in_progress"), date, cal
@@ -560,10 +591,15 @@ export function BlockEditor({
         submit={async (d) => {
           const time = value(d, "time"),
             durationMinutes = Number(value(d, "minutes")),
-            start = calendar(zone).at(date, time),
+            // The same clock time can come twice in one night. An unchanged one keeps its instant.
+            start = place && time === place.time && calendar(zone).date(place.startsAtMs) === place.date
+              ? place.startsAtMs : calendar(zone).at(place?.date ?? date, time),
             link = value(d, "link");
-          const startsAtMs = mock ? start : await checkTime("block:" + (b?._id ?? id), start, start + durationMinutes * 60000);
+          let startsAtMs = mock ? start : await checkTime("block:" + (b?._id ?? id), start, start + durationMinutes * 60000);
           const target = calendar(zone).date(startsAtMs);
+          let version = place?.version;
+          if (place && target !== place.date)
+            ({ version, startsAtMs } = await move(place, startsAtMs, startsAtMs + durationMinutes * 60000, time));
           const fields = {
             title: value(d, "title"),
             startMinute: minutes(calendar(zone).time(startsAtMs)),
@@ -572,14 +608,7 @@ export function BlockEditor({
             endsAtMs: startsAtMs + durationMinutes * 60000,
             kind,
           };
-          let version = b?.updatedAt;
-          if (b && target !== date) {
-            const moved = await callToday<{ item: { version: number } }>("move", {
-              kind: "block", id: b._id, version, startsAtMs, endsAtMs: fields.endsAtMs,
-            });
-            version = moved.item.version;
-          }
-          return client.writeTimeBlock(
+          const written = await client.writeTimeBlock(
             uid,
             b
               ? { action: "edit", id: b._id, version: version!, ...fields }
@@ -591,9 +620,12 @@ export function BlockEditor({
                   ...(link && (kind === "task" ? { taskId: link } : { habitId: link })),
                 }
           );
+          placed.delete(key);
+          return written;
         }}
       >
         {text.notice}
+        {waiting && <output>This block is on {words(zone).day(waiting.date)} now.</output>}
         <Field label="Title" required name="title" {...text.title} />
         <Field name="time" type="time" label={`Start (${zone})`} required {...text.field("time")} />
         <Field
@@ -634,7 +666,7 @@ export function BlockEditor({
           />
         )}
       </Form>
-      {b && (
+      {b && place && (
         <div className="line">
           {(["done", "skipped", "planned"] as const).map((status) => (
             <Button
@@ -642,18 +674,15 @@ export function BlockEditor({
               onClick={() =>
                 run(
                   async () => {
-                    let version = b.updatedAt;
+                    let version = place.version;
                     if (status === "planned" && !mock) {
-                      const at = await checkTime("block:" + b._id, b.startsAtMs, b.endsAtMs);
-                      if (at !== b.startsAtMs) {
-                        const moved = await callToday<{ item: { version: number } }>("move", {
-                          kind: "block", id: b._id, version, startsAtMs: at,
-                          endsAtMs: at + b.endsAtMs - b.startsAtMs,
-                        });
-                        version = moved.item.version;
-                      }
+                      const at = await checkTime("block:" + b._id, place.startsAtMs, place.endsAtMs);
+                      if (at !== place.startsAtMs)
+                        ({ version } = await move(place, at, at + place.endsAtMs - place.startsAtMs, place.time));
                     }
-                    return client.writeTimeBlock(uid, { id: b._id, version, action: "status", status });
+                    const written = await client.writeTimeBlock(uid, { id: b._id, version, action: "status", status });
+                    placed.delete(key);
+                    return written;
                   },
                   close
                 )
@@ -671,7 +700,7 @@ export function BlockEditor({
                     client.writeTimeBlock(uid, {
                       action: "remove",
                       id: b._id,
-                      version: b.updatedAt,
+                      version: place.version,
                     }),
                   finish
                 );
