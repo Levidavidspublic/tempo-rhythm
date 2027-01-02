@@ -1,6 +1,7 @@
 // Two limits of the self area: the pause between planned things, and names that are cut.
 import { expect, test } from "bun:test";
 import { type Given, readPlan } from "./plan";
+import { reviewWords } from "./review";
 import { readSkill } from "./split";
 
 const given = {
@@ -22,4 +23,17 @@ test("a name and a description are cut between characters, never inside one", ()
   if (typeof skill === "string") throw Error(skill);
   expect([skill.name, skill.description]).toEqual([`${"a".repeat(99)}😀`, `${"c".repeat(1499)}😀`]);
   expect(readSkill(`---\nname: ${"a".repeat(150)}\ndescription: d\n---\nBody`, "x.md")).toMatchObject({ name: "a".repeat(100) });
+});
+
+test("word limits count the unquoted name in whole characters", () => {
+  for (const word of ["a".repeat(59), "😀".repeat(60)]) {
+    expect(reviewWords(`“${word}” = garden`, "other")[0]).toMatchObject({ selected: true, word: { word, meaning: "garden" } });
+  }
+  expect(reviewWords(`${"😀".repeat(61)} = garden`, "other")[0]).toMatchObject({ selected: false, note: "too long" });
+});
+
+test("skill bodies allow exactly 60,000 whole characters", () => {
+  const body = "😀".repeat(60_000);
+  expect(typeof readSkill(body, "garden.md")).toBe("object");
+  expect(readSkill(body + "x", "garden.md")).toContain("too long");
 });

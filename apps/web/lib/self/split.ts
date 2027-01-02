@@ -193,7 +193,7 @@ export function splitWords(raw: string): Word[] {
       continue;
     }
     if (!/[\p{L}\p{N}]/u.test(text)) continue;
-    const pair = /^(.{1,60}?)\s*(=|→|->|:\s|\s[-–—]\s|\s(?:means|stands for)\s)\s*(\S.*)$/i.exec(text);
+    const pair = /^(.+?)\s*(=|→|->|:\s|\s[-–—]\s|\s(?:means|stands for)\s)\s*(\S.*)$/i.exec(text);
     const word = pair && bare(pair[1]);
     const sure = pair && /^(?:=|→|->)/.test(pair[2].trim());
     if (pair && word && (sure || (!rules && word.split(" ").length <= 4 && !TELLS.test(word)))) out.push({ word, meaning: bare(pair[3]) });
@@ -227,7 +227,7 @@ export function readSkill(raw: string, file: string): Skill | string {
   const name = field("name") || oneLine(plain(named.find((l) => l.kind === "heading")?.text ?? "")) || folder;
   const description = field("description") || plain(named.find((l) => l.kind !== "heading")?.text ?? "");
   if (!body || !name || !description) return NO_SKILL;
-  if (body.length > MAX_SKILL) return "This skill is too long. The most is 60,000 characters.";
+  if ([...body].length > MAX_SKILL) return "This skill is too long. The most is 60,000 characters.";
   // By whole characters: the database takes no half of an emoji.
   const first = (text: string, most: number) => (text.length > most ? [...text].slice(0, most).join("") : text);
   return { name: first(name, 100), description: first(description, 1500), body };
