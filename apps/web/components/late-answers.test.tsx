@@ -1,5 +1,5 @@
 // Late, failed and out-of-order answers on the screens, in a real browser. Every server answer is held by the test.
-import { spawnSync } from "bun";
+import { sleep, spawnSync } from "bun";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page, Route } from "@playwright/test";
 import { launchChrome } from "../../../tests/unit/launch-chrome";
@@ -138,7 +138,7 @@ async function screen(name: string, answer: (body: Body) => Answer | undefined, 
     for (let tries = 0; tries < 200; tries++) {
       const index = newest ? held.findLastIndex((h) => h.body.op === op) : held.findIndex((h) => h.body.op === op);
       if (index >= 0) return held.splice(index, 1)[0];
-      await Bun.sleep(20);
+      await sleep(20);
     }
     throw Error(`No waiting request for ${op}: ${JSON.stringify(asked)} ${errors.join("\n")}`);
   };
@@ -360,7 +360,7 @@ test("a time typed while an already saved block is found stays in the form", asy
   expect(await time.inputValue()).toBe("17:45");
   // Saving again moves the block that was found. It makes no second one.
   await page.locator("form button[type=submit]").click();
-  for (let i = 0; i < 100 && !move; i++) await Bun.sleep(20);
+  for (let i = 0; i < 100 && !move; i++) await sleep(20);
   expect(move).toMatchObject({ kind: "block", id: "b", version: 7 });
   expect(new Date(Number(move!.startsAtMs)).toISOString()).toContain("T17:45");
   await page.close();
