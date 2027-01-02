@@ -60,15 +60,22 @@ function near(text: string, at: number, step: -1 | 1, words: number) {
   return step < 0 ? text.slice(i, at) : text.slice(at, i);
 }
 /** Nothing beside this place could be read as danger only because the sentence is cut here. */
-function quiet(text: string, at: number, step: -1 | 1) {
+function quiet(text: string, at: number, step: -1 | 1, loud: Set<string>) {
   if (step > 0 && (at === 0 || ends.test(text.slice(Math.max(0, at - 3), at).trimEnd().slice(-1)) || text[at - 1] === "\n")) return true;
   // The other end of these words is a cut as well, so a few lengths are tried.
-  for (let words = NEAR; words > NEAR - 7; words--) if (!concern(near(text, at, step, words))) return true;
+  for (let words = NEAR; words > NEAR - 7; words--) {
+    const beside = near(text, at, step, words);
+    if (loud.has(beside)) continue;
+    if (!concern(beside)) return true;
+    loud.add(beside);
+  }
   return false;
 }
 /** The nearest such place from `at` backwards. When there is none, danger stands all around, and `at` is as good as any. */
 function quietPlace(text: string, at: number, step: -1 | 1) {
-  for (let i = at, n = 0; i > 0 && n < TRIES; i = back(text, i), n++) if (quiet(text, i, step)) return i;
+  // Repeated words are read once.
+  const loud = new Set<string>();
+  for (let i = at, n = 0; i > 0 && n < TRIES; i = back(text, i), n++) if (quiet(text, i, step, loud)) return i;
   return at;
 }
 
