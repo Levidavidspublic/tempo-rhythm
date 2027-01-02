@@ -53,3 +53,17 @@ test("a draft stays local for a late medicine or help sentence", async () => {
     model.mockRestore();
   }
 });
+
+test("a partial new page never becomes a proposal", async () => {
+  const answer = fake.fakeChat({ userId: "owner", intensity: "think", messages: [{ role: "user", content: ask }] });
+  const model = spyOn(fake, "fakeChat").mockReturnValue({ ...answer, text: "First paragraph", cut: true });
+  try {
+    await expect(pages({
+      u: "owner", op: "draft", input: { ask },
+      db: async name => name === "flow_pages" ? { note: null } : { proposals: [{ title: "Partial" }] },
+    })).rejects.toMatchObject({ code: "unavailable" });
+    expect(model).toHaveBeenCalledTimes(1);
+  } finally {
+    model.mockRestore();
+  }
+});
