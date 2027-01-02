@@ -1,14 +1,6 @@
-import type { Metadata } from "next";
 import { LandingPage } from "@/components/marketing-pages/LandingPage";
-import { getLandingCopy } from "@/lib/landing-copy";
+import { pageMeta } from "@/components/marketing-pages/PublicSite";
 
-/**
- * Public marketing page.
- * @source docs/design/claude-export/design-system/landing.html
- * @auth public for signed-out visitors. Signed-in "/" is redirected to /today.
- */
-export const metadata: Metadata = getLandingCopy("en").meta;
+export const metadata = pageMeta("Tempo Flow — Less to hold in your head.", "A daily planner and coach for adults with ADHD, autism or learning disabilities. Join the free beta in your browser.");
 
-export default function Page() {
-  return <LandingPage />;
-}
+export default LandingPage;

@@ -690,3 +690,20 @@ test("a day plan keeps its original time zone when preferences change", async ()
     "validation"
   );
 });
+
+test("a checklist update cannot replace a newer task after the read", async () => {
+  const { api, state, calls } = fixture();
+  const checklist = [{ id: "step", text: "Open", completed: false }];
+  state.write = ({ filters }) => ok(filters.updated_at === "2" ? [] : [{ user_id: uid, id: key }]);
+  await failure(api.update(uid, "tasks", key, { checklist }, 2), "stale");
+  expect(calls.find(c => c.method === "update")?.filters).toEqual({
+    user_id: uid, id: key, deleted_at: null, updated_at: "2",
+  });
+});
+
+test("generic task reads project the planned day", async () => {
+  const { api, calls, state } = fixture();
+  state.read = () => ok([{ ...row, do_on: "2027-01-03" }]);
+  expect((await api.list(uid, "tasks"))[0]).toMatchObject({ doOn: "2027-01-03" });
+  expect(calls.find(c => c.table === "tasks")?.columns).toContain("do_on");
+});

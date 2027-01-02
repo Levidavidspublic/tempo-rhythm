@@ -3,6 +3,13 @@ import type { NextRequest } from "next/server";
 
 const UPSTREAM_TIMEOUT_MS = 8_000;
 
+// Request-local diagnostic only. A timeout, malformed reply or failed gate
+// lookup must never spend a one-use refresh token.
+const rejected = new WeakSet<object>();
+export function accessRejected(request: NextRequest) {
+  return rejected.has(request);
+}
+
 type InsforgeSessionEnv = {
   url?: string;
   anonKey?: string;
@@ -23,6 +30,8 @@ async function withInsforgeSession<T>(
     url: process.env.NEXT_PUBLIC_INSFORGE_URL,
     anonKey: process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY,
   };
+  // A second read on this request may already use a rotated token.
+  rejected.delete(request);
   const baseUrl = env.url?.trim();
   const anonKey = env.anonKey?.trim();
   if (!baseUrl || !anonKey || !request.cookies.get(getAccessTokenCookieName())?.value.trim()) {
@@ -33,6 +42,7 @@ async function withInsforgeSession<T>(
     if (new URL(baseUrl).protocol !== "https:") return null;
 
     const deadline = AbortSignal.any([request.signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]);
+    let refused = false;
     const client = createServerClient({
       baseUrl,
       anonKey,
@@ -40,17 +50,21 @@ async function withInsforgeSession<T>(
       retryCount: 0,
       timeout: UPSTREAM_TIMEOUT_MS,
       fetch: Object.assign(
-        (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-          fetchUpstream(input, {
+        async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          const response = await fetchUpstream(input, {
             ...init,
             cache: "no-store",
             redirect: "error",
             signal: init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline,
-          }),
+          });
+          refused = response.status === 401;
+          return response;
+        },
         { preconnect: fetchUpstream.preconnect }
       ),
     });
     const { data, error } = await client.auth.getCurrentUser();
+    if (refused) rejected.add(request);
     const user = data?.user;
     if (error || typeof user?.id !== "string" || !user.id.trim()) return null;
     return await read(client, user);

@@ -1,0 +1,190 @@
+import { z } from "zod";
+import { generateToken, hashToken, isTokenShaped, parseBearer } from "@/convex/lib/mcp/token";
+import { concern } from "../../ai/crisis";
+import { readBodyLimited } from "../read-body";
+import type { Input, Rpc } from "./connect";
+
+const id = z.uuid();
+const words = z
+  .string()
+  .max(4000)
+  .refine((s) => !!s.trim());
+const acknowledged = z.literal(true).optional();
+const ownerCommand = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("list"), after: id.optional(), link: id.optional(), before: id.optional() }),
+  z.strictObject({
+    op: z.literal("register"),
+    program: z.enum(["Cloudroom", "Claude", "Codex", "OpenMausBot", "Another one"]),
+    expires: z.iso.datetime(),
+    rights: z.array(z.enum(["read", "propose", "change"])).max(3),
+  }),
+  z.strictObject({ op: z.literal(["test", "stop"]), id }),
+  z.strictObject({ op: z.literal("send"), id, words, acknowledged }),
+  z.strictObject({ op: z.literal("reply"), id, words, job: id, question: id, acknowledged }),
+]);
+const tools = {
+  inbox: ["Check assigned work and replies", z.strictObject({})],
+  taken: ["Accept an assignment", z.strictObject({ job: id })],
+  working: ["Report progress", z.strictObject({ job: id, words })],
+  asks: ["Ask the owner a question", z.strictObject({ job: id, words })],
+  done: ["Return the result", z.strictObject({ job: id, words })],
+  read: ["Read Tempo tasks", z.strictObject({})],
+  propose: ["Suggest a task for review", z.strictObject({ words })],
+  change: ["Add a task to Tempo", z.strictObject({ words: words.max(280) })],
+} as const;
+const message = z.strictObject({
+  message: z.strictObject({
+    messageId: z.string().min(1),
+    role: z.literal("ROLE_USER"),
+    parts: z.tuple([z.strictObject({ data: z.record(z.string(), z.unknown()) })]),
+  }),
+});
+const envelope = z.object({
+  jsonrpc: z.literal("2.0"),
+  id: z.union([z.number(), z.string()]).optional(),
+  method: z.string(),
+  params: z
+    .object({
+      name: z.string().optional(),
+      arguments: z.unknown().optional(),
+      protocolVersion: z.string().optional(),
+    })
+    .optional(),
+});
+const digest = (token: string) => hashToken("Tempo link:" + token);
+const response = (body: unknown, status: number, media: string) =>
+  Response.json(body, {
+    status,
+    headers: {
+      "content-type": media,
+      "cache-control": "private, no-store",
+      ...(status === 401 ? { "WWW-Authenticate": 'Bearer realm="tempo-link"' } : {}),
+    },
+  });
+
+export async function agentLink(
+  req: Request,
+  protocol: string,
+  db: Rpc,
+  identify: () => Promise<string | null>
+) {
+  const a2a = protocol === "message:send";
+  const media = a2a ? "application/a2a+json" : "application/json";
+  const json = (body: unknown, status = 200) =>
+    response(body, status, a2a && status >= 400 ? "application/problem+json" : media);
+  try {
+    if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== media)
+      return json({}, 415);
+    const raw = await readBodyLimited(req, 32768);
+    if (!raw) return json({}, 400);
+    const body: unknown = JSON.parse(raw);
+    if (protocol === "owner") {
+      if (
+        req.headers.get("x-tempo-session") !== "1" ||
+        req.headers.has("authorization") ||
+        req.headers.get("sec-fetch-site") === "cross-site"
+      )
+        return json({}, 403);
+      const u = await identify();
+      if (!u) return json({}, 403);
+      const a = ownerCommand.parse(body);
+      if ("words" in a) {
+        const risk = concern(a.words);
+        if (risk === "clear" || (risk === "maybe" && !a.acknowledged)) return json({}, 422);
+      }
+      const token = a.op === "register" ? generateToken() : null;
+      const result = await db("agent_link", {
+        u,
+        h: null,
+        op: a.op,
+        a: token ? { ...a, digest: await digest(token) } : a,
+      });
+      if (result.status) return json({}, Number(result.status));
+      return json(token ? { ...result, token } : result);
+    }
+    if (!a2a && protocol !== "mcp") return json({}, 404);
+    const token = parseBearer(req.headers.get("authorization"));
+    if (!token || !isTokenShaped(token) || req.headers.has("cookie") || req.headers.has("origin"))
+      return json({}, 401);
+    const h = await digest(token);
+    const run = (op: string, a: Input = {}) => db("agent_link", { u: null, h, op, a });
+    const auth = await run("auth");
+    if (auth.status) return json({}, Number(auth.status));
+    const rpc = a2a ? null : envelope.parse(body);
+    const respond = (result: unknown) => json({ jsonrpc: "2.0", id: rpc?.id, result });
+    const error = (code: number, status = 200) =>
+      json({
+        jsonrpc: "2.0",
+        id: rpc?.id ?? null,
+        error: { code, message: "Check the method and fields." },
+      }, status);
+    if (rpc?.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (rpc && rpc.id === undefined) return error(-32600);
+    if (rpc?.method === "initialize") {
+      const v = rpc.params?.protocolVersion;
+      return respond({
+        protocolVersion:
+          v && ["2025-03-26", "2025-06-18", "2025-11-25"].includes(v) ? v : "2025-11-25",
+        capabilities: { tools: {} },
+        serverInfo: { name: "Tempo", version: "1.0.0" },
+      });
+    }
+    if (rpc?.method === "ping") return respond({});
+    const allowed = (name: string) =>
+      !["read", "propose", "change"].includes(name) ||
+      (Array.isArray(auth.rights) && auth.rights.includes(name));
+    if (rpc?.method === "tools/list")
+      return respond({
+        tools: Object.entries(tools)
+          .filter(([name]) => allowed(name))
+          .map(([name, [description, schema]]) => ({
+            name,
+            description,
+            inputSchema: z.toJSONSchema(schema),
+          })),
+      });
+    if (rpc && rpc.method !== "tools/call") return error(-32601);
+    const { op, ...args } = a2a
+      ? message.parse(body).message.parts[0].data
+      : { op: rpc?.params?.name };
+    if (typeof op !== "string" || !Object.hasOwn(tools, op))
+      return a2a ? json({}, 400) : error(-32602);
+    if (!allowed(op)) return a2a ? json({}, 403) : error(-32602, 403);
+    const toolError = (text: string) =>
+      respond({ isError: true, content: [{ type: "text", text }] });
+    const parsed = tools[op as keyof typeof tools][1].safeParse(
+      a2a ? args : (rpc?.params?.arguments ?? {})
+    );
+    if (!parsed.success)
+      return a2a ? json({}, 400) : toolError("Check the tool arguments against its input schema.");
+    let result: Input;
+    try {
+      result = await run(op, parsed.data);
+    } catch {
+      return a2a ? json({}, 503) : toolError("Tempo is unavailable. Check activity before retrying.");
+    }
+    if (result.status) {
+      const status = Number(result.status);
+      if (a2a) return json({}, status);
+      if (status === 401 || status === 403) return error(-32602, status);
+      return toolError(status === 409
+        ? "The assignment has changed. Check inbox before continuing."
+        : "Tempo could not complete the tool call. Check activity before retrying.");
+    }
+    return a2a
+      ? json({
+          message: {
+            messageId: crypto.randomUUID(),
+            role: "ROLE_AGENT",
+            parts: [{ data: result }],
+          },
+        })
+      : respond({
+          isError: false,
+          content: [{ type: "text", text: JSON.stringify(result) }],
+          structuredContent: result,
+        });
+  } catch (e) {
+    return json({}, e instanceof SyntaxError || e instanceof z.ZodError ? 400 : 503);
+  }
+}

@@ -1,0 +1,217 @@
+import { allowed } from "../first-words";
+// Settings → AI providers (TRD §4.3; docs/specs/tempo-wave/wave3.md, keys): add, list, replace, remove and test the
+// person's own AI keys. The plain key is read once from the request, sealed here, and never sent back.
+// Every request that carries a key comes here and goes nowhere else.
+import type { NextRequest } from "next/server";
+import {
+  ByokError,
+  baseUrlFor,
+  checkAddress,
+  hintOf,
+  markOf,
+  open,
+  parseModels,
+  PRESETS,
+  type StoredKey,
+  seal,
+  sendTo,
+  serverKey,
+  testEndpoint,
+} from "../../ai/byok";
+import { practiceProvider } from "../../ai/fakes/keys";
+import { isFakeMode } from "../../ai/provider";
+import { validId } from "../../insforge/flow/contract";
+import type { Resolver } from "../../sources/fetch-link";
+import { readBodyLimited } from "../read-body";
+import { owner, type Rpc, reply, rpc } from "./connect";
+
+export type AiKeyView = {
+  id: string;
+  provider: string;
+  label: string;
+  base_url: string;
+  models: string[];
+  /** The last 4 characters only. */
+  hint: string;
+  created_at: number;
+  /** Send it back with replace or remove, and a row that changed since answers `stale`. */
+  version: number;
+  /** Still what the form made that sent it: nobody replaced it since. */
+  as_sent: boolean;
+};
+
+type Deps = {
+  db: Rpc;
+  env: Record<string, string | undefined>;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  newId?: () => string;
+  resolve?: Resolver;
+};
+
+const text = (v: unknown, max: number): string | null =>
+  typeof v === "string" && v.trim() && v.trim().length <= max ? v.trim() : null;
+
+function view(k: Record<string, unknown>): AiKeyView {
+  return {
+    id: String(k.id),
+    provider: String(k.provider),
+    label: String(k.label),
+    base_url: String(k.base_url),
+    models: Array.isArray(k.models) ? k.models.map(String) : [],
+    hint: String(k.hint ?? ""),
+    created_at: Number(k.created_at) || 0,
+    version: Number(k.version) || 1,
+    as_sent: k.as_sent === true,
+  };
+}
+
+/** The key as typed: one word, no spaces inside. */
+function secretOf(v: unknown): string {
+  const secret = text(v, 4000);
+  if (!secret || /\s/.test(secret)) throw new ByokError("bad_input");
+  return secret;
+}
+
+function idOf(v: unknown): string {
+  if (typeof v !== "string" || !validId(v)) throw new ByokError("bad_input");
+  return v;
+}
+
+/** Which send of one form this is: 1, 2, 3. The database takes a changed form only from a later send. */
+function turnOf(v: unknown): { turn?: number } {
+  if (v === undefined) return {};
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 1_000_000) throw new ByokError("bad_input");
+  return { turn: v };
+}
+
+const seen = (a: Record<string, unknown>) => (Number.isInteger(a.version) ? { version: a.version } : {});
+
+/** SQL's answer to a change: the row is gone or not this person's, or it changed since. */
+function settled(out: Record<string, unknown>) {
+  if (out.missing) throw new ByokError("missing");
+  if (out.stale) throw new ByokError("stale");
+  return out;
+}
+
+/** What a form holds besides the key. */
+function formOf(a: Record<string, unknown>) {
+  const provider = text(a.provider, 40);
+  const label = text(a.label, 80);
+  if (!provider || !label) throw new ByokError("bad_input");
+  const base_url = baseUrlFor(provider, typeof a.baseUrl === "string" ? a.baseUrl : undefined);
+  return { provider, label, base_url, models: parseModels(a.models) };
+}
+
+/**
+ * Test has three forms, and saves nothing:
+ * {id}: the saved key. {id, key}: a new key for that row, before it replaces the old one.
+ * {provider, key, models, baseUrl?}: a key that is not saved yet.
+ */
+async function test(u: string, a: Record<string, unknown>, { db, env, fetch: send, resolve }: Deps) {
+  let provider = text(a.provider, 40);
+  let baseUrl: string;
+  let models: string[];
+  let sealed: StoredKey | null = null;
+  if (a.id !== undefined) {
+    const k = (await db("ai_key", { u, op: "get", a: { id: idOf(a.id) } })).key as StoredKey | null | undefined;
+    if (!k?.sealed) return { ok: false, reason: "missing" };
+    [provider, baseUrl, models, sealed] = [k.provider, k.base_url, k.models, k];
+  } else {
+    if (!provider) throw new ByokError("bad_input");
+    baseUrl = baseUrlFor(provider, typeof a.baseUrl === "string" ? a.baseUrl : undefined);
+    models = parseModels(a.models);
+  }
+  const model = text(a.model, 200) ?? models[0];
+  if (!model) throw new ByokError("bad_input");
+  const apiKey =
+    sealed?.sealed && a.key === undefined
+      ? await open(await serverKey(env), u, sealed.id, sealed.sealed)
+      : secretOf(a.key);
+  const receipt = await allowed(u).catch(() => null);
+  if (receipt === null) return { ok: false, reason: "notice_unavailable" };
+  if (!receipt) return { ok: false, reason: "first_words" };
+  const endpoint = { provider, baseUrl, apiKey, byok: true };
+  // With the practice model nothing goes out. Only the invented keys of the tests get an answer.
+  if (!send && isFakeMode(env)) {
+    const practice = practiceProvider(apiKey);
+    return practice ? testEndpoint(endpoint, model, practice) : { ok: false, reason: "practice" };
+  }
+  if (provider !== "custom") return testEndpoint(endpoint, model, send);
+  const address = await checkAddress(baseUrl, resolve);
+  return address ? testEndpoint(endpoint, model, send ?? sendTo(address)) : { ok: false, reason: "unreachable" };
+}
+
+/** One op for one signed-in user. Returns a JSON-safe object without any key value. */
+export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps): Promise<Record<string, unknown>> {
+  const { db, env } = deps;
+  try {
+    if (a.op === "presets") return { presets: PRESETS.map(({ id, name }) => ({ id, name })) };
+    if (a.op === "list") {
+      const out = await db("ai_key", { u, op: "list", a: {} });
+      const keys = Array.isArray(out.keys) ? (out.keys as Record<string, unknown>[]).map(view) : [];
+      return { keys };
+    }
+    if (a.op === "add") {
+      const form = formOf(a);
+      const secret = secretOf(a.key);
+      // The form's own id. A double tap sends it twice and makes one key. A later turn with other content takes the
+      // place of what this same form made. If somebody changed or removed that since, it answers `changed`.
+      const once = a.once === undefined ? null : idOf(a.once);
+      const turn = turnOf(a.turn);
+      // Fail closed before anything is stored.
+      const key = await serverKey(env);
+      const id = once ?? (deps.newId ? deps.newId() : crypto.randomUUID());
+      const sealed = await seal(key, u, id, secret);
+      const mark = await markOf(env, u, id, [form.provider, form.label, form.base_url, form.models, secret]);
+      const out = await db("ai_key", { u, op: "add", a: { id, ...form, sealed, hint: hintOf(secret), mark, ...turn } });
+      if (out.changed) throw new ByokError("changed");
+      if (out.full) return { error: "Up to 20 keys. Remove one first.", code: "full" };
+      return out.replaced ? { id, replaced: true } : { id };
+    }
+    if (a.op === "replace") {
+      const id = idOf(a.id);
+      const secret = secretOf(a.key);
+      // Only a key: the row, its name and its models stay. With a whole form, all of it is replaced at once.
+      const form = a.provider === undefined ? {} : formOf(a);
+      // Sealed first. If that or the save fails, the old key has not changed.
+      const sealed = await seal(await serverKey(env), u, id, secret);
+      const hint = hintOf(secret);
+      settled(await db("ai_key", { u, op: "replace", a: { id, ...form, sealed, hint, ...seen(a) } }));
+      return { id, hint };
+    }
+    if (a.op === "remove") {
+      const out = await db("ai_key", { u, op: "remove", a: { id: idOf(a.id), ...seen(a) } });
+      if (out.stale) throw new ByokError("stale");
+      return { removed: out.removed === true };
+    }
+    if (a.op === "test") return await test(u, a, deps);
+    return { error: "Unknown action." };
+  } catch (e) {
+    if (e instanceof ByokError) return { error: e.message, code: e.code };
+    throw e;
+  }
+}
+
+const STATUS: Record<string, number> = { missing: 404, stale: 409, changed: 409 };
+
+/** POST /api/ai-keys. Same guards as /api/connect: Tempo session header, same site, JSON, signed in. */
+export async function aiKeysRoute(request: NextRequest, db: Rpc = rpc, identity = owner) {
+  if (
+    request.headers.get("x-tempo-session") !== "1" ||
+    request.headers.get("sec-fetch-site") === "cross-site" ||
+    !request.headers.get("content-type")?.startsWith("application/json")
+  )
+    return reply({}, 403);
+  try {
+    const u = await identity(request);
+    if (!u) return reply({}, 403);
+    const raw = await readBodyLimited(request, 16 * 1024);
+    if (!raw) return reply({}, 413);
+    const a = JSON.parse(raw);
+    if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
+    const out = await aiKeys(u, a, { db, env: process.env });
+    return reply(out, out.error ? (STATUS[String(out.code)] ?? 400) : 200);
+  } catch {
+    return reply({}, 503);
+  }
+}

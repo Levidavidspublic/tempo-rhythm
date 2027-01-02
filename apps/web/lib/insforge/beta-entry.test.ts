@@ -1,6 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
 import { type NextFetchEvent, NextRequest } from "next/server";
 import { GET as checkout } from "../../app/checkout/route";
+import { inBeta } from "../beta-setting.fixture";
+import { BETA_SITE_GET_PATHS, BETA_SWITCHED_PATHS } from "../rootEntry";
 import proxy, { betaProxy } from "../../proxy";
 
 const user = { id: "tester", email: "tester@example.com", emailVerified: true };
@@ -49,7 +51,8 @@ describe("invite-beta proxy", () => {
     }
   });
 
-  test("signed-out app requests redirect, private APIs and writes return 403", async () => {
+  test("signed-out app requests redirect, private APIs and writes return 403", () => inBeta("none", async () => {
+    // A configured beta hands /api/mcp to its own handler, which checks the personal key.
     const read = async () => null;
     for (const path of ["/today", "/tasks?view=week", "/notes/file.css", "/admin/approvals"]) {
       const response = await betaProxy(request(path), read);
@@ -68,7 +71,7 @@ describe("invite-beta proxy", () => {
     ]) {
       expect((await betaProxy(request(path, "POST"), read)).status).toBe(403);
     }
-  });
+  }));
 
   test("a verified, approved owner needs no legacy identity or allowlist match", async () => {
     for (const is_active of [true, null]) {
@@ -149,10 +152,11 @@ describe("invite-beta proxy", () => {
   });
 
   test("the real proxy and checkout handler fail closed on a production host", async () => {
-    const settings = ["TEMPO_SURFACE", "BETA_ALLOWLIST_EMAILS", "NEXT_PUBLIC_DATA_BACKEND"];
+    const settings = ["TEMPO_SURFACE", "BETA_ALLOWLIST_EMAILS", "NEXT_PUBLIC_DATA_BACKEND", "TEMPO_BETA_OPEN_PAGES"];
     const original = settings.map((key) => [key, process.env[key]] as const);
     const event = {} as NextFetchEvent;
     try {
+      process.env.TEMPO_BETA_OPEN_PAGES = "1";
       delete process.env.TEMPO_SURFACE;
       expect((await proxy(request("/sign-in"), event)).status).toBe(404);
       expect((await checkout(request("/checkout"))).status).toBe(404);
@@ -161,11 +165,88 @@ describe("invite-beta proxy", () => {
       process.env.NEXT_PUBLIC_DATA_BACKEND = "convex";
       expect((await proxy(request("/sign-in"), event)).status).toBe(404);
       process.env.NEXT_PUBLIC_DATA_BACKEND = "insforge";
+      // The live start page answers "/", and the live visitor pages also answer HEAD.
+      const alsoHead = new Set<string>(["/", "/about", "/about/amit", "/contact"]);
+      for (const path of BETA_SITE_GET_PATHS) {
+        for (const method of alsoHead.has(path) ? ["GET", "HEAD"] : ["GET"]) {
+          const response = await proxy(request(path, method), event);
+          expect(response.status).toBe(200);
+          expect(response.headers.get("x-middleware-next")).toBe(path === "/" ? null : "1");
+          expect(response.headers.get("x-middleware-rewrite")).toBe(path === "/" ? `${origin}/coming-soon` : null);
+        }
+        const shut = ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", ...(alsoHead.has(path) ? [] : ["HEAD"])];
+        for (const method of shut) {
+          expect((await proxy(request(path, method), event)).ok).toBe(false);
+        }
+        for (const header of ["next-action", "x-nextjs-data"]) {
+          expect((await proxy(request(path, "GET", { [header]: "1" }), event)).status).toBe(404);
+        }
+        expect((await proxy(request(path + "/private"), event)).ok).toBe(false);
+      }
       expect((await proxy(request("/sign-in"), event)).status).toBe(200);
       expect((await proxy(request("/today"), event)).status).toBe(307);
       expect((await checkout(request("/checkout"))).status).toBe(404);
       process.env.BETA_ALLOWLIST_EMAILS = ", ,";
       expect((await proxy(request("/sign-in"), event)).status).toBe(404);
+    } finally {
+      for (const [key, value] of original) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  test("without the exact setting the beta opens no address that is closed on the live site", async () => {
+    const names = ["TEMPO_SURFACE", "BETA_ALLOWLIST_EMAILS", "NEXT_PUBLIC_DATA_BACKEND", "TEMPO_BETA_OPEN_PAGES"];
+    const original = names.map((key) => [key, process.env[key]] as const);
+    const event = {} as NextFetchEvent;
+    try {
+      process.env.TEMPO_SURFACE = "invite-beta";
+      process.env.BETA_ALLOWLIST_EMAILS = "tester@example.com";
+      process.env.NEXT_PUBLIC_DATA_BACKEND = "insforge";
+      expect([...BETA_SWITCHED_PATHS].sort()).toEqual(
+        ["/changelog", "/coming-soon", "/download", "/features", "/helpers", "/sitemap.xml"]
+      );
+      for (const value of [undefined, "", "0", "true", "yes", " 1", "1 ", "01"]) {
+        if (value === undefined) delete process.env.TEMPO_BETA_OPEN_PAGES;
+        else process.env.TEMPO_BETA_OPEN_PAGES = value;
+        for (const path of [...BETA_SWITCHED_PATHS, "/sign-up"]) {
+          for (const method of ["GET", "HEAD"]) {
+            const response = await proxy(request(path, method), event);
+            expect(response.status, `${method} ${path}`).toBe(307);
+            expect(response.headers.get("location")).toBe(`${origin}/sign-in?next=${encodeURIComponent(path)}`);
+          }
+          expect((await proxy(request(path, "POST"), event)).status, path).toBe(403);
+          expect((await proxy(request(path, "POST", { "next-action": "x" }), event)).status, path).toBe(404);
+        }
+        // The app and link previews need these. Sign-in and its actions stay.
+        for (const path of ["/robots.txt", "/sw.js", "/share-picture.png", "/tempo-share.png", "/tempo-today.webp", "/tempo-tasks.webp", "/sign-in", "/about", "/about/amit", "/contact", "/pricing"])
+          expect((await proxy(request(path), event)).status, path).toBe(200);
+        expect((await proxy(request("/"), event)).headers.get("x-middleware-rewrite")).toBe(`${origin}/coming-soon`);
+        expect((await proxy(request("/sign-in", "POST", { "next-action": "x" }), event)).status).toBe(200);
+      }
+      process.env.TEMPO_BETA_OPEN_PAGES = "1";
+      expect((await proxy(request("/sign-up"), event)).headers.get("x-middleware-next")).toBe("1");
+      expect((await proxy(request("/sign-up", "POST", { "next-action": "x" }), event)).status).toBe(200);
+    } finally {
+      for (const [key, value] of original) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  test("a person who waits or is approved finds sign-up closed as well, and other surfaces keep it", async () => {
+    const names = ["TEMPO_SURFACE", "TEMPO_BETA_OPEN_PAGES"];
+    const original = names.map((key) => [key, process.env[key]] as const);
+    try {
+      delete process.env.TEMPO_BETA_OPEN_PAGES;
+      process.env.TEMPO_SURFACE = "invite-beta";
+      const waiting = { user, gate: { ...gate, approval_status: "pending" } };
+      expect((await betaProxy(request("/sign-up"), async () => waiting)).headers.get("location")).toContain("/sign-in");
+      expect((await betaProxy(request("/sign-up"), async () => ({ user, gate }))).status).toBe(404);
+      process.env.TEMPO_SURFACE = "self-host";
+      expect((await betaProxy(request("/sign-up"), async () => null)).headers.get("x-middleware-next")).toBe("1");
     } finally {
       for (const [key, value] of original) {
         if (value === undefined) delete process.env[key];

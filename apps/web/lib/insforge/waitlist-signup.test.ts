@@ -12,12 +12,12 @@ const tableGrant = new URL(
 );
 
 describe("waitlist signup save", () => {
-  test("names only the missing public settings", () => {
+  test("names only the missing server settings", () => {
     expect(missingWaitlistEnv({})).toEqual([
       "NEXT_PUBLIC_INSFORGE_URL",
-      "NEXT_PUBLIC_INSFORGE_ANON_KEY",
+      "INSFORGE_API_KEY",
     ]);
-    expect(missingWaitlistEnv({ url: "https://example.insforge.app", anonKey: "fixture" })).toEqual(
+    expect(missingWaitlistEnv({ url: "https://example.insforge.app", apiKey: "fixture" })).toEqual(
       []
     );
   });
@@ -28,7 +28,7 @@ describe("waitlist signup save", () => {
       calls.push({ url, init });
       return new Response("[]", { status: calls.length === 1 ? 201 : 409 });
     };
-    const env = { url: "https://example.insforge.app/", anonKey: "fixture-anon" };
+    const env = { url: "https://example.insforge.app/", apiKey: "fixture" };
 
     expect(await saveWaitlistSignup("ada@example.com", env, fetchImpl)).toEqual({
       result: "saved",
@@ -42,8 +42,8 @@ describe("waitlist signup save", () => {
     );
     expect(calls[0]?.init?.method).toBe("POST");
     const headers = new Headers(calls[0]?.init?.headers);
-    expect(headers.get("authorization")).toBe("Bearer fixture-anon");
-    expect(headers.has("x-api-key")).toBe(false);
+    expect(headers.has("authorization")).toBe(false);
+    expect(headers.get("x-api-key")).toBe("fixture");
     expect(headers.get("prefer")).toBe("return=minimal");
     expect(calls[0]?.init?.body).toBe(
       JSON.stringify([{ email: "ada@example.com", source: "coming-soon", approved: false }])
@@ -55,7 +55,7 @@ describe("waitlist signup save", () => {
     expect(
       await saveWaitlistSignup(
         "ada@example.com",
-        { url: "https://example.insforge.app", anonKey: "fixture" },
+        { url: "https://example.insforge.app", apiKey: "fixture" },
         fetchImpl
       )
     ).toEqual({ result: "unavailable", upstream: 403 });
@@ -68,7 +68,7 @@ describe("waitlist signup save", () => {
     expect(
       await saveWaitlistSignup(
         "ada@example.com",
-        { url: "http://example.insforge.app", anonKey: "fixture" },
+        { url: "http://example.insforge.app", apiKey: "fixture" },
         fetchImpl
       )
     ).toEqual({ result: "unavailable" });

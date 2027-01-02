@@ -1,0 +1,64 @@
+import "../../../ai/fakes/jobs";
+import { mergeJob, planJob, workStep } from "../../../harness/coach";
+import { fail, reason } from "../../../insforge/flow/contract";
+import { joinTeam, startTeam, type TeamWork, teamStep } from "../../../harness/team";
+import { type Rpc, rpc } from "../connect";
+import { type AreaHandler, flowSql } from "./proposals";
+
+export const jobs: AreaHandler = async ({ u, op, input, db }) => {
+  // Underscore operations are private to the authenticated scheduler.
+  if (op.startsWith("_")) return fail("validation");
+  if (op === "start" && input.room !== undefined) return startTeam(db, u, input);
+  const args = op === "start" ? await planJob(db, u, input) : input;
+  return flowSql(db, "flow_jobs", u, op, args);
+};
+
+async function advance(db: Rpc, work: TeamWork) {
+  const { owner, id, lease } = work;
+  const results = [...work.results];
+  let message = "I couldn’t finish this step. Resume to try again.";
+  try {
+    if (results.length < work.plan.length) {
+      const result = await (work.agent || work.parts ? teamStep(db, work) : workStep(db, work));
+      await flowSql(db, "flow_jobs", owner, "_save", { id, lease, result });
+      results.push(result);
+      // An agent of a team makes no draft of its own. The team's own job joins the parts.
+      if (results.length < work.plan.length || work.agent) return;
+    }
+    message = "I couldn’t finish checking the draft. Your answers are saved.";
+    const review = await (work.parts ? joinTeam(db, work) : mergeJob(db, { ...work, results }));
+    if (review.reason) {
+      message = review.reason;
+      return fail("unavailable");
+    }
+    message = "I couldn’t save the draft for review. Your answers are saved.";
+    await flowSql(db, "flow_jobs", owner, "_finish", { id, lease, body: review.body });
+  } catch (error) {
+    // A concurrent stop invalidates this lease, including after a resume.
+    if (reason(error) === "stale") return;
+    try {
+      await flowSql(db, "flow_jobs", owner, "_pause", { id, lease, reason: error instanceof SyntaxError ? "I couldn’t read the draft response." : message });
+    } catch (lost) {
+      // The run went with its owner's account, or with a reset. There is nothing left to pause.
+      if (reason(lost) === "missing") return;
+      throw lost;
+    }
+    throw error;
+  }
+}
+
+export async function jobsTick(now: number, db: Rpc = rpc): Promise<void> {
+  // The isolated route tests have no database. Injected workers and the local walk use real claims.
+  if (db === rpc && process.env.NODE_ENV === "test" && !process.env.NEXT_PUBLIC_INSFORGE_URL)
+    return;
+  // The scheduler has no user. Only the database can supply the owner for each step.
+  const { work } = await flowSql(
+    db,
+    "flow_jobs",
+    "00000000-0000-0000-0000-000000000000",
+    "_claim",
+    { now }
+  );
+  const results = await Promise.allSettled((work as TeamWork[]).map((item) => advance(db, item)));
+  if (results.some((r) => r.status === "rejected")) fail("unavailable");
+}

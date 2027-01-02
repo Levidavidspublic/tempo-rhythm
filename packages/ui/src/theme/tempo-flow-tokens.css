@@ -1,35 +1,67 @@
-/* Tempo Flow tokens from the design export (assets/tokens.css, "Ukiyo-e Calm", light values).
-   Scoped to [data-tempo-flow] so the screens built from the export can use them while the rest of
-   the app keeps its current --tp-* values. Colour values live here, never in app code (HARD_RULES 7). */
+/* Bindings from apps/web/app/globals.css. The Workspace can choose a theme independently. */
 [data-tempo-flow] {
-  --tp-ground: #F7F3EA;
-  --tp-paper: #FBF9F4;
-  --tp-input: #FFFDF8;
-  --tp-sunken: #EFE8DA;
-  --tp-hover: #EDE6DA;
-  --tp-ink: #1C1B19;
-  --tp-ink-muted: #57514A;
-  --tp-ink-subtle: #6B645C;
-  --tp-line: #D9D0C1;
-  --tp-line-strong: #B9AE9C;
-  --tp-line-control: #877C6B;
-  --tp-accent: #1F3A5F;          /* wave indigo: one main action per screen, links, focus */
-  --tp-on-accent: #FFFFFF;
-  --tp-accent-wash: #E0E7EE;
-  --tp-seal: #B3362B;            /* logo seal, delete (with a word) */
-  --tp-on-seal: #FFFFFF;
-  --tp-sakura: #B4436A;          /* small accents */
-  --tp-sakura-chip: #F7E1E8;
-  --tp-on-sakura-chip: #8E2F52;
-  --tp-sakura-wash: #F2C6CF;     /* decoration only */
-  --tp-wave-wash: #5B7FA6;       /* decoration only */
-  --tp-done: #3B6948;
-  --tp-done-wash: #E3EBDF;
-  --tp-danger: var(--tp-seal);
-  --tp-wood: #E9D3AE;            /* mascot */
-  --tp-wood-dark: #D2B183;
-  --tp-glass: rgba(251, 249, 244, 0.82);
-  --tp-glass-solid: #FBF9F4;
-  --tp-scrim: rgba(28, 27, 25, 0.28);
-  --tp-wave-light: #9CB8D6;      /* decoration only; used by the coming-soon art, not in the export's token file */
+  --tp-ground: var(--tp-day-ground);
+  --tp-paper: var(--tp-day-paper);
+  --tp-sunken: var(--tp-day-sunken);
+  --tp-hover: var(--tp-day-hover);
+  --tp-ink: var(--tp-day-ink);
+  --tp-ink-muted: var(--tp-day-ink-muted);
+  --tp-ink-subtle: var(--tp-day-ink-subtle);
+  --tp-line: var(--tp-day-line);
+  --tp-line-strong: var(--tp-day-line-strong);
+  --tp-line-control: var(--tp-day-line-control);
+  --tp-accent: var(--tp-day-accent);
+  --tp-on-accent: var(--tp-day-on-accent);
+  --tp-accent-wash: var(--tp-day-accent-wash);
+  --tp-done: var(--tp-day-done);
+  --tp-done-wash: var(--tp-day-done-wash);
+  --tp-info: var(--tp-day-info);
+  --tp-info-wash: var(--tp-day-info-wash);
+  --tp-caution: var(--tp-day-caution);
+  --tp-caution-wash: var(--tp-day-caution-wash);
+  --tp-danger: var(--tp-day-danger);
+  --tp-danger-wash: var(--tp-day-danger-wash);
+  --tp-glass-solid: var(--tp-day-glass-solid);
+  --tp-input: var(--tp-day-input);
+  --tp-card: var(--tp-day-card);
+  --tp-floating: var(--tp-day-floating);
+  --tp-edge-light: var(--tp-day-edge-light);
+  --tp-edge-dark: var(--tp-day-edge-dark);
+  --tp-well: var(--tp-day-well);
+  --tp-soft: var(--tp-day-soft);
+  --tp-seal: var(--tp-day-seal);
+  --tp-on-seal: var(--tp-day-on-seal);
+  --tp-sakura: var(--tp-day-sakura);
+  --tp-sakura-chip: var(--tp-day-sakura-chip);
+  --tp-on-sakura-chip: var(--tp-day-on-sakura-chip);
+  --tp-sakura-wash: var(--tp-day-sakura-wash);
+  --tp-wave-wash: var(--tp-day-wave-wash);
+  --tp-wave-light: var(--tp-day-wave-light);
+  --tp-wood: var(--tp-day-wood);
+  --tp-wood-dark: var(--tp-day-wood-dark);
+  --tp-highlight: var(--tp-day-highlight);
+  --tp-shade: var(--tp-day-shade);
+  --tp-glass: var(--tp-day-glass);
+  --tp-scrim: var(--tp-day-scrim);
+}
+
+/* Workspace surfaces, lit from the upper left. Four layers and no more: desk (ground), sheet (paper),
+   card, floating. By night higher is lighter. */
+.tf[data-tempo-flow] {
+  --tp-shadow-well: inset 0 1px 2px color-mix(in srgb, var(--tp-shade) 18.82%, transparent);
+  --tp-shadow-raise: inset 0 1px 0 color-mix(in srgb, var(--tp-highlight) 90.2%, transparent), 1px 1px 2px color-mix(in srgb, var(--tp-shade) 14.12%, transparent);
+  --tp-shadow-fill: inset 0 1px 0 color-mix(in srgb, var(--tp-highlight) 21.96%, transparent), 1px 1px 2px color-mix(in srgb, var(--tp-shade) 34.9%, transparent), 2px 8px 14px -9px color-mix(in srgb, var(--tp-shade) 60.0%, transparent);
+  --tp-shadow-desk: inset 1px 2px 3px color-mix(in srgb, var(--tp-shade) 1.96%, transparent), inset 3px 8px 48px color-mix(in srgb, var(--tp-shade) 3.14%, transparent);
+  --tp-shadow-sheet: 1px 2px 3px color-mix(in srgb, var(--tp-shade) 9.02%, transparent), 5px 16px 36px -12px color-mix(in srgb, var(--tp-shade) 21.96%, transparent);
+  --tp-shadow-card: 1px 1px 2px color-mix(in srgb, var(--tp-shade) 18.04%, transparent), 3px 9px 18px -12px color-mix(in srgb, var(--tp-shade) 41.96%, transparent);
+  --tp-shadow-lift: 1px 3px 6px color-mix(in srgb, var(--tp-shade) 18.04%, transparent), 6px 21px 48px -12px color-mix(in srgb, var(--tp-shade) 40.0%, transparent);
+}
+.tf[data-tempo-flow][data-zen-theme="dark"] {
+  --tp-shadow-well: inset 0 1px 2px color-mix(in srgb, var(--tp-shade) 50.2%, transparent);
+  --tp-shadow-raise: inset 0 1px 0 color-mix(in srgb, var(--tp-highlight) 9.02%, transparent), 1px 1px 2px color-mix(in srgb, var(--tp-shade) 40.0%, transparent);
+  --tp-shadow-fill: inset 0 1px 0 color-mix(in srgb, var(--tp-highlight) 21.96%, transparent), 1px 1px 2px color-mix(in srgb, var(--tp-shade) 50.2%, transparent), 2px 8px 14px -9px var(--tp-shade);
+  --tp-shadow-desk: inset 1px 2px 3px color-mix(in srgb, var(--tp-shade) 26.67%, transparent), inset 3px 8px 48px color-mix(in srgb, var(--tp-shade) 18.82%, transparent);
+  --tp-shadow-sheet: 1px 2px 3px color-mix(in srgb, var(--tp-shade) 33.33%, transparent), 5px 16px 36px -12px color-mix(in srgb, var(--tp-shade) 46.67%, transparent);
+  --tp-shadow-card: 1px 2px 2px color-mix(in srgb, var(--tp-shade) 33.33%, transparent), 3px 7px 14px -5px color-mix(in srgb, var(--tp-shade) 46.67%, transparent);
+  --tp-shadow-lift: 1px 3px 6px color-mix(in srgb, var(--tp-shade) 46.67%, transparent), 6px 21px 48px -12px color-mix(in srgb, var(--tp-shade) 60.0%, transparent);
 }

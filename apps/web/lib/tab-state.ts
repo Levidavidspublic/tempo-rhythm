@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { IN_DOUBT, look, opens, put, signOutNote, UNREADABLE } from "./self/look";
 
 /**
  * What this tab keeps of the signed-in person's work, in sessionStorage only: the /brain-dump
@@ -79,6 +80,62 @@ export function useClearTabStateOnSignOut({ isLoading, isAuthenticated }: AuthSn
     wasSignedIn.current = step.wasSignedIn;
     if (step.clear) clearTabState(tabStateStore());
   }, [isLoading, isAuthenticated]);
+}
+
+/** Whose words these are: the person's id and the mark of the session they were typed in. */
+const PERSON = "tempo:tab-person";
+let person = "";
+/** The records of this tab wait, unseen and untouched, until their person can be read. */
+let waiting = false;
+export const tabPerson = () => person;
+const idOf = (who: string) => who.split(" ")[0] ?? "";
+const opensFor = (id: string, who: string) => idOf(who) === id && opens(id, who.slice(id.length + 1));
+/** For a screen that saves late: is this still the tab of the session it was opened in? */
+export const stillFor = (who: string) => !who || who === person || who === `${idOf(person)} ${IN_DOUBT}`;
+/** True while nothing may be written over the records, not even by a form that opened empty. */
+export const recordsWait = () => waiting;
+/** What a record carries. Nothing where no session is taken on (the Convex sign-in). */
+export const ofNow = () => (person ? { of: person } : {});
+/** May this record be shown? Its own session decides, never the one that is open now. Not yet is UNREADABLE. */
+export function opensHere(of: unknown): boolean | typeof UNREADABLE {
+  if (waiting) return UNREADABLE;
+  // Without a session of its own it was let through with the tab.
+  const open = typeof of !== "string" || opensFor(idOf(person), of);
+  if (open === UNREADABLE) waiting = true;
+  return open;
+}
+
+/**
+ * Call it with every approved person before anything of theirs is drawn. The records above go unless they are from this
+ * person's present session. UNREADABLE: nobody can say yet. Nothing was changed, ask again. With `anyway` the person is
+ * let in while the records wait. "changed" means that what is on the screen is not to be kept.
+ */
+export function adoptTab(id: string, anyway = false): "same" | "changed" | typeof UNREADABLE {
+  const note = signOutNote(id);
+  const mine = look("sessionStorage", PERSON);
+  const flow = mine === "" ? look("sessionStorage", "tempo:flow:tab:v1") : "";
+  if (note === UNREADABLE || mine === UNREADABLE || flow === UNREADABLE) {
+    if (idOf(person) === id) waiting = true;
+    if (!anyway) return UNREADABLE;
+    person = `${id} ${IN_DOUBT}`;
+    waiting = true;
+    return "same";
+  }
+  let before = mine || person;
+  try {
+    const { owner, session = "" } = JSON.parse(flow || "{}");
+    if (owner) before = `${owner} ${session}`;
+  } catch {
+    // Then whoever this page knew last.
+  }
+  const same = idOf(before) === id && (note === "" || before.endsWith(` ${IN_DOUBT}`) || before === `${id} ${note}`);
+  const changed = waiting || (!same && idOf(person) === id);
+  waiting = false;
+  // Words without a mark yet get the present one. Otherwise the session keeps its own.
+  person = same && !before.endsWith(IN_DOUBT) ? before : `${id} ${note}`;
+  if (!same) clearTabState(tabStateStore());
+  put("sessionStorage", PERSON, person);
+  return changed ? "changed" : "same";
 }
 
 /** List first, then remove: removing while walking `key(i)` would skip keys. */

@@ -7,6 +7,8 @@
 @import "./v3/settings.css";
 @import "./v3/extras.css";
 @import "./v3/coach-chat.css";
+/* The public pages keep the paint of the live site. */
+@import "../../../packages/ui/src/theme/live-paint.css";
 
 /* ==========================================================================
    Tempo Flow — design tokens
@@ -16,22 +18,22 @@
 
 @theme {
   /* ---- Core palette ---------------------------------------- */
-  --color-ink: #131312;
-  --color-cream: #f3ebe2;
-  --color-cream-raised: #faf6f0;
-  --color-cream-deep: #ebe0d2;
-  --color-tempo-orange: #d97757;
-  --color-soft-orange: #e8a87c;
-  --color-dust-grey: #6b6864;
-  --color-dust-grey-soft: #9a968f;
-  --color-line: #d7cec2;
-  --color-line-soft: #e6ddd1;
+  --color-ink: var(--tp-ink);
+  --color-cream: var(--tp-ground);
+  --color-cream-raised: var(--tp-paper);
+  --color-cream-deep: var(--tp-sunken);
+  --color-tempo-orange: var(--tp-accent);
+  --color-soft-orange: var(--tp-seal);
+  --color-dust-grey: var(--tp-ink-muted);
+  --color-dust-grey-soft: var(--tp-ink-subtle);
+  --color-line: var(--tp-line);
+  --color-line-soft: var(--tp-line);
 
   /* ---- Semantic status colours ----------------------------- */
-  --color-moss: #4a7c59;
-  --color-brick: #c8553d;
-  --color-amber: #d4a44c;
-  --color-slate-blue: #6e88a7;
+  --color-moss: var(--tp-done);
+  --color-brick: var(--tp-danger);
+  --color-amber: var(--tp-caution);
+  --color-slate-blue: var(--tp-info);
 
   /* ---- Semantic surfaces → Tempo v3 tokens (DESIGN.md §2, §9) ----
      The --tp-* values below switch with data-theme, so these follow. */
@@ -61,6 +63,17 @@
   --color-input: var(--tp-line-control);
   --color-ring: var(--tp-accent);
 
+  /* shadcn's sidebar names, and the shade behind a dialog. */
+  --color-sidebar: var(--tp-ground);
+  --color-sidebar-foreground: var(--tp-ink-muted);
+  --color-sidebar-primary: var(--tp-accent);
+  --color-sidebar-primary-foreground: var(--tp-on-accent);
+  --color-sidebar-accent: var(--tp-hover);
+  --color-sidebar-accent-foreground: var(--tp-ink);
+  --color-sidebar-border: var(--tp-line);
+  --color-sidebar-ring: var(--tp-accent);
+  --color-scrim: var(--tp-scrim);
+
   /* ---- Tempo v3 tokens, one to one (DESIGN.md §9) ------------ */
   --color-ground: var(--tp-ground);
   --color-paper: var(--tp-paper);
@@ -84,13 +97,13 @@
   --color-glass-solid: var(--tp-glass-solid);
 
   /* ---- Marketing surfaces (dark strips on landing) --------- */
-  --color-mkt-dark-bg: #1e1d1b;
-  --color-mkt-dark-bg-2: #2a2826;
-  --color-mkt-dark-fg: #f7f0e8;
-  --color-mkt-dark-fg-muted: rgba(247, 240, 232, 0.75);
-  --color-mkt-dark-fg-subtle: rgba(247, 240, 232, 0.55);
-  --color-mkt-dark-border: rgba(247, 240, 232, 0.12);
-  --color-mkt-dark-bubble: rgba(247, 240, 232, 0.06);
+  --color-mkt-dark-bg: var(--tp-night-ground);
+  --color-mkt-dark-bg-2: var(--tp-night-paper);
+  --color-mkt-dark-fg: var(--tp-night-ink);
+  --color-mkt-dark-fg-muted: color-mix(in srgb, var(--tp-night-ink) 75%, transparent);
+  --color-mkt-dark-fg-subtle: color-mix(in srgb, var(--tp-night-ink) 55%, transparent);
+  --color-mkt-dark-border: color-mix(in srgb, var(--tp-night-ink) 12%, transparent);
+  --color-mkt-dark-bubble: color-mix(in srgb, var(--tp-night-ink) 6%, transparent);
 
   /* ---- Type scale ------------------------------------------ */
   --font-serif: var(--tp-font-serif);
@@ -118,19 +131,30 @@
   --radius-pill: 9999px;
 
   /* ---- Shadows (extreme restraint per brand doc) ----------- */
-  --shadow-whisper: 0 1px 1px 0 rgba(19, 19, 18, 0.04);
+  --shadow-whisper: 0 1px 1px 0 rgba(16, 35, 63, 0.04);
   --shadow-card:
-    0 1px 2px 0 rgba(19, 19, 18, 0.05), 0 0 0 1px rgba(19, 19, 18, 0.04);
+    0 1px 2px 0 rgba(16, 35, 63, 0.05), 0 0 0 1px rgba(16, 35, 63, 0.04);
   --shadow-lift:
-    0 6px 16px -8px rgba(19, 19, 18, 0.1),
-    0 0 0 1px rgba(19, 19, 18, 0.04);
-  --shadow-modal: 0 30px 60px -30px rgba(19, 19, 18, 0.35);
+    0 6px 16px -8px rgba(16, 35, 63, 0.1),
+    0 0 0 1px rgba(16, 35, 63, 0.04);
+  /* The parts in components/ui: resting on the paper, and floating above it. */
+  --shadow-raise: var(--tp-shadow-raise);
+  --shadow-float: var(--tp-shadow-lift);
+  --shadow-modal: 0 30px 60px -30px rgba(16, 35, 63, 0.35);
 
   /* ---- Motion ---------------------------------------------- */
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --duration-snap: 120ms;
   --duration-default: 220ms;
   --duration-hero: 420ms;
+  /* What floats comes up once, gently. Reduced motion turns it off (below, and data-still). */
+  --animate-float: tp-float 160ms var(--tp-ease-out);
+  @keyframes tp-float {
+    from {
+      opacity: 0;
+      scale: 0.985;
+    }
+  }
 
   /* ---- Layout ---------------------------------------------- */
   --container-tempo: 1200px;
@@ -139,8 +163,7 @@
 }
 
 /* ==========================================================================
-   Tempo v3 tokens — ported from docs/design/v3/tokens.css (single source of
-   truth for colour, type, space, radius, elevation, motion). tempo.css and
+   Active theme tokens. The old v3 reference stays frozen for the legacy app. tempo.css and
    every v3 component reference only var(--tp-*). Fonts ship locally (SIL OFL,
    licences next to each file in apps/web/fonts/).
    ========================================================================== */
@@ -198,52 +221,81 @@
   font-display: swap;
 }
 
+/* White and indigo, 27 December 2026. Edit day and explicit night here, then run bun scripts/sync-colours.ts --write. */
 :root {
   color-scheme: light;
 
-  /* ---- Colour · light ------------------------------------- */
-  --tp-ground:        #F3EEE4;  /* parchment page ground */
-  --tp-paper:         #FBF9F4;  /* the "paper" page, cards */
-  --tp-sunken:        #EAE3D6;  /* rails, wells, inputs */
-  --tp-hover:         #EDE6DA;  /* row hover / selected wash */
-  --tp-ink:           #1B1916;  /* primary text */
-  --tp-ink-muted:     #57514A;  /* secondary text */
-  --tp-ink-subtle:    #6B645C;  /* tertiary text, ≥13px only */
-  --tp-line:          #D9D0C1;  /* hairlines, dividers */
-  --tp-line-strong:   #B9AE9C;  /* card edges (decorative) */
-  --tp-line-control:  #877C6B;  /* checkbox, input, button outlines (≥3:1) */
-  --tp-accent:        #A3461F;  /* one primary action + focus */
-  --tp-on-accent:     #FFFFFF;
-  --tp-accent-wash:   #F3E2D6;  /* selected chip ground, never a large fill */
+  /* Drawing pigments only. Constant in both themes. */
+  --tp-foam: #FFFFFF;
+  --tp-mist: #DCEAF5;
+  --tp-water: #5C97CC;
+  --tp-wave: #2F6CAB;
+  --tp-indigo: #1F4E8C;
+  --tp-deep: #163A6B;
 
-  --tp-done:          #3B6948;  --tp-done-wash:    #E3EBDF;
-  --tp-info:          #36628C;  --tp-info-wash:    #E0E7EE;
-  --tp-caution:       #7E5A0C;  --tp-caution-wash: #F1E6CC;
-  --tp-danger:        #9E3B27;  --tp-danger-wash:  #F3DFD7;
+
+  /* ---- Colour · light ------------------------------------- */
+  --tp-input: #FFFFFF;
+  --tp-card: #FFFFFF;
+  --tp-floating: #FFFFFF;
+  --tp-edge-light: #FFFFFF;
+  --tp-edge-dark: #A9BFD5;
+  --tp-well: #E3EDF6;
+  --tp-soft: #E8F1F9;
+  --tp-seal: #1F4E8C;
+  --tp-on-seal: #FFFFFF;
+  --tp-sakura: #1F4E8C;
+  --tp-sakura-chip: #DCEAF5;
+  --tp-on-sakura-chip: #10233F;
+  --tp-sakura-wash: #DCEAF5;
+  --tp-wave-wash: #2F6CAB;
+  --tp-wave-light: #5C97CC;
+  --tp-wood: #DCEAF5;
+  --tp-wood-dark: #5C97CC;
+  --tp-highlight: #FFFFFF;
+  --tp-shade: #10233F;
+  --tp-ground:        #F3F8FC;  /* page ground */
+  --tp-paper:         #FFFFFF;  /* the "paper" page, cards */
+  --tp-sunken:        #E3EDF6;  /* rails, wells, inputs */
+  --tp-hover:         #E8F1F9;  /* row hover / selected wash */
+  --tp-ink:           #10233F;  /* primary text */
+  --tp-ink-muted:     #3F5877;  /* secondary text */
+  --tp-ink-subtle:    #4F6886;  /* tertiary text, ≥13px only */
+  --tp-line:          #D3E0EC;  /* hairlines, dividers */
+  --tp-line-strong:   #A9BFD5;  /* card edges (decorative) */
+  --tp-line-control:  #6481A0;  /* checkbox, input, button outlines (≥3:1) */
+  --tp-accent:        #1F4E8C;  /* one primary action + focus */
+  --tp-on-accent:     #FFFFFF;
+  --tp-accent-wash:   #DCEAF5;  /* selected chip ground, never a large fill */
+
+  --tp-done:          #2A6650;  --tp-done-wash:    #DFEFE9;
+  --tp-info:          #2A5F96;  --tp-info-wash:    #DCEAF5;
+  --tp-caution:       #735200;  --tp-caution-wash: #F5EDD2;
+  --tp-danger:        #A3262E;  --tp-danger-wash:  #F8E1E3;
 
   /* glass — floating chrome only */
-  --tp-glass:         rgba(251, 249, 244, 0.82);
-  --tp-glass-solid:   #FBF9F4;
+  --tp-glass:         rgba(255, 255, 255, 0.82);
+  --tp-glass-solid:   #FFFFFF;
   --tp-glass-edge:    rgba(255, 255, 255, 0.70);
-  --tp-glass-line:    rgba(27, 25, 22, 0.10);
-  --tp-scrim:         rgba(27, 25, 22, 0.28);
+  --tp-glass-line:    rgba(16, 35, 63, 0.10);
+  --tp-scrim:         rgba(16, 35, 63, 0.28);
 
   /* ---- Elevation ------------------------------------------ */
-  --tp-shadow-whisper: 0 1px 1px rgba(27, 25, 22, 0.05);
-  --tp-shadow-card:    0 1px 2px rgba(27, 25, 22, 0.06), 0 4px 12px -8px rgba(27, 25, 22, 0.14), 0 0 0 1px rgba(27, 25, 22, 0.06);
-  --tp-shadow-float:   0 12px 32px -12px rgba(27, 25, 22, 0.22), 0 2px 6px -2px rgba(27, 25, 22, 0.08);
-  --tp-shadow-modal:   0 28px 64px -24px rgba(27, 25, 22, 0.36);
+  --tp-shadow-whisper: 0 1px 1px rgba(16, 35, 63, 0.05);
+  --tp-shadow-card:    0 1px 2px rgba(16, 35, 63, 0.06), 0 4px 12px -8px rgba(16, 35, 63, 0.14), 0 0 0 1px rgba(16, 35, 63, 0.06);
+  --tp-shadow-float:   0 12px 32px -12px rgba(16, 35, 63, 0.22), 0 2px 6px -2px rgba(16, 35, 63, 0.08);
+  --tp-shadow-modal:   0 28px 64px -24px rgba(16, 35, 63, 0.36);
   /* Depth, run 2 polish: ground < paper (ring + long soft drop) < cards on paper (border + short drop). */
-  --tp-shadow-paper:   0 1px 2px rgba(27, 25, 22, 0.05), 0 18px 40px -26px rgba(27, 25, 22, 0.28), 0 0 0 1px rgba(27, 25, 22, 0.07);
-  --tp-shadow-raise:   0 1px 2px rgba(27, 25, 22, 0.05), 0 4px 10px -8px rgba(27, 25, 22, 0.16);
-  --tp-shadow-lift:    0 2px 4px rgba(27, 25, 22, 0.06), 0 12px 28px -14px rgba(27, 25, 22, 0.24);
+  --tp-shadow-paper:   0 1px 2px rgba(16, 35, 63, 0.05), 0 18px 40px -26px rgba(16, 35, 63, 0.28), 0 0 0 1px rgba(16, 35, 63, 0.07);
+  --tp-shadow-raise:   0 1px 2px rgba(16, 35, 63, 0.05), 0 4px 10px -8px rgba(16, 35, 63, 0.16);
+  --tp-shadow-lift:    0 2px 4px rgba(16, 35, 63, 0.06), 0 12px 28px -14px rgba(16, 35, 63, 0.24);
   --tp-line-card:      color-mix(in srgb, var(--tp-line) 55%, var(--tp-line-strong));
   /* Faint paper grain on the ground only (never on paper, cards or text). Light flecks on the
      light ground, dark flecks on the dark one: the grain only moves the ground away from the
      text, so no pair drops below DESIGN.md §6. */
   --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.28'/%3E%3C/svg%3E");
   /* Empty-state art: one quiet line drawing in the icon set's 1.5 px stroke. */
-  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(107 100 92)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(79 104 134)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
 
   /* ---- Type families -------------------------------------- */
   --tp-font-serif: var(--font-newsreader), "Frank Ruhl Libre", "Iowan Old Style", Georgia, serif;
@@ -313,80 +365,118 @@
 /* ---- Colour · dark (chosen independently, not inverted) ---- */
 [data-theme="dark"] {
   color-scheme: dark;
-  --tp-ground:        #161412;
-  --tp-paper:         #201D1A;
-  --tp-sunken:        #110F0D;
-  --tp-hover:         #2A2622;
-  --tp-ink:           #F2ECE2;
-  --tp-ink-muted:     #B5AC9F;
-  --tp-ink-subtle:    #9E9588;
-  --tp-line:          #38332D;
-  --tp-line-strong:   #5C554C;
-  --tp-line-control:  #7F7669;
-  --tp-accent:        #EE9468;
-  --tp-on-accent:     #1B1916;
-  --tp-accent-wash:   #3A2A20;
+  --tp-input: #12263F;
+  --tp-card: #12263F;
+  --tp-floating: #12263F;
+  --tp-edge-light: #3F6190;
+  --tp-edge-dark: #071220;
+  --tp-well: #071220;
+  --tp-soft: #1A3352;
+  --tp-seal: #9CC8EE;
+  --tp-on-seal: #0A182B;
+  --tp-sakura: #9CC8EE;
+  --tp-sakura-chip: #1B3A5F;
+  --tp-on-sakura-chip: #EAF3FB;
+  --tp-sakura-wash: #1B3A5F;
+  --tp-wave-wash: #5C97CC;
+  --tp-wave-light: #27436A;
+  --tp-wood: #DCEAF5;
+  --tp-wood-dark: #5C97CC;
+  --tp-highlight: #FFFFFF;
+  --tp-shade: #10233F;
+  --tp-ground:        #0A182B;
+  --tp-paper:         #12263F;
+  --tp-sunken:        #071220;
+  --tp-hover:         #1A3352;
+  --tp-ink:           #EAF3FB;
+  --tp-ink-muted:     #A9C3DD;
+  --tp-ink-subtle:    #93AEC9;
+  --tp-line:          #27436A;
+  --tp-line-strong:   #3F6190;
+  --tp-line-control:  #6F93BC;
+  --tp-accent:        #9CC8EE;
+  --tp-on-accent:     #0A182B;
+  --tp-accent-wash:   #1B3A5F;
 
-  --tp-done:          #8FC09C;  --tp-done-wash:    #1F2D23;
-  --tp-info:          #94B8DA;  --tp-info-wash:    #1C2632;
-  --tp-caution:       #DDB45E;  --tp-caution-wash: #30281A;
-  --tp-danger:        #EE9A86;  --tp-danger-wash:  #35211C;
+  --tp-done:          #8FD0B5;  --tp-done-wash:    #12362F;
+  --tp-info:          #9CC8EE;  --tp-info-wash:    #1B3A5F;
+  --tp-caution:       #E3C56B;  --tp-caution-wash: #33301A;
+  --tp-danger:        #F2A0A6;  --tp-danger-wash:  #3E1F2B;
 
-  --tp-glass:         rgba(36, 33, 29, 0.86);
-  --tp-glass-solid:   #24211D;
+  --tp-glass:         rgba(18, 38, 63, 0.86);
+  --tp-glass-solid:   #12263F;
   --tp-glass-edge:    rgba(255, 255, 255, 0.07);
-  --tp-glass-line:    rgba(242, 236, 226, 0.10);
-  --tp-scrim:         rgba(0, 0, 0, 0.48);
+  --tp-glass-line:    rgba(234, 243, 251, 0.10);
+  --tp-scrim:         rgba(16, 35, 63, 0.48);
 
-  --tp-shadow-whisper: 0 1px 1px rgba(0, 0, 0, 0.30);
-  --tp-shadow-card:    0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 16px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(242, 236, 226, 0.06);
-  --tp-shadow-float:   0 16px 36px -12px rgba(0, 0, 0, 0.60), 0 0 0 1px rgba(242, 236, 226, 0.06);
-  --tp-shadow-modal:   0 28px 64px -20px rgba(0, 0, 0, 0.70);
-  --tp-shadow-paper:   0 1px 2px rgba(0, 0, 0, 0.34), 0 22px 44px -24px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(242, 236, 226, 0.07);
-  --tp-shadow-raise:   0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -10px rgba(0, 0, 0, 0.60);
-  --tp-shadow-lift:    0 2px 4px rgba(0, 0, 0, 0.40), 0 14px 30px -14px rgba(0, 0, 0, 0.68);
+  --tp-shadow-whisper: 0 1px 1px rgba(16, 35, 63, 0.30);
+  --tp-shadow-card:    0 1px 2px rgba(16, 35, 63, 0.32), 0 6px 16px -10px rgba(16, 35, 63, 0.55), 0 0 0 1px rgba(16, 35, 63, 0.06);
+  --tp-shadow-float:   0 16px 36px -12px rgba(16, 35, 63, 0.60), 0 0 0 1px rgba(16, 35, 63, 0.06);
+  --tp-shadow-modal:   0 28px 64px -20px rgba(16, 35, 63, 0.70);
+  --tp-shadow-paper:   0 1px 2px rgba(16, 35, 63, 0.34), 0 22px 44px -24px rgba(16, 35, 63, 0.72), 0 0 0 1px rgba(16, 35, 63, 0.07);
+  --tp-shadow-raise:   0 1px 2px rgba(16, 35, 63, 0.32), 0 6px 14px -10px rgba(16, 35, 63, 0.60);
+  --tp-shadow-lift:    0 2px 4px rgba(16, 35, 63, 0.40), 0 14px 30px -14px rgba(16, 35, 63, 0.68);
   --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.22'/%3E%3C/svg%3E");
-  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(158 149 136)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(147 174 201)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
 }
 
 /* ---- System fallback: no stored theme, OS asks for dark ---- */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --tp-ground:        #161412;
-    --tp-paper:         #201D1A;
-    --tp-sunken:        #110F0D;
-    --tp-hover:         #2A2622;
-    --tp-ink:           #F2ECE2;
-    --tp-ink-muted:     #B5AC9F;
-    --tp-ink-subtle:    #9E9588;
-    --tp-line:          #38332D;
-    --tp-line-strong:   #5C554C;
-    --tp-line-control:  #7F7669;
-    --tp-accent:        #EE9468;
-    --tp-on-accent:     #1B1916;
-    --tp-accent-wash:   #3A2A20;
+    --tp-input: #12263F;
+    --tp-card: #12263F;
+    --tp-floating: #12263F;
+    --tp-edge-light: #3F6190;
+    --tp-edge-dark: #071220;
+    --tp-well: #071220;
+    --tp-soft: #1A3352;
+    --tp-seal: #9CC8EE;
+    --tp-on-seal: #0A182B;
+    --tp-sakura: #9CC8EE;
+    --tp-sakura-chip: #1B3A5F;
+    --tp-on-sakura-chip: #EAF3FB;
+    --tp-sakura-wash: #1B3A5F;
+    --tp-wave-wash: #5C97CC;
+    --tp-wave-light: #27436A;
+    --tp-wood: #DCEAF5;
+    --tp-wood-dark: #5C97CC;
+    --tp-highlight: #FFFFFF;
+    --tp-shade: #10233F;
+    --tp-ground:        #0A182B;
+    --tp-paper:         #12263F;
+    --tp-sunken:        #071220;
+    --tp-hover:         #1A3352;
+    --tp-ink:           #EAF3FB;
+    --tp-ink-muted:     #A9C3DD;
+    --tp-ink-subtle:    #93AEC9;
+    --tp-line:          #27436A;
+    --tp-line-strong:   #3F6190;
+    --tp-line-control:  #6F93BC;
+    --tp-accent:        #9CC8EE;
+    --tp-on-accent:     #0A182B;
+    --tp-accent-wash:   #1B3A5F;
 
-    --tp-done:          #8FC09C;  --tp-done-wash:    #1F2D23;
-    --tp-info:          #94B8DA;  --tp-info-wash:    #1C2632;
-    --tp-caution:       #DDB45E;  --tp-caution-wash: #30281A;
-    --tp-danger:        #EE9A86;  --tp-danger-wash:  #35211C;
+    --tp-done:          #8FD0B5;  --tp-done-wash:    #12362F;
+    --tp-info:          #9CC8EE;  --tp-info-wash:    #1B3A5F;
+    --tp-caution:       #E3C56B;  --tp-caution-wash: #33301A;
+    --tp-danger:        #F2A0A6;  --tp-danger-wash:  #3E1F2B;
 
-    --tp-glass:         rgba(36, 33, 29, 0.86);
-    --tp-glass-solid:   #24211D;
+    --tp-glass:         rgba(18, 38, 63, 0.86);
+    --tp-glass-solid:   #12263F;
     --tp-glass-edge:    rgba(255, 255, 255, 0.07);
-    --tp-glass-line:    rgba(242, 236, 226, 0.10);
-    --tp-scrim:         rgba(0, 0, 0, 0.48);
+    --tp-glass-line:    rgba(234, 243, 251, 0.10);
+    --tp-scrim:         rgba(16, 35, 63, 0.48);
 
-    --tp-shadow-whisper: 0 1px 1px rgba(0, 0, 0, 0.30);
-    --tp-shadow-card:    0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 16px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(242, 236, 226, 0.06);
-    --tp-shadow-float:   0 16px 36px -12px rgba(0, 0, 0, 0.60), 0 0 0 1px rgba(242, 236, 226, 0.06);
-    --tp-shadow-modal:   0 28px 64px -20px rgba(0, 0, 0, 0.70);
-    --tp-shadow-paper:   0 1px 2px rgba(0, 0, 0, 0.34), 0 22px 44px -24px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(242, 236, 226, 0.07);
-    --tp-shadow-raise:   0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -10px rgba(0, 0, 0, 0.60);
-    --tp-shadow-lift:    0 2px 4px rgba(0, 0, 0, 0.40), 0 14px 30px -14px rgba(0, 0, 0, 0.68);
+    --tp-shadow-whisper: 0 1px 1px rgba(16, 35, 63, 0.30);
+    --tp-shadow-card:    0 1px 2px rgba(16, 35, 63, 0.32), 0 6px 16px -10px rgba(16, 35, 63, 0.55), 0 0 0 1px rgba(16, 35, 63, 0.06);
+    --tp-shadow-float:   0 16px 36px -12px rgba(16, 35, 63, 0.60), 0 0 0 1px rgba(16, 35, 63, 0.06);
+    --tp-shadow-modal:   0 28px 64px -20px rgba(16, 35, 63, 0.70);
+    --tp-shadow-paper:   0 1px 2px rgba(16, 35, 63, 0.34), 0 22px 44px -24px rgba(16, 35, 63, 0.72), 0 0 0 1px rgba(16, 35, 63, 0.07);
+    --tp-shadow-raise:   0 1px 2px rgba(16, 35, 63, 0.32), 0 6px 14px -10px rgba(16, 35, 63, 0.60);
+    --tp-shadow-lift:    0 2px 4px rgba(16, 35, 63, 0.40), 0 14px 30px -14px rgba(16, 35, 63, 0.68);
     --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.22'/%3E%3C/svg%3E");
-    --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(158 149 136)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+    --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(147 174 201)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
   }
 }
 
@@ -423,16 +513,90 @@
 
 /* ---- Dark mode (data attribute driven, user override wins) - */
 [data-theme="dark"] {
-  --color-mkt-dark-bg: #1f1e1c;
-  --color-mkt-dark-bg-2: #26241f;
-  --color-mkt-dark-fg: #f3ebe2;
+  --color-mkt-dark-bg: var(--tp-night-ground);
+  --color-mkt-dark-bg-2: var(--tp-night-paper);
+  --color-mkt-dark-fg: var(--tp-night-ink);
 
-  --shadow-whisper: 0 1px 1px 0 rgba(0, 0, 0, 0.22);
+  --shadow-whisper: 0 1px 1px 0 rgba(16, 35, 63, 0.22);
   --shadow-card:
-    0 1px 2px 0 rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    0 1px 2px 0 rgba(16, 35, 63, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.04);
   --shadow-lift:
-    0 6px 20px -8px rgba(0, 0, 0, 0.55),
+    0 6px 20px -8px rgba(16, 35, 63, 0.55),
     0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+/* ---- The Workspace: shadcn's names on its own tokens --------
+   Tailwind works the names in @theme out on :root. The Workspace has its own --tp-* values, theme
+   and text size on .tf, so the names that components/ui uses are worked out again there. */
+.tf {
+  --font-sans: var(--tp-font-sans);
+  --font-serif: var(--tp-font-serif);
+  --font-mono: var(--tp-font-mono);
+  --tf-scale: 1;
+  --text-xs: calc(var(--tp-text-xs) * var(--tf-scale));
+  --text-sm: calc(var(--tp-text-sm) * var(--tf-scale));
+  --text-base: calc(var(--tp-text-md) * var(--tf-scale));
+  --text-lg: calc(var(--tp-text-lg) * var(--tf-scale));
+  --text-xl: calc(22px * var(--tf-scale));
+  --text-2xl: calc(var(--tp-text-xl) * var(--tf-scale));
+
+  /* Corners by size: small on rows, medium on cards, large on sheets. */
+  --radius-sm: 7px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
+
+  --color-background: var(--tp-ground);
+  --color-foreground: var(--tp-ink);
+  --color-card: var(--tp-card);
+  --color-card-foreground: var(--tp-ink);
+  --color-popover: var(--tp-floating);
+  --color-popover-foreground: var(--tp-ink);
+  --color-primary: var(--tp-accent);
+  --color-primary-foreground: var(--tp-on-accent);
+  --color-secondary: var(--tp-soft);
+  --color-secondary-foreground: var(--tp-ink);
+  --color-muted: var(--tp-well);
+  --color-muted-foreground: var(--tp-ink-muted);
+  --color-accent: var(--tp-hover);
+  --color-accent-foreground: var(--tp-ink);
+  --color-accent-wash: var(--tp-accent-wash);
+  /* Danger, only for what cannot be taken back. */
+  --color-destructive: var(--tp-danger);
+  --color-destructive-foreground: var(--tp-on-accent);
+  --color-border: var(--tp-line);
+  --color-input: var(--tp-line-control);
+  --color-ring: var(--tp-accent);
+  --color-line-strong: var(--tp-line-strong);
+  --color-done: var(--tp-done);
+  --color-done-wash: var(--tp-done-wash);
+  --color-scrim: var(--tp-scrim);
+  --color-sidebar: var(--tp-ground);
+  --color-sidebar-foreground: var(--tp-ink-muted);
+  --color-sidebar-primary: var(--tp-accent);
+  --color-sidebar-primary-foreground: var(--tp-on-accent);
+  --color-sidebar-accent: var(--tp-hover);
+  --color-sidebar-accent-foreground: var(--tp-ink);
+  --color-sidebar-border: var(--tp-line);
+  --color-sidebar-ring: var(--tp-accent);
+}
+.tf[data-large="true"] {
+  --tf-scale: 1.22;
+}
+@media (max-width: 640px) {
+  .tf {
+    --text-sm: calc(16px * var(--tf-scale));
+  }
+}
+/* The page-wide focus rule below also changes the corners. A part keeps its own. */
+.tf [data-slot]:focus-visible {
+  border-radius: revert-layer;
+}
+
+/* A date or time field holds its own small button. The ring stays on the field while that has the focus. */
+.tf [data-slot="input"]:is([type="date"], [type="time"]):focus-within {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 2px;
 }
 
 /* ---- Base reset + body ----------------------------------- */
@@ -442,6 +606,10 @@
   *::before,
   *::after {
     box-sizing: border-box;
+  }
+  /* shadcn's parts name a border's width only, and expect the theme's line colour. */
+  [data-slot] {
+    border-color: var(--color-border);
   }
   html,
   body {
@@ -705,4 +873,138 @@
   .tk-list { padding-inline: var(--tp-space-3); }
   .tk-row { grid-template-columns: auto minmax(0, 1fr); }
   .tk-row__actions { grid-column: 2; justify-content: flex-start; }
+}
+
+/* Use a readable minimum for compact type on phones. Keep large mode. */
+@media (max-width: 640px) {
+  :root {
+    --text-caption: 1rem;
+    --text-small: 1rem;
+    --text-xs: 1rem;
+    --text-sm: 1rem;
+    --tp-text-xs: 1rem;
+  }
+  :root:not([data-text-size="l"]) {
+    --tp-text-sm: 1rem;
+  }
+  .font-eyebrow, .tp-mono, .text-\[10px\], .text-\[11px\], .text-\[12px\],
+  .text-\[13px\], .text-\[14px\], .text-\[15px\], .tf-page .tf-beta, .tf-page .tf-root .tf-tab {
+    font-size: 1rem;
+  }
+  /* The design export uses inline pixel sizes for its captions. */
+  .zenPricingPreview :is(
+    .tp-skip, .tp-per, .tp-badge, .tp-open, .tp-open b, .tp-label, .tp-help, .tp-err,
+    .tp-state-strip, .tp-offline, .tf-tab, .previewNotice, .pricingRule7, .pricingRule23,
+    .pricingRule38, .pricingRule53, .pricingRule73, .pricingRule104
+  ) {
+    font-size: 1rem;
+  }
+  .tf-page :is(
+    [style*="font-size:13px"], [style*="font-size:14px"], [style*="font-size:15px"],
+    [style*="font-size: 13px"], [style*="font-size: 14px"], [style*="font-size: 15px"]
+  ) {
+    font-size: 1rem !important;
+  }
+}
+
+/* Generated fixed theme references for independently themed surfaces. */
+:root {
+  --tp-day-input: #FFFFFF;
+  --tp-day-card: #FFFFFF;
+  --tp-day-floating: #FFFFFF;
+  --tp-day-edge-light: #FFFFFF;
+  --tp-day-edge-dark: #A9BFD5;
+  --tp-day-well: #E3EDF6;
+  --tp-day-soft: #E8F1F9;
+  --tp-day-seal: #1F4E8C;
+  --tp-day-on-seal: #FFFFFF;
+  --tp-day-sakura: #1F4E8C;
+  --tp-day-sakura-chip: #DCEAF5;
+  --tp-day-on-sakura-chip: #10233F;
+  --tp-day-sakura-wash: #DCEAF5;
+  --tp-day-wave-wash: #2F6CAB;
+  --tp-day-wave-light: #5C97CC;
+  --tp-day-wood: #DCEAF5;
+  --tp-day-wood-dark: #5C97CC;
+  --tp-day-highlight: #FFFFFF;
+  --tp-day-shade: #10233F;
+  --tp-day-ground: #F3F8FC;
+  --tp-day-paper: #FFFFFF;
+  --tp-day-sunken: #E3EDF6;
+  --tp-day-hover: #E8F1F9;
+  --tp-day-ink: #10233F;
+  --tp-day-ink-muted: #3F5877;
+  --tp-day-ink-subtle: #4F6886;
+  --tp-day-line: #D3E0EC;
+  --tp-day-line-strong: #A9BFD5;
+  --tp-day-line-control: #6481A0;
+  --tp-day-accent: #1F4E8C;
+  --tp-day-on-accent: #FFFFFF;
+  --tp-day-accent-wash: #DCEAF5;
+  --tp-day-done: #2A6650;
+  --tp-day-done-wash: #DFEFE9;
+  --tp-day-info: #2A5F96;
+  --tp-day-info-wash: #DCEAF5;
+  --tp-day-caution: #735200;
+  --tp-day-caution-wash: #F5EDD2;
+  --tp-day-danger: #A3262E;
+  --tp-day-danger-wash: #F8E1E3;
+  --tp-day-glass: rgba(255, 255, 255, 0.82);
+  --tp-day-glass-solid: #FFFFFF;
+  --tp-day-glass-edge: rgba(255, 255, 255, 0.70);
+  --tp-day-glass-line: rgba(16, 35, 63, 0.10);
+  --tp-day-scrim: rgba(16, 35, 63, 0.28);
+  --tp-night-input: #12263F;
+  --tp-night-card: #12263F;
+  --tp-night-floating: #12263F;
+  --tp-night-edge-light: #3F6190;
+  --tp-night-edge-dark: #071220;
+  --tp-night-well: #071220;
+  --tp-night-soft: #1A3352;
+  --tp-night-seal: #9CC8EE;
+  --tp-night-on-seal: #0A182B;
+  --tp-night-sakura: #9CC8EE;
+  --tp-night-sakura-chip: #1B3A5F;
+  --tp-night-on-sakura-chip: #EAF3FB;
+  --tp-night-sakura-wash: #1B3A5F;
+  --tp-night-wave-wash: #5C97CC;
+  --tp-night-wave-light: #27436A;
+  --tp-night-wood: #DCEAF5;
+  --tp-night-wood-dark: #5C97CC;
+  --tp-night-highlight: #FFFFFF;
+  --tp-night-shade: #10233F;
+  --tp-night-ground: #0A182B;
+  --tp-night-paper: #12263F;
+  --tp-night-sunken: #071220;
+  /* The desk is the darkest surface. Only the sheet border needs a darker shade to show against it. */
+  --tp-sheet-foot-dark: #02050D;
+  --tp-night-hover: #1A3352;
+  --tp-night-ink: #EAF3FB;
+  --tp-night-ink-muted: #A9C3DD;
+  --tp-night-ink-subtle: #93AEC9;
+  --tp-night-line: #27436A;
+  --tp-night-line-strong: #3F6190;
+  --tp-night-line-control: #6F93BC;
+  --tp-night-accent: #9CC8EE;
+  --tp-night-on-accent: #0A182B;
+  --tp-night-accent-wash: #1B3A5F;
+  --tp-night-done: #8FD0B5;
+  --tp-night-done-wash: #12362F;
+  --tp-night-info: #9CC8EE;
+  --tp-night-info-wash: #1B3A5F;
+  --tp-night-caution: #E3C56B;
+  --tp-night-caution-wash: #33301A;
+  --tp-night-danger: #F2A0A6;
+  --tp-night-danger-wash: #3E1F2B;
+  --tp-night-glass: rgba(18, 38, 63, 0.86);
+  --tp-night-glass-solid: #12263F;
+  --tp-night-glass-edge: rgba(255, 255, 255, 0.07);
+  --tp-night-glass-line: rgba(234, 243, 251, 0.10);
+  --tp-night-scrim: rgba(16, 35, 63, 0.48);
+}
+
+@supports (color: oklch(from currentColor calc(l * 0.65) calc(c * 0.65) h)) {
+  :root {
+    --tp-sheet-foot-dark: oklch(from var(--tp-night-sunken) calc(l * 0.65) calc(c * 0.65) h);
+  }
 }

@@ -9,6 +9,9 @@
  * full quota) or holds bad JSON reads as nothing kept; it never breaks the screen.
  */
 
+import { lookIn, putIn, UNREADABLE } from "./self/look";
+import { ofNow, opensHere, recordsWait } from "./tab-state";
+
 export const BRAIN_DUMP_SESSION_KEY = "tempo:brain-dump:session";
 /** Bump when the stored shape changes: a kept dump with another version is dropped. */
 export const BRAIN_DUMP_SESSION_VERSION = 1;
@@ -35,7 +38,8 @@ export type BrainDumpSession = {
 /** The part of `Storage` this needs, so tests can pass a fake. */
 export type SessionStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-type Stored = BrainDumpSession & { v: number; savedAt: number };
+/** `of`: the session it was typed in. See lib/tab-state.ts. */
+type Stored = BrainDumpSession & { v: number; savedAt: number; of?: string };
 
 const URGENCIES: readonly string[] = ["now", "soon", "later"];
 
@@ -78,16 +82,11 @@ export function saveBrainDumpSession(
   session: BrainDumpSession,
   now: number
 ): boolean {
-  if (!store) return false;
+  if (!store || recordsWait()) return false;
   const kept = toKeep(session);
   if (!kept) return clearBrainDumpSession(store);
-  const stored: Stored = { v: BRAIN_DUMP_SESSION_VERSION, savedAt: now, ...kept };
-  try {
-    store.setItem(BRAIN_DUMP_SESSION_KEY, JSON.stringify(stored));
-    return true;
-  } catch {
-    return false;
-  }
+  const stored: Stored = { v: BRAIN_DUMP_SESSION_VERSION, savedAt: now, ...ofNow(), ...kept };
+  return putIn(store, BRAIN_DUMP_SESSION_KEY, JSON.stringify(stored));
 }
 
 /** The kept dump, or null when there is none, it expired, or it can't be read. */
@@ -96,22 +95,25 @@ export function loadBrainDumpSession(
   now: number
 ): BrainDumpSession | null {
   if (!store) return null;
-  let raw: string | null;
+  const raw = lookIn(store, BRAIN_DUMP_SESSION_KEY);
+  if (raw === UNREADABLE) return null;
+  let of: unknown;
   try {
-    raw = store.getItem(BRAIN_DUMP_SESSION_KEY);
+    of = JSON.parse(raw)?.of;
   } catch {
-    return null;
+    // Dropped below.
   }
-  if (raw === null) return null;
-  const session = parseStored(raw, now);
-  // Expired, from another version, or damaged: drop it so it isn't read again.
+  const open = opensHere(of);
+  if (open === UNREADABLE) return null;
+  const session = open ? parseStored(raw, now) : null;
+  // Expired, from before a sign-out, from another version, or damaged: drop it so it isn't read again.
   if (!session) clearBrainDumpSession(store);
   return session;
 }
 
 /** Forget the kept dump. False when storage refused. */
 export function clearBrainDumpSession(store: SessionStore | null): boolean {
-  if (!store) return false;
+  if (!store || recordsWait()) return false;
   try {
     store.removeItem(BRAIN_DUMP_SESSION_KEY);
     return true;

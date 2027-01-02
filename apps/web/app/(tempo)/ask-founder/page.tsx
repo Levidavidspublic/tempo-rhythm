@@ -7,9 +7,9 @@
  *   there is no form and nothing here pretends to send.
  * @auth: required
  */
+import { CONTACT_EMAIL } from "@/lib/contact";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon } from "@/components/tempo/TpIcon";
-import { CONTACT_EMAIL as FOUNDER_EMAIL } from "@/lib/contact";
 
 export default function Page() {
   const { t } = useLocale();
@@ -22,7 +22,7 @@ export default function Page() {
         </div>
       </header>
 
-      <section className="tp-settings-section" aria-labelledby="founder-mail-title" data-component="SettingsSection">
+      {CONTACT_EMAIL ? <section className="tp-settings-section" aria-labelledby="founder-mail-title" data-component="SettingsSection">
         <div className="tp-settings-section__head">
           <h2 className="tp-settings-section__title" id="founder-mail-title">
             {t("set.founder.mail")}
@@ -30,12 +30,12 @@ export default function Page() {
           <p className="tp-settings-section__desc">{t("set.founder.mailHelp")}</p>
         </div>
         <div className="tp-setting-row" data-component="SettingRow">
-          <a className="tp-btn tp-btn--secondary" href={`mailto:${FOUNDER_EMAIL}`}>
+          <a className="tp-btn tp-btn--secondary" href={`mailto:${CONTACT_EMAIL}`}>
             <TpIcon name="mail" size="sm" />
-            <span dir="ltr">{FOUNDER_EMAIL}</span>
+            <span dir="ltr">{CONTACT_EMAIL}</span>
           </a>
         </div>
-      </section>
+      </section> : <p>Email contact is currently unavailable.</p>}
     </div>
   );
 }

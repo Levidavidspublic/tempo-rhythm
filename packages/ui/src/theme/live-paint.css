@@ -1,0 +1,187 @@
+/* The paint of the public pages: warm paper, as the live site shows them. The app itself is white
+   and indigo (globals.css). It applies only while a public page is on the screen: the start page, pricing,
+   the pages with the site header, and what stands inside [data-live-paint]. */
+:root:has([data-live-paint], .tf-page, .zenPricingPreview, [data-component="SiteHeader"]) {
+  color-scheme: light;
+  --tp-ground: #F3EEE4;
+  --tp-paper: #FBF9F4;
+  --tp-sunken: #EAE3D6;
+  --tp-hover: #EDE6DA;
+  --tp-ink: #1B1916;
+  --tp-ink-muted: #57514A;
+  --tp-ink-subtle: #6B645C;
+  --tp-line: #D9D0C1;
+  --tp-line-strong: #B9AE9C;
+  --tp-line-control: #877C6B;
+  --tp-accent: #A3461F;
+  --tp-on-accent: #FFFFFF;
+  --tp-accent-wash: #F3E2D6;
+  --tp-done: #3B6948;
+  --tp-done-wash: #E3EBDF;
+  --tp-info: #36628C;
+  --tp-info-wash: #E0E7EE;
+  --tp-caution: #7E5A0C;
+  --tp-caution-wash: #F1E6CC;
+  --tp-danger: #9E3B27;
+  --tp-danger-wash: #F3DFD7;
+  --tp-glass: rgba(251, 249, 244, 0.82);
+  --tp-glass-solid: #FBF9F4;
+  --tp-glass-edge: rgba(255, 255, 255, 0.70);
+  --tp-glass-line: rgba(27, 25, 22, 0.10);
+  --tp-scrim: rgba(27, 25, 22, 0.28);
+  --tp-shadow-whisper: 0 1px 1px rgba(27, 25, 22, 0.05);
+  --tp-shadow-card: 0 1px 2px rgba(27, 25, 22, 0.06), 0 4px 12px -8px rgba(27, 25, 22, 0.14), 0 0 0 1px rgba(27, 25, 22, 0.06);
+  --tp-shadow-float: 0 12px 32px -12px rgba(27, 25, 22, 0.22), 0 2px 6px -2px rgba(27, 25, 22, 0.08);
+  --tp-shadow-modal: 0 28px 64px -24px rgba(27, 25, 22, 0.36);
+  --tp-shadow-paper: 0 1px 2px rgba(27, 25, 22, 0.05), 0 18px 40px -26px rgba(27, 25, 22, 0.28), 0 0 0 1px rgba(27, 25, 22, 0.07);
+  --tp-shadow-raise: 0 1px 2px rgba(27, 25, 22, 0.05), 0 4px 10px -8px rgba(27, 25, 22, 0.16);
+  --tp-shadow-lift: 0 2px 4px rgba(27, 25, 22, 0.06), 0 12px 28px -14px rgba(27, 25, 22, 0.24);
+  --tp-line-card: color-mix(in srgb, var(--tp-line) 55%, var(--tp-line-strong));
+  --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.28'/%3E%3C/svg%3E");
+  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(107 100 92)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+  --color-ink: #131312;
+  --color-cream: #f3ebe2;
+  --color-cream-raised: #faf6f0;
+  --color-cream-deep: #ebe0d2;
+  --color-tempo-orange: #d97757;
+  --color-soft-orange: #e8a87c;
+  --color-dust-grey: #6b6864;
+  --color-dust-grey-soft: #9a968f;
+  --color-line: #d7cec2;
+  --color-line-soft: #e6ddd1;
+  --color-moss: #4a7c59;
+  --color-brick: #c8553d;
+  --color-amber: #d4a44c;
+  --color-slate-blue: #6e88a7;
+  --color-mkt-dark-bg: #1e1d1b;
+  --color-mkt-dark-bg-2: #2a2826;
+  --color-mkt-dark-fg: #f7f0e8;
+  --color-mkt-dark-fg-muted: rgba(247, 240, 232, 0.75);
+  --color-mkt-dark-fg-subtle: rgba(247, 240, 232, 0.55);
+  --color-mkt-dark-border: rgba(247, 240, 232, 0.12);
+  --color-mkt-dark-bubble: rgba(247, 240, 232, 0.06);
+  --shadow-whisper: 0 1px 1px 0 rgba(19, 19, 18, 0.04);
+  --shadow-card: 0 1px 2px 0 rgba(19, 19, 18, 0.05), 0 0 0 1px rgba(19, 19, 18, 0.04);
+  --shadow-lift: 0 6px 16px -8px rgba(19, 19, 18, 0.1), 0 0 0 1px rgba(19, 19, 18, 0.04);
+  --shadow-modal: 0 30px 60px -30px rgba(19, 19, 18, 0.35);
+}
+
+:root[data-theme="dark"]:has([data-live-paint], .tf-page, .zenPricingPreview, [data-component="SiteHeader"]) {
+  color-scheme: dark;
+  --tp-ground: #161412;
+  --tp-paper: #201D1A;
+  --tp-sunken: #110F0D;
+  --tp-hover: #2A2622;
+  --tp-ink: #F2ECE2;
+  --tp-ink-muted: #B5AC9F;
+  --tp-ink-subtle: #9E9588;
+  --tp-line: #38332D;
+  --tp-line-strong: #5C554C;
+  --tp-line-control: #7F7669;
+  --tp-accent: #EE9468;
+  --tp-on-accent: #1B1916;
+  --tp-accent-wash: #3A2A20;
+  --tp-done: #8FC09C;
+  --tp-done-wash: #1F2D23;
+  --tp-info: #94B8DA;
+  --tp-info-wash: #1C2632;
+  --tp-caution: #DDB45E;
+  --tp-caution-wash: #30281A;
+  --tp-danger: #EE9A86;
+  --tp-danger-wash: #35211C;
+  --tp-glass: rgba(36, 33, 29, 0.86);
+  --tp-glass-solid: #24211D;
+  --tp-glass-edge: rgba(255, 255, 255, 0.07);
+  --tp-glass-line: rgba(242, 236, 226, 0.10);
+  --tp-scrim: rgba(0, 0, 0, 0.48);
+  --tp-shadow-whisper: 0 1px 1px rgba(0, 0, 0, 0.30);
+  --tp-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 16px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(242, 236, 226, 0.06);
+  --tp-shadow-float: 0 16px 36px -12px rgba(0, 0, 0, 0.60), 0 0 0 1px rgba(242, 236, 226, 0.06);
+  --tp-shadow-modal: 0 28px 64px -20px rgba(0, 0, 0, 0.70);
+  --tp-shadow-paper: 0 1px 2px rgba(0, 0, 0, 0.34), 0 22px 44px -24px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(242, 236, 226, 0.07);
+  --tp-shadow-raise: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -10px rgba(0, 0, 0, 0.60);
+  --tp-shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.40), 0 14px 30px -14px rgba(0, 0, 0, 0.68);
+  --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.22'/%3E%3C/svg%3E");
+  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(158 149 136)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+  --color-mkt-dark-bg: #1f1e1c;
+  --color-mkt-dark-bg-2: #26241f;
+  --color-mkt-dark-fg: #f3ebe2;
+  --shadow-whisper: 0 1px 1px 0 rgba(0, 0, 0, 0.22);
+  --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --shadow-lift: 0 6px 20px -8px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]):has([data-live-paint], .tf-page, .zenPricingPreview, [data-component="SiteHeader"]) {
+    color-scheme: dark;
+    --tp-ground: #161412;
+    --tp-paper: #201D1A;
+    --tp-sunken: #110F0D;
+    --tp-hover: #2A2622;
+    --tp-ink: #F2ECE2;
+    --tp-ink-muted: #B5AC9F;
+    --tp-ink-subtle: #9E9588;
+    --tp-line: #38332D;
+    --tp-line-strong: #5C554C;
+    --tp-line-control: #7F7669;
+    --tp-accent: #EE9468;
+    --tp-on-accent: #1B1916;
+    --tp-accent-wash: #3A2A20;
+    --tp-done: #8FC09C;
+    --tp-done-wash: #1F2D23;
+    --tp-info: #94B8DA;
+    --tp-info-wash: #1C2632;
+    --tp-caution: #DDB45E;
+    --tp-caution-wash: #30281A;
+    --tp-danger: #EE9A86;
+    --tp-danger-wash: #35211C;
+    --tp-glass: rgba(36, 33, 29, 0.86);
+    --tp-glass-solid: #24211D;
+    --tp-glass-edge: rgba(255, 255, 255, 0.07);
+    --tp-glass-line: rgba(242, 236, 226, 0.10);
+    --tp-scrim: rgba(0, 0, 0, 0.48);
+    --tp-shadow-whisper: 0 1px 1px rgba(0, 0, 0, 0.30);
+    --tp-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 16px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(242, 236, 226, 0.06);
+    --tp-shadow-float: 0 16px 36px -12px rgba(0, 0, 0, 0.60), 0 0 0 1px rgba(242, 236, 226, 0.06);
+    --tp-shadow-modal: 0 28px 64px -20px rgba(0, 0, 0, 0.70);
+    --tp-shadow-paper: 0 1px 2px rgba(0, 0, 0, 0.34), 0 22px 44px -24px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(242, 236, 226, 0.07);
+    --tp-shadow-raise: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -10px rgba(0, 0, 0, 0.60);
+    --tp-shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.40), 0 14px 30px -14px rgba(0, 0, 0, 0.68);
+    --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.22'/%3E%3C/svg%3E");
+    --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(158 149 136)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+  }
+}
+
+/* The start page and pricing have one theme, by day and by night. */
+:root:has(.tf-page, .zenPricingPreview) [data-tempo-flow]:is(.tf-page, .zenPricingPreview, body:has(> .tf-page)) {
+  --tp-ground: #F7F3EA;
+  --tp-paper: #FBF9F4;
+  --tp-input: #FFFDF8;
+  --tp-sunken: #EFE8DA;
+  --tp-hover: #EDE6DA;
+  --tp-ink: #1C1B19;
+  --tp-ink-muted: #57514A;
+  --tp-ink-subtle: #6B645C;
+  --tp-line: #D9D0C1;
+  --tp-line-strong: #B9AE9C;
+  --tp-line-control: #877C6B;
+  --tp-accent: #1F3A5F;
+  --tp-on-accent: #FFFFFF;
+  --tp-accent-wash: #E0E7EE;
+  --tp-seal: #B3362B;
+  --tp-on-seal: #FFFFFF;
+  --tp-sakura: #B4436A;
+  --tp-sakura-chip: #F7E1E8;
+  --tp-on-sakura-chip: #8E2F52;
+  --tp-sakura-wash: #F2C6CF;
+  --tp-wave-wash: #5B7FA6;
+  --tp-done: #3B6948;
+  --tp-done-wash: #E3EBDF;
+  --tp-danger: var(--tp-seal);
+  --tp-wood: #E9D3AE;
+  --tp-wood-dark: #D2B183;
+  --tp-glass: rgba(251, 249, 244, 0.82);
+  --tp-glass-solid: #FBF9F4;
+  --tp-scrim: rgba(28, 27, 25, 0.28);
+  --tp-wave-light: #9CB8D6;
+}

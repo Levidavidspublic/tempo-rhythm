@@ -17,6 +17,9 @@ export const metadata: Metadata = publicPageMetadata({
   path: "/contact",
 });
 
+const helpLine =
+  "mt-3 flex min-h-12 w-fit max-w-full items-center font-semibold text-primary underline underline-offset-4 wrap-anywhere";
+
 export default function ContactPage() {
   return (
     // English-only page, like the landing: keep it left to right even when the app language is Hebrew.
@@ -48,10 +51,14 @@ export default function ContactPage() {
           </div>
           <a
             href={`mailto:${CONTACT_EMAIL}`}
-            className="mt-8 inline-flex items-center justify-center whitespace-nowrap rounded-full bg-primary px-6 py-3.5 text-small font-medium text-primary-foreground hover:brightness-105"
+            className="mt-8 inline-flex max-w-full items-center justify-center wrap-anywhere rounded-full bg-primary px-6 py-3.5 text-small font-medium text-primary-foreground hover:brightness-105"
           >
             {CONTACT_EMAIL}
           </a>
+          <h2 className="mt-10 font-serif text-h2 font-normal leading-tight">Need help now?</h2>
+          <p className="mt-3 text-muted-foreground">For an emergency, call your local emergency number. In Israel, you can call these numbers.</p>
+          <a href="tel:101" className={helpLine}>101 for an emergency</a>
+          <a href="tel:1201" className={helpLine}>1201 for emotional support</a>
         </article>
 
         <p className="mt-8 text-center text-small">
