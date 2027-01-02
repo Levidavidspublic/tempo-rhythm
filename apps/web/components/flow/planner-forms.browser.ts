@@ -2,6 +2,7 @@ import { build } from "bun";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type Page } from "@playwright/test";
+import { VERSION } from "../../lib/first-words";
 
 const forms = [
   ["/notes/new", "Start blank", { title: "Light" }],
@@ -23,6 +24,10 @@ async function bundleScript(view: string) {
       setup(builder) {
         builder.onResolve({ filter: /planner-forms-fixture\.tsx$/ }, ({ path }) => ({
           path, namespace: "fixture",
+        }));
+        // The real sign-in check, with the practice account behind it.
+        builder.onLoad({ filter: /flow\/adapter\.ts$/ }, () => ({
+          loader: "js", contents: "export const browserAdapter = () => window.signInAdapter;",
         }));
         builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
           loader: "tsx", resolveDir: import.meta.dir, contents: `
@@ -130,6 +135,7 @@ let slowScript: Promise<string>;
 async function slowPage(path: string, operation: string) {
   slowScript ??= bundleScript(`
     import { UniversalChat } from "../chat/UniversalChat";
+    import { LiveFlow } from "./Auth";
     import { memoryStore } from "../../lib/projects/store";
     // Reopen the expired tab as the same practice user.
     const random=crypto.randomUUID.bind(crypto);
@@ -139,10 +145,14 @@ async function slowPage(path: string, operation: string) {
     const uid=account.user.id;
     await client.updateProfile(uid, {onboardedAt:1, name:"Alice"});
     await client.create(uid,"notes",{id:"${noteId}",title:"Garden",body:location.search==="?retry" ? "Seeds\\n\\nSoil" : "Seeds",pageType:"plain"});
+    // When the account got each name. A read that brings it back started then.
+    const named=new Map([["Alice", performance.now()]]);
     const updateProfile=client.updateProfile;
     client.updateProfile=async(...args)=>{
       if(args[1].name) await window.pause("name");
-      return updateProfile(...args);
+      const out=await updateProfile(...args);
+      if(args[1].name) named.set(args[1].name, performance.now());
+      return out;
     };
     const create=client.create;
     // The practice client sends quick adds to memoryStore. A plain copy
@@ -163,30 +173,58 @@ async function slowPage(path: string, operation: string) {
       if(args[1]==="user_preferences" && (await list(...args))[0]?.timeZone==="Europe/Paris")
         await window.pause("zone reload");
       if(args[1]==="notes" && document.body.dataset.failNotes) fail("unavailable");
-      return list(...args);
+      const rows=await list(...args);
+      // The answer is made, and takes its time.
+      if(args[1]==="user_preferences" && window.slowZoneRead) await window.slowZoneRead.promise;
+      return rows;
     };
+    const update=client.update;
+    client.update=async(...args)=>{
+      if(args[1]==="user_preferences" && window.slowZoneSave) await window.slowZoneSave.promise;
+      return update(...args);
+    };
+    window.signInAdapter={
+      async restore(){
+        const account=await client.account();
+        window.signInsRead=(window.signInsRead ?? 0)+1;
+        if(window.slowSignIn) await window.slowSignIn.promise;
+        return {status:"approved",client:{...client},account};
+      },
+      verify:async()=>true,
+      signOut:async()=>{},
+      subscribe(ask){ addEventListener("played-sign-in",ask); return ()=>removeEventListener("played-sign-in",ask); },
+    };
+    window.writeName=name=>updateProfile(uid,{name});
     window.changeNote=body=>client.update(uid,"notes","${noteId}",{body});
     const exit=()=>{};
-    const view=location.pathname==="/chat" ? <UniversalChat/> :
+    const view=location.search==="?signin" ? <LiveFlow path={location.pathname}/> : location.pathname==="/chat" ? <UniversalChat/> :
       <Workspace session={{client:location.search === "?practice" ? client : {...client},account:await client.account(),status:"approved"}}
         path={location.pathname} mock={false} exit={exit} invalidate={exit}/>;
     const root=createRoot(document.body);
     window.savedName=async()=>(await client.account()).profile.name;
     let openings=0;
     window.reopenSettings=async()=>{
+      const readAt=performance.now();
       const fresh=await client.account();
       root.render(<LocaleProvider><ThemeProvider><Workspace key={"again"+(++openings)}
-        session={{client:{...client},account:fresh,status:"approved"}}
+        session={{client:{...client},account:fresh,status:"approved",readAt}}
         path="/settings" mock={false} exit={exit} invalidate={exit}/></ThemeProvider></LocaleProvider>);
       return fresh.profile.name;
     };
-    // A sign-in check that read the account before the last save answers after it.
-    window.lateAccount=async(name)=>{
+    // A sign-in check that read the account before the last save answers after it. A name the account never had is new.
+    window.lateAccount=async(name, readAt=named.get(name) ?? performance.now())=>{
       const fresh=await client.account();
       root.render(<LocaleProvider><ThemeProvider><Workspace
-        session={{client:location.search === "?practice" ? client : {...client},account:{...fresh,profile:{...fresh.profile,name}},status:"approved"}}
+        session={{client:location.search === "?practice" ? client : {...client},account:{...fresh,profile:{...fresh.profile,name}},status:"approved",readAt}}
         path={location.pathname} mock={false} exit={exit} invalidate={exit}/></ThemeProvider></LocaleProvider>);
     };
+    // Another device, and a sign-in check that reads what it wrote.
+    window.otherDevice=async(name)=>{
+      await updateProfile(uid,{name});
+      await window.lateAccount(name, performance.now());
+    };
+    window.savedZone=async()=>(await list(uid,"user_preferences"))[0]?.timeZone;
+    window.otherZone=async(timeZone)=>update(uid,"user_preferences",(await list(uid,"user_preferences"))[0]._id,{timeZone});
     root.render(<LocaleProvider><ThemeProvider>{view}</ThemeProvider></LocaleProvider>);
   `);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -242,6 +280,7 @@ async function slowPage(path: string, operation: string) {
       return route.fulfill({ json: { proposal: { ...proposal, status: undo ? "undone" : "accepted", undoUntil: Date.now()+60000 } } });
     }
     const replies: Record<string, unknown> = {
+      first_words: { owner: input.owner, version: VERSION, allowed: true },
       "proposals.list": { proposals: [proposal] },
       settings: { settings: reach },
       work_hours: { ...input, blocks: [] },
@@ -669,6 +708,206 @@ test("an account that was read before a save does not bring the old name back", 
   await page.waitForFunction(node => (node as HTMLInputElement | null)?.value === "Dana", await field.elementHandle());
   await page.close();
 }, 30000);
+
+const undoOf = (page: Page, field: ReturnType<Page["getByLabel"]>) =>
+  page.locator("[data-setting]").filter({ has: field }).getByText("Undo", { exact: true });
+async function openAgain(page: Page, field: ReturnType<Page["getByLabel"]>) {
+  const before = await field.elementHandle();
+  await page.evaluate(() => Reflect.get(window, "reopenSettings")());
+  await page.waitForFunction(node => !node?.isConnected, before);
+  await field.waitFor();
+}
+
+test("a name put back on another device is shown, and Undo writes that one", async () => {
+  const { page, done } = await slowPage("/settings", "nothing");
+  const field = page.getByLabel("Display name", { exact: true });
+  const shows = async (name: string) => page.waitForFunction(([node, value]) =>
+    (node as HTMLInputElement).value === value, [await field.elementHandle(), name] as const);
+  const save = async (name: string) => {
+    await field.fill(name);
+    await field.blur();
+    await quiet(page, done);
+  };
+  await save("Bob");
+  await save("Carol");
+  for (const name of ["Dana", "Bob"]) {
+    await page.evaluate(n => Reflect.get(window, "otherDevice")(n), name);
+    await shows(name);
+  }
+  // A read that Bob overtook brings nothing back.
+  await page.evaluate(() => Reflect.get(window, "lateAccount")("Carol"));
+  await page.waitForTimeout(200);
+  expect(await field.inputValue()).toBe("Bob");
+  await save("Eve");
+  expect(await page.evaluate(() => Reflect.get(window, "savedName")())).toBe("Eve");
+  await undoOf(page, field).click();
+  await shows("Bob");
+  await quiet(page, done);
+  expect(await page.evaluate(() => Reflect.get(window, "savedName")())).toBe("Bob");
+  // Typed words stay, whatever a new read says.
+  await field.fill("Frida");
+  await page.evaluate(() => Reflect.get(window, "otherDevice")("Dana"));
+  await page.waitForTimeout(200);
+  expect(await field.inputValue()).toBe("Frida");
+  await page.close();
+}, 30000);
+
+test("the sign-in check that started before a save does not bring the old name back, and the next one is believed", async () => {
+  const { page, done } = await slowPage("/settings?signin", "nothing");
+  const field = page.getByLabel("Display name", { exact: true });
+  const reads = () => page.evaluate(() => Number(Reflect.get(window, "signInsRead")));
+  const check = async () => {
+    const before = await reads();
+    await page.evaluate(() => void dispatchEvent(new Event("played-sign-in")));
+    await page.waitForFunction(n => Number(Reflect.get(window, "signInsRead")) > n, before);
+  };
+  const save = async (name: string) => {
+    await field.fill(name);
+    await field.blur();
+    await quiet(page, done);
+  };
+  await save("Bob");
+  await page.evaluate(() => { Reflect.set(window, "slowSignIn", Promise.withResolvers()); });
+  await check();
+  await save("Carol");
+  await page.evaluate(() => {
+    Reflect.get(window, "slowSignIn").resolve();
+    Reflect.deleteProperty(window, "slowSignIn");
+  });
+  await quiet(page, done);
+  expect(await field.inputValue()).toBe("Carol");
+  await page.evaluate(() => Reflect.get(window, "writeName")("Bob"));
+  await check();
+  await page.waitForFunction(node => (node as HTMLInputElement | null)?.value === "Bob", await field.elementHandle());
+  await page.close();
+}, 30000);
+
+test("a time zone stays when Settings opens during its save and reads the zone before it", async () => {
+  const { page, done } = await slowPage("/settings", "nothing");
+  const field = page.getByLabel("Time zone", { exact: true });
+  const hold = (name: string) => page.evaluate(n => { Reflect.set(window, n, Promise.withResolvers()); }, name);
+  const end = (name: string) => page.evaluate(n => {
+    Reflect.get(window, n).resolve();
+    Reflect.deleteProperty(window, n);
+  }, name);
+  await field.fill("Europe/Berlin");
+  await field.blur();
+  await quiet(page, done);
+  await hold("slowZoneSave");
+  await field.fill("Europe/Madrid");
+  await field.blur();
+  await hold("slowZoneRead");
+  const before = await field.elementHandle();
+  await page.evaluate(() => Reflect.get(window, "reopenSettings")());
+  await page.waitForFunction(node => !node?.isConnected, before);
+  await page.waitForTimeout(100);
+  await end("slowZoneSave");
+  await page.waitForFunction(async () => (await Reflect.get(window, "savedZone")()) === "Europe/Madrid");
+  await page.waitForTimeout(100);
+  await end("slowZoneRead");
+  await field.waitFor();
+  await quiet(page, done);
+  expect(await field.inputValue()).toBe("Europe/Madrid");
+  await page.close();
+}, 30000);
+
+test("a time zone put back on another device is shown when Settings opens, and Undo writes that one", async () => {
+  const { page, done } = await slowPage("/settings", "nothing");
+  const field = page.getByLabel("Time zone", { exact: true });
+  const zone = () => page.evaluate(() => Reflect.get(window, "savedZone")());
+  const save = async (name: string) => {
+    await field.fill(name);
+    await field.blur();
+    await quiet(page, done);
+  };
+  await save("Europe/Berlin");
+  await save("Europe/Madrid");
+  for (const name of ["Asia/Tokyo", "Europe/Berlin"]) {
+    await page.evaluate(n => Reflect.get(window, "otherZone")(n), name);
+    await openAgain(page, field);
+    await quiet(page, done);
+    expect(await field.inputValue()).toBe(name);
+  }
+  await save("Europe/Rome");
+  expect(await zone()).toBe("Europe/Rome");
+  await undoOf(page, field).click();
+  await quiet(page, done);
+  expect(await zone()).toBe("Europe/Berlin");
+  expect(await field.inputValue()).toBe("Europe/Berlin");
+  await page.close();
+}, 30000);
+
+for (const [label, key] of [
+  ["Morning plan", "morningAt"], ["Evening wrap-up", "eveningAt"], ["Quiet from", "quietFrom"], ["Quiet until", "quietTo"],
+]) {
+  test(`${label} put back on another device is shown when Settings opens, and Undo writes that one`, async () => {
+    const { page, done } = await slowPage("/settings", "nothing");
+    const field = page.getByLabel(label, { exact: true });
+    const sent: string[] = [];
+    let other: string | undefined;
+    await page.route("**/api/**", async route => {
+      const body = route.request().method() === "POST" ? route.request().postDataJSON() : {};
+      if (body.op !== "settings") return route.fallback();
+      if (body.change) {
+        sent.push(body.change[key]);
+        other = undefined;
+      }
+      if (body.change || !other) return route.fallback();
+      const settings = { morningAt: "08:00", eveningAt: "20:00", quietFrom: "23:00", quietTo: "06:00", [key]: other };
+      return route.fulfill({ json: { settings } });
+    });
+    const save = async (time: string) => {
+      await field.fill(time);
+      await field.blur();
+      await quiet(page, done);
+    };
+    await save("09:00");
+    await save("10:00");
+    for (const time of ["12:00", "09:00"]) {
+      other = time;
+      await openAgain(page, field);
+      await page.waitForTimeout(200);
+      expect(await field.inputValue()).toBe(time);
+    }
+    await save("13:00");
+    await undoOf(page, field).click();
+    await quiet(page, done);
+    expect(sent).toEqual(["09:00", "10:00", "13:00", "09:00"]);
+    expect(await field.inputValue()).toBe("09:00");
+    await page.close();
+  }, 30000);
+
+  test(`${label} stays when Settings opens during its save and reads the time before it`, async () => {
+    const { page, waiting, release } = await slowPage("/settings", "reminder");
+    const field = page.getByLabel(label, { exact: true });
+    const asked = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<void>();
+    await field.fill("09:00");
+    await field.blur();
+    await waiting();
+    const settings = { morningAt: "08:00", eveningAt: "20:00", quietFrom: "23:00", quietTo: "06:00" };
+    await page.route("**/api/**", async route => {
+      const body = route.request().method() === "POST" ? route.request().postDataJSON() : {};
+      if (body.op !== "settings" || body.change) return route.fallback();
+      asked.resolve();
+      await answer.promise;
+      return route.fulfill({ json: { settings } });
+    });
+    const before = await field.elementHandle();
+    await page.evaluate(() => Reflect.get(window, "reopenSettings")());
+    await page.waitForFunction(node => !node?.isConnected, before);
+    await asked.promise;
+    const saved = page.waitForResponse(r => r.request().postData()?.includes('"change"') ?? false);
+    release();
+    await (await saved).finished();
+    await page.waitForTimeout(150);
+    answer.resolve();
+    await field.waitFor();
+    await page.waitForTimeout(150);
+    expect(await field.inputValue()).toBe("09:00");
+    await page.close();
+  }, 30000);
+}
 
 test("the original name typed after coming back during its save is kept", async () => {
   const { page, waiting, release, done } = await slowPage("/settings", "name");

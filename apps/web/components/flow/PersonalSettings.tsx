@@ -35,32 +35,37 @@ type Change = {
   reverseSound?: boolean;
 };
 
-/** `replaced` holds the values that a save on this screen has replaced. An answer that was read before it can still
- *  bring one of them. `asked` is the last value a save was asked for. It can still wait in the queue behind another save. */
-type SettingSave = { running: number; saved: string; loaded?: string; asked?: string; replaced: Set<string> };
+/** When the read of an answer started: a profile, the preference rows or the schedule settings. */
+export const readTimes = new WeakMap<object, number>();
+
+/** `at` is when `saved` was last known to be true: the end of a save, or the start of the read that brought it.
+ *  `asked` is the last value a save was asked for. It can still wait in the queue behind another save. */
+type SettingSave = { running: number; saved: string; at: number; asked?: string };
 // A save can outlast the screen that started it. The next screen has to know about it.
 const settingSaves = new WeakMap<SessionDrafts, Map<string, SettingSave>>();
 function settingSave(drafts: SessionDrafts, key: string, loaded?: string) {
   const all = settingSaves.get(drafts) ?? new Map<string, SettingSave>();
   settingSaves.set(drafts, all);
-  const save = all.get(key) ?? { running: 0, saved: loaded ?? "", loaded, replaced: new Set<string>() };
+  const save = all.get(key) ?? { running: 0, saved: loaded ?? "", at: 0 };
   all.set(key, save);
   return save;
 }
 
 // Use the workspace's per-account tab storage. A slow save must never clear newer typing.
-function useSettingText(key: string, loaded?: string) {
+function useSettingText(key: string, loaded?: string, answer?: object | null) {
   const drafts = useContext(Drafts);
   const [save] = useState<SettingSave>(() => drafts
-    ? settingSave(drafts, key, loaded) : { running: 0, saved: loaded ?? "", loaded, replaced: new Set() });
+    ? settingSave(drafts, key, loaded) : { running: 0, saved: loaded ?? "", at: 0 });
   const [text, show] = useState(() => drafts?.pages.get(key)?.title ?? save.saved);
   useLayoutEffect(() => {
-    // A successful write can precede the refreshed rows, and older rows can still come after it. They never replace its value.
-    if (loaded === undefined || loaded === save.loaded || save.replaced.has(loaded)) return;
+    // A save, or a newer read, can overtake a read. What was asked for before it says nothing about the value now.
+    const started = answer && readTimes.get(answer);
+    if (loaded === undefined || started == null || started < save.at) return;
     const before = save.saved;
-    save.saved = save.loaded = loaded;
+    save.saved = loaded;
+    save.at = started;
     if (!save.running) show((current) => current === before ? loaded : current);
-  }, [loaded, save]);
+  }, [loaded, answer, save]);
   const coming = () => save.asked ?? save.saved;
   function edit(value: string) {
     show(value);
@@ -78,8 +83,8 @@ function useSettingText(key: string, loaded?: string) {
     save.running++;
     try {
       await write();
-      save.replaced.add(save.saved).delete(value);
       save.saved = value;
+      save.at = performance.now();
     } finally {
       save.running--;
       if (save.asked === value) save.asked = undefined;
@@ -133,14 +138,14 @@ export function PersonalSettings() {
     else if (returning.current) trigger.current?.focus();
     returning.current = asking;
   }, [asking]);
-  const nameDraft = useSettingText("settings:name", account.profile?.name ?? "");
+  const nameDraft = useSettingText("settings:name", account.profile?.name ?? "", account.profile);
   const shownZone = presentZone(cal.timeZone) ?? cal.timeZone;
-  const zoneDraft = useSettingText("settings:zone", shownZone);
+  const zoneDraft = useSettingText("settings:zone", shownZone, rows.user_preferences);
   const timeDrafts = {
-    morningAt: useSettingText("settings:morningAt", reach?.morningAt),
-    eveningAt: useSettingText("settings:eveningAt", reach?.eveningAt),
-    quietFrom: useSettingText("settings:quietFrom", reach?.quietFrom),
-    quietTo: useSettingText("settings:quietTo", reach?.quietTo),
+    morningAt: useSettingText("settings:morningAt", reach?.morningAt, reach),
+    eveningAt: useSettingText("settings:eveningAt", reach?.eveningAt, reach),
+    quietFrom: useSettingText("settings:quietFrom", reach?.quietFrom, reach),
+    quietTo: useSettingText("settings:quietTo", reach?.quietTo, reach),
   };
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
@@ -168,8 +173,10 @@ export function PersonalSettings() {
   useEffect(() => {
     if (mock) return;
     let active = true;
+    const started = performance.now();
     callFlow<{ settings: ReachSettings }>("reach", "settings").then(
       ({ settings }) => {
+        readTimes.set(settings, started);
         if (active) setReach(settings);
       },
       () => {
@@ -216,14 +223,14 @@ export function PersonalSettings() {
     });
   }
   async function schedule(change: Partial<ReachSettings>) {
+    const started = performance.now();
     const result = await callFlow<{ settings: ReachSettings }>("reach", "settings", { change });
+    readTimes.set(result.settings, started);
     setReach(result.settings);
   }
   async function rename(value: string | null) {
-    await nameDraft.commit(value ?? "", async () => {
-      await client.updateProfile(uid, { name: value });
-      await refreshAccount();
-    });
+    await nameDraft.commit(value ?? "", () => client.updateProfile(uid, { name: value }));
+    await refreshAccount();
   }
   function intensity(value: number) {
     return coach

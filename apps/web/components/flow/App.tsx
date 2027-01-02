@@ -32,6 +32,7 @@ import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
 import { Drafts, openDrafts } from "./Pages";
 import { WelcomeDoor } from "../parts/welcome/Door";
+import { readTimes } from "./PersonalSettings";
 import { Content } from "./registry";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
 import { type Answer, Button, Context, type Device, Missing, type View } from "./ui";
@@ -47,7 +48,8 @@ const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project",
 const Find = lazy(() => import("./shell/Find"));
 
 type Props = {
-  session: Extract<Session, { status: "approved" }>;
+  /** `readAt`: when this account was asked for. */
+  session: Extract<Session, { status: "approved" }> & { readAt?: number };
   mock: boolean;
   exit: () => void;
   invalidate: () => void;
@@ -89,6 +91,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [drafts]);
   const [profile, setProfile] = useState(session.account.profile);
+  if (session.account.profile && !readTimes.has(session.account.profile))
+    readTimes.set(session.account.profile, session.readAt ?? performance.now());
   useEffect(() => setProfile(session.account.profile), [session.account.profile]);
   const account = { ...session.account, profile };
   const uid = account.user.id;
@@ -237,6 +241,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const readPlannedTasks = useCallback(() => plannedTasks(client, uid, mock), [client, uid, mock]);
   const load = useCallback(async () => {
     const seq = ++gen.current;
+    const started = performance.now();
     const rows = {} as Tables;
     try {
       const reads = new Set(valid ? routes[screen].read : []);
@@ -260,6 +265,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
           Object.assign(rows, { [key]: data });
         })
       );
+      readTimes.set(rows.user_preferences, started);
       if (rows.time_blocks && rows.tasks) {
         const finished = new Set(rows.tasks.filter(task => task.status === "done").map(task => task._id));
         rows.time_blocks = rows.time_blocks.map(block => block.taskId && finished.has(block.taskId)
@@ -491,8 +497,10 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       }
     },
     refreshAccount: async () => {
+      const started = performance.now();
       const fresh = await client.account();
       if (fresh.user.id !== uid || fresh.access?.status !== "approved") fail("session");
+      if (fresh.profile) readTimes.set(fresh.profile, started);
       setProfile(fresh.profile);
     },
   };
