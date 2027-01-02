@@ -131,10 +131,27 @@ $$;
 revoke execute on function public.move_note_tasks(uuid,uuid,text) from public, anon, authenticated;
 
 -- Who has an open turn, by its ID. Null: reserved, and nobody has started it. {by}: this worker took it.
--- {by,asked}: and it went on to ask the agent. Only that worker can renew, give back or finish the turn.
+-- {by,asked}: and it goes on to ask the agent. Only that worker can renew, give back or finish the turn.
 alter table public.room_agents add column owners jsonb not null default '{}';
--- The turn that a yes opened, until its agent is known to be asked. Then the yes is used up and this is empty.
-alter table public.room_approvals add column turn_id uuid;
+-- How each turn of a send went, by its ID. Null: nobody is asked yet. Else asked, answered, notice or stopped.
+alter table public.room_messages add column turns jsonb;
+-- The turn that a yes opened, as long as it is open, and whether its agent is asked.
+alter table public.room_approvals add column turn_id uuid, add column turn_asked boolean not null default false;
+
+-- The one place that keeps how a turn went. A yes whose turn ends before its agent was asked did nothing: its card waits.
+create function public.room_turn_went(u uuid, rid uuid, tid text, how text) returns void
+language plpgsql set search_path = pg_catalog, pg_temp as $$
+begin
+  update public.room_messages set turns=turns||jsonb_build_object(tid,how)
+    where user_id=u and room_id=rid and request_id is not null and turns ? tid;
+  if how is null or how='asked' then
+    update public.room_approvals set turn_asked=how is not null where user_id=u and room_id=rid and turn_id=tid::uuid;
+  else
+    update public.room_approvals set turn_id=null,turn_asked=false,status=case when turn_asked then status else 'pending' end,
+      decided_at=case when turn_asked then decided_at end where user_id=u and room_id=rid and turn_id=tid::uuid;
+  end if;
+end $$;
+revoke execute on function public.room_turn_went(uuid,uuid,text,text) from public, anon, authenticated;
 
 -- A yes and the turn it opens are one step. Asking again with the same turn changes nothing.
 create function public.room_yes(u uuid, a jsonb) returns jsonb
@@ -158,13 +175,13 @@ begin
     turns=coalesce(turns,'{}')||jsonb_build_object(tid,clock_timestamp()+interval '55 seconds')
     where user_id=u and room_id=rid and id=(a#>>'{turn,agent_id}')::uuid and deleted_at is null;
   if not found then return '{"ok":false,"error":"no_agent"}'; end if;
-  update public.room_approvals set status='approved',decided_at=clock_timestamp(),turn_id=tid
+  update public.room_approvals set status='approved',decided_at=clock_timestamp(),turn_id=tid,turn_asked=false
     where id=card.id returning * into card;
   return jsonb_build_object('ok',true,'approval',to_jsonb(card)-'user_id');
 end $$;
 revoke execute on function public.room_yes(uuid,jsonb) from public, anon, authenticated;
 
--- A yes whose turn ended before its agent was asked did nothing. Its card waits again.
+-- The same for a turn that ran out while nobody read its room.
 create function public.room_cards_back(u uuid) returns void
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 declare
@@ -174,10 +191,10 @@ begin
     where user_id=u and status='approved' and turn_id is not null order by room_id,id
   loop
     perform 1 from public.room_agents where user_id=u and room_id=c.room_id and deleted_at is null order by id for update;
-    update public.room_approvals p set status='pending',decided_at=null,turn_id=null
-      where p.id=c.id and p.status='approved' and p.turn_id=c.turn_id
-        and not exists(select from public.room_agents g where g.user_id=u and g.room_id=c.room_id and g.deleted_at is null
-          and (g.turns->>c.turn_id::text)::timestamptz>clock_timestamp());
+    if not exists(select from public.room_agents g where g.user_id=u and g.room_id=c.room_id and g.deleted_at is null
+        and g.turns ? c.turn_id::text and coalesce((g.turns->>c.turn_id::text)::timestamptz>clock_timestamp(),true)) then
+      perform public.room_turn_went(u,c.room_id,c.turn_id::text,'notice');
+    end if;
   end loop;
 end $$;
 revoke execute on function public.room_cards_back(uuid) from public, anon, authenticated;
@@ -224,6 +241,19 @@ $new$),
   if op='decide' and a ? 'turn' then return public.room_yes(u,a); end if;
   if op not in ('get','post',$new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
+      $old$    if t.expired or t.key=any(wanted) then
+$old$,
+      $new$    if t.expired or t.key=any(wanted) then
+      perform public.room_turn_went(u,rid,t.key,case when t.expired then 'notice' else 'stopped' end);
+$new$),
+    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
+      $old$    update public.room_agents set turns='{}',status='idle'
+$old$,
+      $new$    perform public.room_turn_went(u,rid,k,'notice') from public.room_agents g, jsonb_object_keys(g.turns) k
+      where g.user_id=u and g.room_id=rid and g.deleted_at is null and g.handle=a->>'handle';
+    update public.room_agents set turns='{}',status='idle'
+$new$),
+    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$set turns=turns-t.key, updated_at=clock_timestamp(),$old$,
       $new$set turns=turns-t.key, owners=owners-t.key, updated_at=clock_timestamp(),$new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
@@ -233,13 +263,21 @@ $old$,
       owners=g.owners||jsonb_build_object(x.value,null)
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
+      $old$      return jsonb_build_object('message',to_jsonb(receipt)-'user_id','replayed',true);
+$old$,
+      $new$      return jsonb_build_object('message',to_jsonb(receipt)-'user_id'-'turns','replayed',true)
+        ||case when receipt.turns is null then '{}' else jsonb_build_object('turns',receipt.turns) end;
+$new$),
+    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$    return jsonb_build_object('message',to_jsonb(receipt)-'user_id');
 $old$,
       $new$    -- What needs a yes first gets its card together with the message, so a retry never finds one without the other.
+    update public.room_messages set turns=(select jsonb_object_agg(x.value,null) from jsonb_each_text(a->'turns') x)
+      where id=receipt.id;
     with made as (insert into public.room_approvals(user_id,room_id,message_id,reason,payload)
       select u,rid,receipt.id,c->>'reason',c->'payload' from jsonb_array_elements(a->'cards') c returning *)
       select coalesce(jsonb_agg(to_jsonb(made)-'user_id'),'[]') into result from made;
-    return jsonb_build_object('message',to_jsonb(receipt)-'user_id','cards',result);
+    return jsonb_build_object('message',to_jsonb(receipt)-'user_id'-'turns','cards',result);
 $new$),
     ('public.pages_task_changed()'::regprocedure,
       $old$  body_text text;
@@ -270,14 +308,6 @@ $old$,
         and coalesce(owners->tid->>'by'=a->>'worker',true)
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
-      $old$    return coalesce(result,'{"ok":false}');
-$old$,
-      $new$    if result is not null and a->>'worker' is not null then
-      update public.room_approvals set turn_id=null where user_id=u and room_id=rid and turn_id=tid::uuid;
-    end if;
-    return coalesce(result,'{"ok":false}');
-$new$),
-    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$    update public.room_agents set turns=turns-tid,updated_at=clock_timestamp(),
 $old$,
       $new$    update public.room_agents set turns=turns-tid,owners=owners-tid,updated_at=clock_timestamp(),
@@ -289,17 +319,16 @@ $old$,
         and (a->>'phase' is not distinct from 'callback' or coalesce(owners->tid->>'by',a->>'worker') is not distinct from a->>'worker')
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
-      $old$      return '{"ok":false,"error":"stopped"}';
-    end if;
-    if op='set_status' then return '{"ok":true}'; end if;
-  elsif op='set_status' and a->>'from_status'='waiting' then
-$old$,
-      $new$      return '{"ok":false,"error":"stopped"}';
-    end if;
-    update public.room_approvals set turn_id=null where user_id=u and room_id=rid and turn_id=tid::uuid;
-    if op='set_status' then return '{"ok":true}'; end if;
-  elsif op='set_status' and a->>'from_status'='waiting' then
-$new$),
+      $old$  return public.room_before_once(u,op,a);
+end $old$,
+      $new$  result := public.room_before_once(u,op,a);
+  if tid is not null then
+    -- A turn ends only together with what was saved for it. Else nothing happened, and its worker can still say so.
+    if result->>'message' is null and result->>'approval' is null then raise no_data_found; end if;
+    perform public.room_turn_went(u,rid,tid,case when op='approval_add' or a->>'sender_kind'='agent' then 'answered' else 'notice' end);
+  end if;
+  return result;
+end $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$    update public.room_agents set turns=turns||jsonb_build_object(tid,clock_timestamp()+lease)
       where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle'
@@ -307,23 +336,24 @@ $new$),
     return jsonb_build_object('ok',found);
 $old$,
       $new$    if a ? 'start' then
-      -- One worker takes the turn. It may ask twice, and it may follow one that gave up before it asked the agent.
+      -- One worker takes the turn. Only this same worker can take it again, as long as it has asked nobody.
       update public.room_agents set turns=turns||jsonb_build_object(tid,clock_timestamp()+lease),
         owners=owners||jsonb_build_object(tid,jsonb_build_object('by',a->>'worker'))
         where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle' and turns->>tid is not null
-          and owners->tid->>'asked' is null
-          and (owners->tid->>'by' is null or owners->tid->>'by' in (a->>'worker',a->>'from'));
-      return jsonb_build_object('ok',found);
+          and coalesce(owners->tid->>'by',a->>'worker')=a->>'worker';
+      if not found then return '{"ok":false}'; end if;
+      perform public.room_turn_went(u,rid,tid,null);
+      return '{"ok":true}';
     elsif a ? 'release' then
-      -- A yes whose agent was not asked: its turn ends and its card waits again.
+      -- This worker asked nobody: the turn of its yes ends, and the card waits again.
       update public.room_agents set turns=turns-tid,owners=owners-tid,updated_at=clock_timestamp(),
         status=case when turns-tid='{}' then a->>'release' else 'working' end
         where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle' and turns ? tid
-          and owners->tid->>'asked' is null and coalesce(owners->tid->>'by',a->>'worker')=a->>'worker'
+          and coalesce(owners->tid->>'by',a->>'worker')=a->>'worker'
           and exists(select from public.room_approvals where user_id=u and room_id=rid and turn_id=tid::uuid);
       if not found then return '{"ok":false}'; end if;
-      update public.room_approvals set status='pending',decided_at=null,turn_id=null
-        where user_id=u and room_id=rid and turn_id=tid::uuid;
+      perform public.room_turn_went(u,rid,tid,null);
+      perform public.room_turn_went(u,rid,tid,'notice');
       return '{"ok":true}';
     end if;
     update public.room_agents set turns=turns||jsonb_build_object(tid,clock_timestamp()+lease),
@@ -332,9 +362,7 @@ $old$,
       where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle'
         and turns->>tid is not null and owners->tid->>'by' is not distinct from a->>'worker';
     if not found then return '{"ok":false}'; end if;
-    if a->>'worker' is not null then
-      update public.room_approvals set turn_id=null where user_id=u and room_id=rid and turn_id=tid::uuid;
-    end if;
+    if a->>'worker' is not null then perform public.room_turn_went(u,rid,tid,'asked'); end if;
     return '{"ok":true}';
 $new$)
   ) edits(fn,original,replacement) loop

@@ -1,6 +1,6 @@
 -- Tasks and links that were made stay. The entry points go back to what they were.
 -- A yes that had not reached its agent waits again, because nobody else would go on with it.
-update public.room_approvals set status='pending',decided_at=null where status='approved' and turn_id is not null;
+update public.room_approvals set status='pending',decided_at=null where status='approved' and turn_id is not null and not turn_asked;
 do $$
 declare
   edit record;
@@ -14,23 +14,24 @@ begin
     return jsonb_build_object('ok',found);
 $old$,
       $new$    if a ? 'start' then
-      -- One worker takes the turn. It may ask twice, and it may follow one that gave up before it asked the agent.
+      -- One worker takes the turn. Only this same worker can take it again, as long as it has asked nobody.
       update public.room_agents set turns=turns||jsonb_build_object(tid,clock_timestamp()+lease),
         owners=owners||jsonb_build_object(tid,jsonb_build_object('by',a->>'worker'))
         where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle' and turns->>tid is not null
-          and owners->tid->>'asked' is null
-          and (owners->tid->>'by' is null or owners->tid->>'by' in (a->>'worker',a->>'from'));
-      return jsonb_build_object('ok',found);
+          and coalesce(owners->tid->>'by',a->>'worker')=a->>'worker';
+      if not found then return '{"ok":false}'; end if;
+      perform public.room_turn_went(u,rid,tid,null);
+      return '{"ok":true}';
     elsif a ? 'release' then
-      -- A yes whose agent was not asked: its turn ends and its card waits again.
+      -- This worker asked nobody: the turn of its yes ends, and the card waits again.
       update public.room_agents set turns=turns-tid,owners=owners-tid,updated_at=clock_timestamp(),
         status=case when turns-tid='{}' then a->>'release' else 'working' end
         where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle' and turns ? tid
-          and owners->tid->>'asked' is null and coalesce(owners->tid->>'by',a->>'worker')=a->>'worker'
+          and coalesce(owners->tid->>'by',a->>'worker')=a->>'worker'
           and exists(select from public.room_approvals where user_id=u and room_id=rid and turn_id=tid::uuid);
       if not found then return '{"ok":false}'; end if;
-      update public.room_approvals set status='pending',decided_at=null,turn_id=null
-        where user_id=u and room_id=rid and turn_id=tid::uuid;
+      perform public.room_turn_went(u,rid,tid,null);
+      perform public.room_turn_went(u,rid,tid,'notice');
       return '{"ok":true}';
     end if;
     update public.room_agents set turns=turns||jsonb_build_object(tid,clock_timestamp()+lease),
@@ -39,23 +40,20 @@ $old$,
       where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle'
         and turns->>tid is not null and owners->tid->>'by' is not distinct from a->>'worker';
     if not found then return '{"ok":false}'; end if;
-    if a->>'worker' is not null then
-      update public.room_approvals set turn_id=null where user_id=u and room_id=rid and turn_id=tid::uuid;
-    end if;
+    if a->>'worker' is not null then perform public.room_turn_went(u,rid,tid,'asked'); end if;
     return '{"ok":true}';
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
-      $old$      return '{"ok":false,"error":"stopped"}';
-    end if;
-    if op='set_status' then return '{"ok":true}'; end if;
-  elsif op='set_status' and a->>'from_status'='waiting' then
-$old$,
-      $new$      return '{"ok":false,"error":"stopped"}';
-    end if;
-    update public.room_approvals set turn_id=null where user_id=u and room_id=rid and turn_id=tid::uuid;
-    if op='set_status' then return '{"ok":true}'; end if;
-  elsif op='set_status' and a->>'from_status'='waiting' then
-$new$),
+      $old$  return public.room_before_once(u,op,a);
+end $old$,
+      $new$  result := public.room_before_once(u,op,a);
+  if tid is not null then
+    -- A turn ends only together with what was saved for it. Else nothing happened, and its worker can still say so.
+    if result->>'message' is null and result->>'approval' is null then raise no_data_found; end if;
+    perform public.room_turn_went(u,rid,tid,case when op='approval_add' or a->>'sender_kind'='agent' then 'answered' else 'notice' end);
+  end if;
+  return result;
+end $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$        and turns ? tid and (a->>'phase' is distinct from 'callback' or kind='webhook')
 $old$,
@@ -66,14 +64,6 @@ $new$),
       $old$    update public.room_agents set turns=turns-tid,updated_at=clock_timestamp(),
 $old$,
       $new$    update public.room_agents set turns=turns-tid,owners=owners-tid,updated_at=clock_timestamp(),
-$new$),
-    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
-      $old$    return coalesce(result,'{"ok":false}');
-$old$,
-      $new$    if result is not null and a->>'worker' is not null then
-      update public.room_approvals set turn_id=null where user_id=u and room_id=rid and turn_id=tid::uuid;
-    end if;
-    return coalesce(result,'{"ok":false}');
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$          then clock_timestamp()+lease end)
@@ -107,10 +97,18 @@ $new$),
       $old$    return jsonb_build_object('message',to_jsonb(receipt)-'user_id');
 $old$,
       $new$    -- What needs a yes first gets its card together with the message, so a retry never finds one without the other.
+    update public.room_messages set turns=(select jsonb_object_agg(x.value,null) from jsonb_each_text(a->'turns') x)
+      where id=receipt.id;
     with made as (insert into public.room_approvals(user_id,room_id,message_id,reason,payload)
       select u,rid,receipt.id,c->>'reason',c->'payload' from jsonb_array_elements(a->'cards') c returning *)
       select coalesce(jsonb_agg(to_jsonb(made)-'user_id'),'[]') into result from made;
-    return jsonb_build_object('message',to_jsonb(receipt)-'user_id','cards',result);
+    return jsonb_build_object('message',to_jsonb(receipt)-'user_id'-'turns','cards',result);
+$new$),
+    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
+      $old$      return jsonb_build_object('message',to_jsonb(receipt)-'user_id','replayed',true);
+$old$,
+      $new$      return jsonb_build_object('message',to_jsonb(receipt)-'user_id'-'turns','replayed',true)
+        ||case when receipt.turns is null then '{}' else jsonb_build_object('turns',receipt.turns) end;
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$      turns=coalesce(g.turns,'{}')||jsonb_build_object(x.value,clock_timestamp()+lease)
@@ -121,6 +119,19 @@ $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$set turns=turns-t.key, updated_at=clock_timestamp(),$old$,
       $new$set turns=turns-t.key, owners=owners-t.key, updated_at=clock_timestamp(),$new$),
+    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
+      $old$    update public.room_agents set turns='{}',status='idle'
+$old$,
+      $new$    perform public.room_turn_went(u,rid,k,'notice') from public.room_agents g, jsonb_object_keys(g.turns) k
+      where g.user_id=u and g.room_id=rid and g.deleted_at is null and g.handle=a->>'handle';
+    update public.room_agents set turns='{}',status='idle'
+$new$),
+    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
+      $old$    if t.expired or t.key=any(wanted) then
+$old$,
+      $new$    if t.expired or t.key=any(wanted) then
+      perform public.room_turn_went(u,rid,t.key,case when t.expired then 'notice' else 'stopped' end);
+$new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$  if op not in ('get','post',$old$,
       $new$  if op in ('get','approvals') then perform public.room_cards_back(u); end if;
@@ -159,8 +170,10 @@ $new$),
 end $$;
 drop function public.room_cards_back(uuid);
 drop function public.room_yes(uuid,jsonb);
+drop function public.room_turn_went(uuid,uuid,text,text);
 drop function public.move_note_tasks(uuid,uuid,text);
 drop function public.connect_note_tasks(uuid,uuid,jsonb,boolean);
 drop function public.live_task_blocks(text);
-alter table public.room_approvals drop column turn_id;
+alter table public.room_approvals drop column turn_id, drop column turn_asked;
+alter table public.room_messages drop column turns;
 alter table public.room_agents drop column owners;
