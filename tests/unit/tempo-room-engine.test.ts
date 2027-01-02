@@ -454,7 +454,8 @@ describe("P13 adapters", () => {
     expect(w.messages.at(-1)).toMatchObject({ sender_kind: "agent", sender_handle: "hook", body: "late answer" });
     await w.db("room", { u: U, op: "set_status", a: { handle: "hook", status: "working" } });
     expect(await stopRoom(U, ROOM, { db: w.db, adapters: {} }, "hook")).toEqual({ stopped: 1 });
-    await agentReplyRoute(req(await signBody(secret, body)) as never, w.db, lookup);
+    const late = await agentReplyRoute(req(await signBody(secret, body)) as never, w.db, lookup);
+    expect([late.status, await late.json()]).toEqual([409, { error: "stopped" }]);
     expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "agent", "system"]);
   });
 
@@ -635,6 +636,20 @@ describe("room recovery", () => {
     expect((await roomsOp(U, input, { adapters: { builtin: fake }, db: w.db })).ok).toBe(true);
     expect(fake.calls.map((c) => c.env.turnId)).toEqual([turn]);
     expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "agent"]);
+  });
+
+  test("a question whose card cannot be saved ends with a word in the room", async () => {
+    const w = world({ handles: ["coach"] });
+    const asks: RoomAdapter = { kind: "builtin", send: async () => ({ kind: "needs_you", text: "Go on?", approval: { reason: "send", message: "Go on?" } }) };
+    const input = { op: "post", room: ROOM, body: "@coach hello", requestId: crypto.randomUUID() };
+    const out = await roomsOp(U, input, { adapters: { builtin: asks }, db: async (name, args) => {
+      const saved = await w.db(name, args);
+      if (args.op !== "approval_add") return saved;
+      w.approvals.length = 0;
+      return { approval: null, error: "unknown_job" };
+    } });
+    expect(out.ok).toBe(true);
+    expect(w.messages.at(-1)).toMatchObject({ sender_kind: "system", body: "@coach hit a problem and stopped. Try again." });
   });
 
   test("a worker that could not start cannot end the turn that another one runs", async () => {

@@ -322,7 +322,11 @@ export async function postMessage(
       { ok: true, message, replayed: true, ignored: [], results: [], followUps: [] }
     );
   snap.messages.push(message);
-  return dispatch(u, snap, message, input.sender, known, unknown, hop, deps, turns, saved.cards as RoomApproval[] | undefined);
+  const went = await dispatch(u, snap, message, input.sender, known, unknown, hop, deps, turns, saved.cards as RoomApproval[] | undefined);
+  // "Stopped" can also mean that another request for this send has the turn. Then it has to be clear how that one went.
+  if (turns && went.ok && went.results.some((out) => out.outcome === "stopped"))
+    return (await finishSend(u, message, input, known, unknown, hop, deps)) ?? went;
+  return went;
 }
 
 /** What the card of the rule table asks, and what it does after a yes. */
@@ -346,8 +350,8 @@ const canStart = (owner: TurnOwner | undefined) =>
   !owner?.by || (!owner.asked && gaveUp.has(owner.by));
 
 /**
- * A send that was saved before. Goes on with the turns it reserved whose agent was not asked yet, and with nothing else.
- * Null: every agent was asked, or the room says why not. Throws while another worker may still be about to ask one.
+ * A send that was saved before. Goes on once with each turn it reserved whose agent was not asked yet, and with nothing
+ * else. Null: every agent was asked, or its turn has ended, and then the room has the answer or says why there is none. Throws while another worker may still be about to ask one.
  */
 async function finishSend(
   u: string,
@@ -359,6 +363,7 @@ async function finishSend(
   deps: EngineDeps
 ): Promise<PostResult | null> {
   let result: PostResult | null = null;
+  const tried = new Set<string>();
   for (let look = 0; look < LOOKS; look++) {
     const snap = await snapshot(u, input.room, deps.db);
     if (!snap) return { ok: false, error: "no_room" };
@@ -369,7 +374,7 @@ async function finishSend(
         .filter((turn) => !turn.owner?.asked)
     );
     if (!open.length) return result;
-    const free = open.filter((turn) => canStart(turn.owner));
+    const free = open.filter((turn) => canStart(turn.owner) && !tried.has(turn.id));
     if (!free.length) {
       await pause();
       continue;
@@ -378,6 +383,7 @@ async function finishSend(
     const at = snap.messages.findIndex((m) => m.id === message.id);
     if (at >= 0) snap.messages.splice(at);
     snap.messages.push(message);
+    for (const { id } of free) tried.add(id);
     const turns = Object.fromEntries(free.map(({ agent, id }) => [agent.id, id]));
     const went = await dispatch(u, snap, message, input.sender, known, unknown, hop, deps, turns, undefined, free.map((turn) => turn.agent));
     result ??= went;
@@ -424,11 +430,15 @@ function roomTools(ctx: RunCtx) {
         },
         deps.db
       );
-      return ((out.approval as Input | null)?.id as string) ?? null;
+      const id = (out.approval as Input | null)?.id as string | undefined;
+      // Null: the turn has ended already. Everything else that saves no card is an error, never a quiet end.
+      if (!id && out.error !== "stopped") throw new NoCard("The card is not saved");
+      return id ?? null;
     },
   };
 }
 
+class NoCard extends Error {}
 type Turn = { handle: string; turn_id: string; worker: string };
 const turnFor = (agent: RoomAgent, id: string): Turn => ({ handle: agent.handle, turn_id: id, worker: newWorker() });
 /** A send and a yes about the same message never share a turn: each has its own key. */
@@ -455,6 +465,9 @@ async function beginTurn(ctx: RunCtx, agent: RoomAgent, turn: Turn, reserved = f
     throw error;
   });
   if (start.ok === false) return null;
+  // Save that the agent is asked now. This uses up the yes that opened the turn. When the turn has ended, nobody is asked.
+  const said = reserved ? await renew().catch(() => null) : start;
+  if (said?.ok === false) return null;
   const control = new AbortController();
   const untrack = track(room, { u, control, handle: agent.handle, turnId: turn.turn_id });
   const beatOnce = () =>
@@ -463,8 +476,8 @@ async function beginTurn(ctx: RunCtx, agent: RoomAgent, turn: Turn, reserved = f
         if (out.ok === false) control.abort();
       })
       .catch(() => undefined);
-  // From here on the agent is asked. The first renewal says so and uses up the yes that opened the turn. It is tried
-  // for as long as the turn can stay open, also after the answer, so that a yes never asks a second time.
+  // That could not be saved for sure. It is tried for as long as the turn can stay open, also after the answer, so that
+  // a yes never asks a second time.
   const sayAsked = async () => {
     for (let wait = 0; wait < 55_000; wait += 500) {
       const out = await renew().catch(() => null);
@@ -473,7 +486,7 @@ async function beginTurn(ctx: RunCtx, agent: RoomAgent, turn: Turn, reserved = f
       await pause(500);
     }
   };
-  if (reserved) void sayAsked();
+  if (!said) void sayAsked();
   const beat = setInterval(beatOnce, 15000);
   const close = () => {
     clearInterval(beat);
@@ -745,8 +758,14 @@ async function runAgent(
     if (posted.error === "unknown_sender") return removed();
     if (posted.error === "stopped") return stopped;
     return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply };
-  } catch {
+  } catch (error) {
     clearTimeout(timer);
+    if (error instanceof NoCard) {
+      // The turn ended with this try, so only the room itself can still say it.
+      const text = `@${handle} hit a problem and stopped. Try again.`;
+      await system(text);
+      return { handle, outcome: "failed", text };
+    }
     if (timedOut) return await fail(noReplyText(handle, agent.timeout_s), "offline");
     if (control.signal.aborted) return stopped;
     return await fail(`@${handle} hit a problem and stopped. Try again.`);
@@ -1095,12 +1114,16 @@ export async function decideApproval(
     await system("Approved.");
     return done();
   }
+  const finish = async (result: TargetOutcome): Promise<DecideResult> => {
+    // Reading the room puts a card back whose turn ended before its agent was known to be asked. Then the yes is not done.
+    if (result.outcome === "stopped") {
+      await snapshot(u, snap.room.id, deps.db);
+      if ((await readCard())?.status === "pending") return { ok: false, error: "not_saved" };
+    }
+    return done([result], await passOn(u, snap, [result], deps));
+  };
   // A rule or hop card: run the call that was waiting, past the gate the person just opened.
-  if (to) {
-    const result = await runAgent(ctx, agent, { rules: true, hops: true }, turn);
-    const followUps = await passOn(u, snap, [result], deps);
-    return done([result], followUps);
-  }
+  if (to) return finish(await runAgent(ctx, agent, { rules: true, hops: true }, turn));
   // The agent itself asked (needs_you with no job): tell it yes and let it go on.
   const yes: RoomMessage = {
     ...message,
@@ -1112,14 +1135,12 @@ export async function decideApproval(
       2000
     ),
   };
-  const result = await runAgent(
+  return finish(await runAgent(
     { ...ctx, message: yes, sender: { kind: "human", handle: HUMAN }, hop: 0 },
     agent,
     { rules: true, hops: true },
     turn
-  );
-  const followUps = await passOn(u, snap, [result], deps);
-  return done([result], followUps);
+  ));
 }
 
 /** One Needs-you list across rooms: pending room cards plus Executor jobs in "needs you". */
@@ -1510,7 +1531,7 @@ export async function agentReplyRoute(
     if (!context) return json({ error: "try_again" }, 503);
     const reply = safeReply(answer, context.talks);
     const error = reply.kind === "error";
-    await roomCall(
+    const out = await roomCall(
       found.u,
       "post",
       {
@@ -1527,6 +1548,8 @@ export async function agentReplyRoute(
       },
       db
     );
+    // Its turn has ended, so this answer is not in the room. The agent is told, and need not send it again.
+    if (out.error) return json({ error: out.error }, 409);
     return json({ ok: true });
   } catch (e) {
     if (e instanceof RoomInputError) return json({ error: e.code }, 400);

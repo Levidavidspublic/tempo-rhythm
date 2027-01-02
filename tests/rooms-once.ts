@@ -195,6 +195,89 @@ if (socket) {
       assert.equal((await cards()).length, 0);
       console.log("OK a send and a yes keep their own turns,", needs);
     }
+    // Two requests for one send overlap, and neither knows how its start went. Nobody may say "ok" before the agent is
+    // known to be asked or the room says something. Whoever comes next asks it, once.
+    for (const owner of ["retry", "first", "elsewhere, silent", "elsewhere, asks"] as const) {
+      const asked: string[] = [];
+      const requestId = crypto.randomUUID();
+      const send = (link: Rpc) => postMessage(person, { room: room.id, sender: { kind: "human", handle: "human" }, body: "@reed race", requestId },
+        { db: link, adapters: { builtin: { kind: "builtin", async send(env) {
+          asked.push(env.turnId as string);
+          return { kind: "final", text: "Done." };
+        } } } }).then((out) => (out.ok ? "ok" : out.error), (error: Error) => error.message);
+      const is = (args: Record<string, unknown>, what: "start" | "notice") => {
+        const a = args.a as Record<string, unknown>;
+        return what === "start" ? a.start === true : args.op === "post" && a.status === "failed";
+      };
+      // Takes the turn, but both replies are lost, and its notice does not arrive.
+      const takes: Rpc = async (name, args) => {
+        if (is(args, "notice")) throw Error("not arrived");
+        const out = await real(name, args);
+        if (is(args, "start")) throw Error("reply lost");
+        return out;
+      };
+      // No start arrives. Its notice does, and the database refuses it because the other one has the turn.
+      let refused = 0;
+      const cannot: Rpc = async (name, args) => {
+        if (is(args, "start")) throw Error("not arrived");
+        const out = await real(name, args);
+        if (is(args, "notice") && out.error === "stopped") refused++;
+        return out;
+      };
+      const foreign = { room: room.id, handle: "reed", turn_id: "", worker: crypto.randomUUID() };
+      let other = "", first = "";
+      if (owner === "first")
+        first = await send(async (name, args) => {
+          if (is(args, "notice")) other ||= await send(cannot);
+          return takes(name, args);
+        });
+      else
+        first = await send(async (name, args) => {
+          if (!is(args, "start")) return cannot(name, args);
+          if (owner === "retry") other ||= await send(takes);
+          else if (!foreign.turn_id) {
+            foreign.turn_id = (args.a as { turn_id: string }).turn_id;
+            await real(name, { op: "heartbeat", a: { ...foreign, start: true } });
+            if (owner === "elsewhere, asks") await real(name, { op: "heartbeat", a: foreign });
+          }
+          return owner === "retry" ? cannot(name, args) : real(name, args);
+        });
+      const mine = async () => (await db`select m.sender_kind,m.body from room_messages m where m.room_id=${room.id}
+        and m.created_at >= (select created_at from room_messages where request_id=${requestId}) order by m.created_at,m.id`).map((m) => m.sender_kind);
+      const label = `overlap, the turn is with ${owner}: first "${first}", other "${other}"`;
+      assert.deepEqual([await mine(), asked.length], [["human"], 0], label);
+      if (owner === "elsewhere, asks") assert.equal(first, "ok", label);
+      else assert(first !== "ok" && other !== "ok", label);
+      if (owner === "retry" || owner === "first") {
+        assert(refused > 0, label);
+        assert.equal(await send(real), "ok", label);
+        assert.equal(await send(real), "ok", label);
+        assert.deepEqual([await mine(), asked.length], [["human", "agent"], 1], label);
+      } else {
+        // The other server answers after all. Then the send is done, and nobody asks again.
+        assert((await real("room", { op: "post", a: { ...foreign, sender_kind: "agent", sender_handle: "reed", verb: "report", body: "Done." } })).message);
+        assert.equal(await send(real), "ok", label);
+        assert.equal(asked.length, 0, label);
+      }
+      console.log("OK", label);
+    }
+    // Stop comes after a yes is saved and before its agent is asked. Nobody is asked, the card waits, and that is the answer.
+    {
+      const payload = { from: "human", to: "reed", verb: "instruct", text: "Water it" };
+      const card = (await real("room", { op: "approval_add", a: { room: room.id, reason: "send", payload } })).approval as { id: string };
+      let calls = 0;
+      const yes = (link: Rpc) => decideApproval(person, { id: card.id, decision: "approved" }, { db: link, adapters: { builtin: {
+        kind: "builtin", async send() { calls++; return { kind: "final", text: "Done." }; } } } });
+      const out = await yes(async (name, args) => {
+        const done = await real(name, args);
+        if ((args.a as Record<string, unknown>).start) await real("room", { op: "stop", a: { room: room.id } });
+        return done;
+      });
+      assert.deepEqual([out, calls], [{ ok: false, error: "not_saved" }, 0]);
+      assert.equal((await yes(real)).ok, true);
+      assert.equal(calls, 1);
+      console.log("OK Stop before the agent is asked leaves the card");
+    }
     await db`reset role`;
     await db`delete from auth.users where id=${person}`;
     await db`set role project_admin`;
