@@ -751,7 +751,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           setMade([]);
           conversation.current++;
           setUploads([]);
-          setNotice(null);
+          setNotice(chat.extrasUnavailable === true
+            ? "Some cards or sources didn’t load. Reopen this chat to try again." : null);
         } else {
           setError(typeof out.error === "string" ? out.error : t("uc.chatGone"));
           void loadChats(query);

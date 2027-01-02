@@ -171,6 +171,7 @@ async function slowPage(path: string, operation: string) {
       <Workspace session={{client:location.search === "?practice" ? client : {...client},account:await client.account(),status:"approved"}}
         path={location.pathname} mock={false} exit={exit} invalidate={exit}/>;
     const root=createRoot(document.body);
+    window.savedName=async()=>(await client.account()).profile.name;
     window.reopenSettings=async()=>{
       const fresh=await client.account();
       root.render(<LocaleProvider><ThemeProvider><Workspace key="again"
@@ -192,6 +193,8 @@ async function slowPage(path: string, operation: string) {
   await page.exposeFunction("pause", pause);
   const script = await slowScript;
   let hours = { start: "09:00", end: "17:00" };
+  let opened = false;
+  const reach = { morningAt: "08:00", eveningAt: "20:00", quietFrom: "23:00", quietTo: "06:00" };
   await page.route("**/*", async route => {
     const req = route.request();
     const url = new URL(req.url());
@@ -218,6 +221,11 @@ async function slowPage(path: string, operation: string) {
       }, input.body);
       return route.fulfill({ json: { saved: true, noteId } });
     }
+    if (op === "settings" && input.change) {
+      await pause("reminder");
+      Object.assign(reach, input.change);
+      return route.fulfill({ json: { settings: { ...reach } } });
+    }
     await pause(op);
     if (op === "work_hours") hours = { start: input.start, end: input.end };
     if (op === "proposals.accept" || op === "proposals.undo") {
@@ -227,11 +235,15 @@ async function slowPage(path: string, operation: string) {
     }
     const replies: Record<string, unknown> = {
       "proposals.list": { proposals: [proposal] },
-      settings: { settings: { quietFrom: "23:00", quietTo: "06:00" } },
+      settings: { settings: reach },
       work_hours: { ...input, blocks: [] },
       threads: { chats: input.archived ? [] : [{ id: noteId, title: "Other thread", updatedAt: Date.now() }] },
       open: { chat: { id: noteId, turns: [{ role: "user", content: "Other message" }] } },
     };
+    if (op === "open" && operation === "partial chat" && !opened) {
+      opened = true;
+      return route.fulfill({ json: { chat: { id: noteId, extrasUnavailable: true, turns: [{ role: "user", content: "Other message" }] } } });
+    }
     return route.fulfill({ json: replies[op] ?? {} });
   });
   if (operation === "expired task") {
@@ -322,6 +334,19 @@ test("a delayed upload stays out of the next conversation", async () => {
   release();
   await page.getByText("Add a file", { exact: true }).waitFor();
   expect(await page.getByText("garden.txt", { exact: false }).count()).toBe(0);
+  await page.close();
+}, 30000);
+
+test("a chat without its cards says so until they load", async () => {
+  const { page } = await slowPage("/chat", "partial chat");
+  const notice = page.getByText("Some cards or sources didn’t load. Reopen this chat to try again.");
+  const chat = page.getByText("Other thread", { exact: true });
+  await chat.click();
+  await notice.first().waitFor();
+  expect(await page.getByText("Other message", { exact: true }).count()).toBe(1);
+  await chat.click();
+  await notice.first().waitFor({ state: "detached" });
+  expect(await page.getByText("Other message", { exact: true }).count()).toBe(1);
   await page.close();
 }, 30000);
 
@@ -416,6 +441,78 @@ test("time zone typed after the write survives the delayed reload", async () => 
   await page.evaluate(() => Reflect.get(window, "reopenSettings")());
   await page.waitForFunction(node => !node?.isConnected, previous);
   expect(await field.inputValue()).toBe(original);
+  await page.close();
+}, 30000);
+
+for (const [label, first, later] of [
+  ["Morning plan", "07:00", "06:30"],
+  ["Evening wrap-up", "21:00", "20:00"],
+  ["Quiet from", "22:00", "22:30"],
+  ["Quiet until", "05:00", "06:00"],
+]) {
+  test(`${label} keeps the time typed during its save`, async () => {
+    const { page, waiting, release, done } = await slowPage("/settings", "reminder");
+    const field = page.getByLabel(label, { exact: true });
+    await field.fill(first);
+    await field.blur();
+    await waiting();
+    await field.fill(later);
+    release();
+    await done();
+    expect(await field.inputValue()).toBe(later);
+    // Leaving and coming back keeps it, and leaving the field saves it.
+    const previous = await field.elementHandle();
+    await page.evaluate(() => Reflect.get(window, "reopenSettings")());
+    await page.waitForFunction(node => !node?.isConnected, previous);
+    expect(await field.inputValue()).toBe(later);
+    await field.focus();
+    await field.blur();
+    await page.getByText("Saved", { exact: true }).first().waitFor();
+    await done();
+    await page.reload();
+    expect(await field.inputValue()).toBe(later);
+    await page.close();
+  }, 30000);
+}
+
+test("a reminder time put back while it saves is saved as well, and Undo knows the one before", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "reminder");
+  const field = page.getByLabel("Morning plan", { exact: true });
+  await field.fill("07:00");
+  await field.blur();
+  await waiting();
+  await field.fill("08:00");
+  const second = page.waitForResponse(r => r.request().postData()?.includes('"morningAt":"08:00"') ?? false);
+  await field.blur();
+  release();
+  await second;
+  await done();
+  expect(await field.inputValue()).toBe("08:00");
+  await page.locator("[data-setting]").filter({ has: field }).getByText("Undo", { exact: true }).click();
+  await page.waitForFunction(node => (node as HTMLInputElement | null)?.value === "07:00", await field.elementHandle());
+  await page.close();
+}, 30000);
+
+test("the original name typed after coming back during its save is kept", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "name");
+  const field = page.getByLabel("Display name", { exact: true });
+  async function reopen() {
+    const previous = await field.elementHandle();
+    const name = await page.evaluate(() => Reflect.get(window, "reopenSettings")());
+    await page.waitForFunction(node => !node?.isConnected, previous);
+    return name;
+  }
+  await field.fill("Bob");
+  await field.blur();
+  await waiting();
+  expect(await reopen()).toBe("Alice");
+  expect(await field.inputValue()).toBe("Bob");
+  await field.fill("Alice");
+  release();
+  await done();
+  await page.waitForFunction(async () => (await Reflect.get(window, "savedName")()) === "Bob");
+  await reopen();
+  expect(await field.inputValue()).toBe("Alice");
   await page.close();
 }, 30000);
 
