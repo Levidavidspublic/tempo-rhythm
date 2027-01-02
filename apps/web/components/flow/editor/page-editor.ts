@@ -16,7 +16,8 @@ import { parseTempoBlocks } from "@tempo/utils";
 
 
 // Remark gives tilde, indented and longer fences the same language and
-// metadata. Match the root node to a whole fence in the original page.
+// metadata. So parseTempoBlocks alone says what a Tempo fence is, also with
+// spaces at the end of its first line. Match the root node to a whole fence.
 const tempoFences = $remark("tempoFences", () => () => (tree, file) => {
   const fences = new Map<number, number>();
   for (const part of parseTempoBlocks(String(file))) {
@@ -26,7 +27,7 @@ const tempoFences = $remark("tempoFences", () => () => (tree, file) => {
     fences.set(part.start, part.start + part.source.replace(/(?:\r\n?|\n)$/, "").length);
   }
   for (const child of tree.children) {
-    if (child.type !== "code" || child.lang !== "json" || child.meta !== "tempo") continue;
+    if (child.type !== "code") continue;
     const start = child.position?.start.offset;
     const end = child.position?.end.offset;
     if (start !== undefined && end !== undefined && fences.get(start) === end) {
