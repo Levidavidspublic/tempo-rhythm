@@ -164,6 +164,8 @@ export type RoomComposerProps = {
   initialValue?: string;
   /** Sends the text. Resolve true to clear the box. */
   onSend: (text: string) => Promise<boolean> | boolean;
+  /** The words changed, by typing or by a pick from the @ list. */
+  onEdit?: () => void;
 };
 
 export function RoomComposer({
@@ -175,6 +177,7 @@ export function RoomComposer({
   modelFailed,
   initialValue = "",
   onSend,
+  onEdit,
 }: RoomComposerProps) {
   const gate = useHelpGate();
   const [pressed, press] = useState(false);
@@ -205,6 +208,7 @@ export function RoomComposer({
     const next = insertMention(value, mention, caret, agent.handle);
     gate.reset();
     revision.current++;
+    if (next.text !== value) onEdit?.();
     setValue(next.text);
     setCaret(next.caret);
     setActive(0);
@@ -262,6 +266,7 @@ export function RoomComposer({
         press(false);
         close(false);
         revision.current++;
+        onEdit?.();
         if (dismissedAt !== null && v.slice(dismissedAt).match(/^@[a-z0-9-]*/)?.[0] !==
           value.slice(dismissedAt).match(/^@[a-z0-9-]*/)?.[0]) setDismissedAt(null);
         setValue(v);
