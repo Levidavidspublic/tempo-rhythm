@@ -663,6 +663,8 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
   @container (max-width: 15rem) { .coach-space:has(.coach-stuck [role="alert"] a[href^="tel:"]) :is(.coach-head, form.look-message) { display: none; } }
   @media (max-height: 600px) { .coach-space:has(.coach-stuck [role="alert"] a[href^="tel:"]) :is(.coach-head, form.look-message) { display: none; } }
   .coach-stuck input { scroll-margin-block: 2.5rem 5.5rem; }
+  /* In a low window less is left than that distance. Then the field itself comes into sight, and nothing else. */
+  @media (max-height: 600px) { .coach-stuck input { scroll-margin-block: 0; } }
   /* The last buttons of the card stand whole at its foot while the advice moves behind them. */
   .coach-contacts:not([data-tight]):has([role="alert"]) {
     max-height: min(100%, max(calc(var(--phone-height) + 40px + 1rem), 45%));
@@ -675,7 +677,11 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
       .coach-keys { display: none; }
       .coach-contacts:not([data-tight]) { max-height: calc(var(--phone-height) + 52px + 1rem); }
     }
-    .coach-stuck [role="alert"] p:has(> a[href^="tel:"]) { padding: 0 0 2px; line-height: 1.3; }
+    .coach-stuck:has([role="alert"] a[href^="tel:"]) [role="alert"] p:has(> a[href^="tel:"]) { padding: 0 0 2px; line-height: 1.25; }
+    /* While help stands over the field of "I'm stuck", the message box below gives its room to that field. */
+    .coach-space:has(.coach-stuck):has(.coach-contacts [role="alert"]) .coach-controls > form { display: none; }
+    /* With large letters the answer is as large as a line of text, so that both of its numbers are in sight at once. */
+    .coach-stuck .coach-step h2:has(a[href^="tel:"]) { font-size: 1rem; line-height: 1.3; }
   }
   @media (max-height: 600px) { .coach-space:has(.coach-contacts [role="alert"]) .coach-keys { display: none; } }
 

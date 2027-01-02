@@ -616,15 +616,16 @@ export const steps: AreaStep[] = [
 					await page.keyboard.press("Enter");
 					await page.waitForTimeout(300);
 					await expect.poll(whole, { message: label + " sent" }).toEqual([true, true]);
-					if (place === "message") await expect(page.locator("[data-component=Composer] textarea:visible").first()).toHaveValue(new RegExp(words.slice(0, 12)));
 					assert.deepEqual(sent, [], label);
 					// The words wait in the tab, and help with them. The next size begins without both.
-					// Under "I'm stuck" the numbers stand in the place of the field until Close is pressed. Then it is there again, with the words.
-					if (place === "stuck") {
-						await expect(field).toHaveCount(0);
+					// After sending, help stands in the place of the field until Close is pressed. Then the field is there again, with every word.
+					if (!await field.isVisible()) {
+						// Close is the last thing of the answer, below the numbers that stay at the top.
+						await button("Close").evaluate((el) => el.scrollIntoView({ block: "end" }));
 						await button("Close").click();
-						await expect(field).toHaveValue(words);
 					}
+					await expect(field).toBeVisible();
+					await expect(field).toHaveValue(words);
 					await field.fill("");
 				}
 				assert.equal(await turns(), before);

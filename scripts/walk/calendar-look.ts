@@ -182,7 +182,7 @@ export const steps: AreaStep[] = [
 			await flow("calendar");
 			const slow = "Slow tea " + width;
 			// A slow answer: one event, also when somebody presses again.
-			await page.route("**/api/**", async (route) => { await new Promise((done) => setTimeout(done, 900)); await route.continue(); });
+			await page.route("**/api/**", async (route) => { await new Promise((done) => setTimeout(done, 900)); await route.continue().catch(() => { /* The step is over and its slow line with it. */ }); });
 			try {
 				await tell(slow + " in 9 days at 15:00 at the corner");
 				await expect.poll(() => times(walk, slow + " @ the corner"), { timeout: 20000 }).toEqual([[cal.at(day, "15:00"), cal.at(day, "16:00")]]);

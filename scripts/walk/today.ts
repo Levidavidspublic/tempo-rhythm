@@ -425,7 +425,14 @@ const before: AreaStep[] = [
         from flow_proposals where user_id=${user.id} and title=${title} and status='pending'`;
       assert.equal(result.data.proposal.status, "rejected");
       await card.getByRole("button", { name: "Accept", exact: true }).click();
-      await expect(page.locator("#flow-error")).toContainText("This record changed or expired");
+      // The card itself says what the other tab decided, offers nothing more to press, and nothing is saved.
+      const refused = page.locator("[data-component=ProposalCard]").filter({ hasText: title });
+      await expect(refused).toContainText("This was rejected in another tab. Nothing was saved.");
+      for (const name of ["Accept", "Edit", "Reject", "Undo"]) await expect(refused.getByRole("button", { name, exact: true })).toHaveCount(0);
+      const [kept] = await rows`select status,saved_id from flow_proposals where user_id=${user.id} and title=${title}`;
+      assert.equal(kept.status, "rejected");
+      assert.equal(kept.saved_id, null);
+      assert.equal((await rows`select id from time_blocks where user_id=${user.id} and title=${title} and deleted_at is null`).length, 0);
       await expect(page.getByText(/The time changed in another tab/)).toHaveCount(0);
     },
   },

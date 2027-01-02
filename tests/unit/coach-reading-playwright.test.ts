@@ -71,6 +71,50 @@ for (const [width, letters, height, offset] of [[320, 100, 544, 0], [390, 200, 5
   }
 }, 40000);
 
+// Low windows and large letters: help stands above the field, and the field can still be pressed, before and after words of danger.
+test("under I’m stuck the field and both numbers can be pressed in every window", async () => {
+  const server = await workspace(true);
+  const browser = await launchChrome({ headless: true });
+  try {
+    await Promise.all([[320, 844, 200], [320, 480, 200], [360, 480, 200], [390, 480, 100]].map(async ([width, height, letters]) => {
+      const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
+      page.setDefaultTimeout(7500);
+      await page.route("**/api/**", r => r.fulfill({ json: { allowed: true, chats: [], proposals: [], models: [] } }));
+      await page.goto(server.url + "coach");
+      await page.waitForFunction(() => !!window.reviewFixture);
+      await page.evaluate(() => window.reviewFixture.open("/coach"));
+      await page.getByLabel("Message", { exact: true }).waitFor();
+      await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, letters);
+      const numbers = () => page.evaluate(() => ["101", "1201"].every(number => Array.from(document.querySelectorAll<HTMLElement>(`a[href="tel:${number}"]`)).some(link => {
+        const r = link.getBoundingClientRect();
+        return link.checkVisibility() && r.top >= 0 && r.bottom <= innerHeight && [[.5, .5], [.1, .5], [.9, .5], [.5, .1], [.5, .9]]
+          .every(([x, y]) => link.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y)));
+      })));
+      await page.getByRole("button", { name: "I’m stuck", exact: true }).first().click();
+      const field = page.getByLabel("What is in the way? (optional)");
+      await field.click();
+      await page.waitForTimeout(350);
+      expect(await numbers()).toBe(true);
+      await field.fill("I want to die");
+      await page.waitForTimeout(350);
+      await field.click();
+      expect(await numbers()).toBe(true);
+      await field.press("Enter");
+      await field.waitFor({ state: "detached" });
+      await page.waitForTimeout(350);
+      expect(await numbers()).toBe(true);
+      // Close is the last thing of the answer, below the numbers that stay at the top.
+      const close = page.getByRole("button", { name: "Close", exact: true }).first();
+      await close.evaluate(el => el.scrollIntoView({ block: "end" }));
+      await close.click();
+      expect(await field.inputValue()).toBe("I want to die");
+    }));
+  } finally {
+    await browser.close();
+    server.stop();
+  }
+}, 40000);
+
 for (const fresh of [true, false]) test("Coach reading and writing, new look " + fresh, async () => {
   // The bar of the views gives the conversation another height, so it is on here as it is for testers.
   const server = await workspace(fresh);
