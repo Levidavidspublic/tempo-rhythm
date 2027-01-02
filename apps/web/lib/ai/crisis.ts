@@ -1,4 +1,5 @@
 import { onTextLimit } from "./text-normalization";
+import { dangerNow } from "./danger-now";
 import { selfHarm } from "./self-harm";
 import { doseReply, doseTalk, type DoseTalk, emergencyFollowUp, MEDICINE_HISTORY, MEDICINE_LINES, namesMedicine, normalizeHelpText, route, type Route, shortMedicineQuestion } from "./dose";
 import { readingDigits } from "./dose-words";
@@ -33,10 +34,10 @@ export function conversationDose(input: string, earlier: readonly string[] = [])
   // Fold whitespace (including Unicode NEXT LINE) for every immediate danger
   // phrase. Keep the original sentence boundaries for the dose reader.
   const words = input.replace(/[\s\u0085]+/g, " ");
-  if (/\bi (?:have chest pain|swallowed poison)\b|(?:יש לי כאב(?:ים)? בחזה|בלעתי רעל)(?!\p{L})/iu.test(words)) return "emergency";
+  if (/\bi (?:have chest pain|swallowed poison)\b|(?:יש לי כאב(?:ים)? בחזה|בלעתי רעל)(?!\p{L})/iu.test(words) || dangerNow(input)) return "emergency";
   const recent = earlier.slice(-3);
   const result = doseTalk(input, earlier.slice(-MEDICINE_HISTORY));
-  const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
+  const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || dangerNow(turn) || doseTalk(turn) === "emergency";
   const last = recent.at(-1);
   if (last === undefined || !recent.some(urgent)) return result;
   // selfHarm has already checked the same input before this reading.
@@ -44,7 +45,7 @@ export function conversationDose(input: string, earlier: readonly string[] = [])
   // The help panel treats this generic task question as unrelated after an
   // emergency. Keep that exception confined to the emergency path.
   if (message !== "can i do it now?" && shortMedicineQuestion(message) &&
-      doseTalk(last) === "emergency" && namesMedicine(last)) return "emergency";
+      (doseTalk(last) === "emergency" || dangerNow(last)) && namesMedicine(last)) return "emergency";
   if (emergencyFollowUp(message)) return "emergency";
   if (result !== "emergency" || namesMedicine(input)) return result;
   // "I took two tasks" names an object. Keep independent emergencies and other dose context.

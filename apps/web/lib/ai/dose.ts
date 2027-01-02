@@ -1,5 +1,6 @@
 import { checkSize, MAX_TEXT, normalizeText, onTextLimit } from "./text-normalization";
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
+import { dangerNow } from "./danger-now";
 import { hasPhrase, inOrder } from "./word-scan";
 import type { ChatMessage } from "./provider";
 import { holdsMark, LINES, MORE, QUOTED_TEXT } from "./dose-lines";
@@ -524,7 +525,7 @@ export function talkOf<T>(turns: readonly T[], textOf: (turn: T) => string, isPe
     const text = textOf(turn);
     // Keep an explicit overdose available to the follow-up check. The turn
     // remains in byTempo, so it is still withheld from the model.
-    if (help.has(turn)) return doseTalk(text) === "emergency" && namesMedicine(text) ? text : LINES.emergency[0];
+    if (help.has(turn)) return (doseTalk(text) === "emergency" || dangerNow(text)) && namesMedicine(text) ? text : LINES.emergency[0];
     // The marker is extra text, which would turn a standalone photo into
     // an apparent overdose. Its medicine name is already explicit.
     if (byTempo.has(turn) && onTextLimit(() => recordingOnly(pills(plain(text))), false)) return text;
