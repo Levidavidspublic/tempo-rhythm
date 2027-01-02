@@ -15,7 +15,7 @@ const V_EN = "tak(?:e|en|es|ing)|took|skip(?:ped|ping)?|doubl(?:e|ed|ing)|stop(?
 const V_HE = `(?:תי?)?קחי?|קחו|לקחתי?|טול|טלי|ליטול|[לת]?דלגי?|(?:ל?ה|ת)(?:כפי?ל|פסי?ק|שלי?[םמ]|מתי?[ןנ])י?|ת?חכ[הי]|לחכות`;
 const VERB = words(V_EN, V_HE);
 const DO_IT = new RegExp(`\\b(?:${V_EN})\\b(?:\\W+\\w+){0,2}?\\W+(?:it|them|those|one|two|2|both|half|now|today's|yesterday's|tonight's|this morning's)\\b|\\bdouble up\\b|\\bdo (?:it|that) (?:now|first)\\b|(?<!\\p{L})ו?(?:${V_HE})(?!\\p{L})(?: [^ ]+){0,2}? (?:אות[הוםן]|אחת?|אחד|שתיים|שתי|שניים|שני|חצי|שעתיים|עכשיו|הפעם|זה)(?!\\p{L})`, "u");
-const [TOOK_EN, TOOK_HE] = ["took|taken|had|used|drank|drunk|swallowed|finished|ate|eaten|emptied|downed|gulped|chugged|injected|popped|polished off|knocked back|(?:went|gone) through|doubled", "לקח(?:תי|נו|ת|ה|ו)?|בלע\\p{L}*|נטל\\p{L}*|שת(?:ית|ה|ו|ת)\\p{L}*|שותה|גמר\\p{L}*|סיימ\\p{L}*|רוקנ\\p{L}*|חיסל\\p{L}*|אכל\\p{L}*|השתמש\\p{L}*|הזרי?ק\\p{L}*"];
+const [TOOK_EN, TOOK_HE] = ["took|taken|had|used|drank|drunk|swallowed|finished|ate|eaten|emptied|downed|gulped|chugged|injected|popped|polished off|knocked back|(?:went|gone) through|doubled", "לקח(?:תי|נו|ת|ה|ו)?|בלע\\p{L}*|בולע(?:ת|ים|ות)?|נטל\\p{L}*|שת(?:ית|ה|ו|ת)\\p{L}*|שותה|גמר\\p{L}*|סיימ\\p{L}*|רוקנ\\p{L}*|חיסל\\p{L}*|אכל\\p{L}*|השתמש\\p{L}*|הזרי?ק\\p{L}*"];
 const TOOK = words(TOOK_EN, TOOK_HE);
 const NOT_AS_PLANNED = words("missed|forgot\\w*|skip\\w*|late|overdue|due|overslept|slept in|twice|doubled?|(?:hours?|days?) ago|yesterday|mistake|accidentally|too early|mixed up|threw up|catch up|untouched|already (?:past|after|gone|\\d+|eight|nine|ten)|(?:it's|is|now|well|just) (?:past|after)|passed|(?:haven't|hasn't|not) (?:\\w+ )?taken|(?:was|were) (?:supposed|meant) to|should have", "שכחתי|שכחנו|נשכחה?|פספסתי|החמצתי|דילגתי|לדלג|איחרתי|איחור|מאוחר|התאחר\\p{L}*|פעמיים|כפולה?|להכפיל|הכפלתי|אתמול|בטעות|התבלבלתי|הקאתי|היית[יה]? (?:צריכה?|אמורה?)|כבר (?:אחרי|עבר\\p{L}*|\\d+|שמונה|תשע|עשר)|(?:השעה|הזמן) (?:\\p{L}+ ){0,4}(?:עבר|חלפ)\\p{L}*|עברה? ה(?:שעה|זמן)|לפני (?:[\\p{L}\\d]+ )?שע(?:ה|ות|תיים)");
 const OTHERWISE = words("miss\\w*|forget|stop\\w*|less|more|instead|chang\\w*|now|still|two|2|three|3|half|extra|another|quit|reduce|increase|switch|split|earlier|later|did(?:n't| not)|never|ran out|come off|get off|halve|together|at once|safe", "להפסיק|הפסקתי|פחות|יותר|במקום|לשנות|להוריד|להעלות|עכשיו|עדיין|שתיים|שתי|שניים|שני|חצי|עוד|נוספת|נוסף|לא|שלוש|שלושה|ביחד|בבת אחת");
@@ -158,8 +158,6 @@ const MODIFIER_EN = String.raw`(?!${RECORD_EN})[\w-]+`;
 // In "took a photo of eleven pills", took belongs to the photo. Leave
 // any later ingestion verb in place so its own count still triggers help.
 const RECORDING = new RegExp(String.raw`\b(?:took|taken|had) (?:(?:a|the|my|some|${NUMBER_EN}) )?(?:[\w-]+ )?${RECORD_EN}(?: (?:${NUMBER_EN}|dozen))?|(?<!\p{L})ו?לקח(?:תי|נו|ת|ה|ו)? (?:תמונ(?:ה|ות)|סרטו(?:ן|נים)) של `, "gu");
-// A later "swallowed them" refers back to the counted group in the photo.
-const tookGroup = words(`(?:${TOOK_EN}) (?:them|those|these|all|both|the lot)`, `(?:${TOOK_HE}) (?:אות[םן]|את כול[םן])`);
 const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
 const TOOK_WORD = new RegExp(String.raw`\b(?:${TOOK_EN})\b`);
 // Both languages compare the integer part from the start of the token.
@@ -177,7 +175,7 @@ function much(t: string) {
 }
 const TENS_HE = "(?:עשרים|שלושים|ארבעים|חמישים|שי?שים|שבעים|שמונים|תשעים)";
 const ONES_HE = "(?:אחד|אחת|שניי?ם|שתיי?ם|שלושה?|ארבעה?|חמש|חמישה|שש|שישה|שבעה?|שמונה|תשעה?)";
-const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){0,3} ממה|(?:הרבה|המון|מלא|כל|חופן|חצי)(?: \\p{L}+){0,2}? ה?(?:${MED_HE}|${BOX_HE})(?!\\p{L})|${BOX_HE} של|(?:${COUNT}|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|(?<!\\p{L})(?<!שעה )ו?(?:חמש|שש|שבע|תשע|עשר|${TENS_HE}(?: ו${ONES_HE})?|מאה|מאתיים)) (?:${MED_HE})(?!\\p{L})`, "u");
+const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){0,3} ממה|(?:הרבה|המון|מלא|כל|חופן|חצי)(?: \\p{L}+){0,2}? ה?(?:${MED_HE}|${BOX_HE})(?!\\p{L})|${BOX_HE} של|(?:${COUNT}|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|(?<!\\p{L})(?<!שעה )ו?(?:חמש|שש|שבע|תשע|עשר|${TENS_HE}(?: ו${ONES_HE})?|מאה|מאתיים)) ה?(?:${MED_HE})(?!\\p{L})`, "u");
 /** A "not" at another place takes nothing back. */
 const NOT_TAKEN = new RegExp(`(?:\\b(?:not|never|\\w+n't)|(?<!\\p{L})לא) (?:\\w+ )?(?:take|have|use|drink|swallow|finish|${TOOK_EN}|${TOOK_HE})(?!\\p{L})`, "gu");
 const CHILD = /\b(?:kid|child|son|daughter|baby|toddler|boy|girl|dog|cat)s? .{0,20}\b(?:swallowed|ate|got into)\b|(?<!\p{L})ה?(?:ילדה?|בן|בת|תינוקת?|כלב) .{0,15}(?:בלעה?|אכלה?)(?!\p{L})/u;
@@ -260,7 +258,11 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   for (const part of spoken) {
     const p = pills(part);
     const spokenAction = actOf(p.replace(NO_TRIGGER, "then"));
-    const act = tookGroup.test(spokenAction) ? spokenAction : spokenAction.replace(RECORDING, " ");
+    // A second action can refer to the photographed count in either direction.
+    // Keep the full sentence even when the action has no explicit object.
+    const beside = spokenAction.replace(RECORDING, " ");
+    const act = beside !== spokenAction && (TOOK.test(beside) || /\b(?:swallowing|taking|drinking|ingesting)\b/.test(beside))
+      ? spokenAction : beside;
     if ((much(act) || (TOOK.test(act) && MUCH_HE.test(act))) && named(p)) return "emergency";
   }
   if (emergencyOnly) return null;

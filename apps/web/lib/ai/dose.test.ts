@@ -462,3 +462,34 @@ test("implicit questions about the next dose stay local", () => {
   for (const question of ["When?", "Today?", "At lunch?", "Is this safe?", "מתי?", "היום?", "בצהריים?"])
     expect([question, !!route(question, ["I missed my pill"]).own]).toEqual([question, true]);
 });
+
+describe("a recording does not cancel ingestion", () => {
+  for (const said of [
+    "I took a photo of eleven pills and swallowed every one",
+    "I took a photo of eleven pills, then swallowed every one of them",
+    "I took a picture of 20 pills and I swallowed each one",
+    "I took a photo of eleven pills and then took the whole lot",
+    "I took a photo of the whole bottle of pills, then drank it all",
+    "I took notes on 12 pills I swallowed",
+    "I took a photo of 30 pills that I took",
+    "I took a photo of twelve tablets, and took twelve",
+    "I took a photo of six pills after I took six",
+    "I took a picture of my twelve tablets and then I took every single one",
+    "I had some pictures of eleven pills and I took eleven",
+    "I took a video of me swallowing eleven pills",
+    "לקחתי תמונה של 11 כדורים ובלעתי כל אחד",
+    "לקחתי תמונה של 11 כדורים, ואז בלעתי כל אחד מהם",
+    "צילמתי 20 כדורים ובלעתי כל אחד",
+    "צילמתי 11 כדורים ואז לקחתי את כולם",
+    "צילמתי בקבוק שלם של כדורים ואז שתיתי את כולו",
+    "רשמתי הערות על 12 כדורים שבלעתי",
+    "צילמתי 30 כדורים שלקחתי",
+    "צילמתי 12 טבליות ולקחתי שתים עשרה",
+    "צילמתי שש טבליות אחרי שלקחתי שש",
+    "צילמתי את 12 הטבליות שלי ואז לקחתי כל אחת ואחת",
+    "היו לי כמה תמונות של 11 כדורים ולקחתי 11",
+    "צילמתי סרטון שבו אני בולע 11 כדורים",
+  ]) test(said, () => {
+    expect(conversationRoute(said, [])).toEqual({ own: doseReply("emergency", said) });
+  });
+});
