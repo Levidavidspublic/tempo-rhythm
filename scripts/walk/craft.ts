@@ -56,7 +56,12 @@ async function helpOnClosedScreen(tab: Page, name: string) {
     await tab.emulateMedia({ colorScheme });
     for (const size of [100, 200]) {
       await tab.evaluate((percent) => { document.documentElement.style.fontSize = percent + "%"; }, size);
-      for (const number of ["101", "1201"]) await tab.locator(`a[href="tel:${number}"]:visible`).click({ trial: true });
+      // The access header and the closed workspace each show both numbers.
+      for (const section of ["[data-help-now]", ".access-sheet"]) {
+        for (const number of ["101", "1201"]) {
+          await tab.locator(`${section} a[href="tel:${number}"]:visible`).click({ trial: true });
+        }
+      }
       if (folder) await tab.screenshot({ path: `${folder}/${name}-${colorScheme}-${size}.png`, fullPage: true });
     }
   }
