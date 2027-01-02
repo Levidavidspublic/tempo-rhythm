@@ -1,7 +1,6 @@
-import { useContext, useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { action, canGoOn, needsCheck, type Habit } from "@/lib/habits/model";
 import { uuid } from "@/lib/insforge/flow/contract";
-import { Drafts } from "../flow/Pages";
 import type { Timer } from "../flow/Life";
 import { Button, Field, To, elapsed, useFlow } from "../flow/ui";
 
@@ -9,12 +8,9 @@ export type RecordAction = (op: string, habit: Habit, args?: Record<string, unkn
 
 type HabitTimer = Timer & { habitId?: string; receipt?: string };
 const same = (a: HabitTimer | undefined, b: HabitTimer) => a?.receipt === b.receipt && a?.startedAt === b.startedAt;
-/** Says that the minutes of one timer are saved. The row may be closed by then, so it cannot end the timer itself. */
-const SAVED = "tempo:habit-minutes-saved";
 
 function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
   const { focus, setFocus } = useFlow();
-  const drafts = useContext(Drafts);
   const timer: HabitTimer | undefined = focus;
   const [now, setNow] = useState(Date.now);
   const [typed, type] = useState("");
@@ -51,10 +47,8 @@ function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
       {minutes < 1 && <small>You can save after one minute.</small>}
       <Button disabled={!Number.isInteger(amount) || amount < 1 || amount > 480}
         onClick={() => record("add", habit, { minutes: amount, request: timer.receipt }, () => {
-          // The save can finish late. Only its own timer ends, never one started since.
-          // The stored drafts own the running timer. Without them a row that is open now compares it.
-          if (!drafts) window.dispatchEvent(new CustomEvent(SAVED, { detail: timer }));
-          else if (same(drafts.focus, timer)) setFocus(undefined);
+          // The save can finish late, with this row closed. The owner compares: only its own timer ends.
+          setFocus((now) => same(now, timer) ? undefined : now);
         })}>
         Save minutes
       </Button>
@@ -77,14 +71,7 @@ export function HabitAction({ habit, day, record }: { habit: Habit; day: string;
   // Did it and its Undo switch one tick. The others add, start, confirm, or take away one of several.
   const toggles = action(habit) === "Did it" && !confirm && (entry?.count ?? 0) <= 1;
   const label = confirm ? "Did it" : action(habit);
-  const { focus, setFocus }: { focus?: HabitTimer; setFocus: (timer?: Timer) => void } = useFlow();
-  useLayoutEffect(() => {
-    const end = (event: Event) => {
-      if (same(focus, (event as CustomEvent<HabitTimer>).detail)) setFocus(undefined);
-    };
-    window.addEventListener(SAVED, end);
-    return () => window.removeEventListener(SAVED, end);
-  }, [focus, setFocus]);
+  const focus: HabitTimer | undefined = useFlow().focus;
   const timing = focus?.habitId === habit.id;
   return (
     <div className="habit-actions">
