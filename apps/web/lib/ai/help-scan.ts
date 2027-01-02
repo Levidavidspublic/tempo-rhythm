@@ -25,7 +25,8 @@ function fits(text: string) {
   return size <= MAX_TEXT;
 }
 
-const gap = /[\s\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069]+/g;
+// A single blank stays as it is, so it is passed over: that saves most of the time in a long text.
+const gap = /(?! [^\s\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069])[\s\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069]+/g;
 // Not U+FEFF: the reader takes it for a blank.
 const invisible = /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069]/g;
 /**

@@ -102,7 +102,8 @@ export const brandStem = new RegExp(stemPattern(DOSE_NAMES.map((name) => /^[a-z�
 const pills = (t: string) => brandStem.test(t) ? asPills(t) : t;
 /** One sentence. A name is enough. */
 const names = (sentence: string, ball = false, asked = "") => {
-  const boxed = sentence.replace(BOX, "box");
+  // BOX always holds one of these. On a long text looking for them first is much faster.
+  const boxed = /box|organi|case|קופס|משח|bitter|dose/.test(sentence) ? sentence.replace(BOX, "box") : sentence;
   const t = pills(boxed);
   return MEDICINE.test(t) || isTwoLives(t, asked) || (t.includes("כדור") && (t !== boxed || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) || (t.includes("מנ") && isPortion(t, TAKING.test(t)));
 };
