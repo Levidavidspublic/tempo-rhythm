@@ -232,3 +232,8 @@ test("a tag inside a quoted value stays in the attribute", () => {
     expect(htmlToText(`<p title=${quote}> <script>${quote}>Keep</p>`).text).toBe("Keep");
   }
 });
+
+test("touching attributes keep quoted markup out of the page text", () => {
+  expect([htmlToText('<p title="x <script>"class="y">Keep</p>').text,
+    htmlToText('<a title="More >"href="/x">Read</a>').text]).toEqual(["Keep", "Read"]);
+});

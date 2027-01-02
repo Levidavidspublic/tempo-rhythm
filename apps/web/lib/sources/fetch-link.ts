@@ -408,6 +408,7 @@ function separator(tag: string) {
 /** Read each tag once. An unfinished tag stops at the next "<" and stays visible. */
 export function htmlToText(html: string, xhtml = false): { title: string; text: string } {
   const tags = /<!--|<\/?[a-z!?]/gi;
+  const afterQuote = /[\s/>]|[a-z_:@][\w:.-]*\s*=\s*["']/iy;
   const containers: string[] = [];
   const open = new Map<string, number>();
   let title: string | undefined;
@@ -434,7 +435,8 @@ export function htmlToText(html: string, xhtml = false): { title: string; text: 
         break;
       } else if ((c === '"' || c === "'") && previous === "=") {
         const end = html.indexOf(c, cursor + 1);
-        if (end >= 0 && /[\s/>]/.test(html[end + 1] ?? "")) cursor = end;
+        afterQuote.lastIndex = end + 1;
+        if (end >= 0 && afterQuote.test(html)) cursor = end;
       }
       if (!/\s/.test(c)) previous = c;
     }
