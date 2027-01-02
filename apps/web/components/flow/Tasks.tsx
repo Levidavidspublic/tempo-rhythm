@@ -221,7 +221,9 @@ export function QuickAdd({ project, primary = !project, reload }: {
   function start(raw: string, title: string, doOn: string, queue: string, days: string, retry = false) {
     fresh.current = uuid();
     text.write(raw, "", {
-      id: fresh.current, doOn, picked, sentTitle: title, projectName: project?.title ?? "",
+      id: fresh.current, doOn, sentTitle: title, projectName: project?.title ?? "",
+      // Expired receipts restore the day without the original picker flag.
+      picked: picked || (!id && storedDay ? "yes" : ""),
       next: nextLine, waiting: queue, waitingDays: days, expired: retry ? "yes" : "",
     });
   }

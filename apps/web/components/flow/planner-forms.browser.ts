@@ -131,7 +131,11 @@ async function slowPage(path: string, operation: string) {
   slowScript ??= bundleScript(`
     import { UniversalChat } from "../chat/UniversalChat";
     import { memoryStore } from "../../lib/projects/store";
+    // Reopen the expired tab as the same practice user.
+    const random=crypto.randomUUID.bind(crypto);
+    if(window.practiceOwner) crypto.randomUUID=()=>window.practiceOwner;
     const {client,account}=practice();
+    if(window.practiceOwner) crypto.randomUUID=random;
     const uid=account.user.id;
     await client.updateProfile(uid, {onboardedAt:1, name:"Alice"});
     await client.create(uid,"notes",{id:"${noteId}",title:"Garden",body:location.search==="?retry" ? "Seeds\\n\\nSoil" : "Seeds",pageType:"plain"});
@@ -181,7 +185,7 @@ async function slowPage(path: string, operation: string) {
   page.on("pageerror", e => console.error(e.message));
   const held = Promise.withResolvers<void>();
   const pause = async (op: string) => {
-    if (op !== operation) return;
+    if (op !== (operation === "expired task" ? "task" : operation)) return;
     await page.evaluate(() => { document.body.dataset.waiting = "yes"; });
     await held.promise;
   };
@@ -230,6 +234,19 @@ async function slowPage(path: string, operation: string) {
     };
     return route.fulfill({ json: replies[op] ?? {} });
   });
+  if (operation === "expired task") {
+    await page.addInitScript(() => {
+      const owner = crypto.randomUUID();
+      Object.assign(window, { practiceOwner: owner });
+      const draft = { title: "Seeds", fields: {
+        id: crypto.randomUUID(), sentTitle: "Seeds", doOn: "2032-05-04", picked: "yes",
+      } };
+      sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify({
+        owner, savedAt: Date.now() - 3 * 3600000,
+        data: JSON.stringify({ pages: [["form:add:inbox", draft]] }),
+      }));
+    });
+  }
   await page.goto("http://127.0.0.1" + path);
   return {
     page, waiting: () => page.locator("body[data-waiting]").waitFor(),
@@ -421,5 +438,22 @@ test("working hours edited in a reopened section survive the first save", async 
   await done();
   await reopen();
   expect(await field.inputValue()).toBe("07:00");
+  await page.close();
+}, 30000);
+
+test("queued tasks keep the picked day behind an expired task resend", async () => {
+  const { page, waiting, release } = await slowPage("/tasks?practice", "expired task");
+  await page.getByText("We could not confirm that Seeds", { exact: false }).waitFor();
+  await page.locator("input[name=task]").press("Enter");
+  await waiting();
+  await page.locator("input[name=nextTask]").fill("Call Sam");
+  await page.locator("input[name=nextTask]").press("Enter");
+  await page.getByText("Waiting to save: Call Sam").waitFor();
+  release();
+  await page.waitForFunction(() => Reflect.get(window, "savedTasks")().filter(Boolean).length >= 2);
+  const doOn = "2032-05-04";
+  expect(await page.evaluate(() => Reflect.get(window, "savedTasks")())).toEqual([
+    { title: "Seeds", doOn }, { title: "Call Sam", doOn },
+  ]);
   await page.close();
 }, 30000);
