@@ -91,8 +91,17 @@ export default function Look(p: LookProps) {
   // The hours grow with the letters, so an event always has room for its name.
   const [letters, measure] = useState(1);
   useLayoutEffect(() => {
-    const size = root.current ? Number.parseFloat(getComputedStyle(root.current).fontSize) / 17 : 1;
-    measure(Math.min(2.2, Math.max(1, Math.round(size * 20) / 20)));
+    const box = root.current;
+    if (!box) return;
+    const read = () => {
+      // Without a place in the document there are no letters to measure. They are measured when it has one.
+      const size = Number.parseFloat(getComputedStyle(box).fontSize) / 17;
+      if (size > 0) measure(Math.min(2.2, Math.max(1, Math.round(size * 20) / 20)));
+    };
+    read();
+    const size = new ResizeObserver(read);
+    size.observe(box);
+    return () => size.disconnect();
   }, []);
   const scale = 1.2 * letters;
   const list = mode === "List" || (mode === "Week" && phone);
@@ -176,7 +185,7 @@ export default function Look(p: LookProps) {
         <div className="cal-body">
           {list ? <DayList {...{ dates, entries, cal, today, kind, open }} pick={openDay} add={(date) => add(date)} />
             : mode === "Month" ? <MonthDays {...{ dates, entries, cal, today, kind, open, day, drag, phone }} pick={openDay} go={p.choose} />
-            : <Grid key={mode + dates[0]} {...{ dates, entries, cal, phone, scale, letters, today, now, busy, drag, kind, open, add }} quiet={p.quiet} most={mode === "Day" ? (phone ? 3 : 4) : mode === "3 days" && !phone ? 3 : 2} pick={openDay} more={(date) => { p.choose(date); p.view(mode === "Day" ? "List" : "Day"); }} />}
+            : <Grid key={mode + dates[0]} {...{ dates, entries, cal, phone, scale, letters, today, now, busy, ready: p.ready, drag, kind, open, add }} quiet={p.quiet} most={mode === "Day" ? (phone ? 3 : 4) : mode === "3 days" && !phone ? 3 : 2} pick={openDay} more={(date) => { p.choose(date); p.view(mode === "Day" ? "List" : "Day"); }} />}
           {empty && mode === "Day" && (
             <div className="cal-empty"><h3 className="look-title">An open day</h3><p>Nothing has to be here.</p><Choice lead onClick={() => add(day)}><CalendarPlus aria-hidden="true" size={18} />Put something in</Choice></div>
           )}

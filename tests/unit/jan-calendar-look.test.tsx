@@ -87,6 +87,48 @@ describe("views", () => {
   });
 });
 
+// As in the sample: the first thing of the day is at the top, or the hour before this one when that comes first.
+describe("the hours open where the day begins", () => {
+  const top = (page: Page) => page.locator(".cal-hours").evaluate((el) => {
+    const nine = el.querySelectorAll<HTMLElement>(".cal-dayhours:first-of-type .cal-hour-line, .cal-hour-line")[9];
+    return el.scrollTop && Math.round(((el.scrollTop + 14) / (nine.offsetTop / 9)) * 4) / 4;
+  });
+  for (const [width, height] of [[390, 844], [1280, 900]]) {
+    test(`today and other days, ${width}`, async () => {
+      for (const [query, clock, hour] of [
+        ["", "10:54", 9], ["", "15:20", 9], ["", "07:40", 6], ["empty", "14:10", 13], ["empty", "00:20", 0], ["away", "10:54", 9], ["live", "10:54", 9],
+      ] as const) {
+        const page = await show(query, { width, height, now: israel.at("2027-01-03", clock) });
+        await seen.poll(() => top(page), { message: `${query || "full"} ${clock}` }).toBe(hour);
+        await page.close();
+      }
+      const page = await show("", { width, height });
+      for (const hour of [9, 9, 10]) {
+        await button(page, "Day after").click();
+        await seen.poll(() => top(page)).toBe(hour);
+      }
+      await page.close();
+      const free = await show("empty", { width, height });
+      await button(free, "Day after").click();
+      await seen.poll(() => top(free)).toBe(8);
+      await free.close();
+    });
+  }
+  test("who has moved the hours stays there when something new comes in", async () => {
+    const page = await show("live", { width: 390, height: 844 });
+    await seen.poll(() => top(page)).toBe(9);
+    await page.locator(".cal-hours").hover();
+    await page.mouse.wheel(0, 300);
+    await seen.poll(() => top(page)).toBeGreaterThan(12);
+    const there = await top(page);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForTimeout(600);
+    expect(await top(page)).toBe(there);
+    await page.close();
+  });
+});
+
 describe("one sentence", () => {
   test("it says what it understood, writes only after yes, and can be undone", async () => {
     const page = await show();

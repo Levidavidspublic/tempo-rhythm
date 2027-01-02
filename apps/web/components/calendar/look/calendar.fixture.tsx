@@ -87,7 +87,13 @@ async function start() {
     if (at.endsWith("/reach")) return answer({ error: "unavailable" }, 503);
     return answer({});
   }) as typeof fetch;
-  const root = createRoot(document.body);
+  // ?away: the page is made before it is in the document, as the app does it after a check of who is there.
+  const place = ask.has("away") ? document.createElement("div") : document.body;
+  if (place !== document.body) {
+    place.style.display = "contents";
+    setTimeout(() => document.body.append(place), 700);
+  }
+  const root = createRoot(place);
   const open = (path: string) => root.render(
     <LocaleProvider><ThemeProvider>
       <Workspace session={{ status: "approved", client, account }} mock={!live} path={path} exit={signOut} invalidate={signOut} />

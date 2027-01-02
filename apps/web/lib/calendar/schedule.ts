@@ -32,6 +32,16 @@ export function bounds(cal: Clock, day: string) {
     end = cal.startOfDay(shift(day, 1));
   return { start, end, minutes: (end - start) / minute };
 }
+/** The minute of the day at which the hours open: at the first thing, and today at the hour before the present one when
+    that comes first. A day without anything opens at eight. */
+export function opening(cal: Clock, dates: string[], entries: Map<string, Item[]>, today: string, now: number) {
+  const at = dates.flatMap((date) => {
+    const { start } = bounds(cal, date);
+    const things = (entries.get(date) ?? []).map((item) => ((item.startsAtMs ?? 0) - start) / minute).filter((from) => from >= 0);
+    return date === today ? [...things, Math.max(0, Math.floor((now - start) / minute / 60) * 60 - 60)] : things;
+  });
+  return at.length ? Math.min(...at) : 8 * 60;
+}
 export function itemsOn(cal: Clock, day: string, items: Item[]) {
   const { start, end } = bounds(cal, day);
   return items

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { bounds, duration, gaps, minute, type Clock, type Item } from "@/lib/calendar/schedule";
+import { bounds, duration, gaps, minute, opening, type Clock, type Item } from "@/lib/calendar/schedule";
 import { beside } from "@/lib/calendar/side";
 import { type Kind, kindWords } from "@/lib/calendar/kinds";
 import { splitPlace } from "@/lib/calendar/sentence";
@@ -11,7 +11,7 @@ const short = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UT
 const long = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
 /** The hours of one to seven days. Each day is as long as its clock makes it. */
-export function Grid({ dates, entries, quiet, cal, phone, scale, letters, most, today, now, busy, drag, kind, open, pick, add, more }: {
+export function Grid({ dates, entries, quiet, cal, phone, scale, letters, most, today, now, ready, busy, drag, kind, open, pick, add, more }: {
   dates: string[];
   entries: Map<string, Item[]>;
   quiet: Item[];
@@ -24,6 +24,8 @@ export function Grid({ dates, entries, quiet, cal, phone, scale, letters, most, 
   most: number;
   today: string;
   now: number;
+  /** The day has been read. Before that only what is known already is shown. */
+  ready: boolean;
   busy: boolean;
   drag: ReturnType<typeof useShift>;
   kind: (item: Item) => Kind | undefined;
@@ -36,17 +38,29 @@ export function Grid({ dates, entries, quiet, cal, phone, scale, letters, most, 
   const clock = words(cal.timeZone);
   const single = dates.length === 1;
   const first = bounds(cal, dates[0]);
-  // Opens where the day is: shortly before now, or an hour before the first thing, and never later than eight.
-  const opening = useRef(0);
-  const begun = useRef(false);
-  if (!begun.current) {
-    begun.current = true;
-    const starts = dates.flatMap((date) => (entries.get(date) ?? []).map((item) => ((item.startsAtMs ?? 0) - bounds(cal, date).start) / minute).filter((at) => at >= 0));
-    const calm = Math.min(8 * 60, ...starts.map((at) => at - 30));
-    const here = dates.includes(today) ? (now - bounds(cal, today).start) / minute : -1;
-    opening.current = Math.max(0, here > 12 * 60 ? here - 90 : here >= 0 ? Math.min(calm, here - 30) : calm);
-  }
-  useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = Math.max(0, opening.current * scale - 14); }, [scale]);
+  // The hours open where the day begins. That is set again when the day has been read and when the page gets its height:
+  // a page can be made before it is in the document, and then it cannot scroll yet. Whoever has moved it stays there.
+  const moved = useRef(false);
+  const begin = Math.max(0, opening(cal, dates, entries, today, now) * scale - 14);
+  const place = useRef(begin);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new event or the passing of time must not move the page
+  useLayoutEffect(() => { place.current = begin; }, [ready, scale]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
+  useLayoutEffect(() => {
+    const box = scroll.current;
+    if (!box) return;
+    const put = () => { if (!moved.current && box.clientHeight) box.scrollTop = place.current; };
+    const own = () => { moved.current = true; };
+    put();
+    const size = new ResizeObserver(put);
+    size.observe(box);
+    const ways = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+    for (const way of ways) box.addEventListener(way, own, { passive: true });
+    return () => {
+      size.disconnect();
+      for (const way of ways) box.removeEventListener(way, own);
+    };
+  }, [ready, scale]);
   const allDay = dates.some((date) => entries.get(date)?.some((item) => item.startDate));
   const { ghost } = drag;
   return (
