@@ -409,6 +409,60 @@ test("Messages: a look that a newer one has overtaken does not save its older cl
   }
 }, 20000);
 
+const keyServer = `
+  window.lost = false;
+  const key = { id: "k", label: "Groq", provider: "groq", models: ["m1"], hint: "abcd", version: 1, createdAt: 1 };
+  window.keys = [key];
+  const gone = { error: "unavailable" };
+  api["ai-keys.list"] = () => lost ? gone : { keys };
+  api["keys.providers"] = () => lost ? gone : { providers: [{ id: "groq", name: "Groq", connected: !!keys.length, ways: ["key"], keys }] };
+  api["ai-keys.try"] = api["ai-keys.test"] = () => ({ ok: true });
+  api["ai-keys.replace"] = () => { lost = true; return { id: "k" }; };
+  api["ai-keys.remove"] = () => { lost = true; window.keys = []; return { removed: true }; };
+  window.confirm = () => true;
+  show("keys")`;
+const openKeys = async (page: Page) => {
+  await page.evaluate(keyServer);
+  await page.locator('[data-provider="groq"] .keys-open').click();
+};
+
+test("AI providers: a key that was replaced stays replaced when the list after it cannot be read", async () => {
+  const page = await open();
+  try {
+    await openKeys(page);
+    await page.getByRole("button", { name: /^Replace/ }).click();
+    await page.locator('input[type="password"]').fill("sk-new-key-0000");
+    await page.getByRole("button", { name: "Try it and replace" }).click();
+    const note = page.locator(".keys-note").filter({ hasText: "Replaced. The new key works. The list could not be read." });
+    await note.waitFor();
+    expect(await note.getAttribute("data-wrong")).toBeNull();
+    expect(await page.locator('input[type="password"]').count()).toBe(0);
+    await page.evaluate("window.lost = false");
+    await button(page, "Read it again").click();
+    await page.getByText("Key list loaded.").waitFor();
+    expect(await button(page, "Read it again").count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("AI providers: a key that was removed is called removed when the list after it cannot be read", async () => {
+  const page = await open();
+  try {
+    await openKeys(page);
+    await page.getByRole("button", { name: /^Remove/ }).click();
+    await button(page, "Yes, remove it").click();
+    const note = page.locator(".keys-note").filter({ hasText: "Removed. The list could not be read, so the key may still show here." });
+    await note.waitFor();
+    expect(await note.getAttribute("data-wrong")).toBeNull();
+    await page.evaluate("window.lost = false");
+    await button(page, "Read it again").click();
+    await page.getByText("No key yet.").waitFor();
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
 test("Find: a result chosen while Close is still on its way is the screen that stays", async () => {
   const page = await open("workspace()", "/today");
   try {
