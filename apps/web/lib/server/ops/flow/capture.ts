@@ -797,10 +797,9 @@ async function breakDown(db: Rpc, u: string, input: Input) {
   );
   if (answer instanceof MarkError) return { firstStep: markedAnswer(answer.code, title), steps: [] };
   const out = safeSteps(readSteps(answer)) ?? fail("unavailable");
-  // One waiting card per task: a new answer takes the place of the one before it.
   const from: ProposalSource = { area: "capture", id: input.taskId };
-  for (const { id } of await waiting(db, u, from)) await flowSql(db, "flow_proposal", u, "reject", { id });
-  await propose(db, u, {
+  // One waiting card per task: the new one is saved and the one before it refused in one step, or nothing changes.
+  await flowSql(db, "capture_breakdown", u, "propose", {
     items: [
       {
         kind: "task",
