@@ -39,6 +39,7 @@ beforeAll(async () => {
       import { Coach } from "./Coach";
       import { ProposalCard } from "./ProposalCard";
       import { Today } from "./Today";
+      import { QuickAdd } from "./Tasks";
       import { Life } from "./Life";
       import Focus from "../parts/focus/Focus";
       import { begin, entry } from "../../lib/parts/focus/session";
@@ -104,6 +105,7 @@ beforeAll(async () => {
         proposal: ({ proposal }) => <ProposalCard proposal={proposal} area="coach" />,
         project: ({ rows }) => <ProjectsArea tasks={rows.tasks} />,
         today: () => <Today />,
+        quick: () => <QuickAdd />,
         tracking: () => <Life />,
         beside: () => <Focus />,
         page: ({ rows }) => <MarkdownEditor note={rows.notes[0]} />,
@@ -1191,6 +1193,41 @@ for (const action of ["discard", "save", "discard with a draft"]) {
       expect(await page.locator(".beside-clock").count()).toBe(0);
       expect(await page.evaluate("drafts.focus")).toBeUndefined();
       expect(await calls(page, "create.focus_blocks")).toHaveLength(action === "save" ? 1 : 0);
+    } finally {
+      await page.close();
+    }
+  }, 20000);
+}
+
+for (const screen of ["quick", "coach"]) {
+  test("Unreadable review edits stay available in " + screen, async () => {
+    const page = await open();
+    try {
+      const raw = '[{"title":"Buy wide tape","minutes":"25"}]';
+      await page.evaluate(`{
+        const raw = ${JSON.stringify(raw)};
+        const coach = "${screen}" === "coach";
+        drafts.pages.set(coach ? "tempo:coach:practice:person" : "form:add:inbox", {
+          title: coach ? "" : "Buy tape", body: coach ? "Buy tape" : "", inline: "", base: { title: "", body: "" },
+          fields: coach ? { lines: raw } : { plan: raw }
+        });
+        drafts.flush();
+        show("${screen}", { mock: true });
+      }`);
+      const recovery = page.getByLabel("Earlier task edits");
+      await page.getByText(/couldn’t restore some task edits/i).waitFor();
+      expect(await recovery.inputValue()).toBe(raw);
+      await page.getByLabel(screen === "coach" ? "Message" : "Quick add", { exact: true }).fill("Buy tape\nPack");
+      if (screen === "coach") {
+        await button(page, "Draft an action").click();
+        await button(page, "Plan tasks").click();
+      } else {
+        await button(page, "Review tasks").click();
+      }
+      await button(page, "Accept and save").waitFor();
+      expect(await recovery.inputValue()).toBe(raw);
+      expect(await page.evaluate(`JSON.parse(JSON.parse(sessionStorage["tempo:flow:tab:v1"]).data).pages
+        .some(([, page]) => page.body === ${JSON.stringify(raw)})`)).toBe(true);
     } finally {
       await page.close();
     }

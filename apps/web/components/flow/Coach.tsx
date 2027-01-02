@@ -1,5 +1,5 @@
 import type { DraftReason } from "../chat/CoachThread";
-import { TaskReview, useReviewHelp } from "./TaskReview";
+import { TaskReview, useReviewHelp, useReviewRecovery } from "./TaskReview";
 import { earlierRows, invalidPlan, planItems, readRows, replan, type ReviewRow } from "./task-review";
 import { ChevronDown } from "lucide-react";
 import { restoredItems } from "../chat/checklist";
@@ -468,8 +468,16 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const group = useId();
   const [plans, setPlans] = useState(() => {
     const fields = drafts?.pages.get(storageKey)?.fields;
-    return { cleared: fields?.cleared === "yes", one: readRows(fields?.one), lines: readRows(fields?.lines), single: fields?.taskMode === "one" || (!fields?.taskMode && fields?.source === "message") };
+    const one = readRows(fields?.one);
+    const lines = readRows(fields?.lines);
+    const unread = [one === null && fields?.one, lines === null && fields?.lines].filter(Boolean).join("\n");
+    return {
+      cleared: fields?.cleared === "yes", one: one ?? [], lines: lines ?? [],
+      single: fields?.taskMode === "one" || (!fields?.taskMode && fields?.source === "message"),
+      ...(unread ? { unread } : {}),
+    };
   });
+  const recovery = useReviewRecovery(storageKey, plans.unread);
   const oneTask = plans.single;
   const tasks = oneTask ? plans.one : plans.lines;
   const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
@@ -497,7 +505,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
     }, items);
   }
   function remember(value: string, next: typeof plans, items?: string[]) {
-    setPlans(next);
+    setPlans({ ...next, unread: undefined });
     if (!drafts) return;
     if (value || next.lines.length || next.one.length) {
       drafts.pages.set(storageKey, {
@@ -532,6 +540,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   }
   const starters = (waiting: boolean) => (
     <div className="coach-start">
+      {mock && !panel && recovery}
       <p>
         {mock
           ? "Live replies are off, but you can still draft and review an action here."
@@ -565,6 +574,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
       {panel === "draft" && (
         <>
           <h2 tabIndex={-1} ref={focusDraft}>Draft an action</h2>
+          {recovery}
           <p>Send is off while you draft an action. Write below, then choose what to save.</p>
           {!mock && !proposal && <SkillCoach text={text} apply={steps => updateDraft(steps, "skill")} />}
           {!proposal ? (
@@ -713,7 +723,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
     <UniversalChat
       embedded
       coach={{ storageKey, mock, text, write: updateDraft, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp: stepWarning }}
-      cards={(state) => <Cards {...state} />}
+      cards={(state) => <>{!panel && recovery}<Cards {...state} /></>}
     />
   );
 }

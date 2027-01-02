@@ -2,8 +2,26 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { medicineWords } from "@/lib/ai/dose";
 import { useVoice } from "@/lib/guide/voice";
+import { HelpFirst } from "./HelpFirst";
+import { usePlannerText } from "./Pages";
 import { Area, Button, Field } from "./ui";
 import { joinRow, readParts, type ReviewRow, splitRow } from "./task-review";
+
+// A fresh review can replace its input. Keep unreadable edits in a separate tab draft.
+export function useReviewRecovery(scope: string, unread?: string) {
+  const copy = usePlannerText("review:" + scope);
+  const kept = copy.description.value;
+  useLayoutEffect(() => {
+    if (unread && kept !== unread && !kept.endsWith("\n" + unread))
+      copy.write("", kept ? kept + "\n" + unread : unread);
+  }, [copy, kept, unread]);
+  if (!kept) return null;
+  return <HelpFirst goal={kept}>
+    <p role="alert">We couldn’t restore some task edits. You can copy them here.</p>
+    <Area label="Earlier task edits" readOnly value={kept} onFocus={event => event.currentTarget.select()} />
+    {!unread && <Button onClick={copy.clear}>Discard earlier edits</Button>}
+  </HelpFirst>;
+}
 
 type Position = { row: number; part: number; all: boolean; paused: boolean };
 
