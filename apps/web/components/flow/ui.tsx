@@ -632,7 +632,7 @@ export function Sheet({
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
-        showCloseButton={false}
+        hideCloseButton
         aria-describedby={undefined}
         // A press beside it must not throw away what is typed. Escape and Close do close it.
         onInteractOutside={(e) => e.preventDefault()}

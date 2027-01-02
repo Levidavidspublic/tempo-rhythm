@@ -108,7 +108,11 @@ function Movable({
         <Form
           label="Move time"
           after={finish}
-          submit={async (data) => move(cal.at(cal.date(start), value(data, "start")))}
+          submit={async (data) => {
+            const time = value(data, "start");
+            // The same clock time can come twice in one night. An unchanged one keeps its instant.
+            return move(time === cal.time(start) ? start : cal.at(cal.date(start), time));
+          }}
         >
           <Field
             type="time"
