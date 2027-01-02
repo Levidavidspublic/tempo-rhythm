@@ -276,10 +276,39 @@ describe("P06 saved chats (op layer)", () => {
     expect(f.ops).toEqual([]);
   });
 
+  for (const failed of ["words", "retired"]) {
+    const offline = () => {
+      const f = fakeDb();
+      const db = async (name: string, args: Record<string, unknown>) => {
+        if (args.op === failed) throw Error("offline");
+        if (name === "source_context") return { hits: [], failed: [] };
+        return f.db(name, args);
+      };
+      return { ...f, db };
+    };
+    for (const text of ["Please help me write a report", "I'm stuck on the report"]) {
+      test("answer and save while " + failed + " is unavailable for " + text, async () => {
+        const f = offline();
+        const out = await ask(f, A, text);
+        expect(out.saved).toBe(true);
+        expect(out.text).toContain("I couldn't read your saved words right now.");
+        expect(f.msgs.map(m => m.content)).toEqual([text, out.text]);
+      });
+    }
+    test("give help while " + failed + " is unavailable", async () => {
+      const f = offline();
+      const text = "I feel hopeless and want to disappear";
+      const out = await ask(f, A, text);
+      expect(out.text).toContain("101");
+      expect(out.text).toContain("1201");
+      expect(out.saved).toBe(true);
+      expect(f.msgs.map(m => m.content)).toEqual([text, out.text]);
+    });
+  }
+
   test("if saving fails the answer still comes back, marked not saved", async () => {
-    const db = async (name: string, args: Record<string, unknown>) => {
+    const db = async (name: string) => {
       if (name === "ai_key") return { keys: [] };
-      if (name === "flow_self" && args.op === "words") return { words: [] };
       throw new Error("no function yet");
     };
     const out = (await chatOp(

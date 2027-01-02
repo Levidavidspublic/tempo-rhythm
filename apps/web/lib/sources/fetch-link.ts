@@ -377,7 +377,7 @@ export function decodeEntities(text: string): string {
 }
 
 /** Parts of a page that are never text a person reads. Removed with everything inside them. */
-const DROP_TAGS = [
+const DROP_TAGS = new Set([
   "script",
   "style",
   "noscript",
@@ -389,7 +389,8 @@ const DROP_TAGS = [
   "embed",
   "canvas",
   "title",
-];
+]);
+const RAW_TEXT = new Set(["script", "style", "title", "iframe", "noscript", "textarea"]);
 /** Never closed in any page, so nothing stands inside. */
 const VOID_TAGS = new Set(["embed"]);
 /** `<svg/>` is closed by itself in every page, `<script/>` only in XHTML. */
@@ -405,50 +406,82 @@ function separator(tag: string) {
 
 /** Read each tag once. An unfinished tag stops at the next "<" and stays visible. */
 export function htmlToText(html: string, xhtml = false): { title: string; text: string } {
-  // Only markup can start a comment. Skip raw text in one jump, even inside a hidden container.
-  const tags = new RegExp(`<!--|<(/?)(${DROP_TAGS.join("|")})(?=[\\s/>]|$)|</?[a-z!?][^<>]*>`, "gi");
+  const tags = /<!--|<\/?[a-z!?]/gi;
   const containers: string[] = [];
+  const open = new Map<string, number>();
   let title: string | undefined;
   let visible = "";
   let at = 0;
   for (let match = tags.exec(html); match; match = tags.exec(html)) {
-    if (!containers.length) visible += html.slice(at, match.index);
-    at = tags.lastIndex;
     if (match[0] === "<!--") {
-      const end = html.indexOf("-->", at);
-      at = tags.lastIndex = end < 0 ? html.length : end + 3;
-      if (!containers.length) visible += " ";
+      if (!containers.length) visible += html.slice(at, match.index) + " ";
+      const close = html.indexOf("-->", tags.lastIndex);
+      at = tags.lastIndex = close < 0 ? html.length : close + 3;
       continue;
     }
-    const hidden = match[2]?.toLowerCase();
-    if (!hidden) {
-      if (!containers.length) visible += separator(match[0]);
-      continue;
+
+    // Only an attribute value can open a quote. Remember the first possible
+    // end so a missing quote cannot swallow a later tag or force a rescan.
+    let quote = "";
+    let tagEnd = 0;
+    let cursor = tags.lastIndex;
+    for (; cursor < html.length; cursor++) {
+      const c = html[cursor];
+      if (quote) {
+        if (c === quote) quote = "";
+        else if (c === ">" && !tagEnd) tagEnd = cursor + 1;
+        else if (c === "<" && tagEnd && /[a-z/!?]/i.test(html[cursor + 1]) && !html.startsWith("<!--", cursor)) break;
+      } else if (c === "<") break;
+      else if (c === ">") {
+        tagEnd = ++cursor;
+        break;
+      } else if ((c === '"' || c === "'") && html[cursor - 1] === "=") {
+        quote = c;
+        tagEnd = 0;
+      }
     }
-    const from = html.indexOf(">", at) + 1;
-    if (!from) {
+    tags.lastIndex = cursor;
+    const tag = html.slice(match.index, tagEnd || cursor);
+    const name = /^<\/?([^\s/>]+)/.exec(tag)?.[1]?.toLowerCase() ?? "";
+    if (!tagEnd && !DROP_TAGS.has(name)) continue;
+    if (!containers.length) visible += html.slice(at, match.index);
+    if (!tagEnd) {
       at = html.length;
       break;
     }
-    at = tags.lastIndex = from;
-    if (match[1]) {
-      if (containers.at(-1) === hidden) containers.pop();
+    at = tagEnd;
+    if (!DROP_TAGS.has(name) && name !== "textarea") {
+      if (!containers.length) visible += separator(tag);
+      continue;
+    }
+    if (tag.startsWith("</")) {
+      // Ignore unmatched closes in constant time. Each open element is popped at most once.
+      if (open.get(name)) {
+        while (containers.length) {
+          const closed = containers.pop()!;
+          open.set(closed, (open.get(closed) ?? 1) - 1);
+          if (closed === name) break;
+        }
+      }
       continue;
     }
     if (!containers.length) visible += " ";
-    if (VOID_TAGS.has(hidden) || (html[from - 2] === "/" && (xhtml || SELF_CLOSING.has(hidden)))) continue;
-    if (hidden !== "script" && hidden !== "style" && hidden !== "title" && hidden !== "iframe") {
-      containers.push(hidden);
+    const foreign = open.get("svg") || open.get("math") || SELF_CLOSING.has(name);
+    if (VOID_TAGS.has(name) || (tag.endsWith("/>") && (xhtml || foreign))) continue;
+    if (!RAW_TEXT.has(name)) {
+      containers.push(name);
+      open.set(name, (open.get(name) ?? 0) + 1);
       continue;
     }
-    const close = new RegExp(`</${hidden}\\s*>`, "gi");
-    close.lastIndex = from;
+    const close = new RegExp(`</${name}\\s*>`, "gi");
+    close.lastIndex = at;
     const end = close.exec(html);
-    at = tags.lastIndex = end ? close.lastIndex : html.length;
-    if (!containers.length && hidden === "title" && title === undefined && end) {
-      const inner = html.slice(from, end.index).replace(/<[^<>]*>/g, " ");
+    if (!containers.length && name === "textarea") visible += html.slice(at, end?.index) + " ";
+    if (!containers.length && name === "title" && title === undefined && end) {
+      const inner = html.slice(at, end.index).replace(/<[^<>]*>/g, " ");
       title = decodeEntities(inner).replace(/\s+/g, " ").trim();
     }
+    at = tags.lastIndex = end ? close.lastIndex : html.length;
   }
   const s = decodeEntities(visible + (containers.length ? "" : html.slice(at)))
     // biome-ignore lint/suspicious/noControlCharactersInRegex: strips control characters on purpose

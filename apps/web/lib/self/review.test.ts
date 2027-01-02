@@ -32,3 +32,9 @@ test("a signature inside a ZIP comment leaves the same notes", async () => {
   bytes.set([80, 75, 5, 6], plain.length);
   expect(await unzip(bytes)).toEqual(expected);
 });
+
+test("an empty ZIP has no notes", async () => {
+  const empty = new Uint8Array(22);
+  empty.set([80, 75, 5, 6]);
+  await expect(unzip(empty)).rejects.toThrow("There is no .md or .txt file");
+});

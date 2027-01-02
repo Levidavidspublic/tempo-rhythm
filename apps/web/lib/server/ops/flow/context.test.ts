@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { fallbackStep } from "../../../ai/coach-stuck";
 import { coach } from "./coach";
 import { ownWords, self } from "./self";
 
@@ -43,4 +44,28 @@ test("a day plan stops before loading skills when words cannot be read", async (
   expect(calls).toContain("words");
   expect(calls).not.toContain("load");
   expect(calls).not.toContain("save_plan");
+});
+
+test("saved words are unavailable when old wordings cannot be read", async () => {
+  const guard = async () => ({ wordings: null, own: new Map() });
+  await expect(ownWords(async () => ({ words: [] }), u, guard)).rejects.toEqual(unavailable);
+});
+
+test("coach reports unavailable old wordings and keeps the step free of saved words", async () => {
+  const calls: unknown[] = [];
+  const step = await coach({ u, op: "stuck", input: { text: "I'm stuck on the report" },
+    db: async (name, { op }) => {
+      if (name === "ai_budget") throw Error("offline");
+      calls.push(op);
+      if (op === "retired") throw Error("offline");
+      if (op === "words") return { words: [{ word: "report", meaning: "private project" }] };
+      return {};
+    },
+  });
+  expect(calls).not.toContain("words");
+  expect(fallbackStep((step as { firstStep: string }).firstStep)).toBe(true);
+  expect(step).toMatchObject({
+    words: "unavailable",
+    firstStep: expect.stringMatching(/^.+\n\nI couldn't read your saved words right now\.$/),
+  });
 });

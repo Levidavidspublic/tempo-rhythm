@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { extractSource } from "./extract";
-import { cleanHitText, finishAnswer, searchContext, unreadLine, type SourceContext } from "./search";
+import { contextMessage, cleanHitText, finishAnswer, searchContext, unreadLine, type SourceContext } from "./search";
 
 const item = (n: number) => ({ ref: `S${n}`, kind: "file" as const, id: `f${n}`, name: `File ${n}`, text: "x" });
 const ctx: SourceContext = { items: [item(1), item(2)], failed: [] };
@@ -39,6 +39,8 @@ test("a failed personal search is distinct from no matches", async () => {
   });
   expect(down.unavailable).toBe(true);
   expect(down.items.map(item => item.kind)).toEqual(["knowledge"]);
+  expect(contextMessage(down)).toContain("I couldn't search your sources right now.");
+  expect(contextMessage(down)).toContain("Tempo guide");
 });
 
 test("only the complete failed link notice counts", () => {
