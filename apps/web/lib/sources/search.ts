@@ -114,7 +114,7 @@ export async function searchContext(
   return withKnowledge(own, searchKnowledge(question, MAX_KNOWLEDGE));
 }
 
-/** Keyword search (and vector search when it can). Any failure gives an empty context. */
+/** Keyword search (and vector search when it can). Only the optional vector search may fail silently. */
 async function searchOwnContext(
   u: string,
   question: string,
@@ -123,17 +123,12 @@ async function searchOwnContext(
 ): Promise<SourceContext> {
   const q = question.trim().slice(0, 500);
   if (!q) return EMPTY_CONTEXT;
-  let ctx: SourceContext;
-  try {
-    const out = await deps.db("source_context", {
-      u,
-      q,
-      a: { conversation_id: chatId, n: MAX_ITEMS },
-    });
-    ctx = parseContext(out);
-  } catch {
-    return EMPTY_CONTEXT;
-  }
+  const out = await deps.db("source_context", {
+    u,
+    q,
+    a: { conversation_id: chatId, n: MAX_ITEMS },
+  });
+  const ctx = parseContext(out);
   if (!deps.embed || ctx.items.length >= MAX_ITEMS) return ctx;
   try {
     const [vector] = await deps.embed([q]);
@@ -288,7 +283,7 @@ export function finishAnswer(
     .replace(/[ \t]{2,}/g, " ")
     .trim();
   const line = unreadLine(ctx.failed);
-  if (line && !/could not read/i.test(text)) text = text ? `${text}\n\n${line}` : line;
+  if (line && !text.includes(line)) text = text ? `${text}\n\n${line}` : line;
   return { text, sources: citedSources(text, ctx) };
 }
 
