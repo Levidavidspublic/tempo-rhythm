@@ -318,6 +318,45 @@ test("Brain dump at 390 x 844 with help: a press that goes nowhere gives the she
   await page.close();
 });
 
+test("Brain dump: a phone that is turned while the keyboard is open keeps both numbers in reach, both ways", async () => {
+  const page = await open(`document.addEventListener("click", (e) => {
+    const link = e.target.closest('a[href^="tel:"]');
+    if (link) { e.preventDefault(); calls.push({ name: link.textContent }); }
+  }); start("dump")`, 844, 390);
+  await button(page, "Empty my head").click();
+  const words = page.getByLabel("Type or dictate your thoughts");
+  await words.focus();
+  const turn = async (width: number, height: number, visible: number) => {
+    await page.setViewportSize({ width, height });
+    await keyboardTo(page, visible);
+  };
+  const reach = async (visible: number) => {
+    for (const number of ["101", "1201"]) {
+      const link = page.getByRole("dialog").locator(`a[href="tel:${number}"]`);
+      await seen.poll(() => link.evaluate((el, visible) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        return top >= 0 && bottom <= visible ? "in sight" : [top, bottom, visible].map(Math.round).join(" ");
+      }, visible)).toBe("in sight");
+      const box = (await link.boundingBox())!;
+      const before = (await calls(page, number)).length;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      expect(await calls(page, number)).toHaveLength(before + 1);
+    }
+  };
+  await turn(360, 640, 340);
+  await words.fill("I want to kill myself");
+  await reach(340);
+  await turn(844, 390, 390);
+  await reach(390);
+  await turn(844, 390, 200);
+  await reach(200);
+  await turn(360, 640, 340);
+  await reach(340);
+  await turn(360, 640, 640);
+  await reach(640);
+  await page.close();
+});
+
 test("Brain dump at 1280: help in the sheet leaves it in the middle of the window", async () => {
   const page = await open(`start("dump")`);
   await button(page, "Empty my head").click();
