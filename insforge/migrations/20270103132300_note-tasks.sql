@@ -102,10 +102,13 @@ declare
   items jsonb;
   before text[] := '{}';
 begin
-  -- No live block in the new text, or no new text: nothing to link here. connect_mcp itself (saved-records.sql) puts
-  -- every link of a note with a new text at zero first, also when links is empty or missing. So a block that was
-  -- removed keeps its task for the note it is pasted into.
-  if a->>'body' is null or a#>'{links,0,block}' is null then return; end if;
+  if a->>'body' is null then return; end if;
+  -- No live block in the new text: every link of the note waits at zero, so a block that was removed keeps its task for
+  -- the note it is pasted into. The body update of connect_mcp (20270103132100_saved-records.sql) does this as well.
+  if a#>'{links,0,block}' is null then
+    update public.page_tasks set start_pos=0 where user_id=u and note_id=nid;
+    return;
+  end if;
   -- Same order as the page writer: the owner, then the tasks, then the note.
   perform pg_advisory_xact_lock(hashtextextended(u::text, 127));
   perform t.id from public.tasks t join public.page_tasks p on p.task_id=t.id
@@ -181,9 +184,17 @@ alter table public.room_approvals add column turn_id uuid, add column turn_asked
 create index room_approvals_turn on public.room_approvals(user_id) where turn_id is not null;
 
 -- The one place that keeps how a turn went. A yes whose turn ends before its agent was asked did nothing: its card waits.
+-- "Asked" is saved before the call. When such a turn runs out, nobody knows whether the agent was called. That yes stays
+-- used up, and a new card with the same words waits, so only a new yes of the person can start it again.
 create function public.room_turn_went(u uuid, rid uuid, tid text, how text) returns void
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 begin
+  if how='expired' then
+    insert into public.room_approvals(user_id,room_id,message_id,reason,payload)
+      select user_id,room_id,message_id,reason,payload from public.room_approvals
+      where user_id=u and room_id=rid and turn_id=tid::uuid and turn_asked for update;
+    how := 'notice';
+  end if;
   update public.room_messages set turns=turns||jsonb_build_object(tid,how)
     where user_id=u and room_id=rid and request_id is not null and turns ? tid and turns->>tid is distinct from how;
   if how is null or how='asked' then
@@ -236,7 +247,7 @@ begin
     perform 1 from public.room_agents where user_id=u and room_id=c.room_id and deleted_at is null order by id for update;
     if not exists(select from public.room_agents g where g.user_id=u and g.room_id=c.room_id and g.deleted_at is null
         and g.turns ? c.turn_id::text and coalesce((g.turns->>c.turn_id::text)::timestamptz>clock_timestamp(),true)) then
-      perform public.room_turn_went(u,c.room_id,c.turn_id::text,'notice');
+      perform public.room_turn_went(u,c.room_id,c.turn_id::text,'expired');
     end if;
   end loop;
 end $$;
@@ -293,7 +304,7 @@ $new$),
       $old$    if t.expired or t.key=any(wanted) then
 $old$,
       $new$    if t.expired or t.key=any(wanted) then
-      perform public.room_turn_went(u,rid,t.key,case when t.expired then 'notice' else 'stopped' end);
+      perform public.room_turn_went(u,rid,t.key,case when t.expired then 'expired' else 'stopped' end);
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$    update public.room_agents set turns='{}',status='idle'

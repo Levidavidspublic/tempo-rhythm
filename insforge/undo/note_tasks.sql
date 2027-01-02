@@ -123,7 +123,7 @@ $new$),
       $old$    if t.expired or t.key=any(wanted) then
 $old$,
       $new$    if t.expired or t.key=any(wanted) then
-      perform public.room_turn_went(u,rid,t.key,case when t.expired then 'notice' else 'stopped' end);
+      perform public.room_turn_went(u,rid,t.key,case when t.expired then 'expired' else 'stopped' end);
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$        and (a->>'handle' is null or g.handle=a->>'handle') and (tid is null or k=tid);

@@ -472,6 +472,53 @@ if (socket) {
       assert.deepEqual(await said(), ["@reed was removed before it answered.", ...(left === "one" ? [] : ["Done."])], label);
       console.log("OK", label);
     }
+    // "Asked" is saved, both confirmations get lost, the release fails too, and the agent is never called. Then the turn
+    // runs out. The yes stays used up, and one new card waits. Only a new yes to it asks the agent, once.
+    for (const needs of ["rule", "hop", "agent"] as const)
+      for (const between of ["nothing", "another server tries again"] as const) {
+        const place = ((await real("room", { op: "create", a: { title: "Ran out" } })).room as { id: string }).id;
+        await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } });
+        const asked: string[] = [];
+        const adapters: EngineDeps["adapters"] = { builtin: { kind: "builtin", async send(env) { asked.push(env.text); return { kind: "final", text: "Done." }; } } };
+        const payload = needs === "agent" ? { from: "reed", message: "Water it?" } : { from: "human", to: "reed", verb: "instruct", text: "Water it", complete: true };
+        const first = (await real("room", { op: "approval_add", a: { room: place, reason: needs === "hop" ? "hop_limit" : "send", payload } })).approval as { id: string };
+        const yes = (id: string, link: Rpc = real) => decideApproval(person, { id, decision: "approved" }, { db: link, adapters })
+          .then((out) => (out.ok ? "ok" : out.error), (error: Error) => error.message);
+        const label = `${needs}, asked is saved, both confirmations and the release are lost, then ${between}, then the turn runs out`;
+        let confirmations = 0, releases = 0;
+        assert.equal(await yes(first.id, async (name, args) => {
+          const a = args.a as Record<string, unknown>;
+          if (a.release) { releases++; throw Error("not arrived"); }
+          const answer = await real(name, args);
+          if (args.op === "heartbeat" && !a.start) { assert.equal(answer.ok, true); confirmations++; throw Error("reply lost"); }
+          return answer;
+        }), "reply lost", label);
+        const [card] = await db`select status,turn_asked from room_approvals where id=${first.id}`;
+        assert.deepEqual([confirmations, releases, asked.length, card], [2, 1, 0, { status: "approved", turn_asked: true }], label);
+        // A server that did not start this turn cannot know whether the agent was called, so it does not call it.
+        if (between !== "nothing") {
+          const other = Bun.spawn([process.execPath, import.meta.path, path, person], { stdout: "pipe", stderr: "inherit" });
+          workers.push(other);
+          const port = new TextDecoder().decode((await other.stdout.getReader().read()).value).trim();
+          const ask = async (url: string, data: object) => (await fetch(`http://127.0.0.1:${port}${url}`, { method: "POST",
+            headers: { "content-type": "application/json", "x-tempo-session": "1" }, body: JSON.stringify(data) })).json() as Promise<{ error?: string; calls?: number }>;
+          assert.equal((await ask("/api/rooms", { op: "decide", id: first.id, decision: "approved" })).error, "already_decided", label);
+          assert.equal((await ask("/calls", {})).calls, 0, label);
+          other.kill();
+        }
+        await db`update room_agents set turns=(select jsonb_object_agg(k,clock_timestamp()-interval '1 second') from jsonb_object_keys(turns) k) where room_id=${place}`;
+        // Both ways to look give back the same one new card.
+        const waits = async () => (await real("room", { op: "approvals", a: { room: place } })).approvals as { id: string; reason: string; payload: object }[];
+        await real("room", { op: "get", a: { id: place } });
+        const cards = await waits();
+        assert.deepEqual(cards.map((c) => [c.id !== first.id, c.reason, c.payload]), [[true, needs === "hop" ? "hop_limit" : "send", payload]], label + ": nothing to say yes to");
+        assert.equal(await yes(first.id), "already_decided", label);
+        assert.equal(asked.length, 0, label + ": the used yes asked the agent");
+        assert.equal(await yes(cards[0].id), "ok", label);
+        assert.equal(await yes(cards[0].id), "already_decided", label);
+        assert.deepEqual([asked, await waits()], [[needs === "agent" ? "Approved by you. Water it?" : "Water it"], []], label);
+        console.log("OK", label);
+      }
     // Stop is pressed for a turn that has ended by now. The one that began since goes on.
     {
       const place = ((await real("room", { op: "create", a: { title: "Shown" } })).room as { id: string }).id;

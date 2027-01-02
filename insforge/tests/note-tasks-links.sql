@@ -76,6 +76,27 @@ begin
   end loop;
 end $$;
 
+-- The function that links the blocks lets go of them by itself too, without the body update of connect_mcp.
+do $$
+declare
+  u uuid := gen_random_uuid();
+  h text := repeat('e',64);
+  whole text := pg_temp.fence('blk_01K5F3Z8Q2C9P4Q6R8T0V2X4C1','Alone',E'\n');
+  n uuid;
+  links jsonb;
+begin
+  insert into auth.users(id,email,email_verified) values(u,u::text||'@example.invalid',true);
+  update public.account_gate set approval_status='approved',is_active=true where user_id=u;
+  perform public.connect_tokens(u,'create',jsonb_build_object('name','Alone','prefix','tmcp_abc','hash',h));
+  foreach links in array array['{"links":[]}','{}']::jsonb[] loop
+    n := (public.connect_mcp(h,'note_create',jsonb_build_object('title','From','body',whole,'links',pg_temp.links(whole)))#>>'{note,id}')::uuid;
+    perform public.connect_note_tasks(u,n,'{"title":"New"}',false);
+    assert (select start_pos=1 from public.page_tasks where note_id=n), 'a new title let go of a block';
+    perform public.connect_note_tasks(u,n,links||'{"body":"Empty"}',false);
+    assert (select start_pos=0 from public.page_tasks where note_id=n), 'the last block still holds its task: '||links::text;
+  end loop;
+end $$;
+
 create temporary table ends(eol text,name text,note uuid,task uuid) on commit drop;
 do $$
 declare

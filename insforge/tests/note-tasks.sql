@@ -238,6 +238,11 @@ begin
       update public.room_agents set turns=jsonb_build_object(second_id,clock_timestamp()-interval '1 second') where id=aid;
       perform public.room(u,'get',jsonb_build_object('id',rid));
       assert (select status='approved' and turn_id is null from public.room_approvals where id=card), 'one yes could ask twice';
+      -- Nobody knows whether the agent was called. The used yes stays used, and one new card with the same words waits.
+      perform public.room(u,'get',jsonb_build_object('id',rid));
+      assert public.room(u,'decide',r)->>'error'='already_decided', 'the used yes counted again';
+      assert (select count(*)=1 and bool_and(id<>card and payload='{"to":"reed"}' and reason='send' and turn_id is null and not turn_asked)
+        from public.room_approvals where room_id=rid and status='pending'), 'a yes that ran out cannot be given again';
       exit;
     end if;
     assert (select status='pending' and turn_id is null and decided_at is null from public.room_approvals where id=card), round::text;
