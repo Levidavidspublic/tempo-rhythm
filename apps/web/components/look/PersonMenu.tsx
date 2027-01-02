@@ -6,10 +6,17 @@ import { useNewLook } from "./mark";
 const useSlotEffect = typeof window === "undefined" ? () => undefined : useLayoutEffect;
 /** A place in the menu behind the person. A part that lives elsewhere puts itself there with a portal. */
 export type Slot = "feeling" | "modes" | "how" | "guide" | "feedback";
+/** The menu can come after the part, or be made anew. Then every part looks for its place again. */
+const slots = new Set<() => void>();
 export function useLookSlot(name: Slot) {
   const on = useNewLook();
   const [slot, set] = useState<Element | null>(null);
-  useSlotEffect(() => set(on ? document.querySelector(`[data-look-slot="${name}"]`) : null), [on, name]);
+  useSlotEffect(() => {
+    const find = () => set(on ? document.querySelector(`[data-look-slot="${name}"]`) : null);
+    find();
+    slots.add(find);
+    return () => { slots.delete(find); };
+  }, [on, name]);
   return slot;
 }
 
@@ -28,6 +35,11 @@ export function PersonMenu({ name, initials, leave, exit, go, more, waiting, cou
   const [open, set] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  useSlotEffect(() => {
+    const tell = () => { for (const find of [...slots]) find(); };
+    tell();
+    return () => queueMicrotask(tell);
+  }, []);
   useSlotEffect(() => {
     if (!open) return;
     // A window opened from inside the menu is above it and has its own way out.

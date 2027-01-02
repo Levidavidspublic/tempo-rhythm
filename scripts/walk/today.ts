@@ -74,6 +74,16 @@ async function displayedTime(page: Page, ms: number, timeZone?: string) {
   }).format(at).replace(/^0/, "").replace(/\s/g, " "), { at: ms, zone: timeZone });
 }
 
+/** The new look's own time picker on a block: what it says now, and another time typed into it. */
+const startPicker = (page: Page) => page.getByRole("button", { name: /^New start: / });
+const pickerWords = (time: string) => "New start: " + new Date("2027-01-03T" + time).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
+async function typeStart(page: Page, time: string) {
+  await startPicker(page).press("Enter");
+  await page.getByLabel("New start, type a time").fill(time);
+  await page.keyboard.press("Enter");
+  await expect(startPicker(page)).toHaveAttribute("aria-label", pickerWords(time));
+}
+
 const ready = ".tf .content > fieldset[aria-busy=false]";
 /** Drags a block down the rule by half an hour, or by `halves` of it. With `out` the hand lets go beside the rule. */
 async function drag(page: Page, title: string, halves = 1, out = false) {
@@ -622,7 +632,10 @@ const before: AreaStep[] = [
         const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
         const cal = calendar(zone);
         const start = Number(block.starts_at_ms);
-        await expect(row).toContainText(await displayedTime(page, start, zone) + " to " + await displayedTime(page, Number(block.ends_at_ms), zone));
+        if (look) {
+          // A short event has room for its start. Its card, one press away, says the end too.
+          await expect(row.or(page.locator(".cal-event").filter({ hasText: "Sketch" + width })).first()).toContainText(await displayedTime(page, start, zone));
+        } else await expect(row).toContainText(await displayedTime(page, start, zone) + " to " + await displayedTime(page, Number(block.ends_at_ms), zone));
         const day = new Intl.DateTimeFormat("en-GB", {
           timeZone: zone, day: "numeric", month: width === 390 ? "short" : "long",
         }).format(start);
@@ -991,6 +1004,8 @@ const before: AreaStep[] = [
       await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
       await page.clock.install();
       for (const screen of ["plan", "today"]) {
+        // Only Today moves the feelings into the menu behind the person. Plan keeps them on the page.
+        const inMenu = look && screen === "today";
         const label = screen + width;
         const start = Math.ceil((await page.evaluate(() => Date.now())) / 60000) * 60000 + 120000;
         const ideas = await propose(["Cancel ", "Keep ", "Reject "].map((prefix, index) => {
@@ -1022,11 +1037,11 @@ const before: AreaStep[] = [
         const revised = "Saved draft " + label;
         await typeTitle(1, revised);
         await page.clock.fastForward(600000);
-        await (look ? openPersonMenu(page) : feeling(page).click());
+        await (inMenu ? openPersonMenu(page) : feeling(page).click());
         await expect(page.getByRole("button", { name: "Very low", exact: true })).toBeDisabled();
         await expect(page.getByRole("button", { name: "Low", exact: true })).toBeDisabled();
         await page.getByRole("button", { name: "Good", exact: true }).click();
-        if (look) await closePersonMenu(page);
+        if (inMenu) await closePersonMenu(page);
         await page.locator(ready).waitFor();
         await card(2).getByRole("button", { name: "Reject" }).click();
         await expect(card(2)).toHaveCount(0);
@@ -1039,9 +1054,9 @@ const before: AreaStep[] = [
         await card(1).getByRole("button", { name: "Save and accept" }).click();
         assert.equal(await acceptedStatus(page, await response), 200);
         await expect(suggest).toBeVisible();
-        await (look ? openPersonMenu(page) : feeling(page).click());
+        await (inMenu ? openPersonMenu(page) : feeling(page).click());
         await expect(page.getByRole("button", { name: "Very low", exact: true })).toBeEnabled();
-        await (look ? closePersonMenu(page) : page.keyboard.press("Escape"));
+        await (inMenu ? closePersonMenu(page) : page.keyboard.press("Escape"));
         await page.reload();
         const [saved] = await rows`select b.id,b.title,b.starts_at_ms from time_blocks b
           join flow_proposals p on p.saved_id=b.id where p.id=${ideas[1].id} and b.user_id=${user.id}`;
@@ -1078,14 +1093,19 @@ const before: AreaStep[] = [
       await button("Move " + title).press("Enter");
       const field = page.getByLabel("New start");
       // The person reads and types their own clock. The plan keeps its own.
+      const wanted = person.time(target);
+      if (look) {
+        await expect(startPicker(page)).toHaveAttribute("aria-label", pickerWords(person.time(at)));
+        await typeStart(page, wanted);
+      } else {
       await expect(field).toHaveValue(person.time(at));
       await field.focus();
-      const wanted = person.time(target);
       const twelve = await page.evaluate(() => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12);
       const hour = Number(wanted.slice(0, 2));
       await page.keyboard.type((twelve ? String(hour % 12 || 12).padStart(2, "0") : wanted.slice(0, 2))
         + wanted.slice(3) + (twelve ? hour >= 12 ? "p" : "a" : ""), { delay: 90 });
       await expect(field).toHaveValue(wanted);
+      }
       // Earlier suggestions can occupy the first minutes of the new slot.
       const move = JSON.stringify({ key: "block:" + made.id, start: target, end: target + 1500000 });
       const [{ result }] = await rows`select flow_today(${user.id},'check_time',${move}::text::jsonb) as result`;
@@ -1225,9 +1245,15 @@ const before: AreaStep[] = [
       await move(1);
       await button("Move Lunch" + width).press("Enter");
       const field = page.getByLabel("New start");
+      if (look) {
+        await typeStart(page, calendar(zone).time(at));
+        await button("Move time").press("Enter");
+        await expect(startPicker(page)).toHaveCount(0);
+      } else {
       await field.fill(calendar(zone).time(at));
       await field.press("Enter");
       await expect(field).toHaveCount(0);
+      }
       await page.locator(ready).waitFor();
       await honest(lunch, at, 35);
       assert.equal(await top(), first);
@@ -1531,9 +1557,9 @@ const before: AreaStep[] = [
             await button("Move " + title).press("Enter");
             const field = page.getByLabel("New start");
             const answer = page.waitForResponse((r) => r.url().endsWith("/api/flow/today") && r.request().postDataJSON().op === "move");
-            await field.press("Enter");
+            await (look ? button("Move time") : field).press("Enter");
             assert.equal((await answer).status(), 200);
-            await expect(field).toHaveCount(0);
+            await expect(look ? startPicker(page) : field).toHaveCount(0);
             await page.locator(ready).waitFor();
           };
           await confirm();

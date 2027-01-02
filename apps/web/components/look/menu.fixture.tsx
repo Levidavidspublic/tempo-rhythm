@@ -1,4 +1,5 @@
 // The top bar with the parts that move into the menu behind the person: the feeling and the report. For tests only.
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { BesideDate, MoodPick } from "@/components/today/MoodPick";
@@ -11,12 +12,20 @@ declare global {
 }
 window.told = told;
 const tell = (words: string) => () => { told.push(words); };
+/** With ?late the first steps stand first, and the menu comes after the page. */
+function Bar() {
+  const [intro, set] = useState(location.search === "?late");
+  return <>
+    {intro && <button type="button" onClick={() => set(false)}>Done with the first steps</button>}
+    <TopBar name="Alex Example" intro={intro} waiting mock={false} go={(screen) => { told.push("go " + screen); }} exit={tell("exit")}
+      more={tell("more")} find={tell("find")} counts={{ notifications: 2 }} />
+  </>;
+}
 createRoot(document.body).render(
   <ThemeProvider>
     <div className="tf" data-tempo-flow="" data-screen="today" data-zen-theme="light">
       <main>
-        <TopBar name="Alex Example" intro={false} waiting mock={false} go={(screen) => { told.push("go " + screen); }} exit={tell("exit")}
-          more={tell("more")} find={tell("find")} counts={{ notifications: 2 }} />
+        <Bar />
         <div className="content">
           <PageTitle screen="today" day="2027-01-01" hour={19} name="Alex" />
           <fieldset>

@@ -582,3 +582,12 @@ test("only an exact 1 puts the mark on the document", async () => {
   for (const value of [undefined, "", "0", "true", "11"])
     expect(marked(value)).toBe('<html lang="en" dir="ltr" data-backend="b" data-look="glass" class="c"><head></head></html>');
 });
+
+test("the feeling finds its place also when the menu comes after the page", async () => {
+  await at(menu.url + "?late", 1280, async (page) => {
+    await page.getByRole("button", { name: "Done with the first steps" }).click();
+    await page.getByRole("button", { name: "Profile" }).click();
+    await page.locator(".look-feelings").getByRole("button", { name: "Good", exact: true }).click();
+    expect(await page.evaluate(() => window.told)).toContain("mood 4");
+  });
+}, 30_000);

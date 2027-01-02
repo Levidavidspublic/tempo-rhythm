@@ -253,6 +253,12 @@ async function newEvent(page: Page, title: string, from: string, until: string) 
 	await setTime(page, "Until", until);
 }
 const save = (page: Page) => form(page).getByRole("button", { name: "Save", exact: true }).click();
+/** The night is quiet time: Tempo asks first, and the person keeps both. */
+async function keepBoth(page: Page) {
+	const both = page.getByRole("button", { name: "Keep both", exact: true });
+	await expect(both).toBeVisible({ timeout: 15000 });
+	await both.click();
+}
 const writes = "**/api/**";
 const isWrite = (route: import("@playwright/test").Route) => route.request().method() === "POST" && /calendar_events|flow\/today/.test(route.request().url()) &&
 	!/"op":"(?:range|open_day|check_time|check_days)"/.test(route.request().postData() ?? "");
@@ -278,7 +284,9 @@ steps.push(
 			await expect.poll(() => lost, { timeout: 15000 }).toBe(1);
 			await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(day, "20:15"), cal.at(day, "20:45")]]);
 			await page.unroute(writes);
-			if (await form(page).count()) await save(page);
+			// Tempo may ask again by itself and close the form. If it stays open, the person saves again.
+			const closed = await form(page).waitFor({ state: "hidden", timeout: 8000 }).then(() => true, () => false);
+			if (!closed) await save(page);
 			await expect(form(page)).toHaveCount(0, { timeout: 15000 });
 			assert.equal((await times(walk, title)).length, 1);
 			// Changed twice, still the same event.
@@ -366,6 +374,7 @@ steps.push(
 			await goTo(page, cal.date(), day);
 			await newEvent(page, title, "23:00", "01:00");
 			await save(page);
+			await keepBoth(page);
 			await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(day, "23:00"), cal.at(shift(day, 1), "01:00")]]);
 			await expect(event(page, title)).toBeVisible();
 			await button(page, "Day after").click();
@@ -374,6 +383,7 @@ steps.push(
 			await button(page, "Change").click();
 			await setTime(page, "From", "22:30");
 			await save(page);
+			await keepBoth(page);
 			await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(day, "22:30"), cal.at(shift(day, 1), "01:00")]]);
 		},
 	},
