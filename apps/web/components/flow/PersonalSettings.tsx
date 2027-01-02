@@ -1,5 +1,5 @@
 import { WorkHours } from "./WorkHours";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { deviceZone, presentZone, type SavedZone } from "@/lib/ai/now";
 import { reason } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -40,14 +40,17 @@ function useSettingText(key: string, initial: string) {
   const drafts = useContext(Drafts);
   const [text, show] = useState(() => drafts?.pages.get(key)?.title ?? initial);
   const saving = useRef(false);
+  // A successful write can precede the refreshed settings rows.
+  const server = useRef(initial);
+  useLayoutEffect(() => { server.current = initial; }, [initial]);
   function edit(value: string) {
     show(value);
-    if (!saving.current && value === initial) drafts?.pages.delete(key);
+    if (!saving.current && value === server.current) drafts?.pages.delete(key);
     else drafts?.pages.set(key, {
       title: value,
       body: "",
       inline: "",
-      base: { title: initial, body: "" },
+      base: { title: server.current, body: "" },
     });
     drafts?.flush();
   }
@@ -56,6 +59,7 @@ function useSettingText(key: string, initial: string) {
     saving.current = true;
     try {
       await write();
+      server.current = value;
     } finally {
       saving.current = false;
     }

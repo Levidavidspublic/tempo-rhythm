@@ -156,6 +156,8 @@ async function slowPage(path: string, operation: string) {
     };
     const list=client.list;
     client.list=async(...args)=>{
+      if(args[1]==="user_preferences" && (await list(...args))[0]?.timeZone==="Europe/Paris")
+        await window.pause("zone reload");
       if(args[1]==="notes" && document.body.dataset.failNotes) fail("unavailable");
       return list(...args);
     };
@@ -379,5 +381,23 @@ test("working hours keep a return to the original time after reopening", async (
   await page.evaluate(() => Reflect.get(window, "reopenSettings")());
   await page.waitForFunction(node => !node?.isConnected, previous);
   expect(await field.inputValue()).toBe("09:00");
+  await page.close();
+}, 30000);
+
+test("time zone typed after the write survives the delayed reload", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "zone reload");
+  const field = page.locator("input[name=zone]");
+  const original = await field.inputValue();
+  expect(original).not.toBe("Europe/Paris");
+  await field.fill("Europe/Paris");
+  await field.blur();
+  await waiting();
+  await field.fill(original);
+  release();
+  await done();
+  const previous = await field.elementHandle();
+  await page.evaluate(() => Reflect.get(window, "reopenSettings")());
+  await page.waitForFunction(node => !node?.isConnected, previous);
+  expect(await field.inputValue()).toBe(original);
   await page.close();
 }, 30000);
