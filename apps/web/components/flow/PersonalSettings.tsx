@@ -35,7 +35,8 @@ type Change = {
   reverseSound?: boolean;
 };
 
-type SettingSave = { running: number; saved: string; loaded?: string };
+/** `asked` is the last value a save was asked for. It can still wait in the queue behind another save. */
+type SettingSave = { running: number; saved: string; loaded?: string; asked?: string };
 // A save can outlast the screen that started it. The next screen has to know about it.
 const settingSaves = new WeakMap<SessionDrafts, Map<string, SettingSave>>();
 function settingSave(drafts: SessionDrafts, key: string, loaded?: string) {
@@ -59,9 +60,10 @@ function useSettingText(key: string, loaded?: string) {
     save.saved = save.loaded = loaded;
     if (!save.running) show((current) => current === before ? loaded : current);
   }, [loaded, save]);
+  const coming = () => save.asked ?? save.saved;
   function edit(value: string) {
     show(value);
-    if (!save.running && value === save.saved) drafts?.pages.delete(key);
+    if (!save.running && value === save.saved && value === coming()) drafts?.pages.delete(key);
     else drafts?.pages.set(key, {
       title: value,
       body: "",
@@ -78,6 +80,7 @@ function useSettingText(key: string, loaded?: string) {
       save.saved = value;
     } finally {
       save.running--;
+      if (save.asked === value) save.asked = undefined;
     }
     if (drafts?.pages.get(key)?.title === expected) {
       drafts.pages.delete(key);
@@ -90,8 +93,11 @@ function useSettingText(key: string, loaded?: string) {
     edit,
     commit,
     saved: () => save.saved,
-    /** Leaving the field saves it. During a save, the old value counts as a change too. */
-    changed: (value: string) => save.running > 0 || value !== save.saved,
+    /** What will be saved once the queue is done. */
+    coming,
+    /** Leaving the field saves it. While a save runs or waits, the old value counts as a change too. */
+    changed: (value: string) => save.running > 0 || value !== save.saved || value !== coming(),
+    ask: (value: string) => { save.asked = value; },
   };
 }
 
@@ -280,6 +286,7 @@ export function PersonalSettings() {
               onBlur={() => {
                 if (!name.trim() || !nameDraft.changed(name)) return;
                 let before = oldName;
+                nameDraft.ask(name);
                 save({
                   label: "Display name",
                   apply: () => {
@@ -331,6 +338,7 @@ export function PersonalSettings() {
                 setInvalid(!next);
                 if (next && zoneDraft.changed(next)) {
                   let before = shownZone;
+                  zoneDraft.ask(next);
                   save({
                     label: "Time zone",
                     apply: () => {
@@ -432,9 +440,10 @@ export function PersonalSettings() {
                 const draft = timeDrafts[key];
                 const field = e.target;
                 const next = field.value;
-                if (!next) return draft.edit(draft.saved());
+                if (!next) return draft.edit(draft.coming());
                 if (!draft.changed(next)) return;
                 let before = draft.saved();
+                draft.ask(next);
                 save({
                   label: title,
                   apply: () => {

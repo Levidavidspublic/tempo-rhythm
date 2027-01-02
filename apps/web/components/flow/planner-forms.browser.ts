@@ -1,7 +1,7 @@
 import { build } from "bun";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chromium, type Browser } from "@playwright/test";
+import { chromium, type Browser, type Page } from "@playwright/test";
 
 const forms = [
   ["/notes/new", "Start blank", { title: "Light" }],
@@ -537,6 +537,64 @@ test("a reminder time put back while it saves is saved as well, and Undo knows t
   expect(await field.inputValue()).toBe("08:00");
   await page.locator("[data-setting]").filter({ has: field }).getByText("Undo", { exact: true }).click();
   await page.waitForFunction(node => (node as HTMLInputElement | null)?.value === "07:00", await field.elementHandle());
+  await page.close();
+}, 30000);
+
+/** The queue starts the next save right after the last one, so look twice. */
+async function quiet(page: Page, done: () => Promise<void>) {
+  await done();
+  await page.waitForTimeout(300);
+  await done();
+}
+
+test("a time changed and put back while another save blocks the queue is saved as shown", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "name");
+  const field = page.getByLabel("Morning plan", { exact: true });
+  const evening = page.getByLabel("Evening wrap-up", { exact: true });
+  const name = page.getByLabel("Display name", { exact: true });
+  await field.waitFor();
+  await name.fill("Bob");
+  await name.blur();
+  await waiting();
+  for (const time of ["09:00", "08:00"]) {
+    await field.fill(time);
+    await field.blur();
+  }
+  // An emptied field goes back to the time that will be saved.
+  for (const time of ["21:00", ""]) {
+    await evening.fill(time);
+    await evening.blur();
+  }
+  expect(await field.inputValue()).toBe("08:00");
+  expect(await evening.inputValue()).toBe("21:00");
+  release();
+  await quiet(page, done);
+  expect(await field.inputValue()).toBe("08:00");
+  expect(await evening.inputValue()).toBe("21:00");
+  // Nothing is left as a draft, so a reload shows what the server has.
+  expect(await page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1") ?? "")).not.toContain("settings:");
+  await page.reload();
+  await field.waitFor();
+  expect(await field.inputValue()).toBe("08:00");
+  expect(await evening.inputValue()).toBe("21:00");
+  await page.close();
+}, 30000);
+
+test("a name changed and put back while another save blocks the queue is saved as shown", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "reminder");
+  const field = page.getByLabel("Morning plan", { exact: true });
+  const name = page.getByLabel("Display name", { exact: true });
+  await field.fill("07:00");
+  await field.blur();
+  await waiting();
+  for (const next of ["Bob", "Alice"]) {
+    await name.fill(next);
+    await name.blur();
+  }
+  release();
+  await quiet(page, done);
+  expect(await name.inputValue()).toBe("Alice");
+  expect(await page.evaluate(() => Reflect.get(window, "savedName")())).toBe("Alice");
   await page.close();
 }, 30000);
 
