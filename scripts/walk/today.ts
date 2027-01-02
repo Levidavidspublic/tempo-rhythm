@@ -9,7 +9,7 @@ import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 // These synthetic rows deliberately share a time or sit in quiet hours.
 // Confirm exactly the conflicts returned for this row, using the same operation as the editor.
-async function fixtureBlock(rows: AreaWalk["rows"], owner: string, start: number, end: number,
+export async function fixtureBlock(rows: AreaWalk["rows"], owner: string, start: number, end: number,
   id: string = crypto.randomUUID(), kind = "block") {
   const input = { key: kind + ":" + id, start, end };
   const check = async (choice: object) =>

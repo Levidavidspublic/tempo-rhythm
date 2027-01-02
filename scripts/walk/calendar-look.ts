@@ -1,5 +1,6 @@
 // The calendar in the new look, over the real pages, the real server and a real database. Invented content only.
 // It takes the place of the steps in calendar.ts when the new look is on, because the screen has other buttons then.
+import { fixtureBlock } from "./today";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
@@ -24,7 +25,9 @@ async function zoneOf({ rows, user, page }: Walk) {
 	return zone;
 }
 async function put({ rows, user }: Walk, title: string, from: number, to: number) {
-	const [row] = await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},${title},${from},${to},1,1) returning id`;
+	// Two at one time need the yes of the person, here too.
+	const id = await fixtureBlock(rows, user.id, from, to, undefined, "event");
+	const [row] = await rows`insert into calendar_events(id,user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${id},${user.id},${title},${from},${to},1,1) returning id`;
 	return row.id as string;
 }
 async function times({ rows, user }: Walk, title: string) {
@@ -383,7 +386,6 @@ steps.push(
 			await button(page, "Change").click();
 			await setTime(page, "From", "22:30");
 			await save(page);
-			await keepBoth(page);
 			await expect.poll(() => times(walk, title), { timeout: 15000 }).toEqual([[cal.at(day, "22:30"), cal.at(shift(day, 1), "01:00")]]);
 		},
 	},

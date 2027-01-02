@@ -626,8 +626,10 @@ export const steps: AreaStep[] = [
 				page.off("request", watch);
 				await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
 				await page.setViewportSize({ width, height: 844 });
-				await flow("coach");
+				// Words of danger that are still in the field keep help open, so the field is emptied first.
+				await page.goto(page.url());
 				await page.locator("[data-component=Composer] textarea:visible").first().fill("");
+				await flow("coach");
 			}
 		},
 	},
