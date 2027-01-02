@@ -297,6 +297,28 @@ describe("saved with the chat", () => {
     expect(opened).toEqual({ chat: null });
   });
 
+  test("a partial chat is marked until its saved card loads on retry", async () => {
+    const m = memoryDb();
+    await chatOp(U, { op: "ask", text: "Make me a checklist" }, deps(m.db));
+    const broken = deps(async (name, args) => {
+      if (name === "chat_extras") throw Error("offline");
+      return m.db(name, args);
+    });
+    const open = { op: "open", id: CHAT };
+    expect(await chatOp(U, open, broken)).toMatchObject({ chat: { extrasUnavailable: true } });
+    const retried = await chatOp(U, open, deps(m.db));
+    if (!("chat" in retried) || !retried.chat) throw Error("not opened");
+    expect(retried.chat).not.toHaveProperty("extrasUnavailable");
+    expect(retried.chat.turns[1]?.artifact?.program).toContain("Checklist(");
+  });
+
+  test("a mismatched card receipt keeps the answer visible with a save warning", async () => {
+    const m = memoryDb();
+    const out = await chatOp(U, { op: "ask", text: "Make me a checklist" }, deps(async (name, args) =>
+      name === "chat_extras" ? { ok: true, message_id: OTHER } : m.db(name, args)));
+    expect(out).toMatchObject({ saved: false, artifact: { kind: "openui" } });
+  });
+
   test("a failed extras save keeps the answer and its card on screen", async () => {
     const m = memoryDb();
     const db = async (name: string, args: Record<string, unknown>) => {

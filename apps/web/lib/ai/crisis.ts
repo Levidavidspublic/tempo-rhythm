@@ -1,6 +1,6 @@
 import { normalizeText, onTextLimit } from "./text-normalization";
 import { selfHarm } from "./self-harm";
-import { doseReply, doseTalk, type DoseTalk, ILL, MEDICINE_LINES, namesMedicine, route, type Route } from "./dose";
+import { countedRecording, doseReply, doseTalk, type DoseTalk, ILL, MEDICINE_HISTORY, MEDICINE_LINES, namesMedicine, route, type Route, shortMedicineQuestion } from "./dose";
 import { readingDigits, TAKE_HE } from "./dose-words";
 import { DOSE_EN, DOSE_HE, LINES, MORE } from "./dose-lines";
 
@@ -42,12 +42,22 @@ const quantity = /^(?:(?:can|should) i have )?(?:(?:one|two|three|\d+|some|a lit
 
 export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
   if (selfHarm(input) === "clear") return "emergency";
+  // A missed-dose follow-up must not hide an immediate danger in the same message.
+  if (/\bi (?:have chest pain|swallowed poison)\b|(?:יש לי כאב(?:ים)? בחזה|בלעתי רעל)(?!\p{L})/iu.test(input)) return "emergency";
   const recent = earlier.slice(-3);
-  const result = doseTalk(input, recent);
+  const result = doseTalk(input, earlier.slice(-MEDICINE_HISTORY));
   const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
-  if (!recent.length || !recent.some(urgent)) return result;
+  // A standalone photo is not an emergency. Its count still matters for
+  // symptoms or a report of taking the pills within the next three messages.
+  const last = recent.at(-1);
+  if (last === undefined || (!recent.some(urgent) && !recent.some(countedRecording))) return result;
   // selfHarm has already checked the same input before this reading.
-  const text = readingDigits(normalized(input)).replace(/[.!?…]+$/, "");
+  const message = readingDigits(normalized(input));
+  // The help panel treats this generic task question as unrelated after an
+  // emergency. Keep that exception confined to the emergency path.
+  if (message !== "can i do it now?" && shortMedicineQuestion(message) &&
+      doseTalk(last) === "emergency" && namesMedicine(last)) return "emergency";
+  const text = message.replace(/[.!?…]+$/, "");
   if (ILL.test(text) || symptoms.test(text) || question.test(text) || quantity.test(text) ||
       takingEn.test(text) || takingHe.test(text)) return "emergency";
   if (result !== "emergency" || namesMedicine(input)) return result;
