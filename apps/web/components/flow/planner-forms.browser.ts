@@ -180,6 +180,13 @@ async function slowPage(path: string, operation: string) {
         path="/settings" mock={false} exit={exit} invalidate={exit}/></ThemeProvider></LocaleProvider>);
       return fresh.profile.name;
     };
+    // A sign-in check that read the account before the last save answers after it.
+    window.lateAccount=async(name)=>{
+      const fresh=await client.account();
+      root.render(<LocaleProvider><ThemeProvider><Workspace
+        session={{client:location.search === "?practice" ? client : {...client},account:{...fresh,profile:{...fresh.profile,name}},status:"approved"}}
+        path={location.pathname} mock={false} exit={exit} invalidate={exit}/></ThemeProvider></LocaleProvider>);
+    };
     root.render(<LocaleProvider><ThemeProvider>{view}</ThemeProvider></LocaleProvider>);
   `);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -638,6 +645,28 @@ test("a name changed and put back while another save blocks the queue is saved a
   await quiet(page, done);
   expect(await name.inputValue()).toBe("Alice");
   expect(await page.evaluate(() => Reflect.get(window, "savedName")())).toBe("Alice");
+  await page.close();
+}, 30000);
+
+test("an account that was read before a save does not bring the old name back", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "name");
+  const field = page.getByLabel("Display name", { exact: true });
+  await field.fill("Bob");
+  await field.blur();
+  await waiting();
+  await field.fill("Carol");
+  await field.blur();
+  release();
+  await page.waitForFunction(async () => (await Reflect.get(window, "savedName")()) === "Carol");
+  await done();
+  for (const old of ["Bob", "Alice"]) {
+    await page.evaluate(name => Reflect.get(window, "lateAccount")(name), old);
+    await page.waitForTimeout(200);
+    expect(await field.inputValue()).toBe("Carol");
+  }
+  // A name that nobody replaced here comes from another device and is shown.
+  await page.evaluate(() => Reflect.get(window, "lateAccount")("Dana"));
+  await page.waitForFunction(node => (node as HTMLInputElement | null)?.value === "Dana", await field.elementHandle());
   await page.close();
 }, 30000);
 

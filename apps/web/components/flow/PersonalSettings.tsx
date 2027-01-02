@@ -35,14 +35,15 @@ type Change = {
   reverseSound?: boolean;
 };
 
-/** `asked` is the last value a save was asked for. It can still wait in the queue behind another save. */
-type SettingSave = { running: number; saved: string; loaded?: string; asked?: string };
+/** `replaced` holds the values that a save on this screen has replaced. An answer that was read before it can still
+ *  bring one of them. `asked` is the last value a save was asked for. It can still wait in the queue behind another save. */
+type SettingSave = { running: number; saved: string; loaded?: string; asked?: string; replaced: Set<string> };
 // A save can outlast the screen that started it. The next screen has to know about it.
 const settingSaves = new WeakMap<SessionDrafts, Map<string, SettingSave>>();
 function settingSave(drafts: SessionDrafts, key: string, loaded?: string) {
   const all = settingSaves.get(drafts) ?? new Map<string, SettingSave>();
   settingSaves.set(drafts, all);
-  const save = all.get(key) ?? { running: 0, saved: loaded ?? "", loaded };
+  const save = all.get(key) ?? { running: 0, saved: loaded ?? "", loaded, replaced: new Set<string>() };
   all.set(key, save);
   return save;
 }
@@ -51,11 +52,11 @@ function settingSave(drafts: SessionDrafts, key: string, loaded?: string) {
 function useSettingText(key: string, loaded?: string) {
   const drafts = useContext(Drafts);
   const [save] = useState<SettingSave>(() => drafts
-    ? settingSave(drafts, key, loaded) : { running: 0, saved: loaded ?? "", loaded });
+    ? settingSave(drafts, key, loaded) : { running: 0, saved: loaded ?? "", loaded, replaced: new Set() });
   const [text, show] = useState(() => drafts?.pages.get(key)?.title ?? save.saved);
   useLayoutEffect(() => {
-    // A successful write can precede the refreshed rows. Old rows never replace its value.
-    if (loaded === undefined || loaded === save.loaded) return;
+    // A successful write can precede the refreshed rows, and older rows can still come after it. They never replace its value.
+    if (loaded === undefined || loaded === save.loaded || save.replaced.has(loaded)) return;
     const before = save.saved;
     save.saved = save.loaded = loaded;
     if (!save.running) show((current) => current === before ? loaded : current);
@@ -77,6 +78,7 @@ function useSettingText(key: string, loaded?: string) {
     save.running++;
     try {
       await write();
+      save.replaced.add(save.saved).delete(value);
       save.saved = value;
     } finally {
       save.running--;
