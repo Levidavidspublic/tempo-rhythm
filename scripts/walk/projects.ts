@@ -38,7 +38,7 @@ async function pickDay(page: AreaWalk["page"], day: string) {
   }
 }
 
-async function dropLostReply(page: AreaWalk["page"]) {
+async function dropLostReply({ page, failRoute }: AreaWalk) {
   let dropPost = true;
   let blockGet = false;
   const match = "**/api/database/records/tasks*";
@@ -49,11 +49,11 @@ async function dropLostReply(page: AreaWalk["page"]) {
       if (!committed.ok()) throw new Error("lost post did not commit");
       dropPost = false;
       blockGet = true;
-      await route.abort("failed");
+      await failRoute(route, "failed");
       return;
     }
     if (blockGet && req.method() === "GET" && new URL(req.url()).searchParams.has("id")) {
-      await route.abort("failed");
+      await failRoute(route, "failed");
       return;
     }
     await route.continue();
@@ -236,7 +236,7 @@ function quickSteps(project: boolean): AreaStep[] {
         });
         assert.equal(second.status(), 429);
         deliveries.push((await second.json()).id);
-        return route.fulfill({ response: second });
+        return walk.failRoute(route, { response: second, status: 429 });
       };
       await page.route(match, handler);
       try {
@@ -268,7 +268,7 @@ function quickSteps(project: boolean): AreaStep[] {
       const handler = (route: Route) => {
         if (route.request().method() !== "POST") return route.continue();
         ids.push(route.request().postDataJSON().id);
-        return route.fulfill({ status: 400, json: { message: "Bad request" } });
+        return walk.failRoute(route, { status: 400, json: { message: "Bad request" } });
       };
       await page.route(match, handler);
       try {
@@ -320,7 +320,7 @@ function quickSteps(project: boolean): AreaStep[] {
       const f = await form(walk);
       for (const kind of ["Lost day", "Lost keep"]) {
         const words = f.title(kind);
-        const gate = await dropLostReply(page);
+        const gate = await dropLostReply(walk);
         try {
           await f.submit(words);
           await f.uncertain(words);
@@ -344,7 +344,7 @@ function quickSteps(project: boolean): AreaStep[] {
       const { page, beta, rows, user } = walk;
       const f = await form(walk);
       const words = f.title("Lost"), renamed = f.title("Other");
-      const gate = await dropLostReply(page);
+      const gate = await dropLostReply(walk);
       const other = await page.context().newPage();
       try {
         await f.submit(words);
@@ -373,7 +373,7 @@ function quickSteps(project: boolean): AreaStep[] {
       let holdLookup = true;
       const posts: string[] = [];
       const handler = async (route: Route) => {
-        if (first && holdLookup && new URL(route.request().url()).searchParams.has("id")) return route.abort("failed");
+        if (first && holdLookup && new URL(route.request().url()).searchParams.has("id")) return walk.failRoute(route, "failed");
         if (route.request().method() !== "POST") return route.continue();
         posts.push(route.request().postDataJSON().id);
         if (!first) { first = route; return; }
@@ -433,7 +433,7 @@ function quickSteps(project: boolean): AreaStep[] {
         if (route.request().method() !== "POST") return route.continue();
         posts.push(route.request().postDataJSON().id);
         if (!first) { first = route; return; }
-        if (posts.length === 2) return route.fulfill({ status: 429, json: { message: "Please wait" } });
+        if (posts.length === 2) return walk.failRoute(route, { status: 429, json: { message: "Please wait" } });
         await route.continue();
       };
       await page.route(match, handler);
@@ -483,12 +483,12 @@ function quickSteps(project: boolean): AreaStep[] {
             assert.equal(first.status(), 200);
             const duplicate = await route.fetch({ ignoreHTTPSErrors: true });
             assert.equal(duplicate.status(), 400);
-            return route.fulfill({ status: 409, json: { code: "23505", message: "Duplicate ID" } });
+            return walk.failRoute(route, { status: 409, json: { code: "23505", message: "Duplicate ID" } });
           }
         }
         if (!throttled && request.method() === "GET" && new URL(request.url()).searchParams.get("id") === "eq." + posts[0]) {
           throttled = true;
-          return route.fulfill({ status: 429, json: { message: "Please wait" } });
+          return walk.failRoute(route, { status: 429, json: { message: "Please wait" } });
         }
         await route.continue();
       };
@@ -519,7 +519,7 @@ function quickSteps(project: boolean): AreaStep[] {
       const { page } = walk;
       const f = await form(walk);
       const words = f.title("Access check");
-      const gate = await dropLostReply(page);
+      const gate = await dropLostReply(walk);
       try {
         await f.submit(words);
         await f.uncertain(words);
@@ -530,11 +530,11 @@ function quickSteps(project: boolean): AreaStep[] {
         let limited = false;
         const limit = (route: Route) => {
           limited = true;
-          return route.fulfill({ status: 429, json: { message: "Please wait" } });
+          return walk.failRoute(route, { status: 429, json: { message: "Please wait" } });
         };
         if (throttle) await page.route(account, limit);
         const deny = (route: Route) => new URL(route.request().url()).searchParams.has("id")
-          ? route.fulfill({ status, json: { message: "Denied" } }) : route.continue();
+          ? walk.failRoute(route, { status, json: { message: "Denied" } }) : route.continue();
         await page.route(match, deny);
         try {
           const denied = page.waitForResponse(response => response.status() === status && response.url().includes("/records/tasks"));
@@ -556,7 +556,7 @@ function quickSteps(project: boolean): AreaStep[] {
       const f = await form(walk);
       const words = f.title("Wait");
       const deny = (route: Route) => route.request().method() === "POST"
-        ? route.fulfill({ status: 429, json: { message: "Please wait" } })
+        ? walk.failRoute(route, { status: 429, json: { message: "Please wait" } })
         : route.continue();
       await page.route(match, deny);
       try {
@@ -575,7 +575,7 @@ function quickSteps(project: boolean): AreaStep[] {
       const f = await form(walk);
       const words = f.title("Expired");
       const offline = (route: Route) => route.request().method() === "POST"
-        ? route.abort("failed") : route.continue();
+        ? walk.failRoute(route, "failed") : route.continue();
       await page.route(match, offline);
       try {
         await f.submit(words);
@@ -646,7 +646,7 @@ function quickSteps(project: boolean): AreaStep[] {
       const f = await form(walk);
       const words = f.title("Refused");
       const deny = (route: Route) => route.request().method() === "POST"
-        ? route.fulfill({ status: 422, json: { code: "23514", message: "Invalid task" } })
+        ? walk.failRoute(route, { status: 422, json: { code: "23514", message: "Invalid task" } })
         : route.continue();
       await page.route(match, deny);
       try {
@@ -661,7 +661,7 @@ function quickSteps(project: boolean): AreaStep[] {
       const { page, rows, user } = walk;
       const f = await form(walk);
       const words = f.title("Removed");
-      const gate = await dropLostReply(page);
+      const gate = await dropLostReply(walk);
       try {
         await f.submit(words);
         await f.uncertain(words);
@@ -681,7 +681,7 @@ function quickSteps(project: boolean): AreaStep[] {
       const { page } = walk;
       const f = await form(walk);
       const words = f.title("Discard"), next = f.title("Unrelated");
-      const gate = await dropLostReply(page);
+      const gate = await dropLostReply(walk);
       try {
         await f.submit(words);
         await expect.poll(async () => (await walk.rows`select id from tasks where user_id=${walk.user.id} and title=${words}`).length).toBe(1);

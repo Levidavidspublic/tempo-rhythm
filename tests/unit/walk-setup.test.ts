@@ -1,18 +1,28 @@
+import { InjectedFailures } from "../../scripts/walk/injected-failures";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { AreaStep } from "../../scripts/tempo-walk";
+import { calendar } from "../../apps/web/lib/insforge/flow/dates";
+import { when } from "../../apps/web/lib/updates/words";
+import { daily } from "../../scripts/walk/daily-driver";
+import { steps as pages } from "../../scripts/walk/pages";
+import { steps as reach } from "../../scripts/walk/reach";
+import { steps as today } from "../../scripts/walk/today";
+
 const source = (file: string) => readFileSync(join(import.meta.dir, "../../scripts", file), "utf8");
 const runner = source("tempo-walk.ts");
 const js = (text: string) => new Bun.Transpiler({ loader: "ts" }).transformSync(text);
+const recorder = runner.slice(runner.indexOf("const path = (url:"), runner.indexOf("return p;", runner.indexOf("const path = (url:")));
+const sliceBlock = runner.match(/if \(process.env.TEMPO_WALK_SLICE\) \{[\s\S]*?^}/m)![0];
 
 test("a slice brings along earlier dependencies of the same area, in order", () => {
-  const block = runner.match(/if \(process.env.TEMPO_WALK_SLICE\) \{[\s\S]*?^}/m)![0];
   const steps = ["one", "two", "three", "four", "five", "six"].map((name, i, all) => ({
     area: i ? "capture" : "jobs", label: (i ? "capture" : "jobs") + ": " + name,
     step: { name, needs: i === 2 || i === 3 ? [all[i - 1]] : [] },
   }));
-  const slice = new Function("areaSteps", "process", "wanted", js(block));
+  const slice = new Function("areaSteps", "process", "wanted", js(sliceBlock));
   const select = (part: string) => {
     const picked = [...steps];
     slice(picked, { env: { TEMPO_WALK_SLICE: part } }, ["capture", "jobs"]);
@@ -23,12 +33,11 @@ test("a slice brings along earlier dependencies of the same area, in order", () 
 });
 
 test("only the pending page's expected 404 and corresponding resource error are quiet", () => {
-  const block = runner.slice(runner.indexOf("const path = (url:"), runner.indexOf("return p;", runner.indexOf("const path = (url:")));
   const handlers: Record<string, (event: unknown) => void> = {};
   const seen: string[] = [];
   const page = { on: (name: string, handler: () => void) => { handlers[name] = handler; }, url: () => url };
   const url = "https://example.invalid/chat";
-  new Function("p", "record", "expectedRefusal", js(block))(page, (s: string) => seen.push(s), { page, url });
+  new Function("p", "record", "expectedRefusal", "faults", js(recorder))(page, (s: string) => seen.push(s), { page, url }, undefined);
   const response = (status: number, path = url) => ({ status: () => status, url: () => path, request: () => ({ isNavigationRequest: () => true }) });
   handlers.response(response(404));
   handlers.console({ type: () => "error", text: () => "Failed to load resource: the server responded with a status of 404", location: () => ({ url }) });
@@ -52,16 +61,9 @@ test("project screenshots default to the local report directory", () => {
   expect(pictures({ env: { TEMPO_PROJECT_PICTURES: "out" } }, join)).toBe("out");
 });
 
-import type { AreaStep } from "../../scripts/tempo-walk";
-import { daily } from "../../scripts/walk/daily-driver";
-import { steps as pages } from "../../scripts/walk/pages";
-import { steps as reach } from "../../scripts/walk/reach";
-import { steps as today } from "../../scripts/walk/today";
-
 function selected(steps: AreaStep[], part: string) {
-  const block = runner.match(/if \(process.env.TEMPO_WALK_SLICE\) \{[\s\S]*?^}/m)![0];
   const items = steps.map(step => ({ area: "area", label: "area: " + step.name, step }));
-  new Function("areaSteps", "process", "wanted", js(block))(items, { env: { TEMPO_WALK_SLICE: part } }, ["area"]);
+  new Function("areaSteps", "process", "wanted", js(sliceBlock))(items, { env: { TEMPO_WALK_SLICE: part } }, ["area"]);
   return items.map(({ step }) => step.name);
 }
 
@@ -130,8 +132,53 @@ test("habit layout uses system Chromium when present and falls back when absent"
 test("Working since matches the dated and relative start times", () => {
   const pattern = source("walk/updates.ts").match(/toContainText\((.*Working since.*)\);/)![1];
   const expected = new Function("return " + pattern)();
-  for (const date of ["today", "yesterday", "16 January", "16 January 2027"]) {
-    expect("Working since " + date + " 11:46").toMatch(expected);
+  const start = Number(source("walk/updates.ts").match(/const START = (\d+)/)![1]);
+  for (const day of ["2027-01-16", "2027-01-17", "2027-01-18", "2028-01-16"]) {
+    expect("Working since " + when(start, calendar("UTC"), day)).toMatch(expected);
   }
   expect("Working since tomorrow").not.toMatch(expected);
+});
+
+test("only injected failures and their resource errors are quiet during their step", async () => {
+  const handlers: Record<string, (event: unknown) => void> = {};
+  const seen: string[] = [];
+  const url = "https://example.invalid/tasks?id=1";
+  const page = { on: (name: string, handler: () => void) => { handlers[name] = handler; }, url: () => url };
+  const faults = new InjectedFailures();
+  const endStep = new Function("p", "record", "expectedRefusal", "faults", js(recorder) + "return () => { faults = undefined; }")(page, (s: string) => seen.push(s), undefined, faults);
+  const request = { url: () => url, failure: () => ({ errorText: "net::ERR_FAILED" }), frame: () => ({ page: () => page }) };
+  const route = { request: () => request, fulfill() {}, abort() {} } as unknown as import("@playwright/test").Route;
+  const response = (status: number, req = request) => ({ status: () => status, url: () => url, request: () => req });
+  const resource = (text: string) => handlers.console({ type: () => "error", text: () => "Failed to load resource: " + text, location: () => ({ url }) });
+  await faults.failRoute(route, { status: 503 });
+  handlers.response(response(500));
+  handlers.response(response(503, { ...request }));
+  handlers.pageerror({});
+  expect(seen).toHaveLength(3);
+  handlers.response(response(503));
+  resource("the server responded with a status of 503");
+  await faults.failRoute(route, "failed");
+  handlers.requestfailed(request);
+  resource("net::ERR_FAILED");
+  expect(seen).toHaveLength(3);
+  handlers.response(response(503));
+  handlers.requestfailed(request);
+  resource("net::ERR_FAILED");
+  expect(seen).toHaveLength(6);
+  await faults.failRoute(route, "failed");
+  endStep();
+  handlers.requestfailed(request);
+  expect(seen).toHaveLength(7);
+  expect(seen.join(" ")).not.toContain("?id=");
+});
+
+test("area-only walks report diagnostics before returning", async () => {
+  const branch = runner.slice(runner.indexOf("if (wanted.length) {\n\t\tawait runAreas"), runner.indexOf('await step("add task"'));
+  const close = runner.match(/async function finishWalk\(\) \{[\s\S]*?\n\t\}/)?.[0] ?? "";
+  const run = new Function("wanted", "page", "runAreas", "diagnostics", "report", "prefix", "start",
+    js("async function areaOnly() {" + close + "\n" + branch + "} return areaOnly()"));
+  const events: string[] = [];
+  const reports = new Map<string,string>();
+  await run(["tasks"], { context: () => ({ close() {} }) }, () => events.push("page error"), events, reports.set.bind(reports), "390 ", 0);
+  expect(reports.get("390 diagnostics")).toMatch(/^FAIL/);
 });

@@ -1,3 +1,4 @@
+import { InjectedFailures } from "./walk/injected-failures";
 import { firstUse, manualAccounts } from "./walk/first-words";
 // Run from the repo root with Bun 1.3.9. No persisted browser state or external credentials.
 //   bun scripts/tempo-walk.ts                              every step, at 1280 and 390
@@ -26,6 +27,8 @@ type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
 export type AreaWalk = {
+	/** Inject a specific network failure and account for its browser diagnostics. */
+	failRoute: InjectedFailures["failRoute"];
 	/** Independent login for sign-out checks. The caller closes its context. */
 	signedInTab: (existing?: Page) => Promise<Page>;
 	failInsforge: (fault: "insforge" | "account_gate" | null) => void;
@@ -598,6 +601,7 @@ const steps = wanted.length ? [
 	"first words",
 	"onboarding",
 	...areaSteps.map((s) => s.label),
+	"diagnostics",
 ] : [
 	"pending",
 	"pending chat and jobs",
@@ -682,6 +686,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	const prefix = width + " ";
 	const start = diagnostics.length;
 	let current = "setup";
+	let faults: InjectedFailures | undefined;
 	let expectedRefusal: { page: Page; url: string } | undefined;
 	async function pendingPage(path: string) {
 		expectedRefusal = { page, url: beta + path };
@@ -718,6 +723,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		const expected = (url: string) => expectedRefusal?.page === p && expectedRefusal.url === url;
 		p.on("console", (m) => {
 			if (m.type() === "error") {
+				if (faults?.consumeResource(p, m.location().url, m.text())) return;
 				const status = m.text().match(/status of \d+/)?.[0] ?? "error";
 				if (status === "status of 404" && m.text().startsWith("Failed to load resource:") && expected(m.location().url)) return;
 				record(`console ${path(m.location().url)} ${status}`);
@@ -726,9 +732,12 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		p.on("pageerror", () => record(`page error ${path(p.url())}`));
 		p.on("response", (r) => {
 			if (r.status() === 404 && expected(r.url()) && r.request().isNavigationRequest()) return;
-			if (r.status() >= 400) record(`${r.status()} ${path(r.url())}`);
+			if (r.status() >= 400 && !faults?.consume(r.request(), r.status())) record(`${r.status()} ${path(r.url())}`);
 		});
-		p.on("requestfailed", (r) => record(`failed ${path(r.url())} ${r.failure()?.errorText}`));
+		p.on("requestfailed", (r) => {
+			const error = r.failure()?.errorText;
+			if (!faults?.consume(r, error)) record(`failed ${path(r.url())} ${error}`);
+		});
 		return p;
 	};
 	const page = await context();
@@ -795,7 +804,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		if (!row.result.proposals) throw Error("missing proposals: " + row.result.error);
 		return row.result.proposals as Proposal[];
 	}
-	const area: AreaWalk = {
+	const area: Omit<AreaWalk, "failRoute"> = {
 		failInsforge: server.failInsforge,
 		async signedInTab(existing) {
 			const tab = existing ?? await context();
@@ -849,7 +858,12 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 					// A theme that was chosen on this device wins over the account's. Many steps set the account's theme in the
 					// database, so no step starts with the choice of an earlier one.
 					await page.evaluate(() => localStorage.removeItem("tempo-theme")).catch(() => {});
-					await item.run(area);
+					faults = new InjectedFailures();
+					try {
+						await item.run({ ...area, failRoute: faults.failRoute });
+					} finally {
+						faults = undefined;
+					}
 				},
 				...(item.needs ?? []).map((need) => `${key}: ${need}`),
 			);
@@ -962,13 +976,18 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"login",
 	);
-	if (reports.get(prefix + "onboarding") !== "PASS") {
+	async function finishWalk() {
 		await page.context().close();
+		const count = diagnostics.length - start;
+		report(prefix + "diagnostics", count ? "FAIL | diagnostics " + count + " events" : "PASS");
+	}
+	if (reports.get(prefix + "onboarding") !== "PASS") {
+		await finishWalk();
 		return;
 	}
 	if (wanted.length) {
 		await runAreas();
-		await page.context().close();
+		await finishWalk();
 		return;
 	}
 	await step("add task", async () => {
@@ -1355,9 +1374,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"logout",
 	);
-	await page.context().close();
-	const count = diagnostics.length - start;
-	report(prefix + "diagnostics", count ? "FAIL | diagnostics " + count + " events" : "PASS");
+	await finishWalk();
 }
 const children: Bun.Subprocess[] = [];
 let stage = "build";

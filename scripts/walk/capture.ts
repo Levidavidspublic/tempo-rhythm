@@ -696,7 +696,7 @@ steps.push(
         ({ kind: "task" as const, title, payload: { title }, confidence: 1, why: null })), { area: "capture", id: null });
       const before = await taskTitles(walk);
       const path = "**/api/flow/capture";
-      await page.route(path, (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }), { times: 1 });
+      await page.route(path, (route) => walk.failRoute(route, { status: 503, json: { error: "unavailable" } }), { times: 1 });
       await walk.flow("brain-dump");
       await button("Try again").waitFor();
       await sortLines(walk, "Brand new");
@@ -772,7 +772,7 @@ steps.push(
       await boxHolds("Water plants");
       const intercept = (route: Route) => {
         const body = route.request().postDataJSON() as { op?: string };
-        if (body.op === "split") return route.fulfill({ status: 503, json: { error: "unavailable" } });
+        if (body.op === "split") return walk.failRoute(route, { status: 503, json: { error: "unavailable" } });
         return route.fallback();
       };
       await page.route("**/api/flow/capture", intercept);
