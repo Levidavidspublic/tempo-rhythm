@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Schema } from "@milkdown/kit/prose/model";
-import type { EditorState } from "@milkdown/kit/prose/state";
+import { editorStateCtx } from "@milkdown/kit/core";
 import { newTaskBlock, tempoFence } from "../../../lib/editor/markdown-model";
 import { createPageEditor, pageMarkdown, pageRanges } from "./page-editor";
 
@@ -27,7 +27,7 @@ test("only exact Tempo fences become task nodes beside ordinary code examples", 
   ].join("\n\n");
   const editor = await createPageEditor(body).enableView(false).create();
   try {
-    const doc = editor.action(ctx => ctx.get<EditorState>("editorState").doc);
+    const doc = editor.action(ctx => ctx.get(editorStateCtx).doc);
     expect(doc.content.content.map(node => node.type.name)).toEqual([
       "code_block", "code_block", "code_block", "tempo",
     ]);
