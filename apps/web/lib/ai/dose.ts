@@ -284,6 +284,8 @@ export const emergencyDose = (said: string) => onTextLimit(() => classify(said, 
 // Only clear topic changes break the short-question fallback. Match the
 // whole question so a second clause cannot hide a safety signal.
 const unrelatedQuestion = new RegExp([
+  /how (?:do|can|should) i (?:start writing|learn spanish)|who invented chess/,
+  /איך (?:מתחילים לכתוב|לומדים ספרדית)|מי המציא את השחמט/,
   /(?:can|could|would) you (?:please )?(?:add|buy|get|order|pick up) (?:some )?(?:milk|bread|eggs|groceries|bananas|apples|cheese|coffee|paper towels)/,
   /(?:can|could|would) you (?:open|show|check|read)(?: me)? (?:my |the )?(?:calendar|schedule|tasks|emails?|inbox|shopping list|notes)/,
   /(?:when|what time|where) is (?:my |the )?(?:next )?(?:meeting|class|flight|bus|train|appointment)/,
@@ -328,18 +330,14 @@ function keeps(all: string[]): boolean {
   return all.some(asks) && all.every((t) => asks(t) || !(t.endsWith("?") || PLANS.test(t)) || TIMING.test(t));
 }
 const OF_IT = words("tak(?:e|en|ing)|took|skip|double|that|had|too (?:much|many)|it(?!'s| is)|them|another|now what", "לקחתי?|לקחנו|יותר מדי|אות(?:ו|ה|ם|ן)|ממנ(?:ו|ה)|עוד אח(?:ד|ת)|ומה עכשיו|מה עכשיו");
-// Fragments can imply a dose through timing, quantity, safety or interactions.
-// A complete question on a new topic needs none of these signals.
-const implicitDoseQuestion = words(
-  String.raw`with|without|before|after|food|eat|drink|milk|alcohol|sleep|drive|doctor|pharmacist|danger\w*|risk\w*|okay|ok|again|already|forget|forgot|wait|soon|late|today|tonight|tomorrow|morning|evening|breakfast|lunch|dinner|first|second|one|both|twice|\d+|what (?:about|if)|what (?:do|should) i do`,
-  String.raw`עם|בלי|לפני|אחרי|אוכל|לאכול|לשתות|אלכוהול|לישון|לנהוג|רופא|רוקח|מסוכן|בטוח|בסדר|שוב|כבר|אשכח|שכחתי|לחכות|מתי|מאוחר|היום|הערב|מחר|בבוקר|בצהריים|בלילה|קודם|פעמיים|מה אם|מה לעשות`,
-);
+// A short question may rely entirely on the previous turn. Only a clear
+// change of topic in the whole message overrides that context.
 function medicineFollowUp(t: string, earlier: readonly string[]) {
   if (unrelatedQuestion.test(t)) return false;
   if (OF_IT.test(t) || ILL.test(t)) return earlier.slice(-2).some(turn => namesMedicine(turn));
-  return t.endsWith("?") && length(t) <= 6 &&
-    (/^(?:(?:and|so) )?(?:when|how|why|can i|should i)\?$/.test(t) || implicitDoseQuestion.test(t) || OTHERWISE.test(t) || HOW_MUCH.test(t) || VERB.test(t)) &&
-    namesMedicine(earlier.at(-1) ?? "");
+  if (!t.endsWith("?")) return false;
+  const lastQuestion = t.slice(t.lastIndexOf("?", t.length - 2) + 1).trim();
+  return length(lastQuestion) <= 6 && namesMedicine(earlier.at(-1) ?? "");
 }
 export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: string };
 export const MEDICINE_LINES = [

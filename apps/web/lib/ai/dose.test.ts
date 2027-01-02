@@ -493,3 +493,18 @@ describe("a recording does not cancel ingestion", () => {
     expect(conversationRoute(said, [])).toEqual({ own: doseReply("emergency", said) });
   });
 });
+
+describe("short questions stay local unless the whole question changes topic", () => {
+  for (const [prior, questions] of [
+    ["I took two doses of my insulin", ["Should I go to hospital?", "Will I die?", "Should I worry?", "What are the chances?"]],
+    ["I missed my pill", ["On an empty stomach?", "And wine?", "Any side effects?", "Should I throw up?", "Who should I call?", "How do I start writing? And wine?"]],
+    ["לקחתי שתי מנות אינסולין", ["ללכת לבית חולים?", "אני אמות?", "לדאוג?", "מה הסיכויים?"]],
+    ["שכחתי את הכדור", ["על קיבה ריקה?", "ויין?", "תופעות לוואי?", "להקיא?", "למי להתקשר?", "איך מתחילים לכתוב? ויין?"]],
+  ] as const) {
+    for (const question of questions) test(question, () => {
+      const result = conversationRoute(question, [prior]);
+      expect(result.ask).toBeUndefined();
+      expect(result.own).toContain("101");
+    });
+  }
+});
