@@ -120,6 +120,13 @@ $old$,
     update public.room_agents set turns='{}',owners='{}',status='idle'
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
+      $old$e.value::timestamptz<=clock_timestamp() as expired
+$old$,
+      $new$e.value::timestamptz<=clock_timestamp()
+      -- What the person ends now, by Stop or by removing the agent, is not told as run out.
+      and e.key<>all(coalesce(wanted,'{}')) and not (op='remove_agent' and g.handle=a->>'handle') as expired
+$new$),
+    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$    if t.expired or t.key=any(wanted) then
 $old$,
       $new$    if t.expired or t.key=any(wanted) then
@@ -167,6 +174,7 @@ $new$),
     execute replace(body,edit.original,edit.replacement);
   end loop;
 end $$;
+drop function public.capture_breakdown(uuid,text,jsonb);
 drop function public.room_cards_back(uuid);
 drop function public.room_yes(uuid,jsonb);
 drop function public.room_turn_went(uuid,uuid,text,text);

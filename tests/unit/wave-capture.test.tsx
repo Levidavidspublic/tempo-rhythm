@@ -56,8 +56,11 @@ const db = async (name: string, args: Input): Promise<Input> => {
   calls.push({ name, args });
   if (name === "ai_budget") return { usd: 0 };
   if (name === "flow_capture") return context;
-  if (name !== "flow_proposal") throw new Error(`unexpected call ${name}`);
   const a = args.a as Input;
+  // One step: the cards that wait for this task are refused, and the new one is saved below.
+  if (name === "capture_breakdown")
+    for (const p of rows) if (p.status === "pending" && p.from.id === (a.from as Proposal["from"]).id) p.status = "rejected";
+  if (name !== "flow_proposal" && name !== "capture_breakdown") throw new Error(`unexpected call ${name}`);
   if (args.op === "list")
     return {
       proposals: rows.filter((p) => p.status === "pending" && p.from.id === (a.from as Proposal["from"]).id),
@@ -433,38 +436,28 @@ describe("break_down", () => {
     expect(steps.every((s) => s.completed === false)).toBe(true);
     expect(calls.some(({ args }) => args.op === "accept")).toBe(false);
   });
-  /** The same database, with something in the way of a call. */
-  const meets = (way: (op: string, a: Input) => Promise<Input | undefined> | Input | undefined) =>
-    capture({ u: "owner", op: "break_down", input: { taskId: TASK, level: 3 }, db: async (name, args) =>
-      (name === "flow_proposal" && (await way(args.op as string, args.a as Input))) || db(name, args) });
-  const states = () => rows.map((p) => p.status);
-  test("a new answer that cannot be saved leaves the old card waiting, and the next try takes its place", async () => {
+  test("a new answer is one call, and when it cannot be saved the old card waits on", async () => {
     await call("break_down", { taskId: TASK, level: 1 });
-    await expect(meets((op) => (op === "propose" ? { error: "unavailable" } : undefined))).rejects.toMatchObject({ code: "unavailable" });
-    expect(states()).toEqual(["pending"]);
-    // The new card is saved, and the old one cannot be taken away. Nothing is lost, and the next try leaves one.
-    await expect(meets((op) => (op === "reject" ? { error: "unavailable" } : undefined))).rejects.toMatchObject({ code: "unavailable" });
-    expect(states()).toEqual(["pending", "pending"]);
+    calls = [];
+    await expect(capture({ u: "owner", op: "break_down", input: { taskId: TASK, level: 3 }, db: async (name, args) =>
+      name.startsWith("flow_proposal") || name === "capture_breakdown" ? { error: "unavailable" } : db(name, args) }))
+      .rejects.toMatchObject({ code: "unavailable" });
+    expect(rows.map((p) => p.status)).toEqual(["pending"]);
+    calls = [];
     await call("break_down", { taskId: TASK, level: 1 });
-    expect(states()).toEqual(["rejected", "rejected", "pending"]);
+    expect(calls.filter(({ name }) => name !== "ai_budget").map(({ name, args }) => `${name} ${args.op}`)).toEqual([
+      "flow_capture break_down", "capture_breakdown propose",
+    ]);
+    expect(rows.map((p) => p.status)).toEqual(["rejected", "pending"]);
   });
-  test("two new answers at the same time leave one card, and an old card accepted meanwhile is no failure", async () => {
+  test("a new card that is accepted in another tab right after it is saved leaves no old card to accept", async () => {
     await call("break_down", { taskId: TASK, level: 1 });
-    let inner = false;
-    await meets(async (op) => {
-      if (op === "list" && !inner) {
-        inner = true;
-        await call("break_down", { taskId: TASK, level: 5 });
-      }
-      return undefined;
-    });
-    expect(states()).toEqual(["rejected", "rejected", "pending"]);
-    await meets((op, a) => {
-      if (op !== "reject") return undefined;
-      Object.assign(rows.find((p) => p.id === a.id) as Proposal, { status: "accepted" });
-      return { error: "stale" };
-    });
-    expect(states()).toEqual(["rejected", "rejected", "accepted", "pending"]);
+    await capture({ u: "owner", op: "break_down", input: { taskId: TASK, level: 3 }, db: async (name, args) => {
+      const out = await db(name, args);
+      if (args.op === "propose") (rows.at(-1) as Proposal).status = "accepted";
+      return out;
+    } });
+    expect(rows.map((p) => p.status)).toEqual(["rejected", "accepted"]);
   });
   test("refuses a wrong level or task before it asks the AI", async () => {
     for (const input of [{ taskId: TASK, level: 0 }, { taskId: TASK, level: 6 }, { taskId: TASK, level: 1.5 }, { taskId: TASK, level: "3" }, { level: 3 }])
