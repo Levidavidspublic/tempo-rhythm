@@ -387,7 +387,7 @@ export const steps: AreaStep[] = [
   },
   {
     name: "three small things",
-    needs: ["three times"],
+    needs: ["three times", "drag and reload"],
     async run({ flow, page, button, width, rows, user }) {
       await flow("today");
       const [sketch] = await rows`update time_blocks b set first_step='Pick up a pencil.'

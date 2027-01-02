@@ -124,7 +124,7 @@ export const steps: AreaStep[] = [
 	},
 	{
 		name: "start",
-		needs: ["morning"],
+		needs: ["open the plan"],
 		run: async (walk) => {
 			const sent = await twice(walk, 2, "10:00");
 			assert.equal(sent.length, 1);

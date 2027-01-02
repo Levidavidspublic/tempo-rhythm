@@ -479,8 +479,8 @@ async function composerAccess(w: AreaWalk) {
 	let status = 0;
 	const fail = (route: import("@playwright/test").Route) => {
 		if (!status || route.request().postDataJSON()?.op !== "ask") return route.fallback();
-		if (status === -1) return route.abort("internetdisconnected");
-		return route.fulfill({ status, json: { error: "Try again later.", code: status === 429 ? "budget" : "provider" } });
+		if (status === -1) return w.failRoute(route, "internetdisconnected");
+		return w.failRoute(route, { status, json: { error: "Try again later.", code: status === 429 ? "budget" : "provider" } });
 	};
 	await page.route(url, fail);
 	async function reachable() {
@@ -571,7 +571,7 @@ export const steps: AreaStep[] = [
 				const { id } = await direct(w).call("chat_thread", "begin", {
 					user: body.text, title: question, turn: body.turn ?? crypto.randomUUID(), id: body.chatId,
 				});
-				await route.fulfill({ status: 502, json: { chatId: id, code: "provider", error: "Busy" } });
+				await w.failRoute(route, { status: 502, json: { chatId: id, code: "provider", error: "Busy" } });
 			});
 			try {
 				await box.fill(question);

@@ -534,7 +534,7 @@ export const steps: AreaStep[] = [{
     await send("add",{id:water,version:1});
     // Chromium 151, Playwright's own, loses the content of a size container inside a fieldset when one
     // update adds a message and changes a row. A newer system Chromium does not, so ask for that one.
-    const own = await chromium.launch().catch(()=>undefined);
+    const own = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined }).catch(()=>undefined);
     const context = await (own ?? walk.page.context().browser()!).newContext({
       storageState:await walk.page.context().storageState(), ignoreHTTPSErrors:true,
       viewport:{width,height:900}, serviceWorkers:"block",

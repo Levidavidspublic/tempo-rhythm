@@ -70,12 +70,12 @@ export const steps: AreaStep[] = [
       await expect(title).toHaveValue(word+" 11:45-");
     }
   }},
-  {name:"expired retry keeps its warning",async run({flow,page,button}) {
+  {name:"expired retry keeps its warning",async run({failRoute,flow,page,button}) {
     await flow("tasks");
     const box=page.getByLabel("Quick add",{exact:true});
     const route="**/api/database/records/tasks*";
     await page.route(route,r=>r.request().method()==="POST"
-      ? r.fulfill({status:400,json:{message:"Unavailable"}}) : r.fallback());
+      ? failRoute(r, {status:400,json:{message:"Unavailable"}}) : r.fallback());
     try {
       await box.fill("Old tea");
       await box.press("Enter");
@@ -89,12 +89,12 @@ export const steps: AreaStep[] = [
       await button("Discard").click();
     } finally { await page.unroute(route); }
   }},
-  {name:"expired send retains the queue and unfinished line",async run({flow,page,button,rows,user}) {
+  {name:"expired send retains the queue and unfinished line",async run({failRoute,flow,page,button,rows,user}) {
     await flow("tasks");
     const box=page.getByLabel("Quick add",{exact:true});
     const route="**/api/database/records/tasks*";
     await page.route(route,r=>r.request().method()==="POST"
-      ? r.fulfill({status:400,json:{message:"Unavailable"}}) : r.fallback());
+      ? failRoute(r, {status:400,json:{message:"Unavailable"}}) : r.fallback());
     try {
       for (const name of ["Old water","Old lunch","Old hat"]) {
         await box.fill(name);
@@ -131,12 +131,12 @@ export const steps: AreaStep[] = [
     await expect.poll(async () => (await rows`select title from tasks where user_id=${user.id} and title like 'Quick mint %'`).map(r=>r.title).sort(), {timeout:30000})
       .toEqual(Array.from({length:20},(_,i)=>"Quick mint "+width+" "+(i+1)).sort());
   }},
-  {name:"reload keeps a pending task, queued task and unfinished line", async run({flow,page,rows,user,button}) {
+  {name:"reload keeps a pending task, queued task and unfinished line", async run({failRoute,flow,page,rows,user,button}) {
     await flow("tasks");
     const box = page.getByLabel("Quick add",{exact:true});
     const route = "**/api/database/records/tasks*";
     await page.route(route, r => r.request().method() === "POST"
-      ? r.fulfill({status:400,json:{message:"Unavailable"}}) : r.fallback());
+      ? failRoute(r, {status:400,json:{message:"Unavailable"}}) : r.fallback());
     try {
       await box.fill("Pack water");
       await box.press("Enter");
@@ -183,6 +183,7 @@ export const steps: AreaStep[] = [
     await expect(w.page.locator(".undo")).toHaveCount(0);
   }},
   {name:"words open task on Today",async run(w) {
+    await task(w, "Read garden notes");
     await w.flow("today");
     const name=w.page.locator(".today-name:visible").first();
     await name.click({timeout:4000});
