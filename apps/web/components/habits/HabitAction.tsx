@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { action, canGoOn, needsCheck, type Habit } from "@/lib/habits/model";
 import { uuid } from "@/lib/insforge/flow/contract";
 import type { Timer } from "../flow/Life";
@@ -57,12 +57,21 @@ function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
   );
 }
 
+// One above the other from here down, as in habits.css.
+const phone = () => matchMedia("(max-width: 640px)");
+const watchPhone = (change: () => void) => {
+  const list = phone();
+  list.addEventListener("change", change);
+  return () => list.removeEventListener("change", change);
+};
+
 export function HabitAction({ habit, day, record }: { habit: Habit; day: string; record: RecordAction }) {
   const entry = habit.history[day];
   const undo = (event: React.MouseEvent<HTMLButtonElement>) => {
     const row = event.currentTarget.closest(".habit-row");
-    const next = event.currentTarget.nextElementSibling;
-    if (next instanceof HTMLButtonElement) next.focus();
+    const { previousElementSibling, nextElementSibling } = event.currentTarget;
+    const other = [nextElementSibling, previousElementSibling].find(el => el instanceof HTMLButtonElement);
+    if (other) other.focus();
     else row?.querySelector<HTMLButtonElement>(".habit-name button")?.focus();
     record("undo",habit);
   };
@@ -73,14 +82,20 @@ export function HabitAction({ habit, day, record }: { habit: Habit; day: string;
   const label = confirm ? "Did it" : action(habit);
   const focus: HabitTimer | undefined = useFlow().focus;
   const timing = focus?.habitId === habit.id;
+  // Undo never pushes the action from under a thumb: it comes before it in a row and below it on a phone.
+  // The page has them in the order they are seen, so Tab goes the same way.
+  const below = useSyncExternalStore(watchPhone, () => phone().matches, () => false);
+  const undoButton = !!entry?.count && open &&
+    <Button className="text" aria-label={habit.name + " Undo"} onClick={undo}>Undo</Button>;
   return (
     <div className="habit-actions">
-      {!!entry?.count && open && <Button className="text" aria-label={habit.name + " Undo"} onClick={undo}>Undo</Button>}
+      {!below && undoButton}
       {timing || (label === "Start" && open) ? <Minutes habit={habit} record={record} /> :
         <Button aria-label={habit.name + " " + (open ? label : "Undo")}
           aria-pressed={toggles ? !open : undefined} onClick={open ? () => record("add",habit,{confirm}) : undo}>
           {open ? label : "Undo"}
         </Button>}
+      {below && undoButton}
     </div>
   );
 }

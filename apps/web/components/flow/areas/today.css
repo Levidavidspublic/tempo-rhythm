@@ -669,7 +669,8 @@
 /* The day has its own pane here, 372 pixels wide and 18 from the edge. */
 @container today-page (min-width: 940px) {
   .tf[data-tempo-flow] .rule-float {
-    inset: auto 26px 26px auto;
+    inset-block: auto 26px;
+    inset-inline: auto 26px;
     width: 356px;
   }
   .tf[data-tempo-flow] .rule-refused > .rule-problem:has(button) {
@@ -724,7 +725,8 @@
 }
 .tf[data-tempo-flow] .rule-wood {
   position: absolute;
-  inset: -8px auto -8px var(--gutter);
+  inset-block: -8px;
+  inset-inline-start: var(--gutter);
   width: 12px;
   border-radius: 6px;
   background: linear-gradient(90deg, var(--tp-line), var(--tp-sunken) 45%, var(--tp-line));
@@ -932,7 +934,8 @@
 }
 .tf[data-tempo-flow] .rule-now i {
   position: absolute;
-  inset: -11px auto auto 0;
+  inset-block: -11px auto;
+  inset-inline: 0 auto;
   width: 22px;
   height: 20px;
   border-radius: 4px;
