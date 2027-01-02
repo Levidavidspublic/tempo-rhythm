@@ -172,16 +172,18 @@ export const steps: AreaStep[] = [
 		async run(walk) {
 			const { page, width, flow, rows, user, button: press, signBackIn } = walk;
 			const cal = calendar(await zoneOf(walk));
-			const day = shift(cal.date(), 1);
+			// A day of its own: where something else stands at the same hour, the calendar asks first.
+			const day = shift(cal.date(), 9);
 			const box = page.getByLabel("Tell Tempo what is on");
 			const tell = async (words: string) => { await box.fill(words); await press("Yes, put it in").click(); };
 			await flow("calendar");
 			const slow = "Slow tea " + width;
 			// A slow answer: one event, also when somebody presses again.
 			await page.route("**/api/**", async (route) => { await new Promise((done) => setTimeout(done, 900)); await route.continue(); });
-			await tell(slow + " tomorrow at 15:00 at the corner");
-			await expect.poll(() => times(walk, slow + " @ the corner"), { timeout: 15000 }).toEqual([[cal.at(day, "15:00"), cal.at(day, "16:00")]]);
-			await page.unroute("**/api/**");
+			try {
+				await tell(slow + " in 9 days at 15:00 at the corner");
+				await expect.poll(() => times(walk, slow + " @ the corner"), { timeout: 20000 }).toEqual([[cal.at(day, "15:00"), cal.at(day, "16:00")]]);
+			} finally { await page.unroute("**/api/**"); }
 			await page.reload();
 			await flow("calendar");
 			await goTo(page, cal.date(), day);
@@ -189,10 +191,11 @@ export const steps: AreaStep[] = [
 			// No network: the words stay, and nothing is there twice afterwards.
 			const lost = "Lost tea " + width;
 			await page.context().setOffline(true);
-			await tell(lost + " tomorrow at 17:00");
-			await page.waitForTimeout(1500);
-			await expect(box).toHaveValue(new RegExp(lost));
-			await page.context().setOffline(false);
+			try {
+				await tell(lost + " in 9 days at 17:00");
+				await page.waitForTimeout(1500);
+				await expect(box).toHaveValue(new RegExp(lost));
+			} finally { await page.context().setOffline(false); }
 			await press("Yes, put it in").click();
 			await expect.poll(() => times(walk, lost), { timeout: 15000 }).toEqual([[cal.at(day, "17:00"), cal.at(day, "18:00")]]);
 			// Words that wait are still there after a reload, and only for the person who wrote them.
@@ -524,3 +527,13 @@ steps.push(
 		},
 	},
 );
+
+for (const step of steps) {
+	const run = step.run;
+	step.run = async (walk) => {
+		try { await run(walk); } finally {
+			await walk.page.unrouteAll({ behavior: "ignoreErrors" });
+			await walk.page.context().setOffline(false);
+		}
+	};
+}

@@ -33,7 +33,7 @@ export async function expectDay(page: Page, day: string) {
   else await expect(page.locator("input[name=do]")).toHaveValue(day);
 }
 /** Our own month: to the right month, then the day. */
-async function pickIn(page: Page, button: Locator, day: string) {
+export async function pickIn(page: Page, button: Locator, day: string) {
   const words = (await button.getAttribute("aria-label"))!.split(": ")[1];
   const from = words === "Choose a day" ? new Date() : new Date(words + " 12:00");
   await button.click();

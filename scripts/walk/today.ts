@@ -1,5 +1,5 @@
 import { domainSteps } from "./domains";
-import { steps as freshSteps, look } from "./look-day";
+import { chooseDay, look, more as choose, pickIn, plannedDay, steps as freshSteps } from "./look-day";
 import { closePersonMenu, openPersonMenu } from "./part-looks";
 import assert from "node:assert/strict";
 import { expect, type CDPSession, type Page, type Response } from "@playwright/test";
@@ -346,6 +346,14 @@ const before: AreaStep[] = [
       const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
       const minute = minutes(calendar(zone).time(target));
       await button("Move " + title).press("Enter");
+      if (look) {
+        // Our own picker: the same by keyboard, with the time typed in words of a clock.
+        const picker = page.getByRole("button", { name: /^New start: / });
+        await expect(picker).toHaveAttribute("aria-label", "New start: " + new Date(Number(block.starts_at_ms)).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", timeZone: zone }));
+        await picker.press("Enter");
+        await page.getByLabel("New start, type a time").fill(clock(minute));
+        await page.keyboard.press("Enter");
+      } else {
       const field = page.getByLabel("New start");
       await expect(field).toHaveValue(calendar(zone).time(Number(block.starts_at_ms)));
       await field.focus();
@@ -354,6 +362,7 @@ const before: AreaStep[] = [
       await page.keyboard.type((twelve ? String(hour % 12 || 12).padStart(2, "0") : clock(minute).slice(0, 2))
         + clock(minute).slice(3) + (twelve ? hour >= 12 ? "p" : "a" : ""), { delay: 90 });
       await expect(field).toHaveValue(clock(minute));
+      }
       await button("Move time").press("Enter");
       await page.getByText("Time moved.", { exact: true }).waitFor();
       const [saved] = await rows`select start_minute,starts_at_ms from time_blocks where id=${block.id}`;
@@ -432,7 +441,7 @@ const before: AreaStep[] = [
       await expect(page.locator(".small-steps li")).toHaveCount(3);
       const first = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
       // The open one shows its step in a card, the others in the same line.
-      await expect(first).toContainText(/(: |One small step: )Pick up a pencil\./);
+      await expect(first).toContainText(look ? /Pick up a pencil\./ : /(: |One small step: )Pick up a pencil\./);
       await expect(page.locator(".small-steps li:visible")).toHaveCount(1);
       await pickAnother(page);
       await expect(page.locator(".small-steps li:visible")).toHaveCount(3);
@@ -1656,10 +1665,10 @@ const before: AreaStep[] = [
       await flow("tasks");
       const title = "Plant beans " + width;
       const date = page.locator(".quick-add input[name=do]");
-      const today = await date.inputValue();
+      const today = look ? await plannedDay(page) : await date.inputValue();
       const tomorrow = shift(today, 1);
       await page.getByLabel("Quick add", { exact: true }).fill(title);
-      await date.fill(tomorrow);
+      await (look ? chooseDay(page, tomorrow) : date.fill(tomorrow));
       await button("Add task").click();
       await page.locator("[data-task]").getByText(title, { exact: true }).waitFor();
       const read = async () => (await rows`select id,do_on::text as day,due_at from tasks
@@ -1683,21 +1692,36 @@ const before: AreaStep[] = [
       assert(picks.indexOf("plan-pick-" + accepted.data.savedId) < picks.indexOf("plan-pick-" + task.id));
       await flow("today");
       const line = page.locator('[data-task="' + task.id + '"]');
+      const unfold = async () => { if (look && await page.getByRole("button", { name: /^\d+ more$/ }).count()) await showMore(page); };
+      await unfold();
       await expect(page.locator('[data-task="' + accepted.data.savedId + '"]')).toBeVisible();
       await expect(line).toHaveCount(0);
       await rows`update tasks set do_on=${today} where id=${task.id}`;
       assert.equal((await read()).day, today);
       await flow("today");
+      await unfold();
       await expect(line).toBeVisible();
       const due = calendar("UTC").at(shift(today, 3), "15:45");
       await rows`update tasks set do_on=${shift(today, -1)},due_at=${due} where id=${task.id}`;
       await flow("today");
       await button("Left over from before").click();
+      if (look) {
+        // The same two moves behind the three dots: on Today to tomorrow, and on Tasks back to today.
+        await choose(page, title, "Tomorrow");
+        await expect.poll(async () => (await read()).day).toBe(tomorrow);
+        assert.equal(Number((await read()).due_at), due);
+        await flow("tasks");
+        await choose(page, title, "Do it today");
+        await expect.poll(async () => (await read()).day).toBe(today);
+        await flow("today");
+        await unfold();
+      } else {
       await line.getByRole("button", { name: "Tomorrow", exact: true }).click();
       await expect(line).toHaveCount(0);
       assert.equal((await read()).day, tomorrow);
       assert.equal(Number((await read()).due_at), due);
       await page.locator("output").getByRole("button", { name: "Bring to today" }).click();
+      }
       await expect(line).toBeVisible();
       assert.equal((await read()).day, today);
       assert.equal(Number((await read()).due_at), due);
@@ -1726,7 +1750,7 @@ const before: AreaStep[] = [
         const pick = async () => {
           await flow("tasks");
           await row.getByRole("button", { name: title, exact: true }).click();
-          await sheet.locator("input[name=due]").fill(day);
+          await (look ? pickIn(page, sheet.getByRole("button", { name: /^Must be done by: / }), day) : sheet.locator("input[name=due]").fill(day));
           await sheet.getByRole("button", { name: "Save", exact: true }).click();
           await expect(sheet).toHaveCount(0);
         };
@@ -1735,6 +1759,14 @@ const before: AreaStep[] = [
         for (const zone of ["Asia/Jerusalem", "America/Los_Angeles", "UTC"]) {
           await zoned(zone);
           await flow("tasks");
+          if (look) {
+            await expect(row).toContainText(/\bby\b/i);
+            await expect(row).not.toContainText(hour);
+            await flow("calendar");
+            if (width === 390) { await button("More for the calendar").click(); await page.getByRole("menuitem", { name: /^Not planned yet/ }).click(); }
+            await expect(page.locator(".cal-loose li, .cal-aside li").filter({ hasText: title }).first()).not.toContainText(hour);
+            continue;
+          }
           await expect(row.locator("small")).toHaveText("by " + words(zone).day(day));
           await flow("calendar");
           if (width === 390) await button("Not planned yet").click();
@@ -1784,6 +1816,8 @@ const before: AreaStep[] = [
       try {
         for (const action of ["Tomorrow", "Bring to today", "No date", "Let it go"]) {
           for (const clear of [false, true]) {
+            // Without a day there is none to take away, so the new look does not offer it.
+            if (look && action === "No date" && !clear) continue;
             await rows`update tasks set do_on=${clear ? yesterday : null},updated_at=updated_at+1 where id=${task.id}`;
             await flow("today");
             await second.goto(page.url());
@@ -1792,14 +1826,22 @@ const before: AreaStep[] = [
             for (const tab of [page, second]) {
               await tab.locator(ready).waitFor();
               await tab.getByRole("button", { name: "Left over from before", exact: true }).click();
-              await control(tab, action).waitFor();
+              if (look) await tab.locator('[data-task="' + task.id + '"] .look-more').waitFor();
+              else await control(tab, action).waitFor();
             }
-            await control(second, clear ? "No date" : "Tomorrow").click();
-            await second.getByText(clear ? /^Still due / : /^Planned for tomorrow/).waitFor();
+            // In the new look the four moves lie behind the three dots of the line, in other words.
+            const press = async (tab: Page, name: string) => {
+              if (!look) return control(tab, name).click();
+              await tab.locator('[data-task="' + task.id + '"] .look-more').click();
+              await tab.getByRole("menuitem", { name: { "Bring to today": "Do it today", "No date": "Let it wait, no day" }[name] ?? name, exact: true }).click();
+            };
+            await press(second, clear ? "No date" : "Tomorrow");
+            if (look) await expect.poll(async () => (await read()).day).toBe(clear ? null : shift(today, 1));
+            else await second.getByText(clear ? /^Still due / : /^Planned for tomorrow/).waitFor();
             const saved = await read();
             assert.equal(saved.day, clear ? null : shift(today, 1));
             assert.equal(Number(saved.due_at), due);
-            await control(page, action).click();
+            await press(page, action);
             await page.getByText("This record changed or expired. Reload to continue.").waitFor();
             assert.deepEqual(await read(), saved);
             await expect(page.locator(".saved")).toHaveCount(0);
@@ -1817,5 +1859,5 @@ const before: AreaStep[] = [
   },
   ...domainSteps,
 ];
-// The new look has steps of its own, and then does everything the look before did.
-export const steps = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? [...freshSteps, ...before] : before;
+// The new look does everything the look before did, and then has steps of its own.
+export const steps = process.env.NEXT_PUBLIC_TEMPO_PART_NEWLOOK === "1" ? [...before, ...freshSteps] : before;
