@@ -408,3 +408,49 @@ test("Messages: a look that a newer one has overtaken does not save its older cl
     await page.close();
   }
 }, 20000);
+
+test("Find: a result chosen while Close is still on its way is the screen that stays", async () => {
+  const page = await open("workspace()", "/today");
+  try {
+    await page.locator("#flow-content fieldset").waitFor();
+    await page.keyboard.press("Control+k");
+    await page.getByRole("dialog").getByText("Pages", { exact: true }).first().waitFor();
+    const before = await page.evaluate<number>("history.length");
+    // Both in one turn of the page: the browser makes its step back only after it.
+    await page.evaluate(`{
+      const item = [...document.querySelectorAll('[role="dialog"] [cmdk-item]')].find(n => n.textContent.trim() === "Pages");
+      const dialog = document.querySelector('[role="dialog"]');
+      [...dialog.querySelectorAll("button")].find(n => n.textContent.includes("Close")).click();
+      item.click();
+    }`);
+    await page.waitForFunction(`location.pathname === "/notes"`);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate<string>("location.pathname")).toBe("/notes");
+    expect(await page.getByRole("dialog").count()).toBe(0);
+    expect(await page.evaluate<number>("history.length")).toBe(before);
+    await page.goBack();
+    await page.waitForFunction(`location.pathname === "/today"`);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Find: two quick Closes go back once", async () => {
+  const page = await open("workspace()", "/today");
+  try {
+    await page.locator("#flow-content fieldset").waitFor();
+    await page.evaluate(`history.pushState(null, "", "/notes")`);
+    await page.getByRole("heading", { level: 1, name: /Notes|Pages/ }).waitFor();
+    await page.keyboard.press("Control+k");
+    await page.getByRole("dialog").waitFor();
+    await page.evaluate(`{
+      const close = [...document.querySelectorAll('[role="dialog"] button')].find(n => n.textContent.includes("Close"));
+      close.click(); close.click();
+    }`);
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await page.waitForTimeout(300);
+    expect(await page.evaluate<string>("location.pathname")).toBe("/notes");
+  } finally {
+    await page.close();
+  }
+}, 20000);
