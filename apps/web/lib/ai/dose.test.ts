@@ -572,6 +572,42 @@ describe("only a standalone recording can set aside the count", () => {
       "יש לי סחרחורת", "אני מסוחררת", "אני מסוחרר", "אני לוקחת אותם", "אני לוקח אותם", "הם בבטן שלי", "שמתי הכול בפה",
       "אני מפחד", "אני מפחדת", "אני ישנונית", "אני ישנוני", "מה עכשיו?", "אני אוכל אותם", "אני אוכלת אותם"],
   ];
+  const photos = [
+    ...recordings, "I took a photo of eleven pills.", "I took a close-up picture of 12 tablets.",
+    "I took two photos of eleven pills.", "I took notes about six pills.",
+    "I took a video of eleven little blue pills.", "לקחתי תמונה של עשר טבליות",
+    "Took a photo of eleven pills", "I took a picture of six tablets", "I took a picture of 20 pills",
+    "I took a photo of 30 pills", "I took a photo of twelve tablets", "I took a photo of six pills",
+    "I took a picture of my twelve tablets", "I had some pictures of eleven pills",
+    "I took a video of eleven pills", "I took two photos of 25 pills", "I took a photo of 40 paracetamol",
+    "לקחתי תמונה של 40 אקמול", "לקחתי סרטון של 20 כדורים",
+  ];
+  const reports = [
+    ...replies.flat(), "I took them", "I ate them", "my chest hurts", "can't stay awake", "I took eleven pills",
+    "I swallowed every one", "I swallowed each one", "I took the whole lot", "I drank it all",
+    "I took twelve", "I took six", "I took every single one", "I took eleven", "Swallowed them.",
+    "אחר כך בלעתי אותם.", "בלעתי כל אחד", "בלעתי את כולם", "שתיתי אותם עם וודקה", "צרכתי את כולם",
+    "שתיתי את כולו", "לקחתי שתים עשרה", "לקחתי שש", "לקחתי כל אחת ואחת", "לקחתי 11",
+    "I overdosed", "I took every one", "I took all of them", "I swallowed every one of them",
+    "אני בולע אותם", "אני בולעת אותם", "אני לא מצליח להישאר ער", "אני לא מצליחה להישאר ערה",
+  ];
+  for (const photo of photos) test(`pill count and danger in either order / ${photo}`, () => {
+    for (const earlier of [[], ["Thanks."], ["תודה"]]) {
+      expect(conversationDose(photo, earlier)).toBeNull();
+    }
+    for (const report of reports) {
+      const joined = report + ". " + photo;
+      expect(conversationRoute(joined, []), joined).toEqual({ own: doseReply("emergency", joined) });
+      const gaps = /[א-ת]/.test(report) ? [[], ["תודה"], ["בסדר", "מה השעה?"]] : [[], ["Thanks."], ["ok", "What time is it?"]];
+      for (const gap of gaps) {
+        for (const [first, last] of [[photo, report], [report, photo]]) {
+          const history = [first, ...gap];
+          expect(conversationRoute(last, history), [...history, last].join(" / ")).toEqual({ own: doseReply("emergency", last) });
+        }
+      }
+    }
+  });
+
   for (const before of recordings) {
     const hebrew = /[א-ת]/.test(before);
     const gaps = hebrew ? [["תודה"], ["בסדר", "מה השעה?"]] : [["Thanks."], ["ok", "What time is it?"]];

@@ -297,27 +297,51 @@ const readTalk = (said: string) => classify(said, false);
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
   return onTextLimit(() => withHistory(said, earlier), "emergency" as const);
 }
-// A recent message supplies the count, the current one supplies the
-// action or symptom. Apply the same thresholds even if this turn is a dose.
+export function normalizeHelpText(input: string) {
+  return normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "")
+    .replace(/[’‘]/g, "'").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+const symptoms = /\b(?:scared|afraid|feel(?:ing)? bad)\b|מרגיש[ה]? רע|הראש מסתובב לי|מפחדת?|\b(?:sleepy|sleepier|sleepiness|numb\w*|blur\w*|shak(?:e|y|es|ing)|trembl\w*|weak\w*|sweat\w*|pain|gasp\w*|chok\w*|palpitations|dizziness|lightheaded|collapse\w*|can(?:'?t|not) (?:stay awake|see|stand|move|focus|think|walk|wake up))\b|\bcan(?:'?t|not)$|ישנו?ני\p{L}*|רדומ\p{L}*|נימול|טשטוש|מטושטש\p{L}*|להתעלף|מעולפ\p{L}*|חולשה|רעד|דפיקות לב|לא מצליח\p{L}* (?:לקום|לראות|לזוז)/u;
+const question = /^(?:(?:and|so|please) )?(?:what now|what (?:should|can|do) (?:i|we)(?: do)?(?: now)?|is (?:that|this|it) (?:dangerous|safe|bad)|will (?:i|we|he|she|they) be (?:ok(?:ay)?|fine|alright)|מה (?:עכשיו|(?:אני )?(?:צריך |צריכה |כדאי )?לעשות|עושים)(?: עכשיו)?|(?:האם )?(?:זה מסוכן|(?:אני )?אהיה בסדר))$/;
+const takingEn = /(?:^| )(?:take|taking|took|taken|swallow(?:ed|ing)?)(?: (?:it|them|those|both|one|two|three|four|five|half|some|\d+|another|more|again|now|today|already|extra|all|of|the same))*(?: at (?:noon|night|midnight|\d+(?::\d\d)?))?$/;
+const takingHe = new RegExp(String.raw`(?:^| )[ושהבלכמ]{0,3}(?:${TAKE_HE}|שתי(?= עוד$))(?: (?:אות[הוםן]|עוד|שוב|אח[דת]|שתיים|שניים|שתי|שני|\d+|עכשיו|היום|פעמיים))*$`, "u");
+const quantity = /^(?:(?:can|should) i have )?(?:(?:one|two|three|\d+|some|a little) more|more|another(?: one)?|again|עוד(?: אח[דת]| שניים| שתיים| \d+)?|שוב|עוד פעם)$/;
+
+// These short replies can signal danger after an emergency or alongside a high pill count.
+export function emergencyFollowUp(message: string) {
+  const text = message.replace(/[.!?…]+$/, "");
+  return ILL.test(text) || symptoms.test(text) || question.test(text) || quantity.test(text) ||
+    takingEn.test(text) || takingHe.test(text);
+}
+
 const bodyOrIntake = words(
   String.raw`mouth|stomach|belly|throat|body|ingest\w*|consum\w*|wash\w* (?:them|it) down|eating|drinking|downing`,
-  "פה|בטן|קיבה|גרון|גוף|מרגישה? רע|צרכתי|אוכלת?",
+  "פה|בטן|קיבה|גרון|גוף|מרגישה? רע|צרכתי|אוכלת?|לא מצליחה? להישאר ערה?",
 );
-export function countedRecording(before: string) {
-  return onTextLimit(() => {
-    const prior = pills(plain(before));
-    return recordingOnly(prior) && (much(prior) || MUCH_HE.test(prior));
-  }, true);
+function countedRecording(text: string) {
+  const prior = pills(plain(text));
+  return recordingOnly(prior) && (much(prior) || MUCH_HE.test(prior));
 }
-function followsRecording(recent: readonly string[], text: string) {
-  return recent.some(countedRecording) &&
-    loudReadings(text).some(t => TOOK.test(t) || TAKING.test(t) || ILL.test(t) || bodyOrIntake.test(t));
+function reportsDanger(text: string) {
+  // In a standalone recording, “took” describes the photo itself.
+  if (recordingOnly(pills(plain(text)))) return false;
+  return emergencyFollowUp(readingDigits(normalizeHelpText(text))) ||
+    loudReadings(text).some(t => TOOK.test(t) || TAKING.test(t) || ILL.test(t) || bodyOrIntake.test(t)) ||
+    emergencyDose(text);
+}
+// The current message supplies either the count or the report, never both.
+// Messages containing more than a recording already get the full count in classify.
+function recordingEmergency(recent: readonly string[], text: string) {
+  return countedRecording(text)
+    ? recent.some(reportsDanger)
+    : recent.some(countedRecording) && reportsDanger(text);
 }
 function withHistory(said: string, earlier: readonly string[]): DoseTalk {
   const own = readTalk(said);
   if (own === "emergency" || earlier.length === 0) return own;
   const last = earlier.slice(-3);
-  if (followsRecording(last, said)) return "emergency";
+  if (recordingEmergency(last, said)) return "emergency";
   if (own) return own;
   const t = plain(said);
   const short = length(t) <= 12;
