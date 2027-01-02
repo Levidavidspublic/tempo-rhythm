@@ -34,10 +34,10 @@ import {
   splitMemory,
   statementOf,
 } from "../../ai/coach-memory";
-import { type StuckTask, fallbackStep, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
+import { type StuckTask, fallbackStep, stepReply, stuckAsksAi, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
 import { concern, conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
-import { markedAnswer, leaveMedicine, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
+import { markedAnswer, leaveMedicine, medicineFree, MEDICINE_HISTORY, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
 import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
@@ -76,12 +76,13 @@ import {
   parseChips,
   type SourceChip,
   searchContext,
+  searchNotice,
 } from "../../sources/search";
 import { findDanger } from "../../ai/help-scan";
 import { readBodyLimited } from "../read-body";
 import { owner, type Rpc, reply, rpc } from "./connect";
 import { flowRoute, flowSql, propose } from "./flow/proposals";
-import { askWithWords, ownWords, self } from "./flow/self";
+import { askWithWords, ownWords, self, wordsUnavailable } from "./flow/self";
 
 export const MAX_TURNS = 20;
 export const MAX_CHARS = 8000;
@@ -93,6 +94,7 @@ export type ChatDeps = {
   db: Rpc;
   env: Record<string, string | undefined>;
   ledger?: Ledger;
+  holdPreviews?: () => void;
   provider?: ProviderDeps;
 };
 
@@ -100,6 +102,8 @@ export type ChatDeps = {
 export type SavedChatTurn = SavedTurn & { artifact?: ChatArtifact; sources?: SourceChip[] };
 
 export type SavedChat = {
+  /** The text opened, but cards and sources need a retry. */
+  extrasUnavailable?: true;
   private?: true;
   id: string;
   title: string;
@@ -246,15 +250,11 @@ async function addExtras(
   id: string,
   turns: SavedChatTurn[],
   deps: ChatDeps
-): Promise<void> {
-  if (!turns.some((turn) => turn.role === "assistant")) return;
-  let rows: unknown[] = [];
-  try {
-    const out = await deps.db("chat_extras", { u, op: "list", a: { id } });
-    rows = Array.isArray(out.extras) ? out.extras : [];
-  } catch {
-    return;
-  }
+): Promise<boolean> {
+  if (!turns.some((turn) => turn.role === "assistant")) return true;
+  const out = await deps.db("chat_extras", { u, op: "list", a: { id } });
+  if (!Array.isArray(out.extras)) return false;
+  const rows: unknown[] = out.extras;
   const byId = new Map<string, Record<string, unknown>>();
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
@@ -269,6 +269,7 @@ async function addExtras(
     const sources = parseChips(extra.sources);
     if (sources.length) turn.sources = sources;
   }
+  return true;
 }
 
 /** One saved chat of this user, or null. */
@@ -283,9 +284,10 @@ async function openChat(
   if (!chat || typeof chat !== "object") return null;
   const archived = chat.archived_at;
   const turns: SavedChatTurn[] = parseSavedTurns(chat.messages);
-  if (withExtras) await addExtras(u, id, turns, deps);
+  const complete = !withExtras || await addExtras(u, id, turns, deps).catch(() => false);
   return {
     id,
+    ...(!complete && { extrasUnavailable: true as const }),
     ...(isPrivate(chat) && { private: true as const }),
     title: typeof chat.title === "string" ? chat.title : "",
     archivedAt: archived === null || archived === undefined ? null : Number(archived),
@@ -482,6 +484,16 @@ async function answerOp(
     }
     throw e;
   };
+  // Chat can still answer without personal rules. Keep this failure distinct from an empty list.
+  let wordsNotice = "";
+  const chatWords = () => ownWords(deps.db, u, guard).catch(() => {
+    wordsNotice = wordsUnavailable(text);
+    return null;
+  });
+  const helpIfUnavailable = () => {
+    const danger = wordsNotice && findDanger(text, talk.words);
+    return danger && markedAnswer("help", danger.words);
+  };
   const stuck = own === undefined ? stuckTurn(text, history) : null;
   if (own !== undefined) {
     // Tempo answers this itself: no model, no cost. "Remember that ..." still gets its card, in their own words.
@@ -496,16 +508,22 @@ async function answerOp(
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
     const words = stuckRoute(stuck.text, task);
-    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task: stuckTask(task), dial: readDial(given.dial), now: clockNow }, async (asked) => askWithWords(await ownWords(deps.db, u, guard), asked, async (messages) => {
+    const subject = stuckTask(task);
+    const rules = words.own === undefined && stuckAsksAi(subject, stuck.text) ? await chatWords() : null;
+    const help = helpIfUnavailable();
+    const step = words.own !== undefined || help ? null : await stuckStep({ ...stuck, task: subject, dial: readDial(given.dial), now: clockNow }, async (asked) => askWithWords(rules, asked, async (messages) => {
       const facts = await stepFacts((name, op, args) => flowSql(deps.db, name, u, op, args), (await clockNow.zone()).zone, guard, deps.env);
       out = await call({ messages: [...facts, ...messages], json: true });
       return out.text;
     })).catch(ofMark);
     if (step === "") out = tempo;
     else if (step) modelFailed = fallbackStep(step.firstStep);
-    memory.text = words.own ?? (step ? stepReply(step) : fallback);
+    memory.text = words.own ?? (help || (step ? stepReply(step) : fallback));
   } else {
-    // P09: sources that match the question. A failed search just means no sources.
+    // Check the same medicine history as conversationRoute, before model filtering.
+    const earlier = talk.words.slice(-MEDICINE_HISTORY).join("\n\n");
+    if (namesMedicine(earlier)) deps.holdPreviews?.();
+    // P09: sources that match the question. Keep the failure notice even if a guide matches.
     // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
     const search: Rpc = async (name, args) => {
       const raw = await deps.db(name, args);
@@ -517,7 +535,7 @@ async function answerOp(
     // The zone is read once for the day and the clock line. withFreshClock reads it again for every send.
     const zoned = savedZone ?? clockNow.zone();
     const [sources, { known, dial }, day, words] = await Promise.all([
-      searchContext(u, text, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
+      searchContext(u, text, chatId, { db: search }).catch(() => ({ ...EMPTY_CONTEXT, unavailable: true as const })),
       flowSql(deps.db, "flow_coach", u, "context", { text }).then(
         async (raw) => {
           const { memories, tasks, notes } = contextWithoutRetired(raw, await guard());
@@ -527,11 +545,13 @@ async function answerOp(
       ),
       daySnapshot((name, op, a) => flowSql(deps.db, name, u, op, a), { browser: presentZone(a.timeZone), own: zoned }, guard, factsOn(deps.env)),
       // Self area: the person's own words and rules go into every answer that a model gives.
-      ownWords(deps.db, u, guard),
+      chatWords(),
     ]);
+    const help = helpIfUnavailable();
+    if (help) fallback = help;
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
-    found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
+    found = { ...sources, items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
     // A guide of Tempo's own is not the person's text, so it only loses the sentence with a medicine.
     found.items = found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: sentencesIn(item.text).map((s) => s.text).filter((s) => !namesMedicine(s)).join(" ") } : item));
     const { zone, known: zoneKnown } = await zoned;
@@ -587,12 +607,13 @@ async function answerOp(
       const sources = cards ? [text, ...(chatId ? history.filter(isPerson).map(t => t.content).filter(t => t !== HIDDEN_TURN) : [])] : [];
       const read = splitMemory([...parts, reply.text], known.memories, cards ? text : "", said, factsOn(deps.env), sources);
       const came = withoutOpenCard(read.text);
-      const safe = withoutMedicine(came, { asked: text });
+      const safe = withoutMedicine(came, { asked: text, said: earlier });
       return { read, came, safe, out: reply, line };
     };
     let got: Awaited<ReturnType<typeof send>> | "";
     try {
-      got = await send().catch(ofMark);
+      // Local help follows the same save and privacy rules as other replies.
+      got = help ? "" : await send().catch(ofMark);
     } catch (e) {
       const refused = e instanceof NoticeRequired ? "first_words" as const : e instanceof BudgetError ? "budget" as const : null;
       if (!refused) return { error: plainError(e), code: "provider" };
@@ -606,7 +627,7 @@ async function answerOp(
       const again = await send([onceMore(text)], got.out).catch(ofMark).catch(() => null);
       // Bare rows of a list, such as "personal medication", are taken out of the second one.
       if (again === "") got = "";
-      else if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutRows(again.came) };
+      else if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutMedicine(withoutRows(again.came), { said: earlier, asked: text }) };
     }
     if (!got) [out, found, memory] = [tempo, EMPTY_CONTEXT, { items: [], forget: [], text: fallback }];
     else [out, memory] = [got.out, { ...got.read, text: got.safe }];
@@ -623,7 +644,12 @@ async function answerOp(
   const split = splitArtifact(memory.text);
   const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
   const answer = finishAnswer(spoken, found, factsOn(deps.env));
-  const answerText = answer.text || nothing;
+  let answerText = answer.text || nothing;
+  if (out !== tempo && spoken !== nothing) {
+    for (const notice of [found.unavailable && searchNotice(text), wordsNotice]) {
+      if (notice && !answerText.includes(notice)) answerText += "\n\n" + notice;
+    }
+  }
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;
@@ -659,7 +685,7 @@ async function answerOp(
   } catch {
     saved = false;
   }
-  // P11: the card and chips go on the saved answer. If that fails, they still show now.
+  // saved covers the complete answer. A failed card or source write keeps it visible with a warning.
   if (saved && chatId && (split.artifact || answer.sources.length > 0)) {
     try {
       if (!messageId) throw Error("Missing answer id");

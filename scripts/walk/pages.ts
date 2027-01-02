@@ -1036,7 +1036,7 @@ export const steps: AreaStep[] = [
 	},
 	{
 		name: "Template retry after commit",
-		async run({ flow, rows, user, page, button, width }) {
+		async run({ failRoute, flow, rows, user, page, button, width }) {
 			const title = "Retry template " + width;
 			const body = tempoFence(newTaskBlock(title));
 			const [template] = await rows`insert into templates(user_id,name,period_type,body,created_at,updated_at)
@@ -1050,7 +1050,7 @@ export const steps: AreaStep[] = [
 			await page.route("**/api/flow/pages", async route => {
 				sent = route.request().postDataJSON();
 				await route.fetch({ headers: { ...route.request().headers(), "accept-encoding": "identity" } });
-				await route.abort();
+				await failRoute(route, "failed");
 			}, { times: 1 });
 			await button("Create page").click();
 			await page.getByText(/complete this request. Please retry/).waitFor();
@@ -1297,6 +1297,7 @@ export const steps: AreaStep[] = [
 	},
 	{
 		name: "mixed Markdown",
+		needs: ["blocks"],
 		async run(area) {
 			const { flow, page, button, width, rows, user } = area;
 			await flow("notes/new");

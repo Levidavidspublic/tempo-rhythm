@@ -1,3 +1,4 @@
+import { zipDirectory } from "../../self/zip-directory";
 import { inflateRawSync } from "node:zlib";
 import { crc32 } from "node:zlib";
 import type { Input, Rpc } from "./connect";
@@ -20,18 +21,11 @@ function decodeDocument(bytes: Buffer, left: typeof most) {
 // No files are extracted to disk. Bound both compressed input and actual inflation.
 // `left` is what the whole import may still take. Every ZIP of it takes from the same.
 function unzip(buf: Buffer, left: typeof most) {
-  let end = buf.length - 22;
-  const earliest = Math.max(0, end - 65535);
-  for (; end >= earliest; end--) {
-    if (buf.readUInt32LE(end) !== 0x06054b50 || end + 22 + buf.readUInt16LE(end + 20) !== buf.length) continue;
-    const count = buf.readUInt16LE(end + 10);
-    if (count === buf.readUInt16LE(end + 8) && count <= 4096 &&
-        buf.readUInt32LE(end + 16) + Math.max(count * 46, buf.readUInt32LE(end + 12)) <= end) break;
-  }
-  if (end < earliest) invalid();
-  let at = buf.readUInt32LE(end + 16);
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const { start: directory, count, end } = zipDirectory(view, 4096) ?? invalid();
+  let at = directory;
   const docs: string[] = [];
-  for (let i = 0; i < buf.readUInt16LE(end + 10); i++) {
+  for (let i = 0; i < count; i++) {
     if (buf.readUInt32LE(at) !== 0x02014b50) invalid();
     const length = buf.readUInt16LE(at + 28);
     const path = decoder.decode(buf.subarray(at + 46, at + 46 + length));

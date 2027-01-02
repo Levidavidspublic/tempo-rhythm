@@ -14,6 +14,7 @@ import { priceFor } from "../../../ai/prices";
 import { pictureModels } from "../../../guide/models";
 import {
   type ChatInput,
+  type ChatOutput,
   type Picture,
   type ProviderDeps,
   ProviderError,
@@ -336,7 +337,7 @@ export function makeGuide(deps?: ProviderDeps): AreaHandler {
     }
     const route = conversationRoute(ask, []);
     if (route.own !== undefined) return ownReply(route.own);
-    let text: string;
+    let reply: ChatOutput;
     try {
       const ledger = rpcLedger(async (name, args) => {
         const row = await db(name, args);
@@ -389,9 +390,7 @@ export function makeGuide(deps?: ProviderDeps): AreaHandler {
         ledger.record = (row, extra) =>
           record(row.tokensIn + row.tokensOut === 0 ? { ...row, costUsd: estimate } : row, extra);
       }
-      const reply = await chatWithBudget(call, { ledger, deps });
-      if (reply.cut) return fail("unconfirmed");
-      text = reply.text;
+      reply = await chatWithBudget(call, { ledger, deps });
     } catch (error) {
       if (error instanceof MarkError) return ownReply(markedAnswer(error.code, ask));
       if (error instanceof BudgetError) return fail("rate-limit");
@@ -399,8 +398,9 @@ export function makeGuide(deps?: ProviderDeps): AreaHandler {
         return fail("unconfirmed");
       return fail("unavailable");
     }
+    if (reply.cut) return fail("unconfirmed");
     try {
-      return readAnswer(text, ask);
+      return readAnswer(reply.text, ask);
     } catch {
       return fail("unconfirmed");
     }

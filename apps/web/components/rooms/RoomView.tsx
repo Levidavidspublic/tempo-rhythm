@@ -297,7 +297,7 @@ type Visit = { id: string };
 /** One Stop: for one agent in the open room, and for the turns it was working on at the tap. */
 type Stop = { visit: Visit; handle: string; agent: string; turns: readonly string[]; failed: boolean };
 /** The server names the turns an agent is working on. Without names, one stretch of "Working" is one turn. */
-const turnsOf = (agent?: RoomAgent & { turns?: Record<string, string> | null }) => Object.keys(agent?.turns ?? {});
+const turnsOf = (agent?: RoomAgent) => Object.keys(agent?.turns ?? {});
 function stillFor(stop: Stop, agents: readonly RoomAgent[]) {
   const agent = agents.find((a) => a.handle === stop.handle && a.id === stop.agent);
   if (!agent || statusOf(agent.status) !== "working") return false;

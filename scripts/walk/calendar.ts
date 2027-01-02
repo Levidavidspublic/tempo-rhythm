@@ -839,7 +839,7 @@ for (const [i, kind] of [
 						return route.fallback();
 					await Promise.all([held, page.waitForTimeout(4000)]);
 					if (kind === "failed")
-						return route.fulfill({ status: 503, body: "null" });
+						return w.failRoute(route, { status: 503, body: "null" });
 					await route.continue();
 				},
 				{ times: 1 },
@@ -1212,13 +1212,13 @@ steps.push(
 				// A refused create keeps its ID only when verification also fails.
 				// The SDK retries 503 reads. Hold the failure through all attempts.
 				if (req.method() === "GET" && ids.length === 1 && checking) {
-					return route.fulfill({ status: 503, body: "null" });
+					return w.failRoute(route, { status: 503, body: "null" });
 				}
 				if (req.method() !== "POST") return route.fallback();
 				const payload = req.postDataJSON();
 				ids.push((Array.isArray(payload) ? payload[0] : payload).id);
 				if (ids.length === 1)
-					return route.fulfill({ status: 400, body: "null" });
+					return w.failRoute(route, { status: 400, body: "null" });
 				return route.fallback();
 			});
 			try {

@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { restoredItems } from "../chat/checklist";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
-import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
@@ -17,7 +17,7 @@ import { doseSentence, medicineWords, namesMedicine } from "@/lib/ai/dose";
 import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
 import { AnswerText, Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useNowledge } from "./Nowledge";
-import { Drafts } from "./Pages";
+import { Drafts, type SessionDrafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { SkillCoach } from "./Skills";
 import { TooLong } from "./TooLong";
@@ -27,14 +27,15 @@ import { Mascot } from "./Zen";
 export { crisis };
 
 // A modal select disables every link outside its popup. Keep these choices in the form.
-function TaskChoice({ tasks, value, choose }: {
-  tasks: Row<"tasks">[]; value: string; choose: (id: string) => void;
+/** `none` is what it says while `value` is not one of the choices. It never names another choice then. */
+function TaskChoice({ tasks, value, none, choose }: {
+  tasks: Row<"tasks">[]; value: string; none: string; choose: (id: string) => void;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const choices = [{ _id: "", title: "Something else" }, ...tasks];
-  const selected = choices.find(task => task._id === value) ?? choices[0]!;
+  const selected = choices.find(task => task._id === value);
   function finish() {
     setOpen(false);
     trigger.current?.focus();
@@ -52,7 +53,7 @@ function TaskChoice({ tasks, value, choose }: {
       <Button ref={trigger} id={id} role="combobox" style={{ width: "100%", justifyContent: "space-between" }} aria-expanded={open} aria-controls={id + "-list"}
         onClick={() => setOpen(!open)}
         onKeyDown={event => { if (event.key === "ArrowDown") setOpen(true); }}>
-        {selected.title}<ChevronDown aria-hidden size={16} />
+        {selected?.title ?? none}<ChevronDown aria-hidden size={16} />
       </Button>
       {open && <div id={id + "-list"} role="listbox" aria-label="Which task?" style={{ maxHeight: "12rem", overflowY: "auto" }}
         onKeyDown={event => {
@@ -64,7 +65,7 @@ function TaskChoice({ tasks, value, choose }: {
         }}>
         {choices.map(task => (
           <Button key={task._id} role="option" style={{ width: "100%" }} aria-selected={task === selected}
-            autoFocus={task === selected} tabIndex={task === selected ? 0 : -1}
+            autoFocus={task === (selected ?? choices[0])} tabIndex={task === (selected ?? choices[0]) ? 0 : -1}
             onClick={() => { choose(task._id); finish(); }}>
             {task.title}
           </Button>
@@ -81,7 +82,7 @@ function StepHelp({ failure }: { failure: boolean }) {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild><Button>Help is available</Button></DialogTrigger>
         {!open && <HelpLines />}
-        <DialogContent showCloseButton={false} aria-describedby={undefined}>
+        <DialogContent hideCloseButton aria-describedby={undefined}>
           <DialogTitle className="sr-only">Help is available</DialogTitle>
           <Help close={() => setOpen(false)} />
         </DialogContent>
@@ -91,30 +92,49 @@ function StepHelp({ failure }: { failure: boolean }) {
   );
 }
 
+/** Where the words for one task wait. Words for "Something else" have no task in their key. */
+const draftKey = (key: string, task: string) => task ? key + ":" + task : key;
+/** The task whose words were typed last, "" for "Something else". Undefined when no words wait. */
+function lastTask(drafts: SessionDrafts | null, key: string) {
+  const own = [...(drafts?.pages.keys() ?? [])].findLast(k => k === key || k.startsWith(key + ":"));
+  return own?.slice(key.length + 1);
+}
+
 /** One step of two minutes or less, then the next. Open it on a task with go("coach", taskId). */
-function useStuck(active: boolean, key: string, persist: (key: string, value: string) => void) {
-  const { client, uid, id } = useFlow();
-  const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
+function useStuck(active: boolean, key: string, persist: (key: string, value: string) => void, open: () => void) {
+  const { client, uid, id, screen, asked: request } = useFlow();
+  /** The task that go("coach", task) asks for. On other screens `id` is theirs. */
+  const asked = screen === "coach" || screen === "chat" ? id : "";
+  const [listed, list] = useState<{ attempt: number; tasks: Row<"tasks">[] }>();
+  const tasks = listed?.tasks ?? [];
   const [failedAttempt, setFailedAttempt] = useState<number>();
   const [attempt, retryTasks] = useState(0);
-  const [taskId, pick] = useState(id);
   const drafts = useContext(Drafts);
-  const [text, setText] = useState(() => drafts?.pages.get(key)?.body ?? "");
+  const [taskId, pick] = useState(() => id || (lastTask(drafts, key) ?? ""));
+  const task = tasks.find(t => t._id === taskId);
+  /** The list was read since the last request for a task, so a task that is not in it is gone. */
+  const checked = listed?.attempt === attempt;
+  const [early, setEarly] = useState(false);
+  const words = (task: string) => drafts?.pages.get(draftKey(key, task))?.body ?? "";
+  const [text, setText] = useState(() => words(taskId));
   const revision = useRef(0);
   function invalidate() {
     revision.current++;
     setBusy(false);
+    setEarly(false);
     warn("");
   }
-  function write(value: string) {
+  function write(value: string, task = taskId) {
     invalidate();
     setText(value);
     if (!drafts) return;
-    if (value) drafts.pages.set(key, {
+    const own = draftKey(key, task);
+    // Taken out first, so that the words typed last stand last.
+    drafts.pages.delete(own);
+    if (value) drafts.pages.set(own, {
       title: "", body: value, inline: "", base: { title: "", body: "" },
     });
-    else drafts.pages.delete(key);
-    persist(key, value);
+    persist(own, value);
   }
   const [step, show] = useState<StuckStep & { question?: string }>();
   const [done, setDone] = useState<string[]>([]);
@@ -122,6 +142,34 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   const [busy, setBusy] = useState(false);
   const [problem, warn] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
+  /** Help that was open when the task changed. It stays until the person closes it, without the words that opened it. */
+  const [held, hold] = useState<{ hint?: string }>();
+  // The step and the words of the task before belong to that task. Its words wait under its key and come back with it.
+  function change(next: string, picked = false) {
+    if (next === taskId) return;
+    gate.reset();
+    close(false);
+    pick(next);
+    // Words typed before any task was picked are about the task the person picks now, unless it has words of its own.
+    if (picked && !taskId && !words(next)) {
+      drafts?.pages.delete(draftKey(key, ""));
+      write(text, next);
+      return;
+    }
+    if (help) hold({ hint });
+    setText(words(next));
+    restart();
+  }
+  // The coach stays mounted, so a later go("coach", other) has to change the task here.
+  const follow = useEffectEvent((next: string) => {
+    open();
+    if (next === taskId && (task || !listed)) return;
+    change(next);
+    if (!tasks.some(t => t._id === next)) retryTasks(n => n + 1);
+  });
+  useLayoutEffect(() => {
+    if (asked) follow(request?.id ?? asked);
+  }, [asked, request]);
   useEffect(() => {
     if (!active) return;
     let live = true;
@@ -129,15 +177,16 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       (rows) => {
         if (!live) return;
         setFailedAttempt(undefined);
-        setTasks(
-          rows
+        list({
+          attempt,
+          tasks: rows
             .filter((t) => t.status === "todo" || t.status === "in_progress")
             .sort(
               (a, b) =>
                 Number(b.status === "in_progress") - Number(a.status === "in_progress") ||
                 b.updatedAt - a.updatedAt
-            )
-        );
+            ),
+        });
       },
       () => { if (live) setFailedAttempt(attempt); }
     );
@@ -150,7 +199,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
     if (active && step) heading.current?.focus();
   }, [active, step]);
 
-  const title = tasks.find((task) => task._id === taskId)?.title ?? "";
+  const title = task?.title ?? "";
   const gate = useHelpGate();
   const field = useRef<HTMLInputElement>(null);
   const worried = gate.read(text, [title], title);
@@ -164,6 +213,11 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       return;
     }
     if (text.length > 1000) return;
+    // Only a task that the picker shows is sent.
+    if (taskId && !task) {
+      setEarly(true);
+      return;
+    }
     const submitted = revision.current;
     setBusy(true);
     warn("");
@@ -185,11 +239,8 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       show({ ...next, question: [title, text].filter(Boolean).join("\n") });
     } catch (e) {
       if (submitted !== revision.current) return;
-      warn(
-        reason(e) === "missing"
-          ? "That task is not there anymore. Pick another one."
-          : "That didn’t work. Try again in a moment."
-      );
+      if (task && reason(e) === "missing") list(old => old && { ...old, tasks: old.tasks.filter(t => t._id !== task._id) });
+      else warn("That didn’t work. Try again in a moment.");
     } finally {
       if (submitted === revision.current) setBusy(false);
     }
@@ -205,19 +256,24 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
     void ask([], []);
   };
   const emergency = emergencyAnswer(step?.firstStep);
+  const naming = step?.askNext === ASK_NAME;
+  const raised = !!emergency || (!!worried && !closed && (!step || naming));
+  // Clear words of danger get no "something else" line, also when a hint stands beside them.
+  const hint = (raised && !worried?.hint) || (held && !held.hint) ? undefined : worried?.hint ?? held?.hint;
   function closeHelp() {
-    gate.close(worried);
+    hold(undefined);
     requestAnimationFrame(() => field.current?.focus());
+    // Help that was only held says nothing about this task, so its step stays.
+    if (!raised) return;
+    gate.close(worried);
     close(true);
     show(undefined);
   }
-  const naming = step?.askNext === ASK_NAME;
-  const help = (emergency || (worried && !closed && (!step || naming))) && (
-    <Help hint={worried?.hint} close={closeHelp} typing />
-  );
+  const help = (raised || held) && <Help hint={hint} close={closeHelp} typing />;
   if (!active) return { panel: null, help };
   const editing = !step || naming;
-  const contacts = editing && (help || <StepHelp failure={!!problem} />);
+  const contacts = (editing || held) && (help || <StepHelp failure={!!problem} />);
+  const unread = failedAttempt === attempt;
   const panel = (
     <>
     <section className="coach-stuck" aria-busy={busy}>
@@ -236,12 +292,22 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
         </div>
       )}
       {!step && <h2>Stuck on something?</h2>}
+      {taskId && !task && (checked || unread) && (
+        <div className="line">
+          {checked && <p role="alert">That task is not in your list anymore.</p>}
+          <Button onClick={() => {
+            change("");
+            requestAnimationFrame(() => field.current?.focus());
+          }}>Go on without a task</Button>
+        </div>
+      )}
+      {early && !task && !checked && !unread && <output>Your tasks are still loading.</output>}
       {!step || naming ? (
         <form onSubmit={begin}>
-          {failedAttempt === attempt && <p role="alert">Couldn’t load tasks. <Button onClick={() => retryTasks(n => n + 1)}>Try again</Button></p>}
+          {unread && <p role="alert">Couldn’t load tasks. <Button onClick={() => retryTasks(n => n + 1)}>Try again</Button></p>}
           {tasks.length > 0 && (
-            <TaskChoice tasks={tasks} value={taskId}
-              choose={id => { gate.reset(); close(false); invalidate(); pick(id); }} />
+            <TaskChoice tasks={tasks} value={taskId} none={checked ? "Choose a task" : "Loading tasks…"}
+              choose={id => change(id, true)} />
           )}
           <Field
             ref={field}
@@ -327,7 +393,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   // messages replace the entire tools subtree.
   const stepKey = storageKey + ":step";
   const [{ panel, returnToStep }, navigate] = useState({
-    panel: !mock && (id || drafts?.pages.has(stepKey)) ? "step" : "",
+    panel: !mock && (id || lastTask(drafts, stepKey) !== undefined) ? "step" : "",
     returnToStep: false,
   });
   const [storageError, warn] = useState(false);
@@ -343,7 +409,10 @@ function Conversation({ storageKey }: { storageKey: string }) {
       warn(true);
     }
   }
-  const { panel: stuck, help: stepWarning } = useStuck(panel === "step", stepKey, persist);
+  const { panel: stuck, help: stepWarning } = useStuck(panel === "step", stepKey, persist, () => {
+    // As on the first opening with a task.
+    if (!mock) navigate({ panel: "step", returnToStep: false });
+  });
   const memory = useNowledge();
   const show = useCallback((name: string) => {
     navigate(current => {

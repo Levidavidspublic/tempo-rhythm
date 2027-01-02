@@ -31,6 +31,10 @@ function setup(status = 200) {
         return { id, question: turn };
       }
       if (name === "ai_key") return { keys: [] };
+      // Nothing is saved for this person. That is another answer than a read that fails.
+      if (name === "source_context") return { hits: [] };
+      if (name === "flow_self" && args.op === "words") return { words: [] };
+      if (name === "flow_coach" && args.op === "retired") return { gone: [], live: [] };
       throw Error("No other data");
     },
     ledger: { readReceipt: async () => receipt, spentToday: async () => 0, record: async () => {} },
@@ -383,4 +387,52 @@ test("a missing push receipt is reported without logging personal data or retryi
   } finally {
     log.mockRestore();
   }
+});
+
+test("private Coach turns stay out of saved chats, including on retry", async () => {
+  for (const flags of [{ private: true }, { isPrivate: true }, { is_private: true }, { visibility: "private" }, { pageType: "journal" }, { page_type: "brain-dump" }]) {
+    const { deps, calls } = setup();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const out = await coachRoute(request(flags), deps, identity);
+      expect(await out.json()).toMatchObject({ text: "Pick a blanket.", saved: false, chatId: null });
+    }
+    expect(calls).toEqual(["model", "model"]);
+  }
+});
+
+test("a private chat can be read for context without saving another turn", async () => {
+  for (const privateRequest of [false, true]) {
+    const { deps, calls } = setup();
+    const db = deps.db;
+    deps.db = async (name, args) => {
+      if (name === "chat_thread" && args.op === "open") {
+        calls.push("open");
+        return { chat: { id, private: !privateRequest, messages: [] } };
+      }
+      return db(name, args);
+    };
+    const response = await coachRoute(request({ chatId: id, private: privateRequest }, "application/x-ndjson"), deps, identity);
+    const frames = (await response.text()).trim().split("\n").map(line => JSON.parse(line));
+    expect(frames.at(-1).result).toMatchObject({ text: "Pick a blanket.", saved: false, chatId: id });
+    expect(calls).toEqual(["open", "model"]);
+  }
+});
+
+test("an unreadable chat stops the turn before storage", async () => {
+  const { deps, calls } = setup();
+  const db = deps.db;
+  deps.db = async (name, args) => {
+    if (name === "chat_thread" && args.op === "open") throw Error("offline");
+    return db(name, args);
+  };
+  expect((await coachRoute(request({ chatId: id }), deps, identity)).status).toBe(503);
+  expect(calls).toEqual([]);
+});
+
+test("a failed chat read still gives the fixed medicine reply", async () => {
+  const { deps, calls } = setup();
+  deps.db = async () => { throw Error("offline"); };
+  const out = await coachRoute(request({ chatId: id, text: "Should I take my pill?" }), deps, identity);
+  expect(await out.json()).toMatchObject({ saved: false, text: expect.stringContaining("101") });
+  expect(calls).toEqual([]);
 });

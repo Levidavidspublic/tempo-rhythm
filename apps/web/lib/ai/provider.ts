@@ -395,9 +395,15 @@ export async function embed(texts: string[], deps: ProviderDeps = liveDeps): Pro
   if (!sent.ok) throw sent.error;
   const data = (sent.json as { data?: { embedding?: unknown; index?: unknown }[] })?.data;
   if (!Array.isArray(data) || data.length !== texts.length) throw new ProviderError("bad_response");
-  const ordered = [...data].sort((a, b) => Number(a.index ?? 0) - Number(b.index ?? 0));
-  return ordered.map((d) => {
-    if (!Array.isArray(d.embedding) || d.embedding.length < EMBED_DIM || !d.embedding.every(Number.isFinite)) throw new ProviderError("bad_response");
-    return unitSlice(d.embedding as number[]);
-  });
+  // With exactly one row per input, unique in-range indices cover the batch.
+  const ordered = new Array<number[]>(texts.length);
+  for (const row of data) {
+    const index = row?.index;
+    if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= texts.length || ordered[index])
+      throw new ProviderError("bad_response");
+    if (!Array.isArray(row.embedding) || row.embedding.length < EMBED_DIM || !row.embedding.every(Number.isFinite))
+      throw new ProviderError("bad_response");
+    ordered[index] = unitSlice(row.embedding);
+  }
+  return ordered;
 }

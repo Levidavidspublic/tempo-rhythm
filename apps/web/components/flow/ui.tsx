@@ -67,6 +67,8 @@ export type View = ReturnType<typeof operations> & {
   taskSaved?: () => void;
   screen: Screen;
   id: string;
+  /** One object for each go(screen, id), so that the same id asked for twice counts twice. */
+  asked?: { id: string };
   rows: Tables;
   uid: string;
   client: Backend;
@@ -633,7 +635,7 @@ export function Sheet({
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
-        showCloseButton={false}
+        hideCloseButton
         aria-describedby={undefined}
         // A press beside it must not throw away what is typed. Escape and Close do close it.
         onInteractOutside={(e) => e.preventDefault()}

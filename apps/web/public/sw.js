@@ -97,7 +97,7 @@ function look(area, key) {
   return null;
 }
 const TAB = "tempo:flow:tab:v1";
-let pending, signOut, again = 0, over = 0, until = 0;
+let pendingSession, signOut, again = 0, over = 0, until = 0;
 // Nothing is shown that could not be judged. Then it is hidden, kept, and looked at again each second.
 function read() {
   clearTimeout(again);
@@ -116,10 +116,10 @@ function read() {
     if (note === null) return later();
     // Written while the note could not be read. The first look that works counts, as in the app.
     if (tab.session === "?") {
-      if (pending?.raw !== raw) pending = { raw, note };
-      tab.session = pending.note;
+      if (pendingSession?.raw !== raw) pendingSession = { raw, note };
+      tab.session = pendingSession.note;
       try { sessionStorage.setItem(TAB, JSON.stringify(tab)); } catch { return later(); }
-      pending = undefined;
+      pendingSession = undefined;
     }
     // The note stays after the next sign-in. A draft from before it is over, one that carries it is not.
     if (note && note !== tab.session) {

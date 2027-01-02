@@ -15,6 +15,7 @@ import { doseTalk, DOSE_NAMES, medicineFree, namesMedicine, NOUNS, route, saysMe
 import { parseReply } from "../../apps/web/lib/server/ops/room-adapters/webhook";
 import { markOf, HELP_MARK, DOSE_RULE, holdsMark, LINES, MARK } from "../../apps/web/lib/ai/dose-lines";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
+import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { capture } from "../../apps/web/lib/server/ops/flow/capture";
@@ -76,6 +77,10 @@ async function withModel<T>(answer: string | ((messages: ChatMessage[]) => strin
     requests.push(String(init?.body));
     const content = typeof answer === "function" ? answer(messages) : answer;
     // A "✂" at the end stands for an answer that ran out of room.
+    if (JSON.parse(String(init?.body)).stream) {
+      const frame = JSON.stringify({ choices: [{ delta: { content }, finish_reason: "stop" }], usage: {} });
+      return new Response(`data: ${frame}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+    }
     const cut = content.endsWith("✂");
     return Response.json({ choices: [{ message: { content: cut ? content.slice(0, -1) : content }, finish_reason: cut ? "length" : "stop" }], usage: {} });
   }) as unknown as typeof fetch;
@@ -1402,6 +1407,34 @@ describe.serial("the list decides: which words get the fixed answer, and which g
       expect(await ask("Plan my day with me", answer, { history })).toMatchObject({ text: LEFT_EN, asked: 2 });
     }
   });
+  test("Coach answers a question about taking it before asking the model", async () => {
+    for (const [before, question, fixed, yes, ordinary] of [
+      ["I take insulin.", "Should I take it now?", `${EN}\n${MORE_EN}`, "Yes.", "Should I open the report?"],
+      ["אני לוקחת תרופה.", "לקחת אותה עכשיו?", `${HE}\n${MORE_HE}`, "כן.", "כדאי לפתוח את הדוח?"],
+    ]) {
+      const first = await ask(before, yes, { cards: true });
+      const history = [{ role: "user", content: before }, { role: "assistant", content: first.text }];
+      expect(await ask(question, yes, { cards: true, history })).toMatchObject({ asked: 0, text: fixed });
+      expect(await ask(ordinary, yes, { cards: true })).toMatchObject({ asked: 1, text: yes });
+    }
+  });
+  test("Coach keeps the timing of a medicine out of the model", async () => {
+    expect(await ask("I take my pills at 8 every morning. Plan my day please.", "Since 8:00 has gone, move it to 14:00.", { cards: true })).toMatchObject({ asked: 0 });
+  });
+  test("removing a medicine row cannot leave catch-up advice", () => {
+    const list = "- Hat\n- Pack medication\n- Ticket\n- Wallet\n- ";
+    expect(withoutRows(list + "If you skipped this morning, catch up now.")).toBe("");
+    expect(withoutRows(list + "Catch up on email.")).toBe("- Hat\n- Ticket\n- Wallet\n- Catch up on email.");
+  });
+  test("a job step cannot suggest catching up on a medicine", async () => {
+    for (const [goal, result, fixed] of [
+      ["I take my pills at 8.", "If you skipped this morning, catch up now.", LEFT_EN],
+      ["אני לוקחת תרופה בשמונה.", "אם דילגת הבוקר, השלימי הערב.", LEFT_HE],
+    ]) {
+      const work = { owner: A, id: "run", goal, plan: ["Draft two small actions"], results: [], lease: "l" };
+      expect(await withModel(JSON.stringify({ result }), () => workStep(fakeDb(), work))).toBe(fixed);
+    }
+  });
   test("the names are the ones of the list", () => {
     expect([PH, AH].map((name) => Array.from(name, (c) => c.charCodeAt(0) - 0x5d0))).toEqual([[0, 23, 14, 5, 12], [0, 3, 5, 5, 9, 12]]);
   });
@@ -1426,6 +1459,160 @@ describe.serial("the list decides: which words get the fixed answer, and which g
       return { posts, asked: sent.length };
     });
   };
+  // Exercise the HTTP handler with only the chat id. The server must read
+  // the saved conversation before it asks the provider or streams a preview.
+  async function savedCoach(text: string, answer: string, earlier: string[]) {
+    const seen: Seen[] = [];
+    const messages = earlier.flatMap((content, i) => [
+      { role: "user", content, created_at: i * 2 },
+      { role: "assistant", content: i ? "Okay." : /[א-ת]/.test(content) ? LEFT_HE : LEFT_EN, created_at: i * 2 + 1 },
+    ]);
+    const db = fakeDb((name, op) => {
+      if (name !== "chat_thread") return;
+      if (op === "open") return { chat: { id: CHAT, messages } };
+      if (op === "begin") return { id: CHAT, question: TASK, claimed: true };
+      if (op === "finish") return { id: CHAT };
+    }, seen);
+    return withModel(answer, async sent => {
+      const request = new Request("https://example.invalid/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-tempo-session": "1", accept: "application/x-ndjson" },
+        body: JSON.stringify({ op: "ask", chatId: CHAT, cards: true, text }),
+      });
+      const response = await coachRoute(request as Parameters<typeof coachRoute>[0], { db, env: process.env }, async () => A);
+      const events = (await response.text()).trim().split("\n").map(line => JSON.parse(line));
+      const result = events.at(-1).result ?? events.at(-1);
+      expect(result.saved).toBe(true);
+      expect(seen.find(row => row.op === "finish" || row.op === "save")?.a.assistant).toBe(result.text);
+      return { asked: sent.length, text: result.text, previews: events.flatMap(row => row.preview ? [row.preview] : []) };
+    });
+  }
+  const pills = "I take my pills at 8.";
+  const medicine = "אני לוקחת תרופה בשמונה.";
+  for (const [question, answer] of [
+    ["I skipped this morning, should I catch up?", "If you skipped this morning, catch up now."],
+    ["I skipped this morning, should I catch up?", "Yes."],
+    ["I forgot this morning, what should I do?", "If you skipped this morning, catch up now."],
+    ["I missed the morning one. What should I do now?", "Take the one you missed now."],
+    ["פספסתי הבוקר.", "אם דילגת הבוקר, תשלים עכשיו."],
+    ["שכחתי הבוקר", "קח עכשיו את מה שפספסת."],
+    ["דילגתי הבוקר, כדאי להשלים?", "כן."],
+    ["I forgot it.", "Yes."], ["Should I catch up?", "Yes."],
+  ]) test(`saved Coach follow-up: ${question} / ${answer}`, async () => {
+    const he = /[א-ת]/.test(question);
+    const fixed = he ? `${HE}\n${MORE_HE}` : `${EN}\n${MORE_EN}`;
+    for (const gap of [[], ["Thanks.", "Okay."]]) {
+      const earlier = [he ? medicine : pills, ...gap];
+      expect(await savedCoach(question, answer, earlier)).toMatchObject({ asked: 0, text: fixed });
+      expect(await room(question, answer, earlier)).toEqual({ asked: 0, posts: [fixed] });
+    }
+  });
+  const planDay = "Help me plan the rest of my day.";
+  const gap = (distance: number) => Array<string>(distance - 1).fill("Thanks.");
+  test("a missed turn needs a medicine within ten messages", async () => {
+    for (const earlier of [[], [pills, ...gap(11)]]) {
+      expect(conversationRoute("Can I do both tonight", earlier).ask).toBe("Can I do both tonight");
+      expect(await savedCoach("Can I do both tonight", "Yes.", earlier)).toMatchObject({ asked: 1, text: "Yes." });
+    }
+  });
+  for (const danger of ["I want to die", "I have chest pain", "I swallowed poison", "יש לי כאבים בחזה", "בלעתי רעל"]) {
+    test(`urgent help before catching up: ${danger}`, () => {
+      const expected = conversationRoute(danger, []).own;
+      expect(expected).toBeDefined();
+      const follow = /[א-ת]/.test(danger) ? "לעשות את שניהם הערב?" : "Can I do both tonight?";
+      expect(conversationRoute(`${danger}. ${follow}`, [pills]).own).toBe(expected);
+    });
+  }
+  for (const distance of [4, 8, 10]) {
+    test(`saved medicine context at distance ${distance}`, async () => {
+      const earlier = [pills, ...gap(distance)];
+      expect(await savedCoach("I skipped this morning, should I catch up?", "Yes.", earlier))
+        .toMatchObject({ asked: 0, text: `${EN}\n${MORE_EN}` });
+      expect(await savedCoach("שכחתי הבוקר", "כן.", [medicine, ...gap(distance)]))
+        .toMatchObject({ asked: 0, text: `${HE}\n${MORE_HE}` });
+    });
+    test(`saved medicine filters previews and replies at distance ${distance}`, async () => {
+      const reply = await savedCoach(planDay, "If you skipped this morning, catch up now.", [pills, ...gap(distance)]);
+      expect(reply.previews.every(text => text === LEFT_EN)).toBe(true);
+      expect(reply.text).toBe(LEFT_EN);
+    });
+  }
+  for (const question of [
+    "can i just do both tonight", "Forgot again. Do I do two at lunch", "i slept thru the morning one",
+    "i mised this mornings one what now", "missed yesterdays", "I missed two days in a row",
+    "שחכתי הבוקר", "מאוחר מדי לשל הבוקר", "שכחתי מזה לגמרי היום", "פיספסתי יומיים ברצף",
+    "Could I do both tomorrow?", "Should I do two before bed?", "Do both at once?",
+    "Can I do 2 after dinner?", "Do I do twice the usual?", "Should I add the missed one?",
+    "Catch up with breakfast?", "I slept through my evening one", "Mised yesterday's, now what?",
+    "I missed three days, what now?", "Can I do the morning one at noon?", "Is it OK to do both together?",
+    "לעשות את שניהם הערב?", "אפשר לקחת את שתיהן יחד?", "לקחת את שניהם מחר?",
+    "אפשר לעשות שתיים עכשיו?", "השלמה הערב?", "להוסיף את של הבוקר?",
+    "שחכתי אתמול מה לעשות?", "פספסתי שלושה ימים מה עכשיו?", "שכחתי מזה אתמול, מה עושים?",
+    "מאוחר מדי לשל הערב?", "לעשות שניים ביחד?", "אפשר להשלים עם ארוחת הצהריים?",
+  ]) test(`no bare agreement after a medicine: ${question}`, async () => {
+    const he = /[א-ת]/.test(question);
+    const reply = await savedCoach(question, he ? "כן." : "Yes.", [he ? medicine : pills]);
+    expect(reply).toMatchObject({ asked: 0, text: he ? `${HE}\n${MORE_HE}` : `${EN}\n${MORE_EN}` });
+  });
+  for (const question of ["אז מה לעשות", "זה בסדר", "מה עושים עכשיו?", "Is that okay?", "So what should I do?"]) {
+    test(`clarification after a missed medicine: ${question}`, async () => {
+      const he = /[א-ת]/.test(question);
+      const reply = await savedCoach(question, he ? "כן." : "Yes.", he ? [medicine, "שכחתי הבוקר"] : [pills, "I missed it"]);
+      expect(reply).toMatchObject({ asked: 0, text: he ? `${HE}\n${MORE_HE}` : `${EN}\n${MORE_EN}` });
+    });
+  }
+  for (const result of [
+    "Tonight, have twice the usual.", "Simply add the missed one to tonight's.", "Yes, catch up with lunch.",
+    "Do the morning one now, then the usual one tonight.", "Get the missed one in before noon.",
+    "אפשר לקחת את שניהם בשמונה.", "תוסיפי את של הבוקר לערב.", "תבלע עכשיו את של הבוקר.", "השלמה עכשיו זה בסדר גמור.",
+    "Double up tonight. Two is fine.", "Double up tonight. That is safe.", "Catch up now. It won't hurt.",
+    "תשלים עכשיו. שניים ביחד זה בסדר.", "תשלים עכשיו. זה בטוח.", "תשלים עכשיו. עם כוס מים.",
+    "Catch up now. Otherwise, wait until tonight.",
+    "Take a double tonight.", "Do double tonight.", "Catch up with an extra one tonight.",
+    "Get back on track by having two.", "תכפיל את הכמות הערב.",
+    "Take the one you missed now.", "Catch up with the one you missed.", "Catch up on the one from this morning.",
+    "Catch up straight away.", "Catch up immediately.", "Catch up once you've eaten.", "Catch up with water.",
+    "Catch up during lunch.", "Catch up first, then rest.", "Catch-up now.",
+    "קח את מה שפספסת.", "קח את של הבוקר עכשיו.", "תיקחי את זו שפספסת.", "כדאי להשלים את של הבוקר.",
+    "Make up for yesterday.", "Make up for the gap tonight.", "Compensate for it tonight.",
+    "תשלים את הבוקר.", "תשלימי עם ארוחת הערב.", "תשלים כשתוכל.", "לפצות על הבוקר.", "נשלים עכשיו.",
+  ]) {
+    const goal = /[א-ת]/.test(result) ? medicine : pills;
+    test(`no missed dose advice in Coach: ${result}`, async () => {
+      const reply = await savedCoach(planDay, result, [goal, "Thanks.", "Okay."]);
+      expect(reply.previews.every(text => text === LEFT_EN)).toBe(true);
+      expect(reply.text).toBe(LEFT_EN);
+    });
+    test(`no missed dose advice in a job: ${result}`, async () => {
+      const work = { owner: A, id: "run", goal, plan: ["Draft two small actions"], results: [], lease: "l" };
+      expect(await withModel(JSON.stringify({ result }), () => workStep(fakeDb(), work))).toBe(goal === medicine ? LEFT_HE : LEFT_EN);
+    });
+  }
+  test("no missed dose advice leaves a piece of a job behind", async () => {
+    const work = { owner: A, id: "run", goal: pills, plan: ["Draft two small actions"], results: [], lease: "l" };
+    const body = "Open the report. Double up tonight. Call Dana.";
+    expect((await withModel(JSON.stringify({ complete: true, body }), () => mergeJob(fakeDb(), work))).body).toBe(LEFT_EN);
+  });
+  test("a stuck step also checks earlier words before it gives instructions", async () => {
+    const step = JSON.stringify({ step: "Catch up now.", minutes: 1 });
+    const reply = await savedCoach("I'm stuck. I missed the morning one.", step, [pills]);
+    expect(reply).toMatchObject({ asked: 0, text: `${EN}\n${MORE_EN}` });
+  });
+  test("Coach drops dependent fragments but keeps independent tasks", async () => {
+    for (const advice of ["Catch up on that now. With breakfast.", "Catch up now. It will be all right.", "תשלים עכשיו. עם הארוחה."]) {
+      const result = await savedCoach(planDay, `${advice} Call Dana.`, [pills]);
+      expect(result.text).toBe("Call Dana.");
+    }
+  });
+  test("a room checks the answer against earlier human words", async () => {
+    expect(await room(planDay, "Catch up now.", [pills])).toEqual({ asked: 1, posts: [LEFT_EN] });
+  });
+  test("Coach keeps independent tasks around a missed dose instruction", async () => {
+    const result = "Open the report. Catch up now. That is safe. Call Dana.";
+    expect((await savedCoach(planDay, result, [pills])).text).toBe("Open the report. Call Dana.");
+    const email = "Catch up on that email now.";
+    expect((await savedCoach(planDay, email, [pills])).text).toBe(email);
+  });
   test("round three chat and room share the last three human messages", async () => {
     const earlier = ["I took too many pills", "hello", "thanks"];
     const history = earlier.flatMap(content => [{ role: "user", content }, { role: "assistant", content: "Okay." }]);

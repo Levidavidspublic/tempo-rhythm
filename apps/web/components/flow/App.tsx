@@ -136,11 +136,12 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const screen = needsIntro ? "onboarding" : (route?.screen ?? "today");
   // Static sheet destinations use a session-local selection, never a query string.
   const [selection, select] = useState<{ screen: Screen; id: string }>();
+  const resetSelection = useCallback(() => select(undefined), []);
   const id = route?.id || (selection?.screen === screen ? selection.id : "");
   const personal = screen === "settings" || screen === "preferences" || screen === "profile";
   const denied = screen === "approvals" && !account.access?.isAdmin;
   const valid = !!route?.valid && !denied;
-  const { coach: visible, narrow, dialog, open, close, navigate } = useLayers();
+  const { coach: visible, narrow, dialog, open, close, navigate } = useLayers(resetSelection);
   const full = (screen === "coach" || screen === "chat") && valid;
   const panel = visible && !full ? "open" : "closed";
   const covered = narrow && panel === "open";
@@ -202,8 +203,6 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     active.current = true;
     if (!lock.current) waiting.current.shift()?.();
     const timer = setInterval(() => setNow(Date.now()), 15000);
-    const resetSelection = () => select(undefined);
-    window.addEventListener("popstate", resetSelection);
     const key = (e: KeyboardEvent) => {
       if (!needsIntro && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -216,7 +215,6 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       gen.current++;
       clearInterval(timer);
       window.removeEventListener("keydown", key);
-      window.removeEventListener("popstate", resetSelection);
     };
   }, [needsIntro, open]);
   useEffect(() => {
@@ -448,6 +446,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     uid,
     screen,
     id,
+    asked: selection?.screen === screen ? selection : undefined,
     run,
     day: cal.date(now),
     cal,
