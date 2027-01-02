@@ -18,7 +18,7 @@ import {
   RoomListView,
 } from "../../apps/web/components/rooms/RoomList";
 import { RoomComposer } from "../../apps/web/components/rooms/RoomComposer";
-import { roomReceipts, RoomViewBody } from "../../apps/web/components/rooms/RoomView";
+import { roomReceipts, RoomViewBody, stopRequest } from "../../apps/web/components/rooms/RoomView";
 import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
 import { MESSAGES } from "../../apps/web/lib/i18n";
 import { liveDeps, roomOptions, roomsOp } from "../../apps/web/lib/server/ops/rooms";
@@ -423,6 +423,23 @@ describe("P14 server pieces for the screens", () => {
     const prod = liveDeps(U, db, { TEMPO_E2E_AUTH_BYPASS: "1", NODE_ENV: "production" });
     expect(prod.adapterFor).toBeUndefined();
     expect(prod.adapters.fake).toBeUndefined();
+  });
+
+  test("Stop names the turns on the screen, and the server takes only real names", async () => {
+    const turn = crypto.randomUUID();
+    expect(stopRequest(ROOM, "coach", [turn])).toEqual({ op: "stop", room: ROOM, handle: "coach", turns: [turn] });
+    // An agent whose turns have no names is stopped by its handle, as before.
+    expect(stopRequest(ROOM, "coach", [])).toEqual({ op: "stop", room: ROOM, handle: "coach" });
+    const sent: unknown[] = [];
+    const db = async (_: string, args: Record<string, unknown>) => {
+      sent.push(args.a);
+      return { turns: [turn] };
+    };
+    expect(await roomsOp(U, stopRequest(ROOM, "coach", [turn]), { db, adapters: {} })).toEqual({ stopped: 1 });
+    expect(sent).toEqual([{ room: ROOM, handle: "coach", turns: [turn] }]);
+    for (const turns of [[], ["x"], "x", null, [turn, 1]])
+      await expect(roomsOp(U, { op: "stop", room: ROOM, handle: "coach", turns }, { db, adapters: {} })).rejects.toThrow("bad_turns");
+    expect(sent).toHaveLength(1);
   });
 
   test("Stop with a bad handle is refused before anything runs", async () => {

@@ -852,15 +852,17 @@ async function passOn(
 }
 
 /** Stop: aborts every running agent call in the room and asks each adapter to stop.
- *  With `handle` (P14's Stop button per agent), only that agent's calls stop; the others keep going. */
+ *  With `handle` (P14's Stop button per agent), only that agent's calls stop; the others keep going.
+ *  With `shown`, only these turns stop: the ones on the screen when Stop was pressed, never one that began since. */
 export async function stopRoom(
   u: string,
   room: string,
   deps: Pick<EngineDeps, "db" | "adapters">,
-  handle?: string
+  handle?: string,
+  shown?: readonly string[]
 ): Promise<{ stopped: number }> {
   if (!isUuid(room) || !isUuid(u)) throw new RoomInputError("bad_room");
-  const out = await deps.db("room", { u, op: "stop", a: { room, handle } });
+  const out = await deps.db("room", { u, op: "stop", a: { room, handle, turns: shown } });
   const turns = out.turns as string[];
   for (const r of inFlight.get(room.toLowerCase()) ?? [])
     if (r.u === u && turns.includes(r.turnId))
@@ -1427,7 +1429,10 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   if (op === "stop") {
     if (typeof a.room !== "string") throw new RoomInputError("bad_room");
     if (a.handle != null && !isRoomHandle(a.handle)) throw new RoomInputError("bad_handle");
-    return stopRoom(u, a.room, deps, (a.handle as string | undefined) ?? undefined);
+    const shown = a.turns as unknown[] | undefined;
+    if (shown !== undefined && !(Array.isArray(shown) && shown.length > 0 && shown.length <= 100 && shown.every(isUuid)))
+      throw new RoomInputError("bad_turns");
+    return stopRoom(u, a.room, deps, (a.handle as string | undefined) ?? undefined, shown as string[] | undefined);
   }
   if (op === "options") return roomOptions();
   if (op === "needs_you") return needsYouList(u, deps);

@@ -241,6 +241,12 @@ $new$),
   if op='decide' and a ? 'turn' then return public.room_yes(u,a); end if;
   if op not in ('get','post',$new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
+      $old$        and (a->>'handle' is null or g.handle=a->>'handle') and (tid is null or k=tid);
+$old$,
+      $new$        and (a->>'handle' is null or g.handle=a->>'handle') and (tid is null or k=tid)
+        and (a->'turns' is null or a->'turns' ? k);
+$new$),
+    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$    if t.expired or t.key=any(wanted) then
 $old$,
       $new$    if t.expired or t.key=any(wanted) then

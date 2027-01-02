@@ -472,6 +472,28 @@ if (socket) {
       assert.deepEqual(await said(), ["@reed was removed before it answered.", ...(left === "one" ? [] : ["Done."])], label);
       console.log("OK", label);
     }
+    // Stop is pressed for a turn that has ended by now. The one that began since goes on.
+    {
+      const place = ((await real("room", { op: "create", a: { title: "Shown" } })).room as { id: string }).id;
+      await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } });
+      let calls = 0;
+      const adapters: EngineDeps["adapters"] = { builtin: { kind: "builtin", async send() { calls++; return { kind: "final", text: "Done." }; } } };
+      const said = async () => (await db`select body from room_messages where room_id=${place} and sender_kind<>'human' order by created_at`).map((m) => m.body);
+      void adapters;
+      const agent = ((await real("room", { op: "get", a: { room: place } })).agents as { id: string }[])[0].id;
+      const [seen, since] = [crypto.randomUUID(), crypto.randomUUID()];
+      const begin = (turn_id: string) => real("room", { op: "set_status", a: { room: place, handle: "reed", agent_id: agent, status: "working", turn_id } });
+      await begin(since);
+      const deps = { db: real, adapters: {} };
+      assert.deepEqual(await stopRoom(person, place, deps, "reed", [seen]), { stopped: 0 });
+      assert.deepEqual(await said(), []);
+      await begin(seen);
+      assert.deepEqual(await stopRoom(person, place, deps, "reed", [seen]), { stopped: 1 });
+      const [{ turns, status }] = await db`select turns,status from room_agents where id=${agent}`;
+      assert.deepEqual([Object.keys(turns), status, await said()], [[since], "working", ["Stopped @reed."]]);
+      assert.deepEqual(await stopRoom(person, place, deps, "reed"), { stopped: 1 });
+      console.log("OK Stop ends only the turn that was on the screen", calls);
+    }
     await db`reset role`;
     await db`delete from auth.users where id=${person}`;
     for (const who of people) await db`delete from auth.users where id=${who}`;
