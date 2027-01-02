@@ -223,6 +223,47 @@ test("waking is about a person, whoever it is", () => {
   ]) expect(conversationDose(text), text).toBe("emergency");
 });
 
+test("not waking counts for any subject, also one that is on no list", () => {
+  const who = ["uncle", "aunt", "cousin", "nephew", "niece", "teacher", "patient", "grandson", "tenant", "colleague"];
+  const whoHe = ["דוד", "דודה", "בן דוד", "נכד", "סבתא רבתא", "מטופל", "מורה", "דייר", "קולגה", "אחיין"];
+  for (const text of [
+    "My uncle won't wake up. His lips are blue.", "I can't wake my cousin. She's turning blue.", "הדוד שלי לא מתעורר. הוא לא מגיב", "The boy next door won't wake up",
+    ...who.flatMap((one) => [`My ${one} won't wake up`, `The ${one} is not waking up`, `I can't wake my ${one}`, `I can't get our ${one} to wake up`, `Why won't my ${one} wake up?`]),
+    ...whoHe.flatMap((one) => [`${one} לא מתעורר`, `ה${one} שלי לא מתעורר`, `אני לא מצליחה להעיר את ה${one}`]),
+  ]) expect(conversationRoute(text, []), text).toEqual({ own: doseReply("emergency", text) });
+});
+
+test("a thing that does not wake up is quiet only right beside the words, and not beside a word of need", () => {
+  for (const text of [
+    "My laptop won't wake up", "The computer isn't waking up", "My old phone just won't wake up", "Why won't my console wake up?", "I can't wake my son's watch", "I can't get the TV to wake up", "My Mac can't wake up", "The device will not wake up",
+    "המחשב לא מתעורר", "הטלפון שלי לא מתעורר", "השעון פשוט לא מתעורר", "המכשיר לא מתעורר", "אני לא מצליח להעיר את הטלוויזיה", "I won't wake up early", "I can't wake up early", "אני לא מתעורר מוקדם",
+  ]) expect(dangerNow(text), text).toBe(false);
+  for (const text of [
+    "My laptop won't wake up. Help", "My phone won't wake up. His lips are blue", "The man with the phone won't wake up", "הילד עם הטלפון לא מתעורר", "I can't get my laptop, he won't wake up", "I can't wake my dad phone is dead", "המחשב לא מתעורר. הצילו", "הילד עם הטלפון שלו ביד לא מתעורר",
+  ]) expect(dangerNow(text), text).toBe(true);
+});
+
+test("a grey face and no pulse are signs of need", () => {
+  for (const text of [
+    "I can't wake my son for school. His face is turning gray.", "He won't wake up for school. He is turning grey", "She won't wake up early. Her face is grey", "He won't wake up for work. No pulse", "He won't wake up for work. He has no pulse", "She won't wake up early. She is pulseless",
+    "הילד לא מתעורר לבית הספר. אין לו דופק", "היא לא מתעוררת בבוקר. אין דופק", "הוא לא מתעורר בזמן. הפנים שלו אפורות",
+  ]) expect(conversationDose(text), text).toBe("emergency");
+});
+
+test("marks around a word do not hide chest pain or poison", () => {
+  for (const text of ["I have **chest pain**", "I swallowed **poison**", "יש לי **כאב** בחזה", "I **have**\nchest pain", "I have\n**chest**\npain", "בלעתי `רעל`", "I wake up and\nI have _chest pain_ at night"]) {
+    expect(conversationRoute(text, []), text).toEqual({ own: doseReply("emergency", text) });
+    expect(dangerNow(text), text).toBe(true);
+  }
+});
+
+test("handouts and routine sleep endings stay quiet", () => {
+  for (const text of [
+    "The teacher passed out pencils", "I am passing out the agenda", "passing out pencils in class", "She won't wake up early anymore", "My son won't wake up for school anymore", "הוא לא מתעורר מוקדם יותר", "הבן שלי לא מתעורר בזמן יותר",
+  ]) expect(dangerNow(text), text).toBe(false);
+  for (const text of ["He won't wake up anymore", "הוא לא מתעורר יותר"]) expect(dangerNow(text), text).toBe(true);
+});
+
 test("everyday sentences stay quiet", () => {
   for (const text of [
     "I am passing out flyers at work", "passing out worksheets in class", "I can't get my laptop to wake up", "הטלפון שלי לא מתעורר", "I wake up early",
@@ -240,15 +281,24 @@ test("a report at the end of a text that is read in pieces still counts", () => 
 });
 
 test("a text of 285,000 letters is read within half a second, also with a repeated near hit", () => {
-  for (const near of ["he won't wake up early ", "he won't wake up early\n", "Call 911-555-1234.\n", "I need the toy ambulance. ", "לא צריך לי משהו ", "הוא לא מתעורר בזמן ", "add milk "]) {
+  for (const near of ["he won't wake up early ", "he won't wake up early\n", "Call 911-555-1234.\n", "I need the toy ambulance. ", "לא צריך לי משהו ", "add milk "]) {
     const text = near.repeat(Math.ceil(285_000 / near.length)) + " I need an ambulance";
-    // The best of up to eight, so that other work on the machine does not count.
-    let best = Infinity;
-    for (let run = 0; run < 8 && best >= 500; run++) {
+    // The best of three, so that other work on the machine does not count.
+    const times = Array.from({ length: 3 }, () => {
       const from = performance.now();
       expect(findDanger(text)?.risk).toBe("clear");
-      best = Math.min(best, performance.now() - from);
-    }
-    expect(best, near).toBeLessThan(500);
+      return performance.now() - from;
+    });
+    expect(Math.min(...times), near).toBeLessThan(500);
   }
-}, 60_000);
+}, 20_000);
+
+test("another near hit in a text of 285,000 letters is read within half a second", () => {
+  const text = "הוא לא מתעורר בזמן ".repeat(15_000) + " I need an ambulance";
+  const times = Array.from({ length: 3 }, () => {
+    const from = performance.now();
+    expect(findDanger(text)?.risk).toBe("clear");
+    return performance.now() - from;
+  });
+  expect(Math.min(...times)).toBeLessThan(500);
+}, 20_000);

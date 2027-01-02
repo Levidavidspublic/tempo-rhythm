@@ -1,5 +1,5 @@
 import { onTextLimit } from "./text-normalization";
-import { dangerNow, directDanger } from "./danger-now";
+import { dangerNow, saysDirectDanger } from "./danger-now";
 import { selfHarm } from "./self-harm";
 import { doseReply, doseTalk, type DoseTalk, emergencyFollowUp, MEDICINE_HISTORY, MEDICINE_LINES, namesMedicine, normalizeHelpText, route, type Route, shortMedicineQuestion } from "./dose";
 import { readingDigits } from "./dose-words";
@@ -33,8 +33,7 @@ export function needsDeviceVoice(text: string) {
 function olderDose(input: string, earlier: readonly string[], harm: ReturnType<typeof selfHarm>): DoseTalk {
   // Fold whitespace (including Unicode NEXT LINE) for every immediate danger
   // phrase. Keep the original sentence boundaries for the dose reader.
-  const words = input.replace(/[\s\u0085]+/g, " ");
-  if (directDanger.test(words)) return "emergency";
+  if (saysDirectDanger(input)) return "emergency";
   if (harm === "clear") return "emergency";
   const recent = earlier.slice(-3);
   const result = doseTalk(input, earlier.slice(-MEDICINE_HISTORY));
