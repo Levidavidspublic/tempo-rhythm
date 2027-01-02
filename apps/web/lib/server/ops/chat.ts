@@ -295,18 +295,19 @@ export async function openChat(
 type Hit = Record<string, unknown> | null;
 /**
  * SQL cuts a turn of a past chat at 1,500 signs, and a chat is named after the first 60 of its first message. When one of
- * the two is cut, both are read from the chat itself. A turn that cannot be read whole is no hit.
+ * the two is cut, both are read from the chat itself. An unreadable match (undefined) makes the search incomplete. A private chat (null) is simply omitted.
  */
-async function wholeHit(u: string, hit: Hit, deps: ChatDeps): Promise<Hit> {
+async function wholeHit(u: string, hit: Hit, deps: ChatDeps): Promise<Hit | undefined> {
   const [content, name] = [String(hit?.content ?? ""), String(hit?.name ?? "")];
   if (!hit || hit.kind !== "chat") return hit;
   const saved = await openChat(u, String(hit.id), deps, false).catch(() => null);
-  if (!saved || saved.private) return null;
+  if (!saved) return undefined;
+  if (saved.private) return null;
   if (content.length < 1500 && !name.endsWith("…")) return hit;
   const turns = saved.turns;
   const turn = turns.find((t) => t.content.startsWith(content));
   const named = turns.find((t) => t.role === "user");
-  return turn ? { ...hit, content: turn.content, ...(named && namesMedicine(named.content) && { name: "Past chat" }) } : null;
+  return turn ? { ...hit, content: turn.content, ...(named && namesMedicine(named.content) && { name: "Past chat" }) } : undefined;
 }
 
 /** List, search, open, archive and unarchive saved chats. Never deletes. */
@@ -517,12 +518,14 @@ async function answerOp(
     if (namesMedicine(earlier)) deps.holdPreviews?.();
     // P09: sources that match the question. Keep the failure notice even if a guide matches.
     // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
+    let incomplete = false;
     const search: Rpc = async (name, args) => {
       const raw = await deps.db(name, args);
       const { wordings } = await guard();
       const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows.filter(row => row && !isPrivate(row)), wordings) : []);
       const hits = await Promise.all((kept(raw.hits) as Hit[]).map((hit) => wholeHit(u, hit, deps)));
-      return { ...raw, hits: medicineFree(hits), failed: medicineFree(kept(raw.failed)) };
+      incomplete ||= hits.includes(undefined);
+      return { ...raw, hits: medicineFree(hits.filter(hit => hit != null)), failed: medicineFree(kept(raw.failed)) };
     };
     // The zone is read once for the day and the clock line. withFreshClock reads it again for every send.
     const zoned = savedZone ?? clockNow.zone();
@@ -543,7 +546,7 @@ async function answerOp(
     if (help) fallback = help;
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
-    found = { ...sources, items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
+    found = { ...sources, ...(incomplete && { unavailable: true as const }), items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
     // A guide of Tempo's own is not the person's text, so it only loses the sentence with a medicine.
     found.items = found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: sentencesIn(item.text).map((s) => s.text).filter((s) => !namesMedicine(s)).join(" ") } : item));
     const { zone, known: zoneKnown } = await zoned;
