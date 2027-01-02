@@ -1737,3 +1737,8 @@ test("209 waiting cards show a lower bound until replies and reload reveal the o
     await page.close();
   }
 }, 30000);
+
+test("different percentage units keep separate capture items", () => {
+  expect(sameCaptureThing("Review 5% fee", "Review 5‰ fee")).toBe(false);
+  expect(sameCaptureThing("Review 5% fee", "Review 5 fee")).toBe(false);
+});

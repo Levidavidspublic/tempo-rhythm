@@ -657,7 +657,7 @@ export function sameCaptureThing(
   cal: Cal = utc
 ) {
   if (marksConflict(marksOf(a, payloadA, cal), marksOf(b, payloadB, cal))) return false;
-  if (!sameNumbers(a, b)) return false;
+  if (!sameNumbers(a, b) || percentages(a) !== percentages(b)) return false;
   if (!latinOnly(a) || !latinOnly(b)) {
     // The attachment was checked above. Keep the original word order and punctuation.
     const words = (s: string) => collapse(s).replace(/(\p{N}) (?=\p{Sc})|(\p{Sc}) (?=\p{N})/gu, "$1$2");
