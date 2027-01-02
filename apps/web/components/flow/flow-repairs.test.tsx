@@ -37,6 +37,8 @@ beforeAll(async () => {
       import { Workspace } from "./App";
       import { Agenda } from "./Calendar";
       import { Coach } from "./Coach";
+      import { ProposalCard } from "./ProposalCard";
+      import { ProjectsArea } from "../projects/Projects";
       import { DumpReview } from "./DumpReview";
       import { Drafts, openDrafts } from "./Pages";
       import { BlockEditor, useDay } from "./Plan";
@@ -89,6 +91,8 @@ beforeAll(async () => {
         dump: () => <DumpReview />,
         sheet: () => <Sheet label="One sheet" close={() => {}}><p>Words</p></Sheet>,
         coach: () => <Coach />,
+        proposal: ({ proposal }) => <ProposalCard proposal={proposal} area="coach" />,
+        project: ({ rows }) => <ProjectsArea tasks={rows.tasks} />,
         day: () => <DayScreen />,
         block: ({ block }) => <BlockEditor day={day} block={block} close={() => window.show("nothing")} />,
         agenda: ({ block }) => <Agenda day={day} block={() => {}} />,
@@ -1025,6 +1029,64 @@ test("Find: two quick Closes go back once", async () => {
     await page.getByRole("dialog").waitFor({ state: "detached" });
     await page.waitForTimeout(300);
     expect(await page.evaluate<string>("location.pathname")).toBe("/notes");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach retries cards in the same chat", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`
+      api["chat.threads"] = ({ archived }) => ({ chats: archived ? [] : [
+        { id: "00000000-0000-4000-8000-000000000001", title: "Packing list", updatedAt: Date.now() }
+      ] });
+      api["chat.open"] = () => ({ chat: { turns: [] } });
+      api["coach.proposals.list"] = () => ({ error: "unavailable" });
+      show("coach", { screen: "coach" })`);
+    await button(page, "Your chats").click();
+    await page.getByText("Packing list", { exact: true }).click();
+    await page.getByText(/cards of this chat didn’t load/).waitFor();
+    await page.evaluate(`api["coach.proposals.list"] = () => ({ proposals: [
+      { id: "one", kind: "task", status: "pending", payload: { title: "Pack socks" }, createdAt: Date.now() }
+    ] })`);
+    await button(page, "Try loading cards again").click();
+    await page.getByText("Pack socks").waitFor();
+    expect(await calls(page, "coach.proposals.list")).toHaveLength(2);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("An end day needs a time before accepting an event", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`api["coach.proposals.accept"] = ({ payload }) => ({ proposal: { kind: "event", payload, status: "accepted" } }); show("proposal", { proposal: { id: "one", kind: "event", status: "pending",
+      payload: { title: "Lunch", startsAtMs: Date.UTC(2026, 9, 25, 12) } } })`);
+    await button(page, "Edit").click();
+    await page.getByLabel("End day").fill("2026-10-26");
+    await button(page, "Save and accept").click();
+    expect(await calls(page, "coach.proposals.accept")).toHaveLength(0);
+    await page.getByText("Add an end time or clear the end day.").waitFor();
+    await page.getByLabel("End time").fill("13:00");
+    await button(page, "Save and accept").click();
+    expect(await calls(page, "coach.proposals.accept")).toMatchObject([{ payload: { endsAtMs: Date.UTC(2026, 9, 26, 13) } }]);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Project List shows a cancelled task once", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`show("project", { screen: "project", id: "p", mock: true, rows: {
+      notes: [{ _id: "p", title: "Trip", body: "", pageType: "project" }],
+      tasks: [{ _id: "bag", projectId: "p", title: "Pack", status: "cancelled" }]
+    } })`);
+    await page.getByRole("tab", { name: "List" }).click();
+    await button(page, "Save page").waitFor();
+    expect(await page.locator('[data-task="bag"]').count()).toBe(1);
+    await page.getByRole("heading", { name: "Cancelled" }).waitFor();
   } finally {
     await page.close();
   }

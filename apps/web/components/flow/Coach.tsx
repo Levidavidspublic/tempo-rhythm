@@ -774,6 +774,7 @@ export const openCards = (all: readonly Proposal[], now: number) =>
 function Cards({ opened, made, lastTurn, lastMessage, savedMessageAt, decided }: ChatCards) {
   const [waiting, setWaiting] = useState<Proposal[]>([]);
   const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     setWaiting([]);
     setFailed(false);
@@ -788,7 +789,7 @@ function Cards({ opened, made, lastTurn, lastMessage, savedMessageAt, decided }:
     return () => {
       live = false;
     };
-  }, [opened]);
+  }, [opened, attempt]);
   // One answer may produce several siblings. Preserve decisions (including Undo)
   // across replies, but never offer an older pending batch alongside a new one.
   const batch = made.findLast(m => m.proposals?.length || m.forget.length);
@@ -822,10 +823,11 @@ function Cards({ opened, made, lastTurn, lastMessage, savedMessageAt, decided }:
       {(failed || made.at(-1)?.proposals === null) && (
         <p role="alert">
           {failed
-            ? "The cards of this chat didn’t load. Open this chat again in a moment."
+            ? "The cards of this chat didn’t load."
             : "I couldn’t make the card to keep that. Nothing is saved. Tell me again in a moment."}
         </p>
       )}
+      {failed && <Button onClick={() => retry(n => n + 1)}>Try loading cards again</Button>}
     </div>
   );
 }

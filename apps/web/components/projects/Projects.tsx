@@ -357,7 +357,7 @@ function OneProject({
               Add the first small step for this project.
             </Empty>
           )}
-          {tasks.map((task) => (
+          {tasks.filter(task => task.status !== "cancelled").map((task) => (
             <div key={task._id}>
               <TaskRow task={task} removable />
               <small>{dateWords({ compact: "list", doOn: task.doOn, dueAt: task.dueAt, dueOn: task.dueOn, today: day, cal, open: open(task) })}</small>
