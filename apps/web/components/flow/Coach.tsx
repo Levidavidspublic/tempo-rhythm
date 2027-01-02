@@ -783,18 +783,19 @@ export const openCards = (all: readonly Proposal[], now: number) =>
 /** What the coach wants to keep or forget in this chat, each waiting for a yes. */
 function Cards({ opened, made, lastTurn, lastMessage, savedMessageAt, decided }: ChatCards) {
   const [waiting, setWaiting] = useState<Proposal[]>([]);
-  const [failed, setFailed] = useState(false);
+  const [failedAttempt, setFailedAttempt] = useState<number>();
   const [attempt, retry] = useState(0);
+  const failed = failedAttempt === attempt;
   useEffect(() => {
     setWaiting([]);
-    setFailed(false);
+    setFailedAttempt(undefined);
     if (!opened) return;
     let live = true;
     callFlow<{ proposals: Proposal[] }>("coach", "proposals.list", {
       from: { area: "coach", id: opened },
     }).then(
       (out) => live && setWaiting(openCards(out.proposals, Date.now())),
-      () => live && setFailed(true)
+      () => live && setFailedAttempt(attempt)
     );
     return () => {
       live = false;

@@ -1133,7 +1133,7 @@ test("A missing page keeps the latest text after a refresh", async () => {
     await page.getByText("This item is unavailable.").waitFor();
     expect(await page.getByLabel("Your draft").inputValue()).toBe("Local title\n\nLatest text");
     expect(await button(page, "Save page").count()).toBe(0);
-    expect(await page.evaluate(`JSON.parse(JSON.parse(sessionStorage["tempo:flow:tab:v1"]).data).pages
+    expect(await page.evaluate<string>(`JSON.parse(JSON.parse(sessionStorage["tempo:flow:tab:v1"]).data).pages
       .find(([key]) => key === "page:p")[1].title`)).toBe("Local title");
   } finally {
     await page.close();
@@ -1158,7 +1158,7 @@ for (const screen of ["today", "project"]) {
       })()`);
       await button(page, "Start").click();
       expect(await page.locator("main").textContent()).toContain(words);
-      expect(await page.evaluate("drafts.focus.label")).toBe(prefix);
+      expect(await page.evaluate<string>("drafts.focus.label")).toBe(prefix);
       expect(await page.evaluate("restoredTimer()")).toEqual(await page.evaluate("drafts.focus"));
     } finally {
       await page.close();
@@ -1226,7 +1226,7 @@ for (const screen of ["quick", "coach"]) {
       }
       await button(page, "Accept and save").waitFor();
       expect(await recovery.inputValue()).toBe(raw);
-      expect(await page.evaluate(`JSON.parse(JSON.parse(sessionStorage["tempo:flow:tab:v1"]).data).pages
+      expect(await page.evaluate<boolean>(`JSON.parse(JSON.parse(sessionStorage["tempo:flow:tab:v1"]).data).pages
         .some(([, page]) => page.body === ${JSON.stringify(raw)})`)).toBe(true);
     } finally {
       await page.close();

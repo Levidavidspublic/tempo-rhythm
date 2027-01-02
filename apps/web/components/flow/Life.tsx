@@ -266,7 +266,10 @@ export function useEndedSessions() {
       (!mock && (look("localStorage", endedKey(uid, start)) === "1" ||
         look("sessionStorage", endedKey(uid, start)) === "1")),
     add(start: number) {
-      if (drafts) (drafts.endedSessions ??= new Set()).add(start);
+      if (drafts) {
+        drafts.endedSessions ??= new Set();
+        drafts.endedSessions.add(start);
+      }
       if (!mock && !put("localStorage", endedKey(uid, start), "1"))
         put("sessionStorage", endedKey(uid, start), "1");
     },
