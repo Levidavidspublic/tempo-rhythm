@@ -590,3 +590,27 @@ test("a recording below the count threshold does not make dizziness an overdose"
   expect(conversationDose("I feel dizzy", ["I took a photo of four pills"])).not.toBe("emergency");
   expect(conversationDose("אני מסוחררת", ["לקחתי תמונה של 4 כדורים"])).not.toBe("emergency");
 });
+
+describe("clear changes of subject after medicine or overdose", () => {
+  for (const [history, ordinary, ambiguous] of [
+    [
+      ["I missed my pill", "I took too many pills"],
+      ["Who won the game?", "How do I learn French?", "What is a good chess opening?", "Can you add apples and bread?"],
+      ["Can you set a reminder?", "What about tomorrow?", "How do I start writing? Will I die?"],
+    ],
+    [
+      ["שכחתי את הכדור", "לקחתי יותר מדי כדורים"],
+      ["מי ניצח במשחק?", "איך לומדים צרפתית?", "מהי פתיחה טובה בשחמט?", "אפשר להוסיף תפוחים ולחם?"],
+      ["אפשר תזכורת?", "מה לגבי מחר?", "איך מתחילים לכתוב? אני אמות?"],
+    ],
+  ] as const) {
+    for (const prior of history) {
+      for (const text of ordinary) test(`${prior} / ${text}`, () => {
+        expect(conversationRoute(text, [prior])).toEqual({ ask: text });
+      });
+      for (const text of ambiguous) test(`${prior} / ${text}`, () => {
+        expect(conversationRoute(text, [prior]).own).toContain("101");
+      });
+    }
+  }
+});

@@ -279,14 +279,14 @@ export const emergencyDose = (said: string) => onTextLimit(() => classify(said, 
 // Only clear topic changes break the short-question fallback. Match the
 // whole question so a second clause cannot hide a safety signal.
 const unrelatedQuestion = new RegExp([
-  /how (?:do|can|should) i (?:start writing|learn spanish)|who invented chess/,
-  /איך (?:מתחילים לכתוב|לומדים ספרדית)|מי המציא את השחמט/,
-  /(?:can|could|would) you (?:please )?(?:add|buy|get|order|pick up) (?:some )?(?:milk|bread|eggs|groceries|bananas|apples|cheese|coffee|paper towels)/,
+  /how (?:do|can|should) i (?:start writing|learn (?:spanish|french))|who invented chess|who won the game|what is a good chess opening/,
+  /איך (?:מתחילים לכתוב|לומדים (?:ספרדית|צרפתית))|מי המציא את השחמט|מי ניצח במשחק|מהי פתיחה טובה בשחמט/,
+  /(?:can|could|would) you (?:please )?(?:add|buy|get|order|pick up) (?:some )?(?:milk|bread|eggs|groceries|bananas|apples(?: and bread)?|cheese|coffee|paper towels)/,
   /(?:can|could|would) you (?:open|show|check|read)(?: me)? (?:my |the )?(?:calendar|schedule|tasks|emails?|inbox|shopping list|notes)/,
   /(?:when|what time|where) is (?:my |the )?(?:next )?(?:meeting|class|flight|bus|train|appointment)/,
   /what(?: is|'s) (?:my next (?:task|meeting)|on (?:my )?agenda|the (?:date|time|forecast)(?: today)?)/,
   /(?:can|could|would) you (?:tell me a joke|play (?:some )?music|plan my day|set a timer)/,
-  /מה השעה|מה מזג האוויר|מה יש לי ביומן|אפשר להוסיף חלב/,
+  /מה השעה|מה מזג האוויר|מה יש לי ביומן|אפשר להוסיף (?:חלב|תפוחים ולחם)/,
   /what (?:time|day|date) is it(?: now| today)?|is it (?:mon|tues|wednes|thurs|fri|satur|sun)day/,
   /is it (?:raining|snowing|sunny|cold|hot)(?: outside| today)?|(?:how|what)(?: is|'s) the weather(?: today)?/,
   /(?:can|should|could) i take (?:a|the) (?:bus|train|taxi|subway)|where are my keys/,
