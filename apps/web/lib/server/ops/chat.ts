@@ -34,10 +34,10 @@ import {
   splitMemory,
   statementOf,
 } from "../../ai/coach-memory";
-import { type StuckTask, fallbackStep, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
+import { type StuckTask, fallbackStep, stepReply, stuckAsksAi, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
 import { concern, conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
-import { markedAnswer, leaveMedicine, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
+import { markedAnswer, leaveMedicine, medicineFree, MEDICINE_HISTORY, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
 import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
@@ -76,12 +76,13 @@ import {
   parseChips,
   type SourceChip,
   searchContext,
+  searchNotice,
 } from "../../sources/search";
 import { findDanger } from "../../ai/help-scan";
 import { readBodyLimited } from "../read-body";
 import { owner, type Rpc, reply, rpc } from "./connect";
 import { flowRoute, flowSql, propose } from "./flow/proposals";
-import { askWithWords, ownWords, self } from "./flow/self";
+import { askWithWords, ownWords, self, wordsUnavailable } from "./flow/self";
 
 export const MAX_TURNS = 20;
 export const MAX_CHARS = 8000;
@@ -93,6 +94,7 @@ export type ChatDeps = {
   db: Rpc;
   env: Record<string, string | undefined>;
   ledger?: Ledger;
+  holdPreviews?: () => void;
   provider?: ProviderDeps;
 };
 
@@ -100,6 +102,8 @@ export type ChatDeps = {
 export type SavedChatTurn = SavedTurn & { artifact?: ChatArtifact; sources?: SourceChip[] };
 
 export type SavedChat = {
+  /** The text opened, but cards and sources need a retry. */
+  extrasUnavailable?: true;
   private?: true;
   id: string;
   title: string;
@@ -201,20 +205,23 @@ export function helpReply(a: Record<string, unknown>, words: string) {
  * Words of danger in a message, whatever else is wrong with the request. `maybe` is what a writing field also asks about.
  * It reads the message and the turns before it whole, at any length.
  */
-export function helpFirst(a: Record<string, unknown>) {
+export function helpFirst(a: Record<string, unknown>, saved?: SavedChat | null) {
   if (typeof a.text !== "string") return null;
-  const { words } = talkOf(chosenTurns(a.history), (turn) => turn.content, (turn) => turn.role === "user");
-  const danger = findDanger(a.text.trim(), words);
+  const text = a.text.trim();
+  const read = (history: unknown) => {
+    const { words } = talkOf(chosenTurns(history), (turn) => turn.content, (turn) => turn.role === "user");
+    return findDanger(text, words);
+  };
+  // An earlier refusal may have left the help exchange only in the browser.
+  // Read each history separately so neither can crowd out the other's turns.
+  const danger = (saved && read(saved.turns)) ?? read(a.history);
   return danger && { risk: danger.risk, reply: helpReply(a, danger.words) };
 }
 
-/** True when the chosen model or the old chat would be refused. It only reads, so a refused question is never stored. */
+/** A refused model choice must not cause a question with fixed help to be saved. */
 export async function refusesChoice(u: string, a: Record<string, unknown>, deps: ChatDeps): Promise<boolean> {
-  const [models, chat] = await Promise.all([
-    typeof a.model === "string" && a.model && a.model !== DEFAULT_MODEL_ID ? listModels(u, deps) : null,
-    isChatId(a.chatId) ? openChat(u, a.chatId, deps, false).catch(() => null) : undefined,
-  ]);
-  return chat === null || (!!models && !models.some((m) => m.id === a.model));
+  if (typeof a.model !== "string" || !a.model || a.model === DEFAULT_MODEL_ID) return false;
+  return !(await listModels(u, deps)).some((m) => m.id === a.model);
 }
 
 export function liveProvider(db: Rpc, env: ChatDeps["env"]): ProviderDeps {
@@ -246,15 +253,11 @@ async function addExtras(
   id: string,
   turns: SavedChatTurn[],
   deps: ChatDeps
-): Promise<void> {
-  if (!turns.some((turn) => turn.role === "assistant")) return;
-  let rows: unknown[] = [];
-  try {
-    const out = await deps.db("chat_extras", { u, op: "list", a: { id } });
-    rows = Array.isArray(out.extras) ? out.extras : [];
-  } catch {
-    return;
-  }
+): Promise<boolean> {
+  if (!turns.some((turn) => turn.role === "assistant")) return true;
+  const out = await deps.db("chat_extras", { u, op: "list", a: { id } });
+  if (!Array.isArray(out.extras)) return false;
+  const rows: unknown[] = out.extras;
   const byId = new Map<string, Record<string, unknown>>();
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
@@ -269,10 +272,11 @@ async function addExtras(
     const sources = parseChips(extra.sources);
     if (sources.length) turn.sources = sources;
   }
+  return true;
 }
 
 /** One saved chat of this user, or null. */
-async function openChat(
+export async function openChat(
   u: string,
   id: string,
   deps: ChatDeps,
@@ -280,12 +284,13 @@ async function openChat(
 ): Promise<SavedChat | null> {
   const out = await deps.db("chat_thread", { u, op: "open", a: { id } });
   const chat = out.chat as Record<string, unknown> | null | undefined;
-  if (!chat || typeof chat !== "object") return null;
+  if (!chat || typeof chat !== "object" || Array.isArray(chat)) return null;
   const archived = chat.archived_at;
   const turns: SavedChatTurn[] = parseSavedTurns(chat.messages);
-  if (withExtras) await addExtras(u, id, turns, deps);
+  const complete = !withExtras || await addExtras(u, id, turns, deps).catch(() => false);
   return {
     id,
+    ...(!complete && { extrasUnavailable: true as const }),
     ...(isPrivate(chat) && { private: true as const }),
     title: typeof chat.title === "string" ? chat.title : "",
     archivedAt: archived === null || archived === undefined ? null : Number(archived),
@@ -296,18 +301,19 @@ async function openChat(
 type Hit = Record<string, unknown> | null;
 /**
  * SQL cuts a turn of a past chat at 1,500 signs, and a chat is named after the first 60 of its first message. When one of
- * the two is cut, both are read from the chat itself. A turn that cannot be read whole is no hit.
+ * the two is cut, both are read from the chat itself. An unreadable match (undefined) makes the search incomplete. A private chat (null) is simply omitted.
  */
-async function wholeHit(u: string, hit: Hit, deps: ChatDeps): Promise<Hit> {
+async function wholeHit(u: string, hit: Hit, deps: ChatDeps): Promise<Hit | undefined> {
   const [content, name] = [String(hit?.content ?? ""), String(hit?.name ?? "")];
   if (!hit || hit.kind !== "chat") return hit;
   const saved = await openChat(u, String(hit.id), deps, false).catch(() => null);
-  if (!saved || saved.private) return null;
+  if (!saved) return undefined;
+  if (saved.private) return null;
   if (content.length < 1500 && !name.endsWith("…")) return hit;
   const turns = saved.turns;
   const turn = turns.find((t) => t.content.startsWith(content));
   const named = turns.find((t) => t.role === "user");
-  return turn ? { ...hit, content: turn.content, ...(named && namesMedicine(named.content) && { name: "Past chat" }) } : null;
+  return turn ? { ...hit, content: turn.content, ...(named && namesMedicine(named.content) && { name: "Past chat" }) } : undefined;
 }
 
 /** List, search, open, archive and unarchive saved chats. Never deletes. */
@@ -375,14 +381,20 @@ export async function chatOp(
   if (a.op !== "ask") return answerOp(u, a, deps);
   // Help comes before every refusal: length, id, model, an old chat that is gone, a budget or a failure.
   // An answer has read the message itself, so only what would be refused is read here.
+  let saved: SavedChat | null = null;
   try {
-    const out = await answerOp(u, a, deps);
+    if (isChatId(a.chatId)) {
+      const opened = await openChat(u, a.chatId, deps, false).catch(() => undefined);
+      if (!opened) return helpFirst(a)?.reply ?? (opened === null ? GONE : UNAVAILABLE);
+      saved = opened;
+    }
+    const out = await answerOp(u, a, deps, saved);
     if (!("code" in out)) return out;
-    const help = helpFirst(a);
+    const help = helpFirst(a, saved);
     // A provider that fails is no refusal: the screen shows the way to help beside that message.
     return help && (help.risk === "clear" || out.code !== "provider") ? help.reply : out;
   } catch (e) {
-    const help = helpFirst(a);
+    const help = helpFirst(a, saved);
     if (help?.risk === "clear") return help.reply;
     throw e;
   }
@@ -391,7 +403,8 @@ export async function chatOp(
 async function answerOp(
   u: string,
   a: Record<string, unknown>,
-  deps: ChatDeps
+  deps: ChatDeps,
+  savedChat: SavedChat | null = null
 ): Promise<ChatReply> {
   if (a.op === "models") return { models: await listModels(u, deps) };
   if (a.op === "threads" || a.op === "open" || a.op === "archive" || a.op === "unarchive")
@@ -415,24 +428,11 @@ async function answerOp(
     return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
 
   // A saved chat continues from what is stored, so the browser cannot rewrite its past.
-  let privateTalk = isPrivate(a);
-  let chatId: string | null = null;
-  let prior = a.history;
-  let ids: (string | null)[] = [];
-  if (a.chatId !== undefined && a.chatId !== null) {
-    if (!isChatId(a.chatId)) return GONE;
-    let saved: SavedChat | null;
-    try {
-      saved = await openChat(u, a.chatId, deps, false);
-    } catch {
-      return UNAVAILABLE;
-    }
-    if (!saved) return GONE;
-    privateTalk ||= !!saved.private;
-    chatId = saved.id;
-    prior = saved.turns;
-    ids = saved.turns.slice(-MAX_TURNS).map(({ id }) => (isChatId(id) ? id : null));
-  }
+  if (a.chatId != null && !savedChat) return GONE;
+  const privateTalk = isPrivate(a) || !!savedChat?.private;
+  let chatId = savedChat?.id ?? null;
+  const prior = savedChat?.turns ?? a.history;
+  const ids = savedChat?.turns.slice(-MAX_TURNS).map(({ id }) => (isChatId(id) ? id : null)) ?? [];
   // Keep the full safety context even when a client supplies history from a private thread.
   const mixed = !chatId && !privateTalk && Array.isArray(prior) &&
     prior.some(turn => turn && typeof turn === "object" && isPrivate(turn));
@@ -482,6 +482,16 @@ async function answerOp(
     }
     throw e;
   };
+  // Chat can still answer without personal rules. Keep this failure distinct from an empty list.
+  let wordsNotice = "";
+  const chatWords = () => ownWords(deps.db, u, guard).catch(() => {
+    wordsNotice = wordsUnavailable(text);
+    return null;
+  });
+  const helpIfUnavailable = () => {
+    const danger = wordsNotice && findDanger(text, talk.words);
+    return danger && markedAnswer("help", danger.words);
+  };
   const stuck = own === undefined ? stuckTurn(text, history) : null;
   if (own !== undefined) {
     // Tempo answers this itself: no model, no cost. "Remember that ..." still gets its card, in their own words.
@@ -496,28 +506,36 @@ async function answerOp(
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
     const words = stuckRoute(stuck.text, task);
-    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task: stuckTask(task), dial: readDial(given.dial), now: clockNow }, async (asked) => askWithWords(await ownWords(deps.db, u, guard), asked, async (messages) => {
+    const subject = stuckTask(task);
+    const rules = words.own === undefined && stuckAsksAi(subject, stuck.text) ? await chatWords() : null;
+    const help = helpIfUnavailable();
+    const step = words.own !== undefined || help ? null : await stuckStep({ ...stuck, task: subject, dial: readDial(given.dial), now: clockNow }, async (asked) => askWithWords(rules, asked, async (messages) => {
       const facts = await stepFacts((name, op, args) => flowSql(deps.db, name, u, op, args), (await clockNow.zone()).zone, guard, deps.env);
       out = await call({ messages: [...facts, ...messages], json: true });
       return out.text;
     })).catch(ofMark);
     if (step === "") out = tempo;
     else if (step) modelFailed = fallbackStep(step.firstStep);
-    memory.text = words.own ?? (step ? stepReply(step) : fallback);
+    memory.text = words.own ?? (help || (step ? stepReply(step) : fallback));
   } else {
-    // P09: sources that match the question. A failed search just means no sources.
+    // Check the same medicine history as conversationRoute, before model filtering.
+    const earlier = talk.words.slice(-MEDICINE_HISTORY).join("\n\n");
+    if (namesMedicine(earlier)) deps.holdPreviews?.();
+    // P09: sources that match the question. Keep the failure notice even if a guide matches.
     // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
+    let incomplete = false;
     const search: Rpc = async (name, args) => {
       const raw = await deps.db(name, args);
       const { wordings } = await guard();
       const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows.filter(row => row && !isPrivate(row)), wordings) : []);
       const hits = await Promise.all((kept(raw.hits) as Hit[]).map((hit) => wholeHit(u, hit, deps)));
-      return { ...raw, hits: medicineFree(hits), failed: medicineFree(kept(raw.failed)) };
+      incomplete ||= hits.includes(undefined);
+      return { ...raw, hits: medicineFree(hits.filter(hit => hit != null)), failed: medicineFree(kept(raw.failed)) };
     };
     // The zone is read once for the day and the clock line. withFreshClock reads it again for every send.
     const zoned = savedZone ?? clockNow.zone();
     const [sources, { known, dial }, day, words] = await Promise.all([
-      searchContext(u, text, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
+      searchContext(u, text, chatId, { db: search }).catch(() => ({ ...EMPTY_CONTEXT, unavailable: true as const })),
       flowSql(deps.db, "flow_coach", u, "context", { text }).then(
         async (raw) => {
           const { memories, tasks, notes } = contextWithoutRetired(raw, await guard());
@@ -527,11 +545,14 @@ async function answerOp(
       ),
       daySnapshot((name, op, a) => flowSql(deps.db, name, u, op, a), { browser: presentZone(a.timeZone), own: zoned }, guard, factsOn(deps.env)),
       // Self area: the person's own words and rules go into every answer that a model gives.
-      ownWords(deps.db, u, guard),
+      chatWords(),
     ]);
+    const help = helpIfUnavailable();
+    if (help) fallback = help;
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
-    found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
+    found = { ...sources, items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
+    if (incomplete) found.unavailable = true;
     // A guide of Tempo's own is not the person's text, so it only loses the sentence with a medicine.
     found.items = found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: sentencesIn(item.text).map((s) => s.text).filter((s) => !namesMedicine(s)).join(" ") } : item));
     const { zone, known: zoneKnown } = await zoned;
@@ -587,12 +608,13 @@ async function answerOp(
       const sources = cards ? [text, ...(chatId ? history.filter(isPerson).map(t => t.content).filter(t => t !== HIDDEN_TURN) : [])] : [];
       const read = splitMemory([...parts, reply.text], known.memories, cards ? text : "", said, factsOn(deps.env), sources);
       const came = withoutOpenCard(read.text);
-      const safe = withoutMedicine(came, { asked: text });
+      const safe = withoutMedicine(came, { asked: text, said: earlier });
       return { read, came, safe, out: reply, line };
     };
     let got: Awaited<ReturnType<typeof send>> | "";
     try {
-      got = await send().catch(ofMark);
+      // Local help follows the same save and privacy rules as other replies.
+      got = help ? "" : await send().catch(ofMark);
     } catch (e) {
       const refused = e instanceof NoticeRequired ? "first_words" as const : e instanceof BudgetError ? "budget" as const : null;
       if (!refused) return { error: plainError(e), code: "provider" };
@@ -606,7 +628,7 @@ async function answerOp(
       const again = await send([onceMore(text)], got.out).catch(ofMark).catch(() => null);
       // Bare rows of a list, such as "personal medication", are taken out of the second one.
       if (again === "") got = "";
-      else if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutRows(again.came) };
+      else if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutMedicine(withoutRows(again.came), { said: earlier, asked: text }) };
     }
     if (!got) [out, found, memory] = [tempo, EMPTY_CONTEXT, { items: [], forget: [], text: fallback }];
     else [out, memory] = [got.out, { ...got.read, text: got.safe }];
@@ -623,7 +645,12 @@ async function answerOp(
   const split = splitArtifact(memory.text);
   const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
   const answer = finishAnswer(spoken, found, factsOn(deps.env));
-  const answerText = answer.text || nothing;
+  let answerText = answer.text || nothing;
+  if (out !== tempo && spoken !== nothing) {
+    for (const notice of [found.unavailable && searchNotice(text), wordsNotice]) {
+      if (notice && !answerText.includes(notice)) answerText += "\n\n" + notice;
+    }
+  }
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;
@@ -659,7 +686,7 @@ async function answerOp(
   } catch {
     saved = false;
   }
-  // P11: the card and chips go on the saved answer. If that fails, they still show now.
+  // saved covers the complete answer. A failed card or source write keeps it visible with a warning.
   if (saved && chatId && (split.artifact || answer.sources.length > 0)) {
     try {
       if (!messageId) throw Error("Missing answer id");
