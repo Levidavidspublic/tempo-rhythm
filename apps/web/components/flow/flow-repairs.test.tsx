@@ -580,6 +580,64 @@ test("Time block: a start typed in an editor that was opened again during the mo
   }
 }, 20000);
 
+test.each([false, true])("Time block: a discarded draft goes back to the saved place of the move (opened again: %p)", async (again) => {
+  const page = await open();
+  try {
+    const { row, nextDay, start } = await movedBlock(page);
+    const length = page.getByLabel("Minutes");
+    await page.getByLabel("Title").fill("Read more");
+    await length.fill("50");
+    await button(page, "Save").click();
+    await page.getByText(/^Use /).click();
+    await page.getByText(saved).waitFor();
+    await start.fill("09:00");
+    await length.fill("30");
+    expect(await length.inputValue()).toBe("30");
+    for (let n = 0; n < (again ? 2 : 1); n++) {
+      await button(page, "Close").click();
+      await page.evaluate(`show("block", { block: ${row} })`);
+      expect(await start.inputValue()).toBe("09:00");
+      expect(await length.inputValue()).toBe("30");
+    }
+    await button(page, "Discard draft").click();
+    expect(await page.getByLabel("Title").inputValue()).toBe("Read");
+    expect(await start.inputValue()).toBe("08:00");
+    expect(await length.inputValue()).toBe("50");
+    await button(page, "Save").click();
+    await page.waitForFunction(`calls.filter(c => c.name === "write").length === 2`);
+    expect((await calls(page, "write"))[1]).toMatchObject({
+      title: "Read", startsAtMs: nextDay, startMinute: 480, durationMinutes: 50, version: 6,
+    });
+    expect(await calls(page, "today.move")).toHaveLength(1);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Time block: minutes typed during a second move do not bring back the start from before it", async () => {
+  const page = await open();
+  try {
+    const { start } = await movedBlock(page);
+    await button(page, "Save").click();
+    await page.getByText(/^Use /).click();
+    await page.getByText(saved).waitFor();
+    await start.fill("10:00");
+    await page.evaluate(`api["today.check_time"] = ({ key, start, end }) => start !== ${Date.UTC(2026, 9, 26, 10)} ? {} :
+      ({ overlap: { key, start, end, nearest: ${Date.UTC(2026, 9, 27, 7)}, zone: "UTC", hits: [{ title: "Lunch", at: start, minutes: 5, key: "l" }] } });
+      window.hold = true`);
+    await button(page, "Save").click();
+    await page.getByText(/^Use /).click();
+    await page.waitForFunction("window.go");
+    await page.getByLabel("Minutes").fill("40");
+    await page.evaluate("go()");
+    await page.getByText(/This block is on .*27 October.* now/).waitFor();
+    expect(await start.inputValue()).toBe("07:00");
+    expect(await page.getByLabel("Minutes").inputValue()).toBe("40");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
 test("Time block: Reopen that moved the block and then failed shows the new time", async () => {
   const page = await open();
   try {

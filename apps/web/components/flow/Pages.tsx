@@ -233,7 +233,9 @@ export function usePlannerText(
   scope: string,
   title = "",
   body = "",
-  defaults: Record<string, string> = {}
+  defaults: Record<string, string> = {},
+  /** Hears that the draft was thrown away, for a form that keeps something beside it. */
+  cleared?: () => void
 ) {
   const drafts = useContext(Drafts);
   // Quick add is mounted in both Tasks and Today. Signal a confirmed
@@ -287,7 +289,10 @@ export function usePlannerText(
     show(false);
   }
 
-  const clear = () => write(title, body, defaults);
+  const clear = () => {
+    cleared?.();
+    write(title, body, defaults);
+  };
   const change = (patch: Record<string, string>) =>
     write(edit?.title ?? title, edit?.body ?? body, { ...fields, ...patch });
   return {
