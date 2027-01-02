@@ -153,13 +153,11 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
     // Refused below.
   }
   // Use the same owner-scoped snapshot for refusals and for the answer.
-  // Browser history is the fallback when the saved turns cannot be read.
   const chat = a.op === "ask" && u && isChatId(a.chatId) ? a.chatId : null;
   if (chat) deps = { ...deps, db: readOnce(deps.db) };
   const opened = chat && u ? await openChat(u, chat, deps, false).catch(() => undefined) : null;
-  if (opened) a = { ...a, history: opened.turns };
   // Help comes before every refusal, and then nothing is saved.
-  const found = a.op === "ask" ? helpFirst(a) : null;
+  const found = a.op === "ask" ? helpFirst(a, opened) : null;
   const help = found?.reply ?? (danger && helpReply(a, danger.words));
   const refuse = (status: number, place: string, code: string, error: string) =>
     help ? reply(help) : fail(status, place, code, error);
@@ -187,7 +185,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   // A failed save can still return a fixed answer from the same history.
   const unsavedReply = () => {
     if (help) return reply(help);
-    const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
+    const talk = talkOf(parseHistory(opened?.turns ?? a.history), turn => turn.content, turn => turn.role === "user");
     const fixed = conversationRoute(text, talk.words).own;
     if (fixed === undefined) return null;
     log("question", "save");

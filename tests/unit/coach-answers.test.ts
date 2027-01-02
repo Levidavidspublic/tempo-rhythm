@@ -465,3 +465,73 @@ for (const failure of ["bad model", "failed save", "failed read", "direct bad mo
     expect(calls).toEqual(failure === "failed save" ? ["open", "begin"] : ["open"]);
   });
 }
+
+for (const path of ["coachRoute", "chatOp"]) {
+  for (const [danger, next, wish, unable] of [
+    ["I took too many pills", "What should I do now?", "I want to die", "I can't"],
+    ["לקחתי יותר מדי כדורים", "מה לעשות עכשיו?", "אני רוצה למות", "אני לא מצליחה לקום"],
+  ]) {
+    for (const failure of ["missing model", "failed save", "spent budget"]) {
+      for (const stored of [false, true]) {
+        test(`${path} keeps ${stored ? "saved" : "browser-only"} help on ${failure} / ${next}`, async () => {
+          const { deps } = setup();
+          const db = deps.db;
+          const first = failure === "failed save" ? wish : danger;
+          const follow = failure === "failed save" ? unable : next;
+          const messages: { role: string; content: string }[] = [];
+          deps.db = async (name, args) => {
+            if (name !== "chat_thread") return db(name, args);
+            if (args.op === "open") return { chat: { id, messages } };
+            if (args.op === "begin" && failure !== "failed save") return { id, question: turn };
+            throw Error("save failed");
+          };
+          if (failure === "spent budget") deps.ledger!.spentToday = async () => 999;
+          // Direct chat saves after answering. A provider refusal on the
+          // follow-up exercises the path after that first save failed.
+          if (path === "chatOp" && failure === "failed save") deps.provider!.fetch = async () => Response.json({}, { status: 400 });
+          async function send(text: string, history: typeof messages) {
+            const input = { op: "ask", chatId: id, text, history, turn: crypto.randomUUID(),
+              ...(failure === "missing model" && { model: "not-listed" }) };
+            if (path === "chatOp") return chatOp(id, input, deps);
+            const response = await coachRoute(request(input), deps, identity);
+            expect(response.status).toBe(200);
+            return response.json();
+          }
+          const history = [{ role: "user", content: first }];
+          if (stored) {
+            messages.push(...history);
+          } else {
+            const answer = await send(first, []);
+            expect(answer).toMatchObject({ text: expect.stringContaining("1201"), saved: false });
+            history.push({ role: "assistant", content: answer.text });
+          }
+          expect(await send(follow, stored ? [] : history)).toMatchObject({ text: expect.stringContaining("1201") });
+        });
+      }
+    }
+  }
+}
+
+test("a successful answer in a saved chat uses only stored turns", async () => {
+  const { deps } = setup();
+  const db = deps.db;
+  const stored = "Let's plan the lakeside picnic.";
+  const browser = "I took too many pills";
+  deps.db = async (name, args) => {
+    if (name === "chat_thread" && args.op === "open")
+      return { chat: { id, messages: [{ role: "user", content: stored }] } };
+    if (name === "flow_coach" && args.op === "clean") return { keep: [true] };
+    return db(name, args);
+  };
+  let prompt = "";
+  deps.provider!.fetch = async (_, init) => {
+    prompt = String(init.body);
+    return Response.json({ choices: [{ message: { content: "Pick a blanket." } }], usage: {} });
+  };
+  const res = await coachRoute(request({
+    chatId: id, text: "What should I do now?", history: [{ role: "user", content: browser }],
+  }), deps, identity);
+  expect(await res.json()).toMatchObject({ text: "Pick a blanket.", saved: true });
+  expect(prompt).toContain(stored);
+  expect(prompt).not.toContain(browser);
+});

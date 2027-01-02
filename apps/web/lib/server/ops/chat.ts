@@ -205,10 +205,16 @@ export function helpReply(a: Record<string, unknown>, words: string) {
  * Words of danger in a message, whatever else is wrong with the request. `maybe` is what a writing field also asks about.
  * It reads the message and the turns before it whole, at any length.
  */
-export function helpFirst(a: Record<string, unknown>) {
+export function helpFirst(a: Record<string, unknown>, saved?: SavedChat | null) {
   if (typeof a.text !== "string") return null;
-  const { words } = talkOf(chosenTurns(a.history), (turn) => turn.content, (turn) => turn.role === "user");
-  const danger = findDanger(a.text.trim(), words);
+  const text = a.text.trim();
+  const read = (history: unknown) => {
+    const { words } = talkOf(chosenTurns(history), (turn) => turn.content, (turn) => turn.role === "user");
+    return findDanger(text, words);
+  };
+  // An earlier refusal may have left the help exchange only in the browser.
+  // Read each history separately so neither can crowd out the other's turns.
+  const danger = (saved && read(saved.turns)) ?? read(a.history);
   return danger && { risk: danger.risk, reply: helpReply(a, danger.words) };
 }
 
@@ -375,21 +381,20 @@ export async function chatOp(
   if (a.op !== "ask") return answerOp(u, a, deps);
   // Help comes before every refusal: length, id, model, an old chat that is gone, a budget or a failure.
   // An answer has read the message itself, so only what would be refused is read here.
+  let saved: SavedChat | null = null;
   try {
-    let saved: SavedChat | null = null;
     if (isChatId(a.chatId)) {
       const opened = await openChat(u, a.chatId, deps, false).catch(() => undefined);
       if (!opened) return helpFirst(a)?.reply ?? (opened === null ? GONE : UNAVAILABLE);
       saved = opened;
-      a = { ...a, history: saved.turns };
     }
     const out = await answerOp(u, a, deps, saved);
     if (!("code" in out)) return out;
-    const help = helpFirst(a);
+    const help = helpFirst(a, saved);
     // A provider that fails is no refusal: the screen shows the way to help beside that message.
     return help && (help.risk === "clear" || out.code !== "provider") ? help.reply : out;
   } catch (e) {
-    const help = helpFirst(a);
+    const help = helpFirst(a, saved);
     if (help?.risk === "clear") return help.reply;
     throw e;
   }
@@ -426,7 +431,7 @@ async function answerOp(
   if (a.chatId != null && !savedChat) return GONE;
   const privateTalk = isPrivate(a) || !!savedChat?.private;
   let chatId = savedChat?.id ?? null;
-  const prior = a.history;
+  const prior = savedChat?.turns ?? a.history;
   const ids = savedChat?.turns.slice(-MAX_TURNS).map(({ id }) => (isChatId(id) ? id : null)) ?? [];
   // Keep the full safety context even when a client supplies history from a private thread.
   const mixed = !chatId && !privateTalk && Array.isArray(prior) &&
