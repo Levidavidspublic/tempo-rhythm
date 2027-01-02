@@ -323,12 +323,18 @@ function keeps(all: string[]): boolean {
   return all.some(asks) && all.every((t) => asks(t) || !(t.endsWith("?") || PLANS.test(t)) || TIMING.test(t));
 }
 const OF_IT = words("tak(?:e|en|ing)|took|skip|double|that|had|too (?:much|many)|it(?!'s| is)|them|another|now what", "לקחתי?|לקחנו|יותר מדי|אות(?:ו|ה|ם|ן)|ממנ(?:ו|ה)|עוד אח(?:ד|ת)|ומה עכשיו|מה עכשיו");
-// A fragment like "with food?" or "what if I forget?" needs no explicit
-// reference. Only a clear change of subject rules out a medicine follow-up.
+// Fragments can imply a dose through timing, quantity, safety or interactions.
+// A complete question on a new topic needs none of these signals.
+const implicitDoseQuestion = words(
+  String.raw`with|without|before|after|food|eat|drink|milk|alcohol|sleep|drive|doctor|pharmacist|danger\w*|risk\w*|okay|ok|again|already|forget|forgot|wait|soon|late|tonight|tomorrow|morning|evening|first|second|one|both|twice|\d+|what (?:about|if)|what (?:do|should) i do`,
+  String.raw`עם|בלי|לפני|אחרי|אוכל|לאכול|לשתות|אלכוהול|לישון|לנהוג|רופא|רוקח|מסוכן|בטוח|בסדר|שוב|כבר|אשכח|שכחתי|לחכות|מתי|מאוחר|הערב|מחר|בבוקר|קודם|פעמיים|מה אם|מה לעשות`,
+);
 function medicineFollowUp(t: string, earlier: readonly string[]) {
   if (unrelatedQuestion.test(t)) return false;
   if (OF_IT.test(t) || ILL.test(t)) return earlier.slice(-2).some(turn => namesMedicine(turn));
-  return t.endsWith("?") && length(t) <= 6 && namesMedicine(earlier.at(-1) ?? "");
+  return t.endsWith("?") && length(t) <= 6 &&
+    (implicitDoseQuestion.test(t) || OTHERWISE.test(t) || HOW_MUCH.test(t) || VERB.test(t)) &&
+    namesMedicine(earlier.at(-1) ?? "");
 }
 export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: string };
 export const MEDICINE_LINES = [

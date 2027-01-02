@@ -441,3 +441,11 @@ test("a count inside a photo or note is not the object of took", () => {
     "I took a photo of eleven pills and swallowed six pills.", "לקחתי תמונה של כדורים ובלעתי עשר טבליות",
   ]) expect([said, doseTalk(said)]).toEqual([said, "emergency"]);
 });
+
+test("short questions need a medicine signal or an implicit reference", () => {
+  const prior = ["I missed my pill"];
+  for (const question of ["How do I start writing?", "How do I learn Spanish?", "Who invented chess?", "איך מתחילים לכתוב?"])
+    expect(route(question, prior)).toEqual({ ask: question });
+  for (const question of ["with food?", "what if I forget?", "How long should I wait?", "Can I drive?", "עם אוכל?", "מה אם אשכח?"])
+    expect([question, !!route(question, prior).own]).toEqual([question, true]);
+});
