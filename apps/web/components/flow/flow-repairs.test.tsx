@@ -385,3 +385,26 @@ test("Time block: after a move that was saved and a change that was not, the nex
     await page.close();
   }
 }, 20000);
+
+test("Messages: a look that a newer one has overtaken does not save its older clock", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`
+      window.waiting = [];
+      api["reach.inbox"] = () => ({ items: [] });
+      api["reach.settings"] = ({ change }) => change ? { settings: { timezone: change.timezone } } :
+        new Promise(done => waiting.push(() => done({ settings: { timezone: "UTC" } })));
+      show("reach", { zone: "Europe/Paris" })`);
+    await page.waitForFunction("waiting.length === 1");
+    await page.evaluate(`show("reach", { zone: "Asia/Tokyo" })`);
+    await page.waitForFunction("waiting.length === 2");
+    await page.evaluate("waiting[1]()");
+    await page.waitForFunction(`calls.some(c => c.change)`);
+    await page.evaluate("waiting[0]()");
+    await page.waitForTimeout(150);
+    const saved = (await calls(page, "reach.settings")).flatMap((c) => (c.change ? [c.change] : []));
+    expect(saved).toEqual([{ timezone: "Asia/Tokyo" }]);
+  } finally {
+    await page.close();
+  }
+}, 20000);
