@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { fallbackStep } from "../../../ai/coach-stuck";
 import { coach } from "./coach";
 import { ownWords, self } from "./self";
 
@@ -62,6 +63,7 @@ test("coach reports unavailable old wordings and keeps the step free of saved wo
     },
   });
   expect(calls).not.toContain("words");
+  expect(fallbackStep((step as { firstStep: string }).firstStep)).toBe(true);
   expect(step).toMatchObject({
     words: "unavailable",
     firstStep: expect.stringMatching(/^.+\n\nI couldn't read your saved words right now\.$/),

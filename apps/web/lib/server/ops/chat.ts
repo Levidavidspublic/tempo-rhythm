@@ -492,7 +492,7 @@ async function answerOp(
   });
   const helpIfUnavailable = () => {
     const danger = wordsNotice && findDanger(text, talk.words);
-    return danger && helpReply(a, danger.words);
+    return danger && markedAnswer("help", danger.words);
   };
   const stuck = own === undefined ? stuckTurn(text, history) : null;
   if (own !== undefined) {
@@ -511,15 +511,14 @@ async function answerOp(
     const subject = stuckTask(task);
     const rules = words.own === undefined && stuckAsksAi(subject, stuck.text) ? await chatWords() : null;
     const help = helpIfUnavailable();
-    if (help) return help;
-    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task: subject, dial: readDial(given.dial), now: clockNow }, async (asked) => askWithWords(rules, asked, async (messages) => {
+    const step = words.own !== undefined || help ? null : await stuckStep({ ...stuck, task: subject, dial: readDial(given.dial), now: clockNow }, async (asked) => askWithWords(rules, asked, async (messages) => {
       const facts = await stepFacts((name, op, args) => flowSql(deps.db, name, u, op, args), (await clockNow.zone()).zone, guard, deps.env);
       out = await call({ messages: [...facts, ...messages], json: true });
       return out.text;
     })).catch(ofMark);
     if (step === "") out = tempo;
     else if (step) modelFailed = fallbackStep(step.firstStep);
-    memory.text = words.own ?? (step ? stepReply(step) : fallback);
+    memory.text = words.own ?? (help || (step ? stepReply(step) : fallback));
   } else {
     // Check the same medicine history as conversationRoute, before model filtering.
     const earlier = talk.words.slice(-MEDICINE_HISTORY).join("\n\n");
@@ -549,7 +548,7 @@ async function answerOp(
       chatWords(),
     ]);
     const help = helpIfUnavailable();
-    if (help) return help;
+    if (help) fallback = help;
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
     found = { ...sources, items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
@@ -613,7 +612,8 @@ async function answerOp(
     };
     let got: Awaited<ReturnType<typeof send>> | "";
     try {
-      got = await send().catch(ofMark);
+      // Local help follows the same save and privacy rules as other replies.
+      got = help ? "" : await send().catch(ofMark);
     } catch (e) {
       const refused = e instanceof NoticeRequired ? "first_words" as const : e instanceof BudgetError ? "budget" as const : null;
       if (!refused) return { error: plainError(e), code: "provider" };

@@ -296,9 +296,13 @@ describe("P06 saved chats (op layer)", () => {
       });
     }
     test("give help while " + failed + " is unavailable", async () => {
-      const out = await ask(offline(), A, "I feel hopeless and want to disappear");
+      const f = offline();
+      const text = "I feel hopeless and want to disappear";
+      const out = await ask(f, A, text);
       expect(out.text).toContain("101");
       expect(out.text).toContain("1201");
+      expect(out.saved).toBe(true);
+      expect(f.msgs.map(m => m.content)).toEqual([text, out.text]);
     });
   }
 
