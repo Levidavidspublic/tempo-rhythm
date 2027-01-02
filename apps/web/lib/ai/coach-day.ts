@@ -8,6 +8,7 @@ import { calendar, shift } from "../insforge/flow/dates";
 import { type Listed, todayLists } from "../today/order";
 import { dayFacts, factsOn } from "./day-facts";
 import { selfHarm } from "./crisis";
+import { dangerNow } from "./danger-now";
 import { medicineFree, namesMedicine, tookTooMuch } from "./dose";
 import { DAY_PREFIX, DAY_UNREAD, dayLine } from "./now";
 import { asSent, type Retired, tellsRetired } from "./retired-guard";
@@ -82,7 +83,7 @@ async function readDay(read: Read, zone: string, rows: Promise<Task[]>, wide: bo
 }
 
 /** What conversationDose calls an emergency, for a title that names no medicine. Those are held before. */
-const isEmergency = (title: string) => selfHarm(title) === "clear" || tookTooMuch(title);
+const isEmergency = (title: string) => selfHarm(title) === "clear" || tookTooMuch(title) || dangerNow(title);
 
 type Whole = { title: string; description?: string | null; checklist?: unknown; firstStep?: string | null };
 /** Every text of a row, from the title down to the lines of its checklist. */
