@@ -8,7 +8,7 @@ import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
 import { concern, conversationDose, conversationRoute } from "../../ai/crisis";
-import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
+import { markedAnswer, leaveMedicine, MEDICINE_HISTORY, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
 import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
 import { userEndpointResolver } from "../../ai/byok";
 import { withSaveRule } from "../../ai/now";
@@ -520,7 +520,7 @@ function safeReply(reply: Reply, talks: string[][]): Reply {
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
   if (LINES.emergency.some(line => line === reply.text)) return { kind: "final", text: reply.text };
-  const said = talk.slice(-4, -1).join("\n\n");
+  const said = talk.slice(0, -1).slice(-MEDICINE_HISTORY).join("\n\n");
   const safe = (text: string) => (text.trim() ? withoutMedicine(text, { asked: last, said }) || leaveMedicine(last) : "");
   return {
     ...reply,

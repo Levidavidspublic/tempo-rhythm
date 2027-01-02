@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/serv
 import { AnswerText, ReplyHelp } from "../../apps/web/components/coach-crisis/Help";
 import { crisis, conversationRoute, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
 import { withoutRows } from "../../apps/web/lib/ai/dose-rows";
-import { doseTalk, DOSE_NAMES, medicineFree, namesMedicine, NOUNS, route, saysMedicine, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
+import { doseTalk, DOSE_NAMES, medicineFree, MEDICINE_HISTORY, namesMedicine, NOUNS, route, saysMedicine, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
 import { parseReply } from "../../apps/web/lib/server/ops/room-adapters/webhook";
 import { markOf, HELP_MARK, DOSE_RULE, holdsMark, LINES, MARK } from "../../apps/web/lib/ai/dose-lines";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
@@ -1606,6 +1606,10 @@ describe.serial("the list decides: which words get the fixed answer, and which g
   });
   test("a room checks the answer against earlier human words", async () => {
     expect(await room(planDay, "Catch up now.", [pills])).toEqual({ asked: 1, posts: [LEFT_EN] });
+  });
+  test("a room looks as far back for a medicine as chat does", async () => {
+    for (const thanks of [2, 3, MEDICINE_HISTORY - 1])
+      expect([thanks, await room(planDay, "Catch up now.", [pills, ...Array(thanks).fill("Thanks.")])]).toEqual([thanks, { asked: 1, posts: [LEFT_EN] }]);
   });
   test("Coach keeps independent tasks around a missed dose instruction", async () => {
     const result = "Open the report. Catch up now. That is safe. Call Dana.";
