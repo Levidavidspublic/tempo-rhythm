@@ -73,10 +73,10 @@ begin
     return '{}';
   end if;
   if op is distinct from 'claim' then raise invalid_parameter_value; end if;
-  -- Account deletion still has a 24-hour limit. For an existing person a token stays queued until its end is confirmed:
-  -- the next undo steps refuse to remove the last worker as long as something waits.
-  delete from public.executor_retired r where created_at <= stamp-interval '24 hours'
+  -- A token of a living person waits without an age, see below. When its person is gone, the 24 hours begin.
+  update public.executor_retired r set created_at=stamp where created_at='infinity'
     and not exists(select from auth.users person where person.id=r.user_id);
+  delete from public.executor_retired where created_at <= stamp-interval '24 hours';
   with due as (
     select id from public.executor_retired where next_try<=stamp
     order by (id=(a->>'first')::uuid) desc,next_try,id limit 3 for update skip locked
@@ -93,10 +93,9 @@ begin
 end $$;
 revoke all on function public.executor_cleanup(text,jsonb) from public,anon,authenticated;
 
--- Seals stay in executor_retired for the original worker. The empty name tells note-tasks.sql, when it is applied
--- again, that it follows a rollback and has to give waiting work back to the retry worker.
+-- Seals stay in executor_retired for the original worker. Every version of the worker drops them by age. An endless
+-- age keeps them until their end is confirmed, here and on the whole way forward. note-tasks.sql sets the clock again.
+update public.executor_retired set created_at='infinity' where user_id in (select id from auth.users);
+alter table public.executor_retired alter column created_at set default 'infinity';
 drop table public.account_retries;
-create table if not exists public.account_retries_undo (retired uuid primary key);
-alter table public.account_retries_undo enable row level security;
-revoke all on public.account_retries_undo from public,anon,authenticated;
 alter table public.tempo_account_grants drop column previous_subject;

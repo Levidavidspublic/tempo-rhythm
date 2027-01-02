@@ -43,27 +43,47 @@ insert into public.account_retries(retired) select id from public.executor_retir
 do $$
 declare job uuid := (select id from public.executor_retired where sealed='orchard');
 begin
+  assert (select created_at='infinity' from public.executor_retired where id=job), 'an age could end the work';
   for i in 1..3 loop
-    update public.executor_retired set created_at=created_at-interval '25 hours',next_try=clock_timestamp() where id=job;
+    update public.executor_retired set next_try=clock_timestamp() where id=job;
     assert public.executor_cleanup('claim',jsonb_build_object('first',job))#>>'{rows,0,id}'=job::text, 'dropped without an attempt';
     assert exists(select from public.executor_retired where id=job), 'a failed attempt ended the work';
   end loop;
   -- A person who is gone keeps the limit of one day.
-  insert into public.executor_retired(user_id,sealed,created_at) values(gen_random_uuid(),'left',clock_timestamp()-interval '25 hours');
+  insert into public.executor_retired(user_id,sealed) values(gen_random_uuid(),'left');
+  perform public.executor_cleanup('claim','{}');
+  assert (select isfinite(created_at) from public.executor_retired where sealed='left');
+  update public.executor_retired set created_at=clock_timestamp()-interval '25 hours' where sealed='left';
   perform public.executor_cleanup('claim','{}');
   assert not exists(select from public.executor_retired where sealed='left');
 end $$;
--- Forward again: the retry worker has this work back.
+-- Forward again. The worker runs between all steps, and something new waits by then.
 savepoint forward;
-\ir ../migrations/20261231210300_account-reconnect.sql
-\ir ../migrations/20261231210500_account-retry.sql
-\ir ../undo/note_tasks.sql
-\ir ../migrations/20270103132300_note-tasks.sql
-do $$ begin
-  assert exists(select from public.account_retries t join public.executor_retired r on r.id=t.retired where r.sealed='orchard');
-  assert to_regclass('public.account_retries_undo') is null;
+insert into public.executor_retired(user_id,sealed) select user_id,'elm' from public.executor_retired where sealed='orchard';
+create function pg_temp.work() returns void language plpgsql as $$
+begin
+  update public.executor_retired set next_try=clock_timestamp();
   perform public.executor_cleanup('claim','{}');
-  assert exists(select from public.executor_retired where sealed='orchard'), 'the way forward dropped it';
+  assert (select count(*) from public.executor_retired where sealed in ('orchard','elm'))=2, 'the way forward dropped it';
+end $$;
+\ir ../undo/note_tasks.sql
+select pg_temp.work();
+\ir ../migrations/20261231210300_account-reconnect.sql
+select pg_temp.work();
+\ir ../migrations/20261231210400_connect-retry.sql
+select pg_temp.work();
+\ir ../migrations/20261231210500_account-retry.sql
+select pg_temp.work();
+\ir ../migrations/20270103132300_note-tasks.sql
+select pg_temp.work();
+do $$ begin
+  assert (select count(*) from public.account_retries t join public.executor_retired r on r.id=t.retired
+    where r.sealed in ('orchard','elm') and isfinite(r.created_at))=2;
+  -- From here the retry worker keeps them by its own rule, and new work has its clock again.
+  update public.executor_retired set created_at=clock_timestamp()-interval '3 days';
+  perform pg_temp.work();
+  insert into public.executor_retired(user_id,sealed) values(gen_random_uuid(),'late');
+  assert (select isfinite(created_at) from public.executor_retired where sealed='late');
 end $$;
 rollback to forward;
 create function pg_temp.refused(file text) returns boolean language plpgsql as $$
