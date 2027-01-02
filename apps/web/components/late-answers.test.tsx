@@ -60,12 +60,15 @@ beforeAll(async () => {
       function Habit({ stored }) {
         const [drafts] = useState(() => stored ? openDrafts(null) : null);
         const [focus, show] = useState();
+        const [row, open] = useState(1);
+        window.row = open;
         window.focusNow = focus;
         const setFocus = timer => { if (drafts) drafts.focus = timer; show(timer); };
         window.start = receipt => setFocus({ startedAt: Date.now() - 120000, pausedAt: null, pausedMs: 0,
           taskId: null, label: "Read", habitId: "h", receipt });
         return <Context.Provider value={{ ...view, focus, setFocus }}><Drafts.Provider value={drafts}>
-          <HabitAction habit={habit} day={day} record={(op, h, args, after) => { if (op === "add") window.saved = after; }} />
+          {row > 0 && <HabitAction key={row} habit={habit} day={day}
+            record={(op, h, args, after) => { if (op === "add") window.saved = after; }} />}
         </Drafts.Provider></Context.Provider>;
       }
       const agent = (handle, status = "idle") => ({ room_id: "r", handle, display_name: handle, role: "", status });
@@ -74,7 +77,7 @@ beforeAll(async () => {
         if (name === "habit") draw(<Habit stored={arg} />);
         if (name === "keys") draw(<AiKeys />);
         if (name === "needs") draw(<NeedsYouScreen />);
-        if (name === "room") draw(<RoomScreen id="r" />);
+        if (name === "room") draw(<RoomScreen id={arg ?? "r"} />);
         if (name === "strip") draw(<AgentStrip roomId="r" agents={[agent("ann"), agent("bob")]}
           onStop={noop} onSaved={() => { window.saves = (window.saves ?? 0) + 1; }} />);
         if (name === "composer") {
@@ -184,6 +187,35 @@ for (const stored of [true, false])
     await page.close();
   });
 
+for (const stored of [true, false])
+  test(`a habit save that ends after its row was closed and opened again ends its own timer only (${stored ? "with" : "without"} stored drafts)`, async () => {
+    const { page } = await screen("habit", no, stored);
+    const receipt = () => page.evaluate<string | undefined>("window.focusNow?.receipt");
+    const timer = page.getByRole("timer");
+    const reopen = async (key: number) => {
+      await page.evaluate("window.row(0)");
+      await timer.waitFor({ state: "detached" });
+      await page.evaluate(`window.row(${key})`);
+      await timer.waitFor();
+    };
+    await page.evaluate("window.start('a')");
+    await page.getByRole("button", { name: "Save minutes" }).click();
+    await reopen(2);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.evaluate("window.start('b')");
+    await timer.waitFor();
+    await page.evaluate("window.saved()");
+    await settle(page);
+    expect(await receipt()).toBe("b");
+    // The same way round, but the timer is still the saved one: it ends.
+    await page.getByRole("button", { name: "Save minutes" }).click();
+    await reopen(3);
+    await page.evaluate("window.saved()");
+    await settle(page);
+    expect(await receipt()).toBeUndefined();
+    await page.close();
+  });
+
 test("the Enter that ends an IME word neither sends nor picks", async () => {
   const { page } = await screen("composer", no);
   const box = page.locator("textarea");
@@ -265,8 +297,10 @@ test("a failed dashboard check is no empty inbox, and Retry asks both lists agai
 });
 
 const approval = { id: "x", room_id: "r", reason: "send", payload: { text: "May I?" }, created_at: "2026-01-01" };
-const room = (status = "idle") => ({ json: { room: { id: "r", title: "Plan", purpose: null },
-  agents: [{ room_id: "r", handle: "ann", display_name: "Ann", role: "", status }], messages: [], brief: null } });
+const room = (status = "idle", id: unknown = "r", turns?: string[]) => ({ json: { room: { id, title: "Room " + id, purpose: null },
+  agents: [{ id: "ann of " + id, room_id: id, handle: "ann", display_name: "Ann", role: "", status,
+    ...(turns && { turns: Object.fromEntries(turns.map((turn) => [turn, "2026-01-03"])) }) }], messages: [], brief: null } });
+const look = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
 
 test("failed room reads keep cards, typed words and the room, say so and can be tried again", async () => {
   let down: string[] = [];
@@ -320,6 +354,141 @@ test("a Stop that did not go through says so, stays for another try, and clears 
   await page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
   await stop.waitFor();
   expect(await error.count()).toBe(0);
+  await page.close();
+});
+
+test("a Stop that failed in one room says nothing in another room, nor back in the first", async () => {
+  const { page, show } = await screen("room", (b) =>
+    b.op === "stop" ? failed : b.op === "get" ? room("working", b.room) : { json: { approvals: [] } });
+  const stop = page.getByRole("button", { name: "Stop @ann" });
+  const error = page.getByRole("alert").filter({ hasText: "stop @ann" });
+  await stop.click();
+  await error.waitFor();
+  for (const id of ["s", "r"]) {
+    await show(id);
+    await page.getByRole("heading", { name: "Room " + id }).waitFor();
+    expect(await error.count(), id).toBe(0);
+    expect(await stop.isEnabled(), id).toBe(true);
+  }
+  await page.close();
+});
+
+test("a Stop answered after the room was left changes nothing there and asks for nothing", async () => {
+  const { page, show, take, reply, asked } = await screen("room", (b) =>
+    b.op === "stop" ? undefined : b.op === "get" ? room(b.room === "r" ? "working" : "idle", b.room) : { json: { approvals: [] } });
+  const stop = page.getByRole("button", { name: "Stop @ann" });
+  const error = page.getByRole("alert").filter({ hasText: "stop @ann" });
+  for (const out of [failed, { json: { stopped: 1 } }]) {
+    await show("r");
+    await stop.click();
+    const late = await take("stop");
+    await show("s");
+    await page.getByRole("heading", { name: "Room s" }).waitFor();
+    await settle(page);
+    const before = asked.length;
+    await reply(late, out);
+    expect(asked.slice(before)).toEqual([]);
+    expect(await page.getByRole("heading", { name: "Room s" }).count()).toBe(1);
+    expect(await error.count()).toBe(0);
+  }
+  // Back in the first room: its button was never left waiting, also while an old answer is still out.
+  await show("r");
+  await stop.click();
+  const late = await take("stop");
+  await show("s");
+  await page.getByRole("heading", { name: "Room s" }).waitFor();
+  await show("r");
+  await stop.waitFor();
+  expect(await stop.isEnabled()).toBe(true);
+  await reply(late, failed);
+  expect(await error.count()).toBe(0);
+  await page.close();
+});
+
+test("a Stop answered after its turn ended changes nothing, also when the next turn runs", async () => {
+  let status = "working";
+  const { page, take, reply, asked } = await screen("room", (b) =>
+    b.op === "stop" ? undefined : b.op === "get" ? room(status) : { json: { approvals: [] } });
+  const stop = page.getByRole("button", { name: "Stop @ann" });
+  const error = page.getByRole("alert").filter({ hasText: "stop @ann" });
+  const turn = async (next: string) => {
+    status = next;
+    await look(page);
+    await stop.waitFor({ state: next === "working" ? "visible" : "detached" });
+  };
+  await stop.click();
+  const first = await take("stop");
+  await turn("idle");
+  await settle(page);
+  const before = asked.length;
+  await reply(first, failed);
+  expect(asked.slice(before)).toEqual([]);
+  await turn("working");
+  expect(await error.count()).toBe(0);
+  await stop.click();
+  const second = await take("stop");
+  await turn("idle");
+  await turn("working");
+  expect(await stop.isEnabled()).toBe(true);
+  // The new turn has a Stop of its own on its way. The old answer leaves that one waiting.
+  await stop.click();
+  const third = await take("stop");
+  await reply(second, failed);
+  expect(await error.count()).toBe(0);
+  expect(await stop.isDisabled()).toBe(true);
+  await reply(third, failed);
+  await error.waitFor();
+  await page.close();
+});
+
+test("a turn that follows at once is a new one for Stop, and a turn beside it is not", async () => {
+  let turns = ["one"];
+  const { page, take, reply } = await screen("room", (b) =>
+    b.op === "stop" ? undefined : b.op === "get" ? room("working", "r", turns) : { json: { approvals: [] } });
+  const stop = page.getByRole("button", { name: "Stop @ann" });
+  const error = page.getByRole("alert").filter({ hasText: "stop @ann" });
+  const read = async (next: string[]) => {
+    turns = next;
+    const seen = page.waitForResponse((r) => r.request().postDataJSON()?.op === "get");
+    await look(page);
+    await (await seen).finished();
+    await settle(page);
+  };
+  await stop.click();
+  await reply(await take("stop"), failed);
+  await error.waitFor();
+  await read(["one", "two"]);
+  expect(await error.count()).toBe(1);
+  await read(["two"]);
+  expect(await error.count()).toBe(0);
+  await stop.click();
+  const late = await take("stop");
+  await read(["three"]);
+  expect(await stop.isEnabled()).toBe(true);
+  await reply(late, failed);
+  expect(await error.count()).toBe(0);
+  await page.close();
+});
+
+test("a message that ends late in one room leaves the next room as it is", async () => {
+  const { page, show, take, reply, asked } = await screen("room", (b) =>
+    b.op === "post" ? undefined : b.op === "get" ? room("idle", b.room) : { json: { approvals: [] } });
+  const box = page.locator('[data-component="RoomComposer"] textarea');
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await box.fill("For the first room");
+  await send.click();
+  const late = await take("post");
+  await show("s");
+  await page.getByRole("heading", { name: "Room s" }).waitFor();
+  await box.fill("For the second room");
+  expect(await send.isEnabled()).toBe(true);
+  await sleep(350); // The early look after a send.
+  await settle(page);
+  const before = asked.length;
+  await reply(late, failed);
+  expect(asked.slice(before)).toEqual([]);
+  expect(await page.locator('[data-component="RoomComposer"]').getByRole("alert").count()).toBe(0);
+  expect(await box.inputValue()).toBe("For the second room");
   await page.close();
 });
 
