@@ -84,11 +84,16 @@ for (const [quote, title] of [
   ["Meeting 9−11", "Meeting 9–11"],
   ["$30 lunch", "Lunch for $30"],
   ["Dentist@3pm", "Dentist"],
+  ["Dentist@3pm", "Dentist at 3pm"],
+  ["Dentist:15:30", "15:30 Dentist"],
+  ["15:30 | Dentist", "Dentist at 15:30"],
+  ["15:30 @ Dentist", "Dentist at 15:30"],
+  ["Dentist,15:30", "Dentist at 15:30"],
 ]) {
   test("list one event for " + quote + " titled " + title, () => {
     const result = event(quote, title);
     expect(result.items.map(item => item.kind)).toEqual(["event"]);
-    expect(result.later).toEqual(quote === "Dentist@3pm" ? ["@3pm"] : []);
+    expect(result.later).toEqual(title === "Dentist" ? ["@3pm"] : []);
   });
 }
 
