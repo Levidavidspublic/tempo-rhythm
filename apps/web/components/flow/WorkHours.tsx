@@ -58,10 +58,11 @@ export function WorkHours({ quiet, schedule }: {
       show(list);
       move("");
       tell("");
-      if (latest.current.start === start && latest.current.end === end) {
-        set({ start, end });
-        draft.clear();
-      }
+      // Compare against the submitted hours, even if the new edit went
+      // back to the original time while the request was pending.
+      const submitted = { start, end };
+      set(submitted);
+      draft.write("", "", latest.current, submitted);
     });
   }
   function finish(id: string) {

@@ -185,6 +185,7 @@ async function slowPage(path: string, operation: string) {
   };
   await page.exposeFunction("pause", pause);
   const script = await slowScript;
+  let hours = { start: "09:00", end: "17:00" };
   await page.route("**/*", async route => {
     const req = route.request();
     const url = new URL(req.url());
@@ -198,7 +199,7 @@ async function slowPage(path: string, operation: string) {
     }
     const input = req.method() === "POST" ? req.postDataJSON() : {};
     const { op } = input;
-    if (op === "work_hours" && !input.start) return route.fulfill({ json: { start: "09:00", end: "17:00" } });
+    if (op === "work_hours" && !input.start) return route.fulfill({ json: hours });
     if (op === "save_tasks" && operation === "retry") {
       if (input.before === "Seeds\n\nSoil") {
         await page.evaluate(() => Reflect.get(window, "changeNote")("Plants\n\nSoil"));
@@ -212,6 +213,7 @@ async function slowPage(path: string, operation: string) {
       return route.fulfill({ json: { saved: true, noteId } });
     }
     await pause(op);
+    if (op === "work_hours") hours = { start: input.start, end: input.end };
     if (op === "proposals.accept" || op === "proposals.undo") {
       const undo = op === "proposals.undo";
       await page.evaluate(body => Reflect.get(window, "changeNote")(body), undo ? "Seeds" : "Plants");
@@ -360,5 +362,22 @@ test("typing during a stale page retry keeps remote prose on the next save", asy
   await save.click();
   await done();
   expect(await page.evaluate(() => document.body.dataset.saved)).toBe("Plants\n\nSoil here today");
+  await page.close();
+}, 30000);
+
+test("working hours keep a return to the original time after reopening", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "work_hours");
+  const field = page.getByLabel("Work starts");
+  expect(await field.inputValue()).toBe("09:00");
+  await field.fill("08:00");
+  await page.getByText("Save working hours", { exact: true }).click();
+  await waiting();
+  await field.fill("09:00");
+  release();
+  await done();
+  const previous = await field.elementHandle();
+  await page.evaluate(() => Reflect.get(window, "reopenSettings")());
+  await page.waitForFunction(node => !node?.isConnected, previous);
+  expect(await field.inputValue()).toBe("09:00");
   await page.close();
 }, 30000);

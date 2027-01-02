@@ -263,10 +263,10 @@ export function usePlannerText(
     (edit.base.schedule !== undefined && edit.base.schedule !== schedule)
   );
 
-  function write(nextTitle: string, nextBody: string, nextFields = fields) {
-    const changed = Object.keys(defaults).some((key) => nextFields[key] !== defaults[key]);
+  function write(nextTitle: string, nextBody: string, nextFields = fields, baseline = defaults) {
+    const changed = Object.keys(baseline).some((key) => nextFields[key] !== baseline[key]);
     const next = nextTitle !== title || nextBody !== body || changed
-      ? { title: nextTitle, body: nextBody, base: { title, body, schedule }, inline: "", fields: nextFields, session: drafts?.session }
+      ? { title: nextTitle, body: nextBody, base: { title, body, schedule: JSON.stringify(baseline) }, inline: "", fields: nextFields, session: drafts?.session }
       : undefined;
     if (next && !mock) rememberOpenDraft(uid, key);
     if (device && mayWrite(uid, drafts, device, lastWrite.current)) {
