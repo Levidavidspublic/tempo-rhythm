@@ -14,7 +14,7 @@ beforeAll(async () => {
   const setter = (await file(`${import.meta.dir}/flow/App.tsx`).text()).match(/^  const setFocus: [\s\S]*?^  };$/m)?.[0];
   if (!setter) throw new Error("No setFocus in flow/App.tsx");
   // Keep the virtual entry out of the other browser builds in this Bun process.
-  const bundle = spawnSync([process.execPath, "-e", `
+  const bundle = spawnSync([process.execPath, "--no-env-file", "-e", `
     const source = await Bun.stdin.text();
     const result = await Bun.build({
       entrypoints: ["./late-answers.test.tsx"], target: "browser", format: "iife", minify: { whitespace: true, syntax: true },
