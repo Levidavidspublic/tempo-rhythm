@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { crc32, deflateRawSync } from "node:zlib";
+import { unzip } from "../../self/zip";
 import { skills } from "./skills";
 
 /** A ZIP with these texts in it, each as its own SKILL.md. */
@@ -114,3 +115,39 @@ test("a matching count in a ZIP comment cannot replace the directory", async () 
     expect(await send([Buffer.concat([archive, comment]).toString("base64")])).toEqual({ done: true, saved: [1] });
   }
 });
+
+function withRecord(kind: string) {
+  const archive = Buffer.from(zip([skill(80)]), "base64");
+  const directory = archive.length - 22;
+  const end = archive.subarray(directory);
+  const start = end.readUInt32LE(16);
+  end.writeUInt32LE(directory - start, 12);
+  if (kind === "trailing bytes") return Buffer.concat([archive, Buffer.from("extra")]);
+  const record = Buffer.alloc(kind === "ZIP64" ? 76 : 9);
+  if (kind === "ZIP64") {
+    record.writeUInt32LE(0x06064b50, 0);
+    record.writeUInt32LE(44, 4);
+    record.writeUInt16LE(45, 12);
+    record.writeUInt16LE(45, 14);
+    record.writeUInt32LE(1, 24);
+    record.writeUInt32LE(1, 32);
+    record.writeUInt32LE(directory - start, 40);
+    record.writeUInt32LE(start, 48);
+    record.writeUInt32LE(0x07064b50, 56);
+    record.writeUInt32LE(directory, 64);
+    record.writeUInt32LE(1, 72);
+  } else {
+    record.writeUInt32LE(0x05054b50, 0);
+    record.writeUInt16LE(3, 4);
+  }
+  return Buffer.concat([archive.subarray(0, directory), record, end]);
+}
+
+for (const kind of ["ZIP64", "digital signature", "trailing bytes"]) {
+  test("skills accept a directory with " + kind, async () => {
+    expect(await send([withRecord(kind).toString("base64")])).toEqual({ done: true, saved: [1] });
+  });
+  test("notes accept a directory with " + kind, async () => {
+    expect(await unzip(new Uint8Array(withRecord(kind)))).toEqual([{ name: "s0/SKILL.md", text: skill(80).toString() }]);
+  });
+}
