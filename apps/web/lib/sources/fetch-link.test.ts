@@ -209,3 +209,11 @@ test("each quoted value has its own recovery point", () => {
   expect(htmlToText('<p title="2 > 1" id="x>Intro</p><p>Keep</p>').text).toBe("Intro\n\nKeep");
   expect(htmlToText('<p title="2 > 1 < 3">Keep</p>').text).toBe("Keep");
 });
+
+test("spaces around an attribute equals sign keep quoted angle brackets out of visible text", () => {
+  for (const gap of [" ", "\t", " \r\n "]) {
+    for (const quote of ['"', "'"]) {
+      expect(htmlToText(`<p title${gap}=${gap}${quote}2 > 1${quote}>Visible</p>`).text).toBe("Visible");
+    }
+  }
+});

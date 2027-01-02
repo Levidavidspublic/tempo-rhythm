@@ -486,3 +486,24 @@ test("late extras attach only to the answer that requested them", async () => {
   expect(m.rows[1].artifact).toEqual(out.artifact);
   expect(m.rows[3].artifact).toBeNull();
 });
+
+for (const failure of ["throws", "missing", "private"]) {
+  test("past chat " + failure + " keeps readable matches and distinguishes an incomplete search", async () => {
+    const broken = { kind: "chat", id: CHAT, name: "Old garden", content: "Lost words" };
+    const readable = { kind: "chat", id: OTHER, name: "New garden", content: "Plant sage" };
+    for (const hits of [[broken], [broken, readable]]) {
+      const m = memoryDb(hits);
+      const db = deps(async (name, args) => {
+        if (name !== "chat_thread" || args.op !== "open") return m.db(name, args);
+        if ((args.a as { id: string }).id === OTHER)
+          return { chat: { messages: [{ role: "user", content: readable.content }] } };
+        if (failure === "throws") throw Error("offline");
+        return { chat: failure === "private" ? { private: true, messages: [] } : null };
+      });
+      const out = await chatOp(U, { op: "ask", text: "Which garden?" }, db);
+      if (!("text" in out)) throw Error("No answer");
+      expect(out.sources.map(source => source.id)).toEqual(hits.length === 2 ? [OTHER] : []);
+      expect(out.text.includes("I couldn't search your sources right now.")).toBe(failure !== "private");
+    }
+  });
+}

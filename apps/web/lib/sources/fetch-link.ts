@@ -424,6 +424,7 @@ export function htmlToText(html: string, xhtml = false): { title: string; text: 
     // end so a missing quote cannot swallow a later tag or force a rescan.
     let quote = "";
     let tagEnd = 0;
+    let previous = "";
     let cursor = tags.lastIndex;
     for (; cursor < html.length; cursor++) {
       const c = html[cursor];
@@ -435,10 +436,11 @@ export function htmlToText(html: string, xhtml = false): { title: string; text: 
       else if (c === ">") {
         tagEnd = ++cursor;
         break;
-      } else if ((c === '"' || c === "'") && html[cursor - 1] === "=") {
+      } else if ((c === '"' || c === "'") && previous === "=") {
         quote = c;
         tagEnd = 0;
       }
+      if (!/\s/.test(c)) previous = c;
     }
     tags.lastIndex = cursor;
     const tag = html.slice(match.index, tagEnd || cursor);

@@ -30,8 +30,10 @@ export function needsDeviceVoice(text: string) {
 
 export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
   if (selfHarm(input) === "clear") return "emergency";
-  // A missed-dose follow-up must not hide an immediate danger in the same message.
-  if (/\bi (?:have chest pain|swallowed poison)\b|(?:יש לי כאב(?:ים)? בחזה|בלעתי רעל)(?!\p{L})/iu.test(input)) return "emergency";
+  // Fold whitespace (including Unicode NEXT LINE) for every immediate danger
+  // phrase. Keep the original sentence boundaries for the dose reader.
+  const words = input.replace(/[\s\u0085]+/g, " ");
+  if (/\bi (?:have chest pain|swallowed poison)\b|(?:יש לי כאב(?:ים)? בחזה|בלעתי רעל)(?!\p{L})/iu.test(words)) return "emergency";
   const recent = earlier.slice(-3);
   const result = doseTalk(input, earlier.slice(-MEDICINE_HISTORY));
   const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
