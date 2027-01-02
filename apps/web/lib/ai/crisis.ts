@@ -1,6 +1,6 @@
 import { normalizeText, onTextLimit } from "./text-normalization";
 import { selfHarm } from "./self-harm";
-import { doseReply, doseTalk, type DoseTalk, ILL, MEDICINE_LINES, namesMedicine, route, type Route } from "./dose";
+import { doseReply, doseTalk, type DoseTalk, ILL, MEDICINE_HISTORY, MEDICINE_LINES, namesMedicine, route, type Route } from "./dose";
 import { readingDigits, TAKE_HE } from "./dose-words";
 import { DOSE_EN, DOSE_HE, LINES, MORE } from "./dose-lines";
 
@@ -42,8 +42,10 @@ const quantity = /^(?:(?:can|should) i have )?(?:(?:one|two|three|\d+|some|a lit
 
 export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
   if (selfHarm(input) === "clear") return "emergency";
+  // A missed-dose follow-up must not hide an immediate danger in the same message.
+  if (/\bi (?:have chest pain|swallowed poison)\b|(?:יש לי כאב(?:ים)? בחזה|בלעתי רעל)(?!\p{L})/iu.test(input)) return "emergency";
   const recent = earlier.slice(-3);
-  const result = doseTalk(input, recent);
+  const result = doseTalk(input, earlier.slice(-MEDICINE_HISTORY));
   const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
   if (!recent.length || !recent.some(urgent)) return result;
   // selfHarm has already checked the same input before this reading.

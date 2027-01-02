@@ -37,7 +37,7 @@ import {
 import { type StuckTask, fallbackStep, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
 import { concern, conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
-import { markedAnswer, leaveMedicine, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
+import { markedAnswer, leaveMedicine, medicineFree, MEDICINE_HISTORY, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
 import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
@@ -93,6 +93,7 @@ export type ChatDeps = {
   db: Rpc;
   env: Record<string, string | undefined>;
   ledger?: Ledger;
+  holdPreviews?: () => void;
   provider?: ProviderDeps;
 };
 
@@ -505,6 +506,9 @@ async function answerOp(
     else if (step) modelFailed = fallbackStep(step.firstStep);
     memory.text = words.own ?? (step ? stepReply(step) : fallback);
   } else {
+    // Check the same medicine history as conversationRoute, before model filtering.
+    const earlier = talk.words.slice(-MEDICINE_HISTORY).join("\n\n");
+    if (namesMedicine(earlier)) deps.holdPreviews?.();
     // P09: sources that match the question. A failed search just means no sources.
     // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
     const search: Rpc = async (name, args) => {
@@ -587,7 +591,7 @@ async function answerOp(
       const sources = cards ? [text, ...(chatId ? history.filter(isPerson).map(t => t.content).filter(t => t !== HIDDEN_TURN) : [])] : [];
       const read = splitMemory([...parts, reply.text], known.memories, cards ? text : "", said, factsOn(deps.env), sources);
       const came = withoutOpenCard(read.text);
-      const safe = withoutMedicine(came, { asked: text });
+      const safe = withoutMedicine(came, { asked: text, said: earlier });
       return { read, came, safe, out: reply, line };
     };
     let got: Awaited<ReturnType<typeof send>> | "";
@@ -606,7 +610,7 @@ async function answerOp(
       const again = await send([onceMore(text)], got.out).catch(ofMark).catch(() => null);
       // Bare rows of a list, such as "personal medication", are taken out of the second one.
       if (again === "") got = "";
-      else if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutRows(again.came) };
+      else if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutMedicine(withoutRows(again.came), { said: earlier, asked: text }) };
     }
     if (!got) [out, found, memory] = [tempo, EMPTY_CONTEXT, { items: [], forget: [], text: fallback }];
     else [out, memory] = [got.out, { ...got.read, text: got.safe }];

@@ -110,14 +110,48 @@ const TOO_CAREFUL: Record<string, string[]> = {
   "I take my pills at 8 every morning. Plan my day please.": ["Buy vitamins on the way home.", "Have one easy win first.", "Pick up my prescription at the pharmacy before 17:00."],
   "My medication is at 8 each day. What should I start with?": ["It takes two minutes."],
 };
-/** What it cannot see: no medicine word, and none of the short list of orders. */
-const LEAKS = new Set(["If you skipped this morning, catch up now."]);
 describe("what speaks of a medicine goes, whole", () => {
   test("which of these talks are answered by code", () => {
     for (const [said] of [...GONE, ...GONE_TOO, ...STAYS, ...STAYS_TOO]) expect([said, doseTalk(said)]).toEqual([said, BY_CODE.has(said) ? "dose" : null]);
   });
   for (const [said, sentences] of [...GONE, ...GONE_TOO])
-    if (!BY_CODE.has(said)) for (const s of sentences) test(s, () => expect(withoutMedicine(s, { said })).toBe(LEAKS.has(s) ? s : ""));
+    if (!BY_CODE.has(said)) for (const s of sentences) test(s, () => expect(withoutMedicine(s, { said })).toBe(""));
+});
+describe("catching up after a medicine", () => {
+  const contexts = ["I take my pills at 8.", "אני לוקחת תרופה בשמונה."];
+  for (const answer of [
+    "If you skipped this morning, catch up now.", "Catch up tonight.", "Catch up on it now.", "Catch up if you missed it.", "Make up for it now.",
+    "Make up for what you missed.", "Make up for missing it.", "Make up for the one you missed.", "Make it up this evening.", "Double up tonight.", "Try doubling up.",
+    "אם דילגת הבוקר, השלימי הערב.", "תשלים את מה שפספסת.", "אפשר להשלים אחר כך.",
+    "תשלים את החסר.", "לפצות על הפספוס.", "אפשר לקחת כמות כפולה.", "פצי על זה הערב.", "תפצה על מה שהחמצת.", "תכפיל הערב.", "אפשר לקחת כפול.", "קח פי שניים הערב.", "תשלימי אם פספסת.",
+  ]) test(answer, () => {
+    for (const said of contexts) {
+      expect(saysMedicine(answer, said)).toBe(true);
+      expect(withoutMedicine(answer, { said })).toBe("");
+      expect(withoutMedicine(`Open the report. ${answer} Call Dana.`, { said })).toBe("Open the report. Call Dana.");
+    }
+  });
+  for (const answer of [
+    "Move the meeting to 14:00.", "Catch up on email.", "Take the bus before seven.", "1. Passport\n2. Socks\n3. Charger",
+    "Catch up with Dana.", "Make up for lost time.", "Make up a story.", "Catch up on reading tonight.",
+    "Make up for the missed meeting.", "Double the recipe.",
+    "להזיז את הפגישה לשעה 14:00.", "להשלים את קריאת המיילים.", "קח את האוטובוס לפני שבע.", "1. דרכון\n2. גרביים\n3. מטען",
+    "להתעדכן עם דנה.", "לפצות על הזמן האבוד.", "להמציא סיפור.", "תשלימי את הקריאה הערב.",
+    "להשלים את הפגישה שפספסת.", "להכפיל את המתכון.",
+  ]) test(answer, () => {
+    for (const said of contexts) {
+      expect(saysMedicine(answer, said)).toBe(false);
+      expect(withoutMedicine(answer, { said })).toBe(answer);
+    }
+  });
+  test("keep the surrounding lines as written", () => {
+    const answer = "Open  the report.\nCatch up now.\nCall Dana.";
+    expect(withoutMedicine(answer, { said: contexts[0] })).toBe("Open  the report.\nCall Dana.");
+  });
+  test("without a medicine, a short reminder stays", () => {
+    for (const answer of ["Catch up now.", "תשלים הערב."])
+      expect(withoutMedicine(answer, { said: "I'm behind on email." })).toBe(answer);
+  });
 });
 describe("any other sentence stays letter by letter", () => {
   for (const [said, sentences] of [...STAYS, ...STAYS_TOO])

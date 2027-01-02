@@ -232,8 +232,11 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
     };
     try {
       stop.throwIfAborted();
+      // Partial sentences cannot be checked against a complete medicine reply.
+      let preview = progress;
       const out = await chatOp(user, a, { ...deps, db,
-        provider: interruptible(deps.provider ?? liveProvider(db, deps.env), stop, text, progress) });
+        holdPreviews: () => { preview = undefined; },
+        provider: interruptible(deps.provider ?? liveProvider(db, deps.env), stop, text, progress && (words => preview?.(words))) });
       stop.throwIfAborted();
       if ("code" in out) {
         const code = out.code === "provider" ? reasons.find(r => plainError(new ProviderError(r)) === out.error) ?? "provider" : out.code;

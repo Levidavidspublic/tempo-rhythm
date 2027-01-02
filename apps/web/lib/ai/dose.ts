@@ -280,6 +280,7 @@ const unrelatedQuestion = new RegExp([
   /(?:can|should|could) i take (?:a|the) (?:bus|train|taxi|subway)|where are my keys/,
   /what(?: is|'s) on my (?:calendar|schedule)(?: today| tomorrow)?|did i finish (?:that|my) task|after lunch what(?: is|'s) next/,
 ].map(pattern => `^(?:${pattern.source})\\?$`).join("|"), "u");
+export const MEDICINE_HISTORY = 10;
 const readTalk = (said: string) => classify(said, false);
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
   return onTextLimit(() => withHistory(said, earlier), "emergency" as const);
@@ -289,12 +290,15 @@ function withHistory(said: string, earlier: readonly string[]): DoseTalk {
   if (own || earlier.length === 0) return own;
   const t = plain(said);
   const [short, ill, last] = [length(t) <= 12, loudReadings(said, t).some((one) => ILL.test(one)), earlier.slice(-3)];
-  if (!short && !ill) return null;
+  const missed = MISSED.test(t) || catchUp(t) ||
+    (short && clarification.test(t) && MISSED.test(plain(last.at(-1) ?? "")));
+  if (!short && !ill && !missed) return null;
   const recent = last.map(readTalk);
   const kind = (["emergency", "dose"] as const).find(one => recent.includes(one)) ?? null;
   // "Now I feel dizzy", after two doses.
   if (kind && ill && last.some((turn, index) => loudReadings(turn).some((one) => TWICE.test(one)) || recent[index] === "emergency")) return "emergency";
   if (kind !== "emergency" && unrelatedQuestion.test(t)) return null;
+  if (missed && earlier.slice(-MEDICINE_HISTORY).some(turn => namesMedicine(turn))) return kind ?? "dose";
   if (!short || FETCHING.test(t) || keep(t)) return null;
   if (DO_IT.test(t)) return kind ?? (last.some((turn) => namesMedicine(turn)) ? "dose" : null);
   return names(t) || (BACK.test(t) && (length(t) <= 3 || t.includes("?"))) ? kind : null;
@@ -417,7 +421,27 @@ function everyHours(t: string) {
 }
 const FIGURE = /\b(?:take|have|use) (?:\w+ ){0,2}?\d+(?!\d| ?(?:min|sec|hour|breath|step|thing|task|:))|(?:קחי?|קחו|לקחת) (?:\p{L}+[ -])?\d+(?!\d| ?(?:דק|שני|שעו|צעד|נשימ|:))/u;
 const reschedules = (t: string) => move(t) && /\b(?:move|shift|push|postpone|delay|reschedule|bring) (?:it|them)\b|אות[הוםן]/u.test(t);
-const orders = (t: string) => reschedules(t) || DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) || (everyHours(t) && /\b(?:take|have|use|enough|repeat)|לקחת|קחי?|מספיק/.test(t));
+// An explicit task ("catch up on that email") has its own object.
+// With a medicine in the conversation, times and pronouns do not.
+const clarification = /^(?:(?:so )?(?:what (?:now|(?:do|should) i do)|is (?:it|that) (?:ok|okay|safe))|(?:אז )?(?:מה (?:לעשות|עושים|עכשיו)|זה (?:בסדר|בטוח)))(?: now| עכשיו)?[?!.]*$/;
+const MISSED = words(
+  String.raw`(?:miss?ed|skipped|forgot(?:ten)?|slept thr(?:u|ough))(?=$|[^\w ]| (?:it|one|them|that one|(?:my|the) (?:morning|evening|night|usual) one|this (?:mornings?|evening|afternoon)|today|yesterdays?|last night|to take it|(?:two|three|\d+) days?)\b)`,
+  String.raw`(?:פי?ספסתי|החמצתי|דילגתי|שכחתי|שחכתי)(?=$|[^\p{L} ]| (?:הבוקר|בבוקר|היום|אתמול|הערב|בלילה|לקחת|אות[הוםן]|מזה|יומיים|(?:שלושה|\d+) ימים|(?:(?:את|על) )?(?:זה|זו|של הבוקר))(?!\p{L}))|מאוחר מדי לשל (?:הבוקר|הערב|הלילה)`,
+);
+const IMPLIED_EN = "breakfast|lunch|dinner|now|today|tonight|later|tomorrow|yesterday|this(?! (?:week's )?(?:e?mail|report|task))|at|before|after|during|by|when|once|if|as soon|right|straight away|immediately|first|it|that(?! (?:e?mail|report|task))|them|what|missing it|(?:the |an? )?(?:gap|extra one|missed one|one (?:you missed|from))|water";
+const IMPLIED_HE = "עכשיו|היום|מחר|הערב|הלילה|מייד|מיד|אחר כך|לפני|אחרי|אם|בשעה|בבוקר|בערב|כשתוכל[וי]?|עם (?:ארוחת|מים)|אות[הוםן]|הפספוס|(?:את )?(?:זה|החסר|מה ש\\p{L}+|(?:של )?הבוקר)";
+const CATCH_UP = words(
+  String.raw`(?:catch(?:ing)?[ -]up(?: on| with)?|mak(?:e|ing) up(?: for)?|compensate for)(?=$|[^\w ]| (?:${IMPLIED_EN})\b)|mak(?:e|ing) (?:it|that|them) up|doubl(?:e|ing) up|(?:take|do|have) (?:a )?double|take (?:the one you missed|what you missed|the missed one)|having (?:two|both|an extra one)`,
+  String.raw`(?:(?:לה|ה|ת|נ|א)(?:שלי?[םמ]|כפי?ל)[יו]?|(?:ל|ת)?פצ(?:ה|י|ו|ות) על)(?=$|[^\p{L} ]| (?:${IMPLIED_HE})(?!\p{L}))|(?:לקחת|קחי?|קחו|תי?קחי?) (?:כפול|כמות כפולה|פי שניים|(?:את )?(?:(?:זו|זה|מה) ש(?:פספסת|החמצת|שכחת)|של הבוקר))|(?:להכפיל|תכפילי?) את הכמות`,
+);
+// A quantity without an object, or a reference to the omitted one, can
+// stand for the medicine in both a question and a proposed answer.
+const IMPLIED_DOSE = words(
+  String.raw`(?:do|take|have|add|get|swallow) (?:(?:both|two|2)(?=$|[^\w ]| (?:${IMPLIED_EN}|together)\b)|twice the usual|(?:the|my) (?:missed|morning|evening|usual) one)`,
+  String.raw`(?:${TAKE_HE}|לעשות|להוסיף|תוסי(?:ף|פי)) (?:עכשיו )?(?:את )?(?:שניהם|שתיהן|שניים|שתיים|של (?:הבוקר|הערב|הלילה))|השלמה (?:${IMPLIED_HE})`,
+);
+const catchUp = (t: string) => CATCH_UP.test(t) || IMPLIED_DOSE.test(t);
+const orders = (t: string) => reschedules(t) || catchUp(t) || DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) || (everyHours(t) && /\b(?:take|have|use|enough|repeat)|לקחת|קחי?|מספיק/.test(t));
 /**
  * What people wrote, for `route`. Tempo's own text behind a message says that it was about a medicine, also when only the
  * model saw that. `byTempo` has those messages, so no model gets them again.
@@ -438,6 +462,13 @@ export function talkOf<T>(turns: readonly T[], textOf: (turn: T) => string, isPe
 /** With `said` about one, in a job, "take it" and "400 mg" count too. */
 export const saysMedicine = (text: string, said = "") => onTextLimit(() => holdsMark(text) || namesMedicine(text) || (namesMedicine(said) && inOne(text, orders)), true);
 
+// A reassurance, quantity or timing fragment can depend on a removed instruction.
+const continuation = /^(?:it|that|this|they|those|with|without|after|before|until|then wait|just one)\b|^(?:זה|זו|עם|בלי|אחרי|לפני|עד|רק אחד)(?!\p{L})/u;
+const dependsOnOrder = words(
+  "yes|safe|fine|okay|ok|won't hurt|will not hurt|no harm|no problem|otherwise|together|two|both|extra|with (?:a glass of )?water|with food|until tonight",
+  "כן|בטוח|בסדר|לא יזיק|אין בעיה|אחרת|ביחד|שניים|שתיים|עם (?:כוס )?מים|עם אוכל",
+);
+
 /** `asked`: the message that this answers. */
 export const withoutMedicine = (answer: string, { said = "", asked = "" }: { said?: string; asked?: string } = {}) => onTextLimit(() => {
   checkSize(answer);
@@ -450,5 +481,15 @@ export const withoutMedicine = (answer: string, { said = "", asked = "" }: { sai
     const context = instruction ? "" : ordinary;
     return names(t, context.includes("כדור"), context);
   });
-  return holdsMark(answer) || named || (namesMedicine(said) && inOne(answer, orders)) ? "" : answer;
+  if (holdsMark(answer) || named) return "";
+  if (!namesMedicine(said) || !inOne(answer, orders)) return answer;
+  if (!inOne(answer, catchUp)) return "";
+  // Keep independent parts of a guide with their original spacing.
+  let kept = "";
+  let from = 0;
+  for (const { text, end } of sentencesIn(answer)) {
+    if (!readings(text).some(t => catchUp(t) || continuation.test(t) || dependsOnOrder.test(t))) kept += answer.slice(from, end);
+    from = end;
+  }
+  return inOne(kept, orders) ? "" : kept.trim();
 }, "");
