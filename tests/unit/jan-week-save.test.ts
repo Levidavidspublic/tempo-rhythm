@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { POST } from "../../apps/web/app/api/flow/week/route";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
@@ -209,4 +209,17 @@ test("a failed retry never removes a concurrent successful week", async () => {
   };
   await expect(run()).rejects.toThrow("Interrupted");
   expect(range.blocks).toHaveLength(2);
+});
+
+test("undo still checks saved versions after the week rolls over", async () => {
+  const { run, range, draft, cal } = setup();
+  const saved = await run();
+  const clock = spyOn(Date, "now").mockReturnValue(cal.at(draft.weekStart, "00:01"));
+  try {
+    await expect(run()).rejects.toMatchObject({ code: "stale" });
+    await run("undo", saved.versions);
+    expect(range.blocks).toHaveLength(0);
+  } finally {
+    clock.mockRestore();
+  }
 });

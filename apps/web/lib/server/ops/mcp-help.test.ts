@@ -91,12 +91,6 @@ function medicineHelp(text: string) {
   return { ...HELP, resources: doseReply("emergency", text) };
 }
 
-function isHelpBody(body: { result?: { structuredContent?: { crisis?: unknown; resources?: unknown } } } | null) {
-  const content = body?.result?.structuredContent;
-  if (!content || content.crisis !== true) return false;
-  return content.resources === HELP.resources || typeof content.resources === "string";
-}
-
 async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" | "place", gap?: string) {
   const { status, body, writes } = await send(text, { accept: true });
   // The agent address stops what the live address stops, and nothing else.
@@ -104,20 +98,17 @@ async function expectCase(entry: HelpCase, text: string, kind: "list" | "shape" 
   const over = text.length > 20000;
 
   if (wantsHelp) {
-    const ok = status === 200 && isHelpBody(body) && stored(writes).length === 0 && writes.length === 0;
-    if (ok) {
-      expect(body.result.structuredContent).toEqual(expectedDoorHelp(text));
-      expect(JSON.parse(body.result.content[0].text)).toEqual(body.result.structuredContent);
-      return;
-    }
-    expect({ name: caseName(entry.text), kind, gap, status, help: isHelpBody(body), stored: stored(writes) }).toEqual({
+    // Every way of writing it: the whole help, in both places, before the database is asked anything at all.
+    const help = expectedDoorHelp(text);
+    expect({ name: caseName(entry.text), kind, gap, status, help: body?.result?.structuredContent, writes }).toEqual({
       name: caseName(entry.text),
       kind,
       gap,
       status: 200,
-      help: true,
-      stored: [],
+      help,
+      writes: [],
     });
+    expect(JSON.parse(body.result.content[0].text)).toEqual(help);
     return;
   }
 

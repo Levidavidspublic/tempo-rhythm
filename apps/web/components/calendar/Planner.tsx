@@ -557,16 +557,18 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         const { startMinute } = local;
         if (d.task && !mock) {
           const blocks = await client.list(uid, "time_blocks");
-          if (
-            blocks.some(
-              (b) =>
-                b.taskId === d.task?._id &&
-                b.status !== "skipped" &&
-                b.startsAtMs === at &&
-                b.durationMinutes === length
-            )
-          )
+          const saved = blocks.find(
+            (b) =>
+              b.taskId === d.task?._id &&
+              b.status !== "skipped" &&
+              b.startsAtMs === at &&
+              b.durationMinutes === length
+          );
+          if (saved) {
+            // An earlier try was saved after all. A time typed since then still waits in the form.
+            checkTime({ ...saved, id: saved._id, version: saved.updatedAt });
             return;
+          }
           if (
             blocks.some((b) => b.taskId === d.task?._id && b.status !== "skipped")
           )

@@ -60,6 +60,7 @@ export type SessionDrafts = {
   clear(): void;
   capture?: CaptureDraft;
   focus?: Timer;
+  endedSessions?: Set<number>;
   pages: Map<string, PageDraft>;
 };
 const draftKey = "tempo:flow:tab:v1";
@@ -149,6 +150,7 @@ export function openDrafts(owner: string | null): SessionDrafts {
     },
     clear() {
       drafts.focus = undefined;
+      drafts.endedSessions?.clear();
       drafts.capture = undefined;
       drafts.pages.clear();
       drafts.flush();
@@ -233,7 +235,9 @@ export function usePlannerText(
   scope: string,
   title = "",
   body = "",
-  defaults: Record<string, string> = {}
+  defaults: Record<string, string> = {},
+  /** Hears that the draft was thrown away, for a form that keeps something beside it. */
+  cleared?: () => void
 ) {
   const drafts = useContext(Drafts);
   // Quick add is mounted in both Tasks and Today. Signal a confirmed
@@ -263,10 +267,10 @@ export function usePlannerText(
     (edit.base.schedule !== undefined && edit.base.schedule !== schedule)
   );
 
-  function write(nextTitle: string, nextBody: string, nextFields = fields) {
-    const changed = Object.keys(defaults).some((key) => nextFields[key] !== defaults[key]);
+  function write(nextTitle: string, nextBody: string, nextFields = fields, baseline = defaults) {
+    const changed = Object.keys(baseline).some((key) => nextFields[key] !== baseline[key]);
     const next = nextTitle !== title || nextBody !== body || changed
-      ? { title: nextTitle, body: nextBody, base: { title, body, schedule }, inline: "", fields: nextFields, session: drafts?.session }
+      ? { title: nextTitle, body: nextBody, base: { title, body, schedule: JSON.stringify(baseline) }, inline: "", fields: nextFields, session: drafts?.session }
       : undefined;
     if (next && !mock) rememberOpenDraft(uid, key);
     if (device && mayWrite(uid, drafts, device, lastWrite.current)) {
@@ -287,7 +291,10 @@ export function usePlannerText(
     show(false);
   }
 
-  const clear = () => write(title, body, defaults);
+  const clear = () => {
+    cleared?.();
+    write(title, body, defaults);
+  };
   const change = (patch: Record<string, string>) =>
     write(edit?.title ?? title, edit?.body ?? body, { ...fields, ...patch });
   return {
@@ -426,6 +433,7 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
   const noteId = note?._id;
   const [snapshot, update] = useState<{
     base: typeof rows;
+    noteId: typeof noteId;
     note?: Note;
     tasks?: Row<"tasks">[];
     failed?: boolean;
@@ -440,9 +448,13 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
           daily ? readPlannedTasks() : undefined,
         ]);
         if (generation === current)
-          update({ base: rows, note: notes.find(n => n._id === noteId), tasks });
+          update({ base: rows, noteId, note: notes.find(n => n._id === noteId), tasks });
       } catch {
-        if (generation === current) update({ base: rows, failed: true });
+        if (generation === current) {
+          update(previous => previous?.base === rows && previous.noteId === noteId
+            ? { ...previous, failed: true }
+            : { base: rows, noteId, failed: true });
+        }
       }
     }
     function refresh() {
@@ -461,8 +473,10 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [rows, client, uid, mock, noteId, daily, readPlannedTasks]);
-  const active = snapshot?.base === rows ? snapshot : undefined;
-  return { note: active?.note ?? note, tasks: active?.tasks ?? rows.tasks, failed: active?.failed };
+  const active = snapshot?.base === rows && snapshot.noteId === noteId ? snapshot : undefined;
+  // A successful read includes the note key even when the page is gone.
+  const current = active && "note" in active ? active.note : note;
+  return { note: current, tasks: active?.tasks ?? rows.tasks, failed: active?.failed };
 }
 
 function hasInlineTask(body: string) {
@@ -515,6 +529,10 @@ function MissingPage() {
   const { id, uid, mock } = useFlow();
   const scope = "page:" + id;
   const draft = readPageDraft(useContext(Drafts), scope, mock ? "" : "tempo:page:" + uid + ":" + scope, uid);
+  return <UnavailablePage draft={draft} />;
+}
+
+function UnavailablePage({ draft }: { draft?: Pick<PageDraft, "title" | "body" | "inline"> }) {
   return (
     <>
       {draft && <section>
@@ -540,7 +558,8 @@ export function MarkdownEditor({
   const { update, create, run, go, remove, client, uid, mock, day, cal } = useFlow();
   const drafts = useContext(Drafts);
   const { note, tasks, failed } = usePageSnapshot(loaded, period === "daily");
-  const scope = period ? `${period}:${date}` : `page:${note?._id}`;
+  const missing = !!loaded && !note;
+  const scope = period ? `${period}:${date}` : `page:${loaded?._id}`;
   useEffect(() => {
     if (!mock) rememberOpenDraft(uid, scope);
   }, [mock, scope, uid]);
@@ -590,7 +609,7 @@ export function MarkdownEditor({
   const [tooLong, warn] = useState(false);
   const lastWrite = useRef<string | null>(initial.draft ? JSON.stringify(initial.draft) : null);
   useLayoutEffect(() => {
-    const draft = title !== saved.title || body !== saved.body || inline
+    const draft = missing || title !== saved.title || body !== saved.body || inline
       ? { title, body, inline, base: conflict ?? saved, session: drafts?.session } : undefined;
     if (draft) drafts?.pages.set(scope, draft);
     else drafts?.pages.delete(scope);
@@ -607,7 +626,7 @@ export function MarkdownEditor({
       }
       warnStorage(false);
     } catch { warnStorage(!!draft); }
-  }, [drafts, scope, storageKey, uid, title, body, inline, saved, conflict]);
+  }, [drafts, scope, storageKey, uid, title, body, inline, saved, conflict, missing]);
   const [kept, setKept] = useState(false);
   // Read the result after the editor's layout effect flushed this revision.
   useLayoutEffect(() => {
@@ -617,6 +636,12 @@ export function MarkdownEditor({
   const [winner, found] = useState<Note>();
   const [refusedHelp, warnHelp] = useState(false);
   const dayTasks = period === "daily" && date && tasks && <DayTasks date={date} tasks={tasks} />;
+  if (missing) return (
+    <HelpFirst goal={title} doneWhen={body + "\n" + inline}>
+      {storageFailed && <p role="alert">This device couldn’t store the draft. Copy it before leaving.</p>}
+      <UnavailablePage draft={{ title, body, inline }} />
+    </HelpFirst>
+  );
   if (conflict) {
     return (
       <section aria-labelledby="two-edits" style={{ overflowWrap: "anywhere" }}>
@@ -719,7 +744,8 @@ export function MarkdownEditor({
     }, () => {
       if (needsChoice) return;
       markSaved(target);
-      // Rebase typing since the click on the actual result of the retry.
+      // A retry can add remote prose. Merge it with typing since the click
+      // before considering the task-only fallback or showing both versions.
       const base = { title, body };
       const current = latest.current;
       const merged = reconcile(base, current, target);

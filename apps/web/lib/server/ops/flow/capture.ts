@@ -7,6 +7,7 @@ import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
 import { doseSentence, doseTalk, leaveMedicine, markedAnswer, medicineFree, namesMedicine } from "../../../ai/dose";
 import { conversationDose, selfHarm } from "../../../ai/crisis";
+import { dangerNow } from "../../../ai/danger-now";
 import { MarkError } from "../../../ai/dose-lines";
 import { medicineSentences } from "../../../ai/dose-sentences";
 import { ProviderError } from "../../../ai/provider";
@@ -196,9 +197,27 @@ const widen = (text: string, { start, end }: Span): Span => {
 const whole = (text: string, spans: Span[]) =>
   spans.filter((s) => !inWord(text, s.start) && !inWord(text, s.end));
 
+const significant = /[\p{Sc}%‰٪+−]|\p{Pd}(?=\p{N})/u;
+const normalizeRanges = (text: string) => text.replace(/(?<=\p{N})[\p{Pd}−](?=\p{N})/gu, "-");
+// sameNumbers checks prices, ranges and signed numbers. Keep percent signs
+// beside their numbers too, without counting punctuation that joins words.
+const percentages = (text: string) => text.match(/\p{N}+|[%‰٪]/gu)?.join(" ") ?? "";
+
 /** Where a card's title is in its own quote. A title often starts with a capital that the text does not have. */
 function titleIn(quote: string, title: string): Span | undefined {
-  const found = quoteIndex(quote).foldedWords(title);
+  // The match already includes internal signs. Don't cut off a prefix or suffix at its edges.
+  const found = quoteIndex(quote).foldedWords(title).filter(({ start, end }) => {
+    if (/^\p{N}/u.test(title)) {
+      while (start && /\s/.test(quote[start - 1])) start--;
+      if (/[\p{Sc}%‰٪+−\p{Pd}]$|\p{N}[.,:/]$/u.test(quote.slice(Math.max(0, start - 2), start))) return false;
+    }
+    // In "Dentist@3pm" the marker belongs to the remaining time, not the title.
+    if (/\p{N}$/u.test(title)) {
+      while (end < quote.length && /\s/.test(quote[end])) end++;
+      if (/^[\p{Sc}%‰٪]|^[\p{Pd}−.,:/]\p{N}/u.test(quote.slice(end, end + 3))) return false;
+    }
+    return true;
+  });
   return found.find((s) => quote.slice(s.start + 1, s.end) === title.slice(1)) ?? found[0];
 }
 
@@ -247,8 +266,11 @@ function unsaved(text: string, { start, end }: Span, saved: Uint8Array, loose: S
   return parts;
 }
 
-/** Does the title have every word of the quote, as often as the quote? Marks and big letters do not count. */
+/** Does the title have every word of the quote, as often as the quote? Keep symbols in order, including signs and units on amounts. */
 function holds(title: string, quote: string): boolean {
+  const a = normalizeRanges(title);
+  const b = normalizeRanges(quote);
+  if (!sameNumbers(a, b) || percentages(a) !== percentages(b)) return false;
   const list = (v: string): string[] => v.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const has = list(title);
   return list(quote).every((word) => has.includes(word) && has.splice(has.indexOf(word), 1).length);
@@ -340,7 +362,7 @@ function withoutFalseLists(text: string) {
 
 /** The whole text as cards, and the words without one. `ask` gets what a model may read, and gives its answer. */
 export async function sortDump(text: string, ctx: SplitContext, ask: (rest: string) => string | Promise<string>) {
-  if (selfHarm(text) === "clear") {
+  if (selfHarm(text) === "clear" || dangerNow(text)) {
     const title = titled(text);
     const item: ProposalItem = { kind: "page", title, payload: { title, body: text, pageType: "plain" }, confidence: 1, why: doseSentence("emergency", text) };
     return { items: [item], later: [] };
@@ -465,7 +487,8 @@ export function readSplit(answer: string, text: string, ctx: SplitContext, room 
   for (const { item, at } of placed) {
     // Small words are a lead-in only with another word behind them in the quote.
     const quote = text.slice(at.start, at.end);
-    const core = quote.replace(LEAD, "");
+    const lead = LEAD.exec(quote)?.[0] ?? "";
+    const core = significant.test(quote.slice(0, lead.length + 1)) ? quote : quote.slice(lead.length);
     if (holds(item.title, hasWord(core) ? core : quote)) keep(at);
     if (item.kind !== "task" || !unsaved(text, at, saved, loose).length) continue;
     if (unsure.some((s) => s.start < at.end && s.end > at.start && unsaved(text, { start: Math.max(s.start, at.start), end: Math.min(s.end, at.end) }, saved, loose).length)) continue;
@@ -635,7 +658,7 @@ export function sameCaptureThing(
   cal: Cal = utc
 ) {
   if (marksConflict(marksOf(a, payloadA, cal), marksOf(b, payloadB, cal))) return false;
-  if (!sameNumbers(a, b)) return false;
+  if (!sameNumbers(a, b) || percentages(a) !== percentages(b)) return false;
   if (!latinOnly(a) || !latinOnly(b)) {
     // The attachment was checked above. Keep the original word order and punctuation.
     const words = (s: string) => collapse(s).replace(/(\p{N}) (?=\p{Sc})|(\p{Sc}) (?=\p{N})/gu, "$1$2");
@@ -775,10 +798,9 @@ async function breakDown(db: Rpc, u: string, input: Input) {
   );
   if (answer instanceof MarkError) return { firstStep: markedAnswer(answer.code, title), steps: [] };
   const out = safeSteps(readSteps(answer)) ?? fail("unavailable");
-  // One waiting card per task: a new answer takes the place of the one before it.
   const from: ProposalSource = { area: "capture", id: input.taskId };
-  for (const { id } of await waiting(db, u, from)) await flowSql(db, "flow_proposal", u, "reject", { id });
-  await propose(db, u, {
+  // One waiting card per task: the new one is saved and the one before it refused in one step, or nothing changes.
+  await flowSql(db, "capture_breakdown", u, "propose", {
     items: [
       {
         kind: "task",

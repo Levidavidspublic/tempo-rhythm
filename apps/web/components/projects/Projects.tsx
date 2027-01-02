@@ -31,7 +31,7 @@ import {
 import { matches } from "@/lib/projects/match";
 import { liveStore, loadExtras, mockSnapshot, saveNote, saveTask, shownVersion } from "@/lib/projects/store";
 import { MarkdownEditor, usePlannerText } from "../flow/Pages";
-import { askForStep } from "../flow/Today";
+import { askForStep, timerLabel } from "../flow/Today";
 import { QuickAdd, TaskRow, open } from "../flow/Tasks";
 import {
   Button,
@@ -197,8 +197,8 @@ function OneProject({
   const { run, setFocus, go, focus, day, cal } = useFlow();
   const [view, setView] = useState<ViewName>(() => start ?? readView(project._id));
   const [note, setNote] = useState("");
-  const [stuck, setStuck] = useState("");
-  const [stepFailed, setStepFailed] = useState(false);
+  // Each answer stays with the task it was asked for, also when it arrives after the next step changed.
+  const [steps, setSteps] = useState<Record<string, { words: string; failed: boolean }>>({});
   const [wantAdd, setWantAdd] = useState(false);
   const addTask = () => {
     setView("list");
@@ -220,6 +220,7 @@ function OneProject({
     requestAnimationFrame(focus);
   }, [wantAdd, view]);
   const next = nextStep(tasks, hold.extras);
+  const step = next && steps[next._id];
   const done = tasks.filter((t) => t.status === "done").length;
   const resting = !!hold.resting[project._id];
   const versionOf = (task: Task) => shownVersion(task.updatedAt, hold.versions[task._id]);
@@ -282,8 +283,8 @@ function OneProject({
           <p>
             <b>Next small step:</b> <bdi>{next.title}</bdi>
           </p>
-          {stepFailed && <p role="alert">Couldn’t get a step. Try “I’m stuck” again.</p>}
-          {stuck && <p>{stuck}</p>}
+          {step?.failed && <p role="alert">Couldn’t get a step. Try “I’m stuck” again.</p>}
+          {step && <p>{step.words}</p>}
           <div className="line">
             <Button
               className="primary"
@@ -294,7 +295,7 @@ function OneProject({
                     status: "in_progress",
                     waitingFor: null,
                   });
-                  setFocus({ taskId: next._id, label: next.title, startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
+                  setFocus({ taskId: next._id, label: timerLabel(next.title), startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
                   go("tracking");
                 });
               }}
@@ -305,12 +306,13 @@ function OneProject({
               onClick={() =>
                 run(async () => {
                   try {
-                    const step = await askForStep(next._id);
-                    setStepFailed(false);
-                    setStuck(step.firstStep);
+                    const { firstStep } = await askForStep(next._id);
+                    setSteps((all) => ({ ...all, [next._id]: { words: firstStep, failed: false } }));
                   } catch {
-                    setStepFailed(true);
-                    setStuck("Write down one thing you need to begin.");
+                    setSteps((all) => ({
+                      ...all,
+                      [next._id]: { words: "Write down one thing you need to begin.", failed: true },
+                    }));
                   }
                 })
               }
@@ -355,7 +357,7 @@ function OneProject({
               Add the first small step for this project.
             </Empty>
           )}
-          {tasks.map((task) => (
+          {tasks.filter(task => task.status !== "cancelled").map((task) => (
             <div key={task._id}>
               <TaskRow task={task} removable />
               <small>{dateWords({ compact: "list", doOn: task.doOn, dueAt: task.dueAt, dueOn: task.dueOn, today: day, cal, open: open(task) })}</small>

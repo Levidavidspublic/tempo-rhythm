@@ -42,6 +42,7 @@ export const daily: AreaStep[] = [{
 
 daily.push({
   name: "save a short plan with the remainder visible",
+  needs: ["save ten thoughts before deciding"],
   async run({ flow, rows, user, page, button }) {
     await rows`insert into tasks(user_id,title,status,priority,time_estimate,description,created_at,updated_at)
       select ${user.id}, 'Studio '||n,'todo','high',1,'Bring paper',n,n from generate_series(1,6) n`;
@@ -61,6 +62,7 @@ daily.push({
 
 daily.push({
   name: "one saved step then back",
+  needs: ["save a short plan with the remainder visible"],
   async run({ flow, rows, user, page, button }) {
     await rows`update tasks set checklist='[{"id":"00000000-0000-4000-8000-000000000033","text":"Pick a brush","completed":false}]'
       where user_id=${user.id} and title='Studio 1'`;
@@ -82,6 +84,7 @@ daily.push({
 
 daily.push({
   name: "retry reminder settings without losing the time",
+  needs: ["save a short plan with the remainder visible"],
   async run({ flow, page, button }) {
     await flow("tasks");
     const route = "**/api/flow/reach";
@@ -104,6 +107,7 @@ daily.push({
 
 daily.push({
   name: "retry a failed browser subscription lookup",
+  needs: ["save a short plan with the remainder visible"],
   async run({ flow, page, button }) {
     await flow("tasks");
     await page.evaluate(() => {
@@ -123,6 +127,7 @@ daily.push({
 
 daily.push({
   name: "queue a saved task with notes and wake the server",
+  needs: ["save a short plan with the remainder visible"],
   async run({ flow, rows, user, page, button, tick, api }) {
     // As on the first day: no time zone anywhere. The Today screen of an earlier step has saved one.
     const old = await rows`update user_preferences set deleted_at=1 where user_id=${user.id} and deleted_at is null returning id`;
@@ -215,6 +220,7 @@ daily.push({
 
 daily.push({
   name: "change a task reminder after reloading",
+  needs: ["queue a saved task with notes and wake the server"],
   async run({ flow, rows, user, page, button, api }) {
     const open = async () => {
       await flow("tasks");
@@ -259,6 +265,7 @@ daily.push({
 
 daily.push({
   name: "undo and drop through tomorrow and the coach",
+  needs: ["save a short plan with the remainder visible"],
   async run({ flow, rows, user, page, button, api }) {
     // Undo expires from the database archive timestamp. Leave the noon reminder
     // scenario on the same UTC day, but align the browser with the server again.
@@ -291,6 +298,7 @@ daily.push({
 
 daily.push({
   name: "completed task opens from its dated summary",
+  needs: ["undo and drop through tomorrow and the coach"],
   async run({ flow, rows, user, page, button }) {
     await flow("tasks");
     const checkbox = page.getByRole("checkbox", { name: "Studio 1", exact: true });
@@ -324,6 +332,7 @@ async function checkHelp(field: Locator) {
 
 daily.push({
   name: "read the call sheet and save its answer",
+  needs: ["save a short plan with the remainder visible"],
   async run({ flow, rows, user, page, button }) {
     await flow("tasks");
     await button("Studio 4").click();
@@ -348,6 +357,7 @@ daily.push({
 
 daily.push({
   name: "edit mail without sending it",
+  needs: ["save a short plan with the remainder visible"],
   async run({ flow, rows, user, page, button }) {
     await flow("tasks");
     await button("Studio 5").click();
@@ -383,6 +393,7 @@ daily.push({
 
 daily.push({
   name: "task details stay single through edits and refresh",
+  needs: ["save a short plan with the remainder visible"],
   async run({ flow, page, button }) {
     const warnings: string[] = [];
     const listen = (message: import("@playwright/test").ConsoleMessage) => {

@@ -1,3 +1,5 @@
+import { zipDirectory } from "./zip-directory";
+
 // Reads the .md and .txt files of a ZIP. RAM-ONLY: in the browser's memory, never on a disk and never sent.
 // The same checks as the skills upload on the server (lib/server/ops/skills.ts), with the browser's own inflate.
 /** pack: the same for all files of one ZIP. */
@@ -58,12 +60,8 @@ export function decode(bytes: Uint8Array): string {
 export async function unzip(bytes: Uint8Array<ArrayBuffer>): Promise<Doc[]> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   try {
-    let end = bytes.length - 22;
-    const first = Math.max(0, end - 65535);
-    while (end >= first && view.getUint32(end, true) !== 0x06054b50) end--;
-    if (end < first) refuse(BROKEN);
-    const count = view.getUint16(end + 10, true);
-    let at = view.getUint32(end + 16, true);
+    const { start: directory, count, end } = zipDirectory(view) ?? refuse(BROKEN);
+    let at = directory;
     let left = MAX_BYTES;
     const docs: Doc[] = [];
     for (let i = 0; i < count; i++) {

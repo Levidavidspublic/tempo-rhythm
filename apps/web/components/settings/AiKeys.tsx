@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon } from "@/components/tempo/TpIcon";
 import type { MessageKey } from "@/lib/i18n";
@@ -302,14 +302,17 @@ export function AiKeys() {
   const [busy, setBusy] = useState<string | null>(null);
   const [test, setTest] = useState<TestState>(null);
 
+  // Answers can arrive out of order. Only the newest request may change the list.
+  const newest = useRef(0);
   const load = useCallback(async () => {
+    const request = ++newest.current;
     setLoadError(false);
     try {
       const out = await call({ op: "list" });
       if (!Array.isArray(out.keys)) throw Error("Missing key list");
-      setKeys(out.keys as AiKeyRow[]);
+      if (request === newest.current) setKeys(out.keys as AiKeyRow[]);
     } catch {
-      setLoadError(true);
+      if (request === newest.current) setLoadError(true);
     }
   }, []);
 

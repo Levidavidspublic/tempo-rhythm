@@ -43,7 +43,8 @@ try {
   for (const width of [390,768,1280,1440]) {
     const page = await browser.newPage({viewport:{width,height:900},reducedMotion:"reduce"});
     page.setDefaultTimeout(20000);
-    page.on("pageerror", e => console.error(e.message));
+    const pageErrors: Error[] = [];
+    page.on("pageerror", error => pageErrors.push(error));
     await page.route("**/*",route => route.request().resourceType() === "document"
       ? route.fulfill({ contentType:"text/html", body:"<!doctype html><html lang='en'><body></body></html>" })
       : /\/mountains(-[a-z0-9]+)?\.svg$/i.test(route.request().url())
@@ -128,7 +129,8 @@ try {
     await click("Back to Today");
     await open("/tasks/checklists");
     await expect(page.getByRole("checkbox",{name:"לפתוח דף חדש"})).toBeChecked();
-    console.log("PASS",width);
     await page.close();
+    expect(pageErrors).toEqual([]);
+    console.log("PASS",width);
   }
 } finally { await browser.close(); }

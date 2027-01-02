@@ -5,7 +5,7 @@
 // Do not put it behind the machine's lock: it stays up. It waits for its turn by itself, for the build only.
 // Optional: TEMPO_LINK_DIR (the data folder), and TEMPO_LINK_ORIGIN for a forwarder that hides the public
 // address. TEMPO_LINK_PORT, TEMPO_LINK_APP_PORT, TEMPO_LINK_INSFORGE_PORT and TEMPO_LINK_PG_PORT move the ports for a
-// test beside a running link; then TEMPO_LINK_DIR must be a folder of its own. DEEPINFRA_API_KEY switches the real
+// test beside a running link. Use a separate checkout and TEMPO_LINK_DIR. DEEPINFRA_API_KEY switches the real
 // model on. The link always listens on 127.0.0.1 only.
 import { serve, type SQL, type Subprocess } from "bun";
 import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, writeFileSync } from "node:fs";
@@ -15,7 +15,7 @@ import { aiEnv, DAILY_USD, hasRealModel, proveBudget, REAL_MODEL } from "./link/
 import { check } from "./link/check";
 import { addressOf, migrate, seed, startPostgres, stopPostgres } from "./link/database";
 import { INBOX_PATH, makeFront, openDoor, readLinkOrigin, toSameOrigin } from "./link/front";
-import { git, sourceHash } from "./link/git";
+import { git, linkHash, lockBuild } from "./link/git";
 import { makeInbox, makeInsforge } from "./link/insforge";
 import { portProblem, ports, portsMoved } from "./link/ports";
 import { readState } from "./link/state";
@@ -106,10 +106,11 @@ async function stopChildren() {
 function certificate() {
 	const cert = join(dir, "local.crt");
 	const key = join(dir, "local.key");
-	if (!existsSync(cert)) {
+	const quiet = { env: { PATH: process.env.PATH }, stdout: "ignore", stderr: "ignore" } as const;
+	if (!existsSync(key) || !existsSync(cert) || !Bun.spawnSync(["openssl", "verify", "-CAfile", cert, cert], quiet).success) {
 		const made = Bun.spawnSync(
 			["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "365", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1"],
-			{ env: { PATH: process.env.PATH }, stdout: "ignore", stderr: "ignore" },
+			quiet,
 		);
 		if (!made.success) throw Error("openssl could not make the local certificate");
 		chmodSync(key, 0o600);
@@ -134,9 +135,7 @@ function buildTurn() {
 
 async function build(env: Record<string, string | undefined>) {
 	const marker = join(tree, "apps/web/.next/tempo-link.json");
-	// Only what goes into the build. A commit that changes docs or scripts does not need a new one.
-	const sources = ["apps/web", "packages", "convex", "bun.lock"];
-	const wanted = JSON.stringify({ insforge: INSFORGE, code: sourceHash(tree, sources) });
+	const wanted = JSON.stringify({ insforge: INSFORGE, code: linkHash(tree) });
 	const built = existsSync(join(tree, "apps/web/.next/BUILD_ID"));
 	if (!built || !existsSync(marker) || readFileSync(marker, "utf8") !== wanted) {
 		say(built ? "Building the app again: the build there is from other code or for other ports." : "Building the app.");
@@ -181,6 +180,8 @@ async function main() {
 	);
 	closers.push(() => door.stop(true));
 
+	// Hold through build and serving, even on a cache hit. Children stop before release.
+	closers.push(lockBuild(tree));
 	mkdirSync(base, { recursive: true, mode: 0o700 });
 	if (flags.includes("--fresh") && existsSync(dir)) {
 		stopPostgres(dir);
@@ -228,7 +229,9 @@ async function main() {
 	closers.push(() => standIn.stop(true));
 
 	const cron = crypto.randomUUID();
-	if (await fetch(APP).then(() => true, () => false)) throw Error(`port ${ports.app} is in use. Stop the program that has it`);
+	const probe = AbortSignal.timeout(1000);
+	if (await fetch(APP, { signal: probe, redirect: "manual" }).then(() => true, () => probe.aborted))
+		throw Error(`port ${ports.app} is in use. Stop the program that has it`);
 	const web = start(
 		["apps/web/node_modules/.bin/next", "start", "apps/web", "--hostname", "127.0.0.1", "-p", new URL(APP).port],
 		{ ...env, ...aiEnv(process.env), INSFORGE_API_KEY: service, TEMPO_CRON_SECRET: cron, BYOK_ENCRYPTION_KEY: state.byokKey },
@@ -238,16 +241,15 @@ async function main() {
 	for (let i = 0; ; i++) {
 		if (stopping) return;
 		if (web.exitCode !== null || i > 200) throw Error("the web app did not start. Read " + join(dir, "web.log"));
-		if (await fetch(APP + "/api/health").then((r) => r.ok, () => false)) break;
+		if (await fetch(APP + "/api/health", { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false)) break;
 		await Bun.sleep(300);
 	}
 
 	let last = "";
 	const tick = async () => {
-		const answer = await fetch(APP + "/api/flow/tick", { method: "POST", headers: { [CRON_HEADER]: cron }, signal: AbortSignal.timeout(55_000) }).then(
-			async (r) => `${r.status} ${(await r.text()).slice(0, 200)}`,
-			() => "no answer",
-		);
+		const answer = await fetch(APP + "/api/flow/tick", { method: "POST", headers: { [CRON_HEADER]: cron }, signal: AbortSignal.timeout(55_000) })
+			.then(async (r) => `${r.status} ${(await r.text()).slice(0, 200)}`)
+			.catch(() => "no answer");
 		if (answer !== last && !stopping) say(`Tick: ${answer}`);
 		last = answer;
 		return answer;

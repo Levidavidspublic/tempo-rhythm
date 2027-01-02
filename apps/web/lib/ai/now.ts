@@ -289,21 +289,25 @@ export function withFreshClock(
   provider: ProviderDeps,
   line: () => string | Promise<string>,
 ): ProviderDeps {
-  const send = provider.fetch;
+  const stamp = (send: ProviderDeps["fetch"]): ProviderDeps["fetch"] => async (url, init) => {
+    if (!init?.body) return send(url, init);
+    try {
+      const body = JSON.parse(String(init.body)) as { messages?: ChatMessage[] };
+      if (Array.isArray(body.messages)) {
+        body.messages = stampClock(body.messages, await line());
+        init = { ...init, body: JSON.stringify(body) };
+      }
+    } catch {
+      // A body that is not JSON is sent as it is.
+    }
+    return send(url, init);
+  };
   return {
     ...provider,
-    fetch: async (url, init) => {
-      if (!init?.body) return send(url, init);
-      try {
-        const body = JSON.parse(String(init.body)) as { messages?: ChatMessage[] };
-        if (Array.isArray(body.messages)) {
-          body.messages = stampClock(body.messages, await line());
-          return send(url, { ...init, body: JSON.stringify(body) });
-        }
-      } catch {
-        // A body that is not JSON is sent as it is.
-      }
-      return send(url, init);
+    fetch: stamp(provider.fetch),
+    async resolveUserEndpoint(userId, model) {
+      const endpoint = await provider.resolveUserEndpoint?.(userId, model);
+      return endpoint?.send ? { ...endpoint, send: stamp(endpoint.send) } : endpoint ?? null;
     },
   };
 }

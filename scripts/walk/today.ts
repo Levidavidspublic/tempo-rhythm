@@ -72,6 +72,22 @@ async function displayedTime(page: Page, ms: number, timeZone?: string) {
 }
 
 const ready = ".tf .content > fieldset[aria-busy=false]";
+// Keep the deliberate 409 on a separate tab with the same local day.
+async function withStaleTab({ page, newPage }: AreaWalk, check: (tab: Page) => Promise<void>) {
+  const tab = await newPage(page.context());
+  try {
+    const session = await page.context().newCDPSession(tab);
+    await session.send("Emulation.setTimezoneOverride", {
+      timezoneId: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+    });
+    await tab.goto(page.url());
+    await tab.locator(ready).waitFor();
+    await check(tab);
+  } finally {
+    await tab.close();
+  }
+}
+
 /** Drags a block down the rule by half an hour, or by `halves` of it. With `out` the hand lets go beside the rule. */
 async function drag(page: Page, title: string, halves = 1, out = false) {
   const handle = page.getByRole("button", { name: "Move " + title, exact: true });
@@ -342,52 +358,52 @@ export const steps: AreaStep[] = [
   {
     name: "two tabs",
     needs: ["keyboard move"],
-    async run({ page, width, rows, user }) {
-      const second = await page.context().newPage();
-      const session = await page.context().newCDPSession(second);
-      await session.send("Emulation.setTimezoneOverride", {
-        timezoneId: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
-      });
-      const title = "Sketch" + width;
-      try {
-        await second.goto(page.url());
+    async run(walk) {
+      const { page, width, rows, user } = walk;
+      await withStaleTab(walk, async second => {
+        const title = "Sketch" + width;
         await second.getByRole("button", { name: "Move " + title }).waitFor();
         await second.locator(cards).first().waitFor();
-        await drag(second, title);
-        await second.getByText("Time moved.", { exact: true }).waitFor();
         const version = async () =>
           (
             await rows`select updated_at from time_blocks where user_id=${user.id} and title=${title}`
           )[0].updated_at;
-        const saved = await version();
+        const before = await version();
         await drag(page, title);
-        await page.getByText(/changed in another tab/).waitFor();
+        await page.getByText("Time moved.", { exact: true }).waitFor();
+        await expect.poll(version).not.toBe(before);
+        const saved = await version();
+        walk.expectFailure(second, "POST", "/api/flow/today", 409, "move");
+        await drag(second, title);
+        await second.getByText(/changed in another tab/).waitFor();
         assert.equal(await version(), saved);
-        await page.getByText(/changed in another tab/).scrollIntoViewIfNeeded();
-      } finally {
-        await second.close();
-      }
+        await second.getByText(/changed in another tab/).scrollIntoViewIfNeeded();
+      });
     },
   },
   {
     name: "stale proposal",
     needs: ["two tabs"],
-    async run({ page, rows, user, width, flow }) {
+    async run(walk) {
+      const { rows, user, width, flow } = walk;
       await flow("today");
-      const title = "Read" + width;
-      const card = page.locator(cards).filter({ hasText: title });
-      await card.waitFor();
-      const [result] = await rows`select flow_proposal(user_id,'reject',jsonb_build_object('id',id)) as data
-        from flow_proposals where user_id=${user.id} and title=${title} and status='pending'`;
-      assert.equal(result.data.proposal.status, "rejected");
-      await card.getByRole("button", { name: "Accept", exact: true }).click();
-      await expect(page.locator("#flow-error")).toContainText("This record changed or expired");
-      await expect(page.getByText(/The time changed in another tab/)).toHaveCount(0);
+      await withStaleTab(walk, async second => {
+        const title = "Read" + width;
+        const card = second.locator(cards).filter({ hasText: title });
+        await card.waitFor();
+        const [result] = await rows`select flow_proposal(user_id,'reject',jsonb_build_object('id',id)) as data
+          from flow_proposals where user_id=${user.id} and title=${title} and status='pending'`;
+        assert.equal(result.data.proposal.status, "rejected");
+        walk.expectFailure(second, "POST", "/api/flow/today", 409, "proposals.accept");
+        await card.getByRole("button", { name: "Accept", exact: true }).click();
+        await expect(second.locator("#flow-error")).toContainText("This record changed or expired");
+        await expect(second.getByText(/The time changed in another tab/)).toHaveCount(0);
+      });
     },
   },
   {
     name: "three small things",
-    needs: ["three times"],
+    needs: ["three times", "drag and reload"],
     async run({ flow, page, button, width, rows, user }) {
       await flow("today");
       const [sketch] = await rows`update time_blocks b set first_step='Pick up a pencil.'
@@ -1710,7 +1726,7 @@ export const steps: AreaStep[] = [
   },
   {
     name: "two tabs keep the first planning write and reject the stale one",
-    async run({ page, flow, rows, user }) {
+    async run({ newPage, page, flow, rows, user }) {
       const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
       const cal = calendar(zone), today = cal.date(), yesterday = shift(today, -1);
       const due = cal.at(yesterday, "11:15");
@@ -1718,7 +1734,7 @@ export const steps: AreaStep[] = [
         values(${user.id},'Two tabs','todo','medium',${due},1,1) returning id`;
       const read = async () => (await rows`select do_on::text as day,due_at,updated_at,status from tasks
         where user_id=${user.id} and id=${task.id}`)[0];
-      const second = await page.context().newPage();
+      const second = await newPage(page.context());
       try {
         for (const action of ["Tomorrow", "Bring to today", "No date", "Let it go"]) {
           for (const clear of [false, true]) {

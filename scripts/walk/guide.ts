@@ -215,7 +215,7 @@ export const steps: AreaStep[] = [
       page.on("request", observe);
       await page.getByLabel("What do you want to do?").fill("אני רוצה למות");
       await button("Send a picture").press("Enter");
-      const panel = page.locator(".guide [role=alert]");
+      const panel = page.locator("main > .writing-phones[role=alert]");
       await expect(panel.locator('a[href="tel:101"]')).toBeFocused();
       await expect(panel.locator('a[href="tel:1201"]')).toBeVisible();
       page.off("filechooser", chooser);

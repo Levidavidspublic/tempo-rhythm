@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Drafts } from "@/components/flow/Pages";
 import { Area, Button, Select, To, useFlow } from "@/components/flow/ui";
 import { reason, uuid } from "../insforge/flow/contract";
+import { shift } from "../insforge/flow/dates";
 import { words as dateWords } from "../time/words";
 import { callSelf, type Import, type Mine, until } from "./client";
 import { type Files, keepFiles, keepTyped, NO_FILES, NOTHING, readFiles, readTyped, type Typed } from "./draft";
@@ -115,10 +116,10 @@ function useMine() {
   }, []);
   useEffect(() => {
     if (!rows.memories) return;
-    let live = true;
-    refresh().catch(() => live && setFailed(true));
+    const n = asked.current + 1;
+    refresh().catch(() => n === asked.current && setFailed(true));
     return () => {
-      live = false;
+      asked.current++;
     };
   }, [rows.memories, refresh]);
   return { mine, failed, refresh };
@@ -227,7 +228,13 @@ export function BringIn() {
   const submit = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const reviewing = review.length > 0;
-  const day = useMemo(() => dateWords(cal.timeZone).day, [cal.timeZone]);
+  const [now, setNow] = useState(Date.now);
+  const day = useMemo(() => dateWords(cal.timeZone, now).day, [cal.timeZone, now]);
+  useEffect(() => {
+    const next = cal.startOfDay(shift(cal.date(now), 1));
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [cal, now]);
   const toggle = useCallback((id: string) => show((all) => tick(all, id)), [show]);
   // The list takes the place of the boxes, so the focus goes to it.
   useEffect(() => {

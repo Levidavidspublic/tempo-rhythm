@@ -11,7 +11,7 @@ import { stuckRoute } from "../../apps/web/lib/ai/stuck-dose";
 const lines = "If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.\nFor anything else about medicine, ask your doctor or pharmacist.";
 
 test("local help survives an interrupted answer and is spoken once with the final answer", () => {
-  const content = "I took my medication and now I cannot breathe";
+  const content = "I took my medication and now my chest hurts";
   const user = { id: "1", role: "user" as const, content };
   expect(visibleTurns([user])[1].content).toBe(lines);
   const own = conversationRoute(content, []).own!;
@@ -20,6 +20,16 @@ test("local help survives an interrupted answer and is spoken once with the fina
   expect(spokenText(shown[1].content)).toBe(spokenText(own + "\n" + lines));
   expect(medicineWords(shown[1].content)).toBe(shown[1].content);
   const followUp = { ...user, id: "3", content: "Should I take it now?" };
+  expect(visibleTurns([user, { id: "2", role: "assistant", content: own }, followUp])[3].content).toBe(lines);
+});
+
+test("no breath after a medicine brings the phone numbers, and the lines when the answer was interrupted", () => {
+  const user = { id: "1", role: "user" as const, content: "I took my medication and now I cannot breathe" };
+  expect(visibleTurns([user])[1].content).toBe(lines);
+  const own = conversationRoute(user.content, []).own!;
+  expect(own).toBe(doseReply("emergency", user.content));
+  expect(visibleTurns([user, { id: "2", role: "assistant", content: own }])[1].content).toBe(own);
+  const followUp = { id: "3", role: "user" as const, content: "Should I take it now?" };
   expect(visibleTurns([user, { id: "2", role: "assistant", content: own }, followUp])[3].content).toBe(lines);
 });
 

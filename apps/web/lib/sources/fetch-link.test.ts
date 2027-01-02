@@ -151,3 +151,89 @@ test("short unfinished markup keeps the visible words and final line break", () 
 test("custom elements do not swallow the rest of the article", () => {
   expect(htmlToText("<svg-icon></svg-icon><p>More words</p>").text).toContain("More words");
 });
+
+test("comment markers inside raw text leave the following paragraph visible", () => {
+  for (const tag of ["script", "style"]) {
+    expect(htmlToText(`<${tag}>s = "<!--"</${tag}><!--omit--><p>Keep</p>`).text).toBe("Keep");
+  }
+});
+
+test("nested hidden containers stay hidden through the outer close", () => {
+  for (const tag of ["template", "svg", "math", "object", "canvas"]) {
+    const body = `<${tag}><${tag}>inner</${tag}>hidden<script>"</${tag}>"</script>still hidden</${tag}>`;
+    expect(htmlToText(body + "<p>Keep</p>").text).toBe("Keep");
+  }
+});
+
+test("a comment opener in a textarea is text", () => {
+  expect(htmlToText("<textarea><!--</textarea><!--omit--><p>Keep</p>").text).toBe("<!--\n\nKeep");
+});
+
+for (const tag of ['<p title="<!--">', "<p title='> <!--'>"]) {
+  test("a quoted attribute cannot start a comment in " + tag, () => {
+    expect(htmlToText(tag + "Keep</p>").text).toBe("Keep");
+  });
+}
+
+for (const body of [
+  "<svg><style/></svg>", "<svg><title/></svg>", '<svg><script href="a.js"/></svg>',
+  "<math><style/></math>", "<math><title/></math>", "<math><script/></math>",
+  "<svg><canvas></svg>", "<template><svg></template>", '<noscript><iframe src="x"></noscript>',
+]) {
+  test("read the paragraph after " + body, () => {
+    expect(htmlToText(body + "<p>Keep</p>").text).toBe("Keep");
+  });
+}
+
+test("unmatched closing tags do not scan a deep container stack", () => {
+  const page = "<template>" + "<svg>".repeat(60000) + "</canvas>".repeat(60000) + "</template><p>Keep</p>";
+  const start = performance.now();
+  expect(htmlToText(page).text).toBe("Keep");
+  expect(performance.now() - start).toBeLessThan(1500);
+}, 2000);
+
+for (const opener of ['<p class="a"">', "<a title=Don't href=x>", '<a href=x">', '<a href="x>', "<![CDATA[it's]]>"]) {
+  test("a stray quote leaves clean paragraphs after " + opener, () => {
+    const page = opener + "Intro</p><p>One</p><p>Two</p><p>Three</p><p>Four</p><p>Five</p><script>hidden()</script>";
+    const clean = htmlToText(page + "<p>End</p>").text;
+    expect(clean.replace(/\s+/g, " ")).toBe("Intro One Two Three Four Five End");
+    expect(htmlToText(page + '<p title="last">End</p>').text).toBe(clean);
+  });
+}
+
+test("an apostrophe in unfinished markup stays visible", () => {
+  expect(htmlToText("a <b it's fine<p>Keep</p><script>hidden()</script>").text).toBe("a <b it's fine\n\nKeep");
+});
+
+test("each quoted value has its own recovery point", () => {
+  expect(htmlToText('<p title="2 > 1" id="x>Intro</p><p>Keep</p>').text).toBe("Intro\n\nKeep");
+  expect(htmlToText('<p title="2 > 1 < 3">Keep</p>').text).toBe("Keep");
+});
+
+test("spaces around an attribute equals sign keep quoted angle brackets out of visible text", () => {
+  for (const gap of [" ", "\t", " \r\n "]) {
+    for (const quote of ['"', "'"]) {
+      expect(htmlToText(`<p title${gap}=${gap}${quote}2 > 1${quote}>Visible</p>`).text).toBe("Visible");
+    }
+  }
+});
+
+test("a link too long after serialization stops before lookup", async () => {
+  let lookups = 0;
+  const result = await fetchLink("https://example.com/" + "א".repeat(400), {
+    resolve: async () => { lookups++; return []; },
+  });
+  expect(result).toMatchObject({ ok: false, code: "bad_url" });
+  expect(lookups).toBe(0);
+});
+
+test("a tag inside a quoted value stays in the attribute", () => {
+  for (const quote of ['"', "'"]) {
+    expect(htmlToText(`<p title=${quote}> <script>${quote}>Keep</p>`).text).toBe("Keep");
+  }
+});
+
+test("touching attributes keep quoted markup out of the page text", () => {
+  expect([htmlToText('<p title="x <script>"class="y">Keep</p>').text,
+    htmlToText('<a title="More >"href="/x">Read</a>').text]).toEqual(["Keep", "Read"]);
+});

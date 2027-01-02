@@ -1,11 +1,11 @@
 import { WorkHours } from "./WorkHours";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { deviceZone, presentZone, type SavedZone } from "@/lib/ai/now";
 import { reason } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import type { ReachSettings } from "@/lib/reach/types";
 import { zoneNote } from "./Settings";
-import { Drafts } from "./Pages";
+import { Drafts, type SessionDrafts } from "./Pages";
 import { DeleteAccount } from "./DeleteAccount";
 import { colour, displaySwitches, matches, type Preferences, prepareSound } from "./settingChoices";
 import { Button, Field, Select, To, useFlow } from "./ui";
@@ -35,29 +35,77 @@ type Change = {
   reverseSound?: boolean;
 };
 
+/** When the read of an answer started: a profile, the preference rows or the schedule settings. */
+export const readTimes = new WeakMap<object, number>();
+
+/** `at` is when `saved` was last known to be true: the end of a save, or the start of the read that brought it.
+ *  `asked` is the last value a save was asked for. It can still wait in the queue behind another save. */
+type SettingSave = { running: number; saved: string; at: number; asked?: string };
+// A save can outlast the screen that started it. The next screen has to know about it.
+const settingSaves = new WeakMap<SessionDrafts, Map<string, SettingSave>>();
+function settingSave(drafts: SessionDrafts, key: string, loaded?: string) {
+  const all = settingSaves.get(drafts) ?? new Map<string, SettingSave>();
+  settingSaves.set(drafts, all);
+  const save = all.get(key) ?? { running: 0, saved: loaded ?? "", at: 0 };
+  all.set(key, save);
+  return save;
+}
+
 // Use the workspace's per-account tab storage. A slow save must never clear newer typing.
-function useSettingText(key: string, initial: string) {
+function useSettingText(key: string, loaded?: string, answer?: object | null) {
   const drafts = useContext(Drafts);
-  const [text, show] = useState(() => drafts?.pages.get(key)?.title ?? initial);
+  const [save] = useState<SettingSave>(() => drafts
+    ? settingSave(drafts, key, loaded) : { running: 0, saved: loaded ?? "", at: 0 });
+  const [text, show] = useState(() => drafts?.pages.get(key)?.title ?? save.saved);
+  useLayoutEffect(() => {
+    // A save, or a newer read, can overtake a read. What was asked for before it says nothing about the value now.
+    const started = answer && readTimes.get(answer);
+    if (loaded === undefined || started == null || started < save.at) return;
+    const before = save.saved;
+    save.saved = loaded;
+    save.at = started;
+    if (!save.running && !drafts?.pages.has(key)) show((current) => current === before ? loaded : current);
+  }, [loaded, answer, save, drafts, key]);
+  const coming = () => save.asked ?? save.saved;
   function edit(value: string) {
     show(value);
-    if (value === initial) drafts?.pages.delete(key);
+    if (!save.running && value === save.saved && value === coming()) drafts?.pages.delete(key);
     else drafts?.pages.set(key, {
       title: value,
       body: "",
       inline: "",
-      base: { title: initial, body: "" },
+      base: { title: save.saved, body: "" },
     });
     drafts?.flush();
   }
-  function saved(value: string, expected = text) {
+  async function commit(value: string, write: () => Promise<unknown>, expected = text) {
+    // Returning to the old value is still an edit until this write settles.
+    save.running++;
+    try {
+      await write();
+      save.saved = value;
+      save.at = performance.now();
+    } finally {
+      save.running--;
+      if (save.asked === value) save.asked = undefined;
+    }
     if (drafts?.pages.get(key)?.title === expected) {
       drafts.pages.delete(key);
       drafts.flush();
     }
     show((current) => current === expected ? value : current);
   }
-  return { text, edit, saved };
+  return {
+    text,
+    edit,
+    commit,
+    saved: () => save.saved,
+    /** What will be saved once the queue is done. */
+    coming,
+    /** Leaving the field saves it. While a save runs or waits, the old value counts as a change too. */
+    changed: (value: string) => save.running > 0 || value !== save.saved || value !== coming(),
+    ask: (value: string) => { save.asked = value; },
+  };
 }
 
 export function PersonalSettings() {
@@ -90,9 +138,15 @@ export function PersonalSettings() {
     else if (returning.current) trigger.current?.focus();
     returning.current = asking;
   }, [asking]);
-  const nameDraft = useSettingText("settings:name", account.profile?.name ?? "");
+  const nameDraft = useSettingText("settings:name", account.profile?.name ?? "", account.profile);
   const shownZone = presentZone(cal.timeZone) ?? cal.timeZone;
-  const zoneDraft = useSettingText("settings:zone", shownZone);
+  const zoneDraft = useSettingText("settings:zone", shownZone, rows.user_preferences);
+  const timeDrafts = {
+    morningAt: useSettingText("settings:morningAt", reach?.morningAt, reach),
+    eveningAt: useSettingText("settings:eveningAt", reach?.eveningAt, reach),
+    quietFrom: useSettingText("settings:quietFrom", reach?.quietFrom, reach),
+    quietTo: useSettingText("settings:quietTo", reach?.quietTo, reach),
+  };
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     if (mock) return;
@@ -119,8 +173,10 @@ export function PersonalSettings() {
   useEffect(() => {
     if (mock) return;
     let active = true;
+    const started = performance.now();
     callFlow<{ settings: ReachSettings }>("reach", "settings").then(
       ({ settings }) => {
+        readTimes.set(settings, started);
         if (active) setReach(settings);
       },
       () => {
@@ -167,12 +223,13 @@ export function PersonalSettings() {
     });
   }
   async function schedule(change: Partial<ReachSettings>) {
+    const started = performance.now();
     const result = await callFlow<{ settings: ReachSettings }>("reach", "settings", { change });
+    readTimes.set(result.settings, started);
     setReach(result.settings);
   }
   async function rename(value: string | null) {
-    await client.updateProfile(uid, { name: value });
-    nameDraft.saved(value ?? "");
+    await nameDraft.commit(value ?? "", () => client.updateProfile(uid, { name: value }));
     await refreshAccount();
   }
   function intensity(value: number) {
@@ -236,12 +293,17 @@ export function PersonalSettings() {
               value={name}
               onChange={(e) => nameDraft.edit(e.target.value)}
               onBlur={() => {
-                if (name.trim() && name !== oldName)
-                  save({
-                    label: "Display name",
-                    apply: () => rename(name),
-                    reverse: () => rename(account.profile?.name ?? null),
-                  });
+                if (!name.trim() || !nameDraft.changed(name)) return;
+                let before = oldName;
+                nameDraft.ask(name);
+                save({
+                  label: "Display name",
+                  apply: () => {
+                    before = nameDraft.saved();
+                    return rename(name);
+                  },
+                  reverse: () => rename(before || null),
+                });
               }}
             />
             {name !== oldName && !name.trim() && <p role="alert">Enter a name to change it.</p>}
@@ -283,18 +345,16 @@ export function PersonalSettings() {
               onBlur={() => {
                 const next = presentZone(zone);
                 setInvalid(!next);
-                if (next && next !== shownZone) {
-                  const before = shownZone;
+                if (next && zoneDraft.changed(next)) {
+                  let before = shownZone;
+                  zoneDraft.ask(next);
                   save({
                     label: "Time zone",
-                    apply: async () => {
-                      await patch({ timeZone: next });
-                      zoneDraft.saved(next);
+                    apply: () => {
+                      before = zoneDraft.saved();
+                      return zoneDraft.commit(next, () => patch({ timeZone: next }));
                     },
-                    reverse: async (current) => {
-                      await current.patch({ timeZone: before });
-                      zoneDraft.saved(before, next);
-                    },
+                    reverse: (current) => zoneDraft.commit(before, () => current.patch({ timeZone: before }), next),
                   });
                 }
               }}
@@ -381,24 +441,30 @@ export function PersonalSettings() {
           hint,
           reach && (
             <Field
-              key={reach[key]}
               type="time"
               label={title}
-              defaultValue={reach[key]}
+              value={timeDrafts[key].text}
+              onChange={(e) => timeDrafts[key].edit(e.target.value)}
               onBlur={(e) => {
+                const draft = timeDrafts[key];
                 const field = e.target;
                 const next = field.value;
-                if (!next) field.value = reach[key];
-                if (next && next !== reach[key])
-                  save({
-                    label: title,
-                    apply: () => schedule({ [key]: next }).catch((error) => {
+                if (!next) return draft.edit(draft.coming());
+                if (!draft.changed(next)) return;
+                let before = draft.saved();
+                draft.ask(next);
+                save({
+                  label: title,
+                  apply: () => {
+                    before = draft.saved();
+                    return draft.commit(next, () => schedule({ [key]: next }), next).catch((error) => {
                       if (reason(error) === "validation" && field.value === next && !field.matches(":focus"))
-                        field.value = reach[key];
+                        draft.edit(draft.saved());
                       throw error;
-                    }),
-                    reverse: () => schedule({ [key]: reach[key] }),
-                  });
+                    });
+                  },
+                  reverse: () => draft.commit(before, () => schedule({ [key]: before }), next),
+                });
               }}
             />
           ),

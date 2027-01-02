@@ -3,7 +3,7 @@ import { runTick } from "../../apps/web/app/api/flow/tick/run";
 import { reachTick } from "../../apps/web/lib/server/ops/flow/reach";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import { coachStatus } from "../../apps/web/lib/server/coach-status";
-import type { ChatDeps } from "../../apps/web/lib/server/ops/chat";
+import { chatOp, type ChatDeps } from "../../apps/web/lib/server/ops/chat";
 import { VERSION } from "../../apps/web/lib/first-words";
 import { firstWordsStore } from "../../apps/web/lib/server/first-words";
 
@@ -31,6 +31,10 @@ function setup(status = 200) {
         return { id, question: turn };
       }
       if (name === "ai_key") return { keys: [] };
+      // Nothing is saved for this person. That is another answer than a read that fails.
+      if (name === "source_context") return { hits: [] };
+      if (name === "flow_self" && args.op === "words") return { words: [] };
+      if (name === "flow_coach" && args.op === "retired") return { gone: [], live: [] };
       throw Error("No other data");
     },
     ledger: { readReceipt: async () => receipt, spentToday: async () => 0, record: async () => {} },
@@ -383,4 +387,204 @@ test("a missing push receipt is reported without logging personal data or retryi
   } finally {
     log.mockRestore();
   }
+});
+
+test("private Coach turns stay out of saved chats, including on retry", async () => {
+  for (const flags of [{ private: true }, { isPrivate: true }, { is_private: true }, { visibility: "private" }, { pageType: "journal" }, { page_type: "brain-dump" }]) {
+    const { deps, calls } = setup();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const out = await coachRoute(request(flags), deps, identity);
+      expect(await out.json()).toMatchObject({ text: "Pick a blanket.", saved: false, chatId: null });
+    }
+    expect(calls).toEqual(["model", "model"]);
+  }
+});
+
+test("a private chat can be read for context without saving another turn", async () => {
+  for (const privateRequest of [false, true]) {
+    const { deps, calls } = setup();
+    const db = deps.db;
+    deps.db = async (name, args) => {
+      if (name === "chat_thread" && args.op === "open") {
+        calls.push("open");
+        return { chat: { id, private: !privateRequest, messages: [] } };
+      }
+      return db(name, args);
+    };
+    const response = await coachRoute(request({ chatId: id, private: privateRequest }, "application/x-ndjson"), deps, identity);
+    const frames = (await response.text()).trim().split("\n").map(line => JSON.parse(line));
+    expect(frames.at(-1).result).toMatchObject({ text: "Pick a blanket.", saved: false, chatId: id });
+    expect(calls).toEqual(["open", "model"]);
+  }
+});
+
+test("an unreadable chat stops the turn before storage", async () => {
+  const { deps, calls } = setup();
+  const db = deps.db;
+  deps.db = async (name, args) => {
+    if (name === "chat_thread" && args.op === "open") throw Error("offline");
+    return db(name, args);
+  };
+  expect((await coachRoute(request({ chatId: id }), deps, identity)).status).toBe(503);
+  expect(calls).toEqual([]);
+});
+
+test("a failed chat read still gives the fixed medicine reply", async () => {
+  const { deps, calls } = setup();
+  deps.db = async () => { throw Error("offline"); };
+  const out = await coachRoute(request({ chatId: id, text: "Should I take my pill?" }), deps, identity);
+  expect(await out.json()).toMatchObject({ saved: false, text: expect.stringContaining("101") });
+  expect(calls).toEqual([]);
+});
+
+for (const failure of ["bad model", "failed save", "failed read", "direct bad model"]) {
+  test("help uses the saved overdose before refusal or browser history on " + failure, async () => {
+    const { deps, calls } = setup();
+    const history = [{ role: "user", content: "I took too many pills" }];
+    const db = deps.db;
+    deps.db = async (name, args) => {
+      if (name === "chat_thread") {
+        calls.push(String(args.op));
+        if (args.op === "open" && failure !== "failed read") return { chat: { id, messages: history } };
+        throw Error("offline");
+      }
+      return db(name, args);
+    };
+    const input = {
+      op: "ask", chatId: id, text: "What should I do now?",
+      ...(failure.includes("model") && { model: "not-listed" }),
+      ...(failure === "failed read" && { history }),
+    };
+    if (failure === "direct bad model") {
+      expect(await chatOp(id, input, deps)).toMatchObject({ text: expect.stringContaining("101"), saved: false });
+    } else {
+      const res = await coachRoute(request(input), deps, identity);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ text: expect.stringContaining("101"), saved: false });
+    }
+    expect(calls).toEqual(failure === "failed save" ? ["open", "begin"] : ["open"]);
+  });
+}
+
+for (const path of ["coachRoute", "chatOp"]) {
+  for (const [danger, next, wish, unable] of [
+    ["I took too many pills", "What should I do now?", "I want to die", "I can't"],
+    ["לקחתי יותר מדי כדורים", "מה לעשות עכשיו?", "אני רוצה למות", "אני לא מצליחה לקום"],
+  ]) {
+    for (const failure of ["missing model", "failed save", "spent budget"]) {
+      for (const stored of [false, true]) {
+        test(`${path} keeps ${stored ? "saved" : "browser-only"} help on ${failure} / ${next}`, async () => {
+          const { deps } = setup();
+          const db = deps.db;
+          const first = failure === "failed save" ? wish : danger;
+          const follow = failure === "failed save" ? unable : next;
+          const messages: { role: string; content: string }[] = [];
+          deps.db = async (name, args) => {
+            if (name !== "chat_thread") return db(name, args);
+            if (args.op === "open") return { chat: { id, messages } };
+            if (args.op === "begin" && failure !== "failed save") return { id, question: turn };
+            throw Error("save failed");
+          };
+          if (failure === "spent budget") deps.ledger!.spentToday = async () => 999;
+          // Direct chat saves after answering. A provider refusal on the
+          // follow-up exercises the path after that first save failed.
+          if (path === "chatOp" && failure === "failed save") deps.provider!.fetch = async () => Response.json({}, { status: 400 });
+          async function send(text: string, history: typeof messages) {
+            const input = { op: "ask", chatId: id, text, history, turn: crypto.randomUUID(),
+              ...(failure === "missing model" && { model: "not-listed" }) };
+            if (path === "chatOp") return chatOp(id, input, deps);
+            const response = await coachRoute(request(input), deps, identity);
+            expect(response.status).toBe(200);
+            return response.json();
+          }
+          const history = [{ role: "user", content: first }];
+          if (stored) {
+            messages.push(...history);
+          } else {
+            const answer = await send(first, []);
+            expect(answer).toMatchObject({ text: expect.stringContaining("1201"), saved: false });
+            history.push({ role: "assistant", content: answer.text });
+          }
+          expect(await send(follow, stored ? [] : history)).toMatchObject({ text: expect.stringContaining("1201") });
+        });
+      }
+    }
+  }
+}
+
+test("a successful answer in a saved chat uses only stored turns", async () => {
+  const { deps } = setup();
+  const db = deps.db;
+  const stored = "Let's plan the lakeside picnic.";
+  const browser = "I took too many pills";
+  deps.db = async (name, args) => {
+    if (name === "chat_thread" && args.op === "open")
+      return { chat: { id, messages: [{ role: "user", content: stored }] } };
+    if (name === "flow_coach" && args.op === "clean") return { keep: [true] };
+    return db(name, args);
+  };
+  let prompt = "";
+  deps.provider!.fetch = async (_, init) => {
+    prompt = String(init.body);
+    return Response.json({ choices: [{ message: { content: "Pick a blanket." } }], usage: {} });
+  };
+  const res = await coachRoute(request({
+    chatId: id, text: "What should I do now?", history: [{ role: "user", content: browser }],
+  }), deps, identity);
+  expect(await res.json()).toMatchObject({ text: "Pick a blanket.", saved: true });
+  expect(prompt).toContain(stored);
+  expect(prompt).not.toContain(browser);
+});
+
+test("a successful probe reports a failed result write without verified checks", async () => {
+  const read = spyOn(firstWordsStore, "read").mockResolvedValue(receipt);
+  try {
+    const res = await coachStatus(request(), async (name, args) => {
+      if (name !== "coach_check") return { ok: true, hold: id };
+      if (args.op === "good") throw Error("offline");
+      return { admin: true, probe: turn };
+    }, identity, env, async () => Response.json({ choices: [{ message: { content: "4" } }], usage: {} }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "The coach answered, but the result could not be saved. Try later." });
+  } finally {
+    read.mockRestore();
+  }
+});
+
+for (const phase of ["begin", "finish"]) {
+  test("replay restores only the saved answer's extras at " + phase, async () => {
+    const { deps, calls } = setup();
+    const db = deps.db;
+    const message = "30000000-0000-4000-8000-000000000003";
+    const artifact = { kind: "openui", program: 'root = Card("Plan", "Bring tea")', fallback: "Plan\nBring tea" };
+    const sources = [{ kind: "file", ref: "S1", id: "tea", name: "List" }];
+    const extras: unknown[] = [];
+    deps.provider!.fetch = async () => {
+      calls.push("model");
+      return Response.json({ choices: [{ message: { content: '```openui\nroot = Card("Other", "Coffee")\n```' } }], usage: {} });
+    };
+    deps.db = async (name, args) => {
+      if (name === "chat_thread" && args.op === phase)
+        return { id, question: turn, answer: "Plan", message_id: message, replayed: true };
+      if (name === "chat_extras") {
+        extras.push(args);
+        return { extras: [{ id: message, artifact, sources }, { id: turn, artifact: { ...artifact, fallback: "Wrong" } }] };
+      }
+      return db(name, args);
+    };
+    const res = await coachRoute(request({ cards: true }), deps, identity);
+    expect(await res.json()).toMatchObject({ text: "Plan", saved: true, replayed: true, sources, artifact, proposals: [], forget: [] });
+    expect(extras).toEqual([{ u: id, op: "list", a: { id } }]);
+    expect(calls).toEqual(phase === "begin" ? [] : ["begin", "model"]);
+  });
+}
+
+test("failed replay lookup keeps the saved words and flags the incomplete answer", async () => {
+  const { deps } = setup();
+  deps.db = async name => {
+    if (name === "chat_extras") throw Error("offline");
+    return { id, question: turn, answer: "Plan", message_id: id };
+  };
+  const res = await coachRoute(request(), deps, identity);
+  expect(await res.json()).toMatchObject({ text: "Plan", saved: false, sources: [], artifact: null });
 });

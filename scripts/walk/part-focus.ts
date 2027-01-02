@@ -18,7 +18,8 @@ try {
   for (const width of [390, 768, 1280, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(7000);
-    page.on("pageerror", e => console.error(e.message));
+    const pageErrors: Error[] = [];
+    page.on("pageerror", error => pageErrors.push(error));
     await page.route("**/*", route => {
       const file = new URL(route.request().url()).pathname.split("/").pop();
       if (file === "tempo-wood.svg" || file === "mountains.svg") return route.fulfill({
@@ -208,6 +209,7 @@ try {
     await note.fill("Page ten");
     assert(await button("Save to my day").isVisible());
     await page.close();
+    assert.deepEqual(pageErrors, []);
     console.log("PASS", width);
   }
 } finally { await browser.close(); }

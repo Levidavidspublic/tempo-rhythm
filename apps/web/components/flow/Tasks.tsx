@@ -1,4 +1,4 @@
-import { TaskReview, useReviewHelp } from "./TaskReview";
+import { TaskReview, useReviewHelp, useReviewRecovery } from "./TaskReview";
 import { invalidPlan, planItems, readRows, replan } from "./task-review";
 import { MailDraft } from "./MailDraft";
 import { CallPage } from "./CallPage";
@@ -207,7 +207,9 @@ export function QuickAdd({ project, primary = !project, reload }: {
   const draft = id ? nextLine : text.title.value;
   const waiting = text.fields.waiting || "";
   const [reviewing, review] = useState(false);
-  const plan = useMemo(() => readRows(text.fields.plan), [text.fields.plan]);
+  const restored = useMemo(() => readRows(text.fields.plan), [text.fields.plan]);
+  const recovery = useReviewRecovery("add:" + (projectId ?? "inbox"), restored === null ? text.fields.plan : undefined);
+  const plan = restored ?? [];
   const gate = useHelpGate();
   const warning = gate.read(draft);
   const [help, setHelp] = useState<"typing" | "submit" | "closed">("typing");
@@ -222,6 +224,8 @@ export function QuickAdd({ project, primary = !project, reload }: {
     fresh.current = uuid();
     text.write(raw, "", {
       id: fresh.current, doOn, sentTitle: title, projectName: project?.title ?? "",
+      // Expired receipts restore the day without the original picker flag.
+      picked: picked || (!id && storedDay ? "yes" : ""),
       next: nextLine, waiting: queue, waitingDays: days, expired: retry ? "yes" : "",
     });
   }
@@ -232,7 +236,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
     const today = cal.date();
     const { title, doOn } = expired && !id && text.fields.sentTitle
       ? { title: text.fields.sentTitle, doOn: planned }
-      : quickDay(draft, today, !id && (picked || storedDay) ? planned : undefined);
+      : quickDay(draft, today, picked || (!id && storedDay) ? planned : undefined);
     if (!title) return setMessage("Enter a task title.");
     if (multiline) {
       if (id || waiting || nextLine) return setMessage("Finish the pending tasks before reviewing a list.");
@@ -245,9 +249,11 @@ export function QuickAdd({ project, primary = !project, reload }: {
     setMessage("");
     gate.reset();
     const days = text.fields.waitingDays || "";
+    // Keep the original line for display and the resolved values for delivery.
+    const queued = doOn + ":" + title;
     if (id) text.change({
       next: "", waiting: waiting ? waiting + "\n" + draft : draft,
-      waitingDays: waiting ? (days || waiting.split("\n").map(() => "").join("\n")) + "\n" + today : today,
+      waitingDays: waiting ? (days || waiting.split("\n").map(() => "").join("\n")) + "\n" + queued : queued,
     });
     else start(draft, title, doOn, waiting, days, expired);
     input.current?.focus();
@@ -257,8 +263,11 @@ export function QuickAdd({ project, primary = !project, reload }: {
     const [head, ...rest] = waiting.split("\n");
     const [date, ...days] = (text.fields.waitingDays || "").split("\n");
     if (head) {
-      // Legacy queues already hold literal titles for today.
-      const task = date && validDay(date) ? quickDay(head, date) : { title: head, doOn: day };
+      // Older queues stored only a reference day, or no date at all.
+      const resolved = date.slice(0, 10);
+      const task = date[10] === ":" && validDay(resolved)
+        ? { title: date.slice(11), doOn: resolved }
+        : date && validDay(date) ? quickDay(head, date) : { title: head, doOn: day };
       start(head, task.title, task.doOn, rest.join("\n"), days.join("\n"));
     } else text.write(nextLine, "", empty);
     setMessage("");
@@ -323,7 +332,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
 
   const [listMode, setListMode] = useState(false);
   const inserted = useRef<number | null>(null);
-  const multiline = listMode || plan.length > 0 || /[\r\n]/.test(draft);
+  const multiline = listMode || restored === null || plan.length > 0 || /[\r\n]/.test(draft);
   useLayoutEffect(() => {
     const caret = inserted.current;
     if (caret === null || !multiline) return;
@@ -346,6 +355,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
   }
   if (reviewing) return <section>
     <h2>Review tasks</h2>
+    {recovery}
     <TaskReview help={rowHelp} rows={plan} change={rows => {
       text.change({ plan: JSON.stringify(rows) });
     }} />
@@ -408,6 +418,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
         setHelp("closed");
         (multiline ? listBox : input).current?.focus();
       }} />}
+      {recovery}
       {project || screen === "today" ? (
         <DatePicker name="do" label="Day to work on it" value={planned} disabled={locked} onValueChange={changeDay}
           compactLabel={screen !== "today" ? undefined : planned === day ? "Today"

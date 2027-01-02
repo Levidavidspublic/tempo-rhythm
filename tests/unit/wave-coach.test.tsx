@@ -87,6 +87,7 @@ test("only the three operations of the contract, and no bad input, reach the dat
       input,
       db: async (_name, args) => {
         calls.push(args);
+        if (args.op === "retired") return { gone: [], live: [] };
         return { memories: [], tasks: [], notes: [], dial: 7 };
       },
     });
@@ -885,7 +886,7 @@ describe("chat", () => {
         expect(prompts.at(-1)).not.toContain("kept");
         for (const archived of [false, true])
           expect(await chatOp(A, { op: "threads", q: "username", archived }, deps)).toEqual({ chats: [], error: expect.any(String), code: "unavailable" });
-        expect(await coach({ u: A, op: "context", input: { text: "x" }, db })).toEqual({ memories: [], tasks: [], notes: [] });
+        await expect(coach({ u: A, op: "context", input: { text: "x" }, db })).rejects.toEqual({ code: "unavailable", retryable: true });
       }
     }
   });
@@ -960,7 +961,9 @@ describe("chat", () => {
           // Exactly once, as its own line.
           expect(prompts[0].split("\n").includes(`[M1] ${next}`), at).toBe(on && !down);
           expect(prompts[0].split(old).length - 1, at).toBe(on && !down ? 1 : 0);
-          expect(await coach({ u: A, op: "context", input: { text: "x" }, db }), at).toEqual({ memories: on && !down ? [row] : [], tasks: [], notes: [] });
+          const context = coach({ u: A, op: "context", input: { text: "x" }, db });
+          if (down) await expect(context, at).rejects.toEqual({ code: "unavailable", retryable: true });
+          else expect(await context, at).toEqual({ memories: on ? [row] : [], tasks: [], notes: [] });
           expect(await chatOp(A, { op: "threads", q: "x" }, deps), at).toMatchObject({ chats: [] });
         }
     }
