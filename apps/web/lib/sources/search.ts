@@ -27,7 +27,12 @@ export type ContextItem = {
 /** A link that could not be read (P08 `failed`). */
 export type FailedLink = { url: string; reason: string };
 
-export type SourceContext = { items: ContextItem[]; failed: FailedLink[] };
+export type SourceContext = {
+  items: ContextItem[];
+  failed: FailedLink[];
+  /** Personal lookup failed. Tempo guides can still be available. */
+  unavailable?: true;
+};
 
 /** What the screen shows under an answer. */
 export type SourceChip = { ref: string; kind: SourceItemKind; id: string; name: string };
@@ -100,7 +105,7 @@ export function withKnowledge(ctx: SourceContext, hits: readonly KnowledgeHit[])
   const merged = parseContext({
     hits: [...ctx.items.slice(0, room).map((i) => ({ ...i, content: i.text })), ...hits],
   });
-  return { items: merged.items, failed: ctx.failed };
+  return { ...ctx, items: merged.items };
 }
 
 /** The person's files, links and past chats, plus Tempo's guides that match the question. */
@@ -110,7 +115,7 @@ export async function searchContext(
   chatId: string | null,
   deps: SearchDeps
 ): Promise<SourceContext> {
-  const own = await searchOwnContext(u, question, chatId, deps);
+  const own = await searchOwnContext(u, question, chatId, deps).catch((): SourceContext => ({ ...EMPTY_CONTEXT, unavailable: true }));
   return withKnowledge(own, searchKnowledge(question, MAX_KNOWLEDGE));
 }
 
@@ -148,7 +153,7 @@ async function searchOwnContext(
     const merged = parseContext({
       hits: [...ctx.items, ...extra.items].map((i) => ({ ...i, content: i.text })),
     });
-    return { items: merged.items, failed: ctx.failed };
+    return { ...ctx, items: merged.items };
   } catch {
     // No pgvector function (or no embedder): keyword hits only.
     return ctx;

@@ -33,7 +33,12 @@ test("source labels separate the words on either side", () => {
 test("a failed personal search is distinct from no matches", async () => {
   const search = (db: () => Promise<Record<string, unknown>>) => searchContext("owner", "xyzzy", null, { db });
   expect((await search(async () => ({ hits: [] }))).items).toEqual([]);
-  await expect(search(async () => { throw Error("offline"); })).rejects.toThrow("offline");
+  expect((await search(async () => ({ hits: [] }))).unavailable).toBeUndefined();
+  const down = await searchContext("owner", "I keep losing track of time", null, {
+    db: async () => { throw Error("offline"); },
+  });
+  expect(down.unavailable).toBe(true);
+  expect(down.items.map(item => item.kind)).toEqual(["knowledge"]);
 });
 
 test("only the complete failed link notice counts", () => {
