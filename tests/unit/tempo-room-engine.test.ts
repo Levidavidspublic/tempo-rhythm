@@ -64,26 +64,27 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
     const current = agents.find((g) => g.handle === a.handle);
     const tid = a.turn_id as string;
     const open = current?.turns?.has(tid);
+    const ended = (id: string, how: string | null) => { for (const m of messages) if (m.turns && id in (m.turns as Row)) (m.turns as Row)[id] = how; };
     if (args.op === "heartbeat") {
       // As in SQL: one worker starts a reserved turn, and only its owner renews it or gives it back.
       const owners = (current?.owners ?? {}) as Record<string, TurnOwner | null>;
       const owner = owners[tid];
       if (!open || current?.status !== "working") return { ok: false };
       if (a.start) {
-        if (owner?.asked || (owner?.by && owner.by !== a.worker && owner.by !== a.from)) return { ok: false };
+        if (owner?.by && owner.by !== a.worker) return { ok: false };
         owners[tid] = { by: a.worker as string };
-      } else if (a.release) {
-        if (owner?.asked || (owner?.by && owner.by !== a.worker)) return { ok: false };
-        owners[tid] = null;
+        ended(tid, null);
       } else {
         if (owner?.by !== a.worker) return { ok: false };
         owners[tid] = { by: a.worker as string, asked: true };
+        ended(tid, "asked");
       }
       return { ok: true };
     }
     if (args.op === "stop") {
       const stopped = agents.filter((g) => g.status === "working" && (!a.handle || g.handle === a.handle));
       const turns = stopped.flatMap((g) => [...(g.turns ?? [g.id])]);
+      for (const id of turns) ended(id, "stopped");
       for (const g of stopped) {
         g.status = "idle";
         g.turns = new Set();
@@ -96,6 +97,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
       if (tid && a.phase !== "callback" && (current?.owners?.[tid]?.by ?? a.worker) !== a.worker) return { error: "stopped" };
       if (a.phase === "callback" && !tid && current?.turns) return { error: "stopped" };
       if (tid && current) {
+        ended(tid, a.sender_kind === "agent" || args.op === "approval_add" ? "answered" : "notice");
         current.turns?.delete(tid);
         current.status = current.turns?.size ? "working" : (a.status ?? "idle") as RoomAgent["status"];
       }
@@ -105,6 +107,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
         for (const g of agents) {
           if (g.status === "working" && g.deadline && g.deadline <= Date.now()) {
             g.status = "offline";
+            for (const id of g.turns ?? []) ended(id, "notice");
             g.turns?.clear();
             messages.push({ sender_kind: "system", body: `@${g.handle} did not answer. You can ask again.` });
           }
@@ -114,7 +117,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
       case "post": {
         if (a.request_id) {
           const prior = messages.find((m) => m.request_id === a.request_id);
-          if (prior) return prior.body === a.body ? { message: prior, replayed: true } : { error: "request_conflict" };
+          if (prior) return prior.body === a.body ? { message: { ...prior, turns: undefined }, replayed: true, turns: structuredClone(prior.turns) } : { error: "request_conflict" };
           for (const g of agents) {
             const turn = (a.turns as Row)[g.id];
             if (turn) {
@@ -129,9 +132,10 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
         const m = { request_id: a.request_id, id: id(), room_id: ROOM, sender_kind: a.sender_kind, sender_handle: a.sender_handle ?? null, verb: a.verb ?? "chat", body: a.body, mentions: a.mentions ?? [], hop: a.hop ?? 0, task_id: a.task_id ?? null, artifact: a.artifact ?? null, created_at: new Date().toISOString() };
         messages.push(m);
         if (!a.request_id) return { message: m };
+        Object.assign(m, { turns: Object.fromEntries(Object.values(a.turns as Row).map((id) => [id, null])) });
         const cards = ((a.cards as Row[]) ?? []).map((c) => ({ id: id(), room_id: ROOM, message_id: m.id, connect_job_id: null, ...c, status: "pending" }));
         approvals.push(...cards);
-        return { message: m, cards };
+        return { message: { ...m, turns: undefined }, cards };
       }
       case "set_status": {
         statuses.push({ handle: a.handle as string, status: a.status as string });
@@ -456,6 +460,12 @@ describe("P13 adapters", () => {
     expect(await stopRoom(U, ROOM, { db: w.db, adapters: {} }, "hook")).toEqual({ stopped: 1 });
     const late = await agentReplyRoute(req(await signBody(secret, body)) as never, w.db, lookup);
     expect([late.status, await late.json()]).toEqual([409, { error: "stopped" }]);
+    // Any other answer is no delivery either. The agent can send it again.
+    for (const answer of [{ ok: false, archived: true }, { ok: false }, {}]) {
+      const other = await agentReplyRoute(req(await signBody(secret, body)) as never, async (name, args) =>
+        args.op === "post" ? answer : w.db(name, args), lookup);
+      expect(other.status).toBe(503);
+    }
     expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "agent", "system"]);
   });
 
@@ -626,6 +636,7 @@ describe("room recovery", () => {
       return out;
     };
     await expect(roomsOp(U, input, { adapters: { builtin: fake }, db: lossy })).rejects.toThrow("down");
+    expect(runningIn(ROOM)).toBe(0);
     expect([fake.calls.length, w.agents[0].status]).toEqual([0, "working"]);
     // Another server cannot know whether that worker still asks. It says neither yes nor no, and asks nobody.
     const other = await freshEngine();
@@ -643,10 +654,9 @@ describe("room recovery", () => {
     const asks: RoomAdapter = { kind: "builtin", send: async () => ({ kind: "needs_you", text: "Go on?", approval: { reason: "send", message: "Go on?" } }) };
     const input = { op: "post", room: ROOM, body: "@coach hello", requestId: crypto.randomUUID() };
     const out = await roomsOp(U, input, { adapters: { builtin: asks }, db: async (name, args) => {
-      const saved = await w.db(name, args);
-      if (args.op !== "approval_add") return saved;
-      w.approvals.length = 0;
-      return { approval: null, error: "unknown_job" };
+      // The database saves the card with the end of the turn, or nothing at all.
+      if (args.op === "approval_add") throw new Error("unknown_job");
+      return w.db(name, args);
     } });
     expect(out.ok).toBe(true);
     expect(w.messages.at(-1)).toMatchObject({ sender_kind: "system", body: "@coach hit a problem and stopped. Try again." });

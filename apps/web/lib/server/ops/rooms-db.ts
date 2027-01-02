@@ -112,8 +112,9 @@ export type RoomApproval = {
   status: "pending" | "approved" | "declined";
   created_at?: string;
   decided_at?: string | null;
-  /** The turn that a yes opened, until its agent is known to be asked. */
+  /** The turn that a yes opened, as long as it is open, and whether its agent is asked. */
   turn_id?: string | null;
+  turn_asked?: boolean;
 };
 
 /** A refused input. `code` is a short machine word; the screens map it to plain words. */
