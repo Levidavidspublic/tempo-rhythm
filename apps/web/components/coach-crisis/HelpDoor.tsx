@@ -28,7 +28,7 @@ export function HelpDoor({ failure = false, reveal = false }: { failure?: boolea
           <span>Help</span><span className="help-suffix">is available</span>
         </Button>
       </DialogTrigger>
-      <DialogContent showCloseButton={false} aria-describedby={undefined}>
+      <DialogContent hideCloseButton aria-describedby={undefined}>
         <DialogTitle className="sr-only">Help is available</DialogTitle>
         <Help close={() => setOpen(false)} />
       </DialogContent>
