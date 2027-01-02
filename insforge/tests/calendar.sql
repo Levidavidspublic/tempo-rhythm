@@ -19,8 +19,24 @@ insert into public.calendar_events (
 )
 values
   (auth.uid(), 'Timed point', 1795651200000, null, null, null, 1, 1, 'calendar-timed'),
-  (auth.uid(), 'Timed span', 1795654800000, 1795658400000, null, null, 1, 1, 'calendar-later'),
-  (auth.uid(), 'All-day span', null, null, date '2026-11-26', date '2026-11-27', 1, 1, 'calendar-all-day');
+  (auth.uid(), 'Timed span', 1795654800000, 1795658400000, null, null, 1, 1, 'calendar-later');
+
+-- The all-day item intentionally covers both timed rows. Confirm the pair
+-- decisions server-side, then insert as the same authenticated owner.
+reset role;
+do $$
+declare
+  u uuid := current_setting('tempo_test.owner_id')::uuid;
+  r jsonb;
+begin
+  r := public.flow_today(u,'check_time','{"key":"event:81100000-0000-4000-8000-000000000001",
+    "firstDay":"2026-11-26","lastDay":"2026-11-27"}');
+  assert jsonb_array_length(r#>'{overlap,hits}')=2, r::text;
+  assert public.flow_today(u,'check_time',(r->'overlap')||jsonb_build_object('keep',r#>'{overlap,hits}'))='{}';
+end $$;
+set local role authenticated;
+insert into public.calendar_events (id,user_id,title,start_date,end_date,created_at,updated_at,legacy_convex_id)
+  values ('81100000-0000-4000-8000-000000000001',auth.uid(),'All-day span',date '2026-11-26',date '2026-11-27',1,1,'calendar-all-day');
 
 do $$
 declare

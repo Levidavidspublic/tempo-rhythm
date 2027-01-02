@@ -1,0 +1,44 @@
+import { rpc, type Rpc } from "@/lib/server/ops/connect";
+import { executor } from "@/lib/server/ops/executor";
+import { jobsTick } from "@/lib/server/ops/flow/jobs";
+import { reachTick, SERVER } from "@/lib/server/ops/flow/reach";
+import { updatesTick } from "@/lib/server/ops/flow/updates";
+
+type Work = (now: number) => Promise<unknown>;
+
+type Areas = { reach: Work; jobs: Work; updates: Work };
+
+/** Wakes the three areas with the same moment. One that fails does not stop the others. */
+export async function runTick(
+  now: number,
+  work: Areas = { reach: reachTick, jobs: jobsTick, updates: updatesTick },
+  db: Rpc = rpc
+) {
+  // Retire connections even when nobody uses Executor. Keep the public tick reply unchanged.
+  const cleanup = executor(SERVER, db).cleanup();
+  const results = await Promise.allSettled([work.reach(now), work.jobs(now), work.updates(now)]);
+  await cleanup;
+  const [reach, jobs, updates] = results.map(result => result.status === "fulfilled" ? "ok" : "failed");
+  const delivery = results[0].status === "fulfilled" ? results[0].value : null;
+  const receiptMissing = delivery && typeof delivery === "object" &&
+    "receiptMissing" in delivery && delivery.receiptMissing === true;
+  return {
+    ok: results.every(result => result.status === "fulfilled"), reach, jobs, updates,
+    ...(receiptMissing ? { receiptMissing: true } : {}),
+  };
+}
+
+/** Tests can move the clock with {"now": ms}. That works only with the fake AI provider. */
+export function tickClock(
+  body: string,
+  env: Record<string, string | undefined> = process.env,
+  now = Date.now()
+) {
+  if (env.AI_PROVIDER !== "fake" || !body) return now;
+  try {
+    const given = JSON.parse(body)?.now;
+    return Number.isSafeInteger(given) && given > 0 ? (given as number) : now;
+  } catch {
+    return now;
+  }
+}

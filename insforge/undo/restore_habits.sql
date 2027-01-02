@@ -1,0 +1,1 @@
+-- Restored rows stay live until habits_amounts.sql preserves them again.

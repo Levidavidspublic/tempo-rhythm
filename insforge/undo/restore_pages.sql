@@ -1,0 +1,1 @@
+-- Restored mappings stay live until pages_tasks.sql preserves them again.

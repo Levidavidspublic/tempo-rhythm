@@ -1,0 +1,1 @@
+-- The next tasks_due-day.sql undo snapshots the current state again.

@@ -1,0 +1,1 @@
+-- Restored fields stay live until projects_hold.sql preserves them again.
