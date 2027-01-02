@@ -489,6 +489,94 @@ test("Coach: a task that the server does not find is named as gone, with a way o
   }
 }, 20000);
 
+// A and B are on the screen, the read for D is on its way, and the server finds A no longer.
+async function refreshing(page: Page) {
+  await page.evaluate(coachTasks());
+  await page.evaluate(`window.old = lists.tasks; window.reads = [];
+    window.find = () => ({ error: "missing" });
+    const real = window.fetch;
+    window.fetch = async (url, init) => {
+      const answer = await real(url, init);
+      if (!init?.body?.includes('"taskId":"A"')) return answer;
+      const out = await window.find();
+      return Response.json(out, { status: out.error ? 404 : 200 });
+    }`);
+  await coach(page, "B");
+  // Each read from here on waits for the test.
+  await page.evaluate(`Object.defineProperty(lists, "tasks", { get: () => { const one = Promise.withResolvers(); reads.push(one); return one.promise; } }); 0`);
+  await coach(page, "D", "Loading tasks…");
+  await page.waitForFunction("reads.length === 1");
+}
+const sentTasks = async (page: Page) => (await calls(page, "coach.stuck")).map((c) => c.taskId);
+
+test("Coach: a task the server did not find stays gone through an older read, until a newer one has it", async () => {
+  const page = await open();
+  try {
+    await refreshing(page);
+    await pickTask(page, "Task A");
+    await button(page, "I’m stuck").click();
+    await gone(page).waitFor();
+    expect(await aside(page).count()).toBe(1);
+    expect(await choice(page).textContent()).toBe("Choose a task");
+
+    await page.evaluate("reads[0].resolve(old)");
+    await page.waitForTimeout(150);
+    expect(await gone(page).count()).toBe(1);
+    await choice(page).click();
+    expect(await page.getByRole("option").allTextContents()).toEqual(["Something else", "Task B", "Task C"]);
+    await choice(page).click();
+    await button(page, "I’m stuck").click();
+    await page.waitForTimeout(100);
+    expect(await sentTasks(page)).toEqual(["A"]);
+
+    // Asked for again it is read again. Until that read is here it stays gone, then it is back.
+    await page.evaluate(`show("coach", { screen: "coach", id: "A" })`);
+    await page.waitForFunction("reads.length === 2");
+    expect(await gone(page).count()).toBe(1);
+    await page.evaluate("reads[1].resolve(old)");
+    await choice(page).filter({ hasText: "Task A" }).waitFor();
+    expect(await gone(page).count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach: a task the server did not find is gone too when another one was picked before the answer", async () => {
+  const page = await open();
+  try {
+    await refreshing(page);
+    await page.evaluate("window.find = () => new Promise(done => window.answer = () => done({ error: 'missing' }))");
+    await pickTask(page, "Task A");
+    await button(page, "I’m stuck").click();
+    await page.waitForFunction("window.answer");
+    await pickTask(page, "Task B");
+    await page.evaluate("answer()");
+    await page.waitForTimeout(100);
+    await page.evaluate("reads[0].resolve(old)");
+    await page.waitForTimeout(100);
+    expect(await choice(page).textContent()).toBe("Task B");
+    expect(await gone(page).count()).toBe(0);
+    await choice(page).click();
+    expect(await page.getByRole("option").allTextContents()).toEqual(["Something else", "Task B", "Task C"]);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach: a list that could not be read is not called loading", async () => {
+  const page = await open();
+  try {
+    await refreshing(page);
+    await page.evaluate(`reads[0].reject(new Error("offline"))`);
+    await page.getByText("Couldn’t load tasks.").waitFor();
+    expect(await choice(page).textContent()).toBe("Choose a task");
+    await button(page, "Try again").click();
+    await choice(page).filter({ hasText: "Loading tasks…" }).waitFor();
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
 test("Coach: the same task asked for again is selected again", async () => {
   const page = await open();
   try {
