@@ -192,7 +192,7 @@ export const steps: AreaStep[] = [
   {
     name: "stop during a tick",
     needs: ["decline plan"],
-    async run({ page, width, tick }) {
+    async run({ page, width, tick, expectFailure }) {
       const job = page.getByRole("region", { name: "Plan for later " + width });
       await job.getByRole("button", { name: "Review plan" }).click();
       await job.getByRole("button", { name: "Approve plan" }).click();
@@ -206,6 +206,7 @@ export const steps: AreaStep[] = [
         await route.continue();
       });
       try {
+        expectFailure(page, "POST", "/api/flow/jobs", 409, "stop");
         await stop.click();
         await job.getByText("Stopped", { exact: true }).waitFor();
         await job.getByText("1 of 2 steps finished").waitFor();
@@ -335,7 +336,8 @@ export const steps: AreaStep[] = [
         await button("Plan it for two").focus();
         await page.keyboard.press("Enter");
         await expect(help.locator('a[href="tel:101"]')).toBeFocused();
-        expect((await help.boundingBox())!.y).toBeLessThan((await button("Plan it for two").boundingBox())!.y);
+        await expect(help.locator('a[href="tel:1201"]')).toBeVisible();
+        await expect(help).toBeInViewport({ ratio: 1 });
         await fits(walk);
         if (close === "Enter") await help.getByRole("button", { name: "Close" }).focus();
         await page.keyboard.press(close);

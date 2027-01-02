@@ -170,7 +170,8 @@ if (import.meta.main) {
     for (const width of [390, 1280, 768, 1440]) {
       const page = await browser.newPage({ viewport: {width, height: 900}, hasTouch: width === 390, reducedMotion:"reduce" });
       page.setDefaultTimeout(5000);
-      page.on("pageerror", e => console.error(e));
+      const pageErrors: Error[] = [];
+      page.on("pageerror", error => pageErrors.push(error));
       const button = (name:string) => page.getByRole("button", {name,exact:true});
       const shot = async (label:string) => {
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -245,6 +246,7 @@ if (import.meta.main) {
         await expect(button("Stop")).toBeVisible();
       }
       await page.close();
+      assert.deepEqual(pageErrors, []);
       console.log("PASS",width);
     }
   } finally {

@@ -1472,6 +1472,7 @@ export const steps: AreaStep[] = [
         await w.button("Plan my day with me").click();
         const field = w.page.getByLabel("What is on your mind? (optional)");
         await field.fill(person.morning);
+        w.expectFailure(w.page, "POST", "/api/chat", 503, "plan_day");
         await w.button("Make a plan").click();
         await w.page.getByText(/^I couldn’t plan with you just now\./).waitFor();
         await expect(field).toHaveValue(person.morning);

@@ -20,18 +20,7 @@ async function pickDay(page: AreaWalk["page"], day: string) {
     const trigger = page.getByRole("button", { name: /Day to work on it/ });
     if (await trigger.count()) {
       await trigger.click();
-      const [year, month, date] = day.split("-").map(Number);
-      const label = new Date(year, month - 1, date).toLocaleDateString("en-GB", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      });
-      const cell = page.getByRole("gridcell", { name: new RegExp(String(date) + ".*" + year) }).or(
-        page.getByRole("button", { name: new RegExp(label, "i") })
-      );
-      if (await cell.count()) await cell.first().click();
-      else await page.locator(`[data-day="${day}"], [data-date="${day}"]`).first().click();
+      await page.locator(`[role="gridcell"][data-day="${day}"]:not([data-outside]) button`).click();
       return;
     }
     await hidden.fill(day);
@@ -376,10 +365,16 @@ function quickSteps(project: boolean): AreaStep[] {
         if (first && holdLookup && new URL(route.request().url()).searchParams.has("id")) return walk.failRoute(route, "failed");
         if (route.request().method() !== "POST") return route.continue();
         posts.push(route.request().postDataJSON().id);
-        if (!first) { first = route; return; }
+        if (!first) {
+          first = route;
+          return walk.failRoute(route, "abortOnReload");
+        }
         // Deliver the original only once the retry's empty lookup has led to another POST.
+        assert.deepEqual(posts, [posts[0], posts[0]]);
         assert.ok((await first.fetch({ ignoreHTTPSErrors: true })).ok());
-        await route.continue();
+        const duplicate = await route.fetch({ ignoreHTTPSErrors: true });
+        assert.equal(duplicate.status(), 400);
+        return walk.failRoute(route, { status: 400, response: duplicate });
       };
       await page.route(match, handler);
       try {
@@ -405,7 +400,10 @@ function quickSteps(project: boolean): AreaStep[] {
       const words = f.title("After");
       let first: Route | undefined;
       const handler = async (route: Route) => {
-        if (!first && route.request().method() === "POST") { first = route; return; }
+        if (!first && route.request().method() === "POST") {
+          first = route;
+          return walk.failRoute(route, "abortOnReload");
+        }
         await route.continue();
       };
       await page.route(match, handler);
@@ -432,7 +430,10 @@ function quickSteps(project: boolean): AreaStep[] {
       const handler = async (route: Route) => {
         if (route.request().method() !== "POST") return route.continue();
         posts.push(route.request().postDataJSON().id);
-        if (!first) { first = route; return; }
+        if (!first) {
+          first = route;
+          return walk.failRoute(route, "abortOnReload");
+        }
         if (posts.length === 2) return walk.failRoute(route, { status: 429, json: { message: "Please wait" } });
         await route.continue();
       };
