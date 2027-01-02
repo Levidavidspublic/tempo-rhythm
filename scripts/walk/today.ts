@@ -1287,7 +1287,7 @@ const before: AreaStep[] = [
       const view = page.viewportSize()!;
       const places: { x?: number; y: number }[] = [{ y: view.height + 8 }];
       if (width === 390) {
-        const bar = await (look ? page.locator(".dock").getByRole("button", { name: "Coach", exact: true }) : page.getByRole("button", { name: "More", exact: true }).last()).boundingBox();
+        const bar = await (look ? page.locator(".dock button").last() : page.getByRole("button", { name: "More", exact: true }).last()).boundingBox();
         assert(bar);
         places.push({ x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 });
         // The coach's word is at most two lines, so the day begins on the first screen.

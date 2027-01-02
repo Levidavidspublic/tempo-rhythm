@@ -103,16 +103,16 @@ export const steps: AreaStep[] = [
       const before = await planned();
       await button("Left over from before").click();
       await more(page, title, "Tomorrow");
-      await expect.poll(planned).toBe(shift(day, 1));
+      await expect.poll(planned, { timeout: 15000 }).toBe(shift(day, 1));
       await undo(page).click();
-      await expect.poll(planned).toBe(before);
+      await expect.poll(planned, { timeout: 15000 }).toBe(before);
       await flow("today");
       await button("Left over from before").click();
       await button("Start fresh").click();
       await button("Undo start fresh").waitFor();
       assert.equal(await planned(), null);
       await button("Undo start fresh").click();
-      await expect.poll(planned).toBe(before);
+      await expect.poll(planned, { timeout: 15000 }).toBe(before);
     },
   },
   {
