@@ -106,14 +106,19 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   /** The task that go("coach", task) asks for. On other screens `id` is theirs. */
   const asked = screen === "coach" || screen === "chat" ? id : "";
   const [listed, list] = useState<{ attempt: number; tasks: Row<"tasks">[] }>();
-  const tasks = listed?.tasks ?? [];
+  const reads = useRef(0);
+  /** Tasks the server did not find, each with the last read that had begun by then. Only a later read can bring one back. */
+  const [missing, lose] = useState<{ id: string; read: number }[]>([]);
+  const tasks = (listed?.tasks ?? []).filter(t => !missing.some(m => m.id === t._id));
   const [failedAttempt, setFailedAttempt] = useState<number>();
   const [attempt, retryTasks] = useState(0);
   const drafts = useContext(Drafts);
   const [taskId, pick] = useState(() => id || (lastTask(drafts, key) ?? ""));
   const task = tasks.find(t => t._id === taskId);
-  /** The list was read since the last request for a task, so a task that is not in it is gone. */
-  const checked = listed?.attempt === attempt;
+  const unread = failedAttempt === attempt;
+  /** The server did not find it, or the list that was read for it does not have it. */
+  const gone = !!taskId && !task && (listed?.attempt === attempt || missing.some(m => m.id === taskId));
+  const loading = !!taskId && !task && !gone && !unread;
   const [early, setEarly] = useState(false);
   const words = (task: string) => drafts?.pages.get(draftKey(key, task))?.body ?? "";
   const [text, setText] = useState(() => words(taskId));
@@ -173,10 +178,12 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   useEffect(() => {
     if (!active) return;
     let live = true;
+    const read = ++reads.current;
     client.list(uid, "tasks").then(
       (rows) => {
         if (!live) return;
         setFailedAttempt(undefined);
+        lose(old => old.filter(m => m.read >= read));
         list({
           attempt,
           tasks: rows
@@ -238,9 +245,9 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       setTooBig(nextTooBig);
       show({ ...next, question: [title, text].filter(Boolean).join("\n") });
     } catch (e) {
-      if (submitted !== revision.current) return;
-      if (task && reason(e) === "missing") list(old => old && { ...old, tasks: old.tasks.filter(t => t._id !== task._id) });
-      else warn("That didn’t work. Try again in a moment.");
+      // This is about the task, so it counts also when the person has gone on.
+      if (taskId && reason(e) === "missing") lose(old => [...old, { id: taskId, read: reads.current }]);
+      else if (submitted === revision.current) warn("That didn’t work. Try again in a moment.");
     } finally {
       if (submitted === revision.current) setBusy(false);
     }
@@ -273,7 +280,6 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   if (!active) return { panel: null, help };
   const editing = !step || naming;
   const contacts = (editing || held) && (help || <StepHelp failure={!!problem} />);
-  const unread = failedAttempt === attempt;
   const panel = (
     <>
     <section className="coach-stuck" aria-busy={busy}>
@@ -292,21 +298,21 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
         </div>
       )}
       {!step && <h2>Stuck on something?</h2>}
-      {taskId && !task && (checked || unread) && (
+      {taskId && !task && !loading && (
         <div className="line">
-          {checked && <p role="alert">That task is not in your list anymore.</p>}
+          {gone && <p role="alert">That task is not in your list anymore.</p>}
           <Button onClick={() => {
             change("");
             requestAnimationFrame(() => field.current?.focus());
           }}>Go on without a task</Button>
         </div>
       )}
-      {early && !task && !checked && !unread && <output>Your tasks are still loading.</output>}
+      {early && loading && <output>Your tasks are still loading.</output>}
       {!step || naming ? (
         <form onSubmit={begin}>
           {unread && <p role="alert">Couldn’t load tasks. <Button onClick={() => retryTasks(n => n + 1)}>Try again</Button></p>}
           {tasks.length > 0 && (
-            <TaskChoice tasks={tasks} value={taskId} none={checked ? "Choose a task" : "Loading tasks…"}
+            <TaskChoice tasks={tasks} value={taskId} none={loading ? "Loading tasks…" : "Choose a task"}
               choose={id => change(id, true)} />
           )}
           <Field
