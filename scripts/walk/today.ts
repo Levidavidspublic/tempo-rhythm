@@ -1744,20 +1744,20 @@ export const steps: AreaStep[] = [
               await tab.getByRole("button", { name: "Left over from before", exact: true }).click();
               await control(tab, action).waitFor();
             }
-            await control(page, clear ? "No date" : "Tomorrow").click();
-            await page.getByText(clear ? /^Still due / : /^Planned for tomorrow/).waitFor();
+            await control(second, clear ? "No date" : "Tomorrow").click();
+            await second.getByText(clear ? /^Still due / : /^Planned for tomorrow/).waitFor();
             const saved = await read();
             assert.equal(saved.day, clear ? null : shift(today, 1));
             assert.equal(Number(saved.due_at), due);
-            await control(second, action).click();
-            await second.getByText("This record changed or expired. Reload to continue.").waitFor();
+            await control(page, action).click();
+            await page.getByText("This record changed or expired. Reload to continue.").waitFor();
             assert.deepEqual(await read(), saved);
-            await expect(second.locator(".saved")).toHaveCount(0);
+            await expect(page.locator(".saved")).toHaveCount(0);
             // Recover from the intentional conflict before using the menu again.
-            await second.locator("#flow-error").getByRole("button", { name: "Reload" }).click();
-            await second.locator(ready).waitFor();
-            await expect(second.locator("#flow-error")).toHaveCount(0);
-            await expect(second.locator('[data-task="' + task.id + '"]')).toHaveCount(clear ? 1 : 0);
+            await page.locator("#flow-error").getByRole("button", { name: "Reload" }).click();
+            await page.locator(ready).waitFor();
+            await expect(page.locator("#flow-error")).toHaveCount(0);
+            await expect(page.locator('[data-task="' + task.id + '"]')).toHaveCount(clear ? 1 : 0);
           }
         }
       } finally {
