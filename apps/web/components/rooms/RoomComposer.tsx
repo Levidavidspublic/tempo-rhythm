@@ -164,7 +164,7 @@ export type RoomComposerProps = {
   initialValue?: string;
   /** Sends the text. Resolve true to clear the box. */
   onSend: (text: string) => Promise<boolean> | boolean;
-  /** The words changed, by typing or by a pick from the @ list. */
+  /** What would be sent changed, by typing or by a pick from the @ list. A blank at an end is not sent. */
   onEdit?: () => void;
 };
 
@@ -202,13 +202,18 @@ export function RoomComposer({
     setMoveCaret(null);
   }, [moveCaret]);
 
+  const edited = (next: string) => {
+    if (next.trim() === value.trim()) return;
+    revision.current++;
+    onEdit?.();
+  };
+
   const pick = (index: number) => {
     const agent = options?.[index];
     if (!agent || !mention) return;
     const next = insertMention(value, mention, caret, agent.handle);
     gate.reset();
-    revision.current++;
-    if (next.text !== value) onEdit?.();
+    edited(next.text);
     setValue(next.text);
     setCaret(next.caret);
     setActive(0);
@@ -265,8 +270,7 @@ export function RoomComposer({
         gate.reset();
         press(false);
         close(false);
-        revision.current++;
-        onEdit?.();
+        edited(v);
         if (dismissedAt !== null && v.slice(dismissedAt).match(/^@[a-z0-9-]*/)?.[0] !==
           value.slice(dismissedAt).match(/^@[a-z0-9-]*/)?.[0]) setDismissedAt(null);
         setValue(v);
