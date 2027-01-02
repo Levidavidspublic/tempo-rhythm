@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { action, canGoOn, needsCheck, type Habit } from "@/lib/habits/model";
 import { uuid } from "@/lib/insforge/flow/contract";
 import { Drafts } from "../flow/Pages";
@@ -9,7 +9,12 @@ export type RecordAction = (op: string, habit: Habit, args?: Record<string, unkn
 
 type HabitTimer = Timer & { habitId?: string; receipt?: string };
 
-function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
+function Minutes({ habit, record, shown }: {
+  habit: Habit;
+  record: RecordAction;
+  /** The timer on the screen now. This part can be gone before its save ends, so its parent keeps it. */
+  shown: RefObject<HabitTimer | undefined>;
+}) {
   const { focus, setFocus } = useFlow();
   const drafts = useContext(Drafts);
   const timer: HabitTimer | undefined = focus;
@@ -48,7 +53,8 @@ function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
       {minutes < 1 && <small>You can save after one minute.</small>}
       <Button disabled={!Number.isInteger(amount) || amount < 1 || amount > 480}
         onClick={() => record("add", habit, { minutes: amount, request: timer.receipt }, () => {
-          const latest: HabitTimer | undefined = drafts ? drafts.focus : timer;
+          // The save can finish late. Only its own timer ends, never one started since.
+          const latest: HabitTimer | undefined = drafts ? drafts.focus : shown.current;
           if (latest?.receipt === timer.receipt && latest?.startedAt === timer.startedAt) setFocus(undefined);
         })}>
         Save minutes
@@ -72,12 +78,14 @@ export function HabitAction({ habit, day, record }: { habit: Habit; day: string;
   // Did it and its Undo switch one tick. The others add, start, confirm, or take away one of several.
   const toggles = action(habit) === "Did it" && !confirm && (entry?.count ?? 0) <= 1;
   const label = confirm ? "Did it" : action(habit);
-  const { focus } = useFlow();
-  const timing = (focus as HabitTimer | undefined)?.habitId === habit.id;
+  const focus: HabitTimer | undefined = useFlow().focus;
+  const shown = useRef(focus);
+  useEffect(() => { shown.current = focus; }, [focus]);
+  const timing = focus?.habitId === habit.id;
   return (
     <div className="habit-actions">
       {!!entry?.count && open && <Button className="text" aria-label={habit.name + " Undo"} onClick={undo}>Undo</Button>}
-      {timing || (label === "Start" && open) ? <Minutes habit={habit} record={record} /> :
+      {timing || (label === "Start" && open) ? <Minutes habit={habit} record={record} shown={shown} /> :
         <Button aria-label={habit.name + " " + (open ? label : "Undo")}
           aria-pressed={toggles ? !open : undefined} onClick={open ? () => record("add",habit,{confirm}) : undo}>
           {open ? label : "Undo"}
