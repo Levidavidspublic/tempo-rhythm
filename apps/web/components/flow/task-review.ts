@@ -99,7 +99,7 @@ function reconcile(fresh: ReviewRow[], day: string, previous: ReviewRow[], singl
   return [...current, ...earlier];
 }
 
-export function readRows(raw?: string): ReviewRow[] {
+export function readRows(raw?: string): ReviewRow[] | null {
   if (!raw) return [];
   try {
     const rows = JSON.parse(raw);
@@ -108,9 +108,9 @@ export function readRows(raw?: string): ReviewRow[] {
       typeof r.day === "string" && typeof r.minutes === "string" &&
       (r.decision === "drop" || r.decision === "keep"))) return rows;
   } catch {
-    // The original text is stored separately in the tab.
+    // Keep malformed text available to the caller for recovery.
   }
-  return [];
+  return null;
 }
 
 export function splitRow(rows: ReviewRow[], index: number, caret: number) {

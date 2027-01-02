@@ -1,4 +1,4 @@
-import { TaskReview, useReviewHelp } from "./TaskReview";
+import { TaskReview, useReviewHelp, useReviewRecovery } from "./TaskReview";
 import { invalidPlan, planItems, readRows, replan } from "./task-review";
 import { MailDraft } from "./MailDraft";
 import { CallPage } from "./CallPage";
@@ -207,7 +207,9 @@ export function QuickAdd({ project, primary = !project, reload }: {
   const draft = id ? nextLine : text.title.value;
   const waiting = text.fields.waiting || "";
   const [reviewing, review] = useState(false);
-  const plan = useMemo(() => readRows(text.fields.plan), [text.fields.plan]);
+  const restored = useMemo(() => readRows(text.fields.plan), [text.fields.plan]);
+  const recovery = useReviewRecovery("add:" + (projectId ?? "inbox"), restored === null ? text.fields.plan : undefined);
+  const plan = restored ?? [];
   const gate = useHelpGate();
   const warning = gate.read(draft);
   const [help, setHelp] = useState<"typing" | "submit" | "closed">("typing");
@@ -330,7 +332,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
 
   const [listMode, setListMode] = useState(false);
   const inserted = useRef<number | null>(null);
-  const multiline = listMode || plan.length > 0 || /[\r\n]/.test(draft);
+  const multiline = listMode || restored === null || plan.length > 0 || /[\r\n]/.test(draft);
   useLayoutEffect(() => {
     const caret = inserted.current;
     if (caret === null || !multiline) return;
@@ -353,6 +355,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
   }
   if (reviewing) return <section>
     <h2>Review tasks</h2>
+    {recovery}
     <TaskReview help={rowHelp} rows={plan} change={rows => {
       text.change({ plan: JSON.stringify(rows) });
     }} />
@@ -415,6 +418,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
         setHelp("closed");
         (multiline ? listBox : input).current?.focus();
       }} />}
+      {recovery}
       {project || screen === "today" ? (
         <DatePicker name="do" label="Day to work on it" value={planned} disabled={locked} onValueChange={changeDay}
           compactLabel={screen !== "today" ? undefined : planned === day ? "Today"

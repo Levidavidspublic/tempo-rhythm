@@ -37,8 +37,16 @@ beforeAll(async () => {
       import { Workspace } from "./App";
       import { Agenda } from "./Calendar";
       import { Coach } from "./Coach";
+      import { ProposalCard } from "./ProposalCard";
+      import { Today } from "./Today";
+      import { QuickAdd } from "./Tasks";
+      import { Life } from "./Life";
+      import Focus from "../parts/focus/Focus";
+      import { begin, entry } from "../../lib/parts/focus/session";
+      import { liveStore } from "../../lib/projects/store";
+      import { ProjectsArea } from "../projects/Projects";
       import { DumpReview } from "./DumpReview";
-      import { Drafts, openDrafts } from "./Pages";
+      import { Drafts, MarkdownEditor, openDrafts } from "./Pages";
       import { BlockEditor, useDay } from "./Plan";
       import { Reminders } from "./Reach";
       import { TaskReview, useReviewHelp } from "./TaskReview";
@@ -56,6 +64,11 @@ beforeAll(async () => {
         return answer(String(url).replace("/api/flow/", "").replace("/api/", "") + "." + input.op, input);
       };
       const drafts = openDrafts("person");
+      window.drafts = drafts;
+      window.restoredTimer = () => openDrafts("person").focus;
+      window.live = liveStore("person", true);
+      window.journal = start => ({ _id: "j", pageType: "journal", title: "Work beside me · Tuesday",
+        body: entry(begin("Read", "Open the book", 25, 10, true, start)) });
       const day = "2026-10-25";
       const base = {
         day, uid: "person", id: "", screen: "today", mock: false, prefs: {}, answers: {}, cal: calendar("UTC"),
@@ -89,6 +102,13 @@ beforeAll(async () => {
         dump: () => <DumpReview />,
         sheet: () => <Sheet label="One sheet" close={() => {}}><p>Words</p></Sheet>,
         coach: () => <Coach />,
+        proposal: ({ proposal }) => <ProposalCard proposal={proposal} area="coach" />,
+        project: ({ rows }) => <ProjectsArea tasks={rows.tasks} />,
+        today: () => <Today />,
+        quick: () => <QuickAdd />,
+        tracking: () => <Life />,
+        beside: () => <Focus />,
+        page: ({ rows }) => <MarkdownEditor note={rows.notes[0]} />,
         day: () => <DayScreen />,
         block: ({ block }) => <BlockEditor day={day} block={block} close={() => window.show("nothing")} />,
         agenda: ({ block }) => <Agenda day={day} block={() => {}} />,
@@ -100,6 +120,12 @@ beforeAll(async () => {
       function App() {
         const [{ name, patch }, set] = useState({ name: "nothing", patch: {} });
         const [failure, fail] = useState();
+        const [focus, display] = useState();
+        const setFocus = next => {
+          drafts.focus = typeof next === "function" ? next(drafts.focus) : next;
+          drafts.flush();
+          display(drafts.focus);
+        };
         window.show = (name, patch = {}) => set({ name, patch });
         const lock = useRef(false);
         const run = async (write, after) => {
@@ -109,7 +135,7 @@ beforeAll(async () => {
           try { await write(); after?.(); } catch (error) { fail(error.code ?? "unavailable"); } finally { lock.current = false; }
         };
         const { zone, rows, ...rest } = patch;
-        const view = { ...base, ...rest, asked: patch, run, failure, rows: { ...base.rows, ...rows },
+        const view = { ...base, device: { reducedMotion: true }, focus, setFocus, ...rest, asked: patch, run, failure, rows: { ...base.rows, ...rows },
           cal: zone ? calendar(zone) : base.cal, reload: () => window.calls.push({ name: "reload" }) };
         const Screen = screens[name];
         return <Context.Provider value={view}><Drafts.Provider value={drafts}><div className="tf"><Screen {...patch} /></div>
@@ -1025,6 +1051,245 @@ test("Find: two quick Closes go back once", async () => {
     await page.getByRole("dialog").waitFor({ state: "detached" });
     await page.waitForTimeout(300);
     expect(await page.evaluate<string>("location.pathname")).toBe("/notes");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach retries cards in the same chat", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`
+      api["chat.threads"] = ({ archived }) => ({ chats: archived ? [] : [
+        { id: "00000000-0000-4000-8000-000000000001", title: "Packing list", updatedAt: Date.now() }
+      ] });
+      api["chat.open"] = () => ({ chat: { turns: [] } });
+      api["coach.proposals.list"] = () => ({ error: "unavailable" });
+      show("coach", { screen: "coach" })`);
+    await button(page, "Your chats").click();
+    await page.getByText("Packing list", { exact: true }).click();
+    await page.getByText(/cards of this chat didn’t load/).waitFor();
+    await page.evaluate(`api["coach.proposals.list"] = () => ({ proposals: [
+      { id: "one", kind: "task", status: "pending", payload: { title: "Pack socks" }, createdAt: Date.now() }
+    ] })`);
+    await button(page, "Try loading cards again").click();
+    await page.getByText("Pack socks").waitFor();
+    expect(await calls(page, "coach.proposals.list")).toHaveLength(2);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("An end day needs a time before accepting an event", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`api["coach.proposals.accept"] = ({ payload }) => ({ proposal: { kind: "event", payload, status: "accepted" } }); show("proposal", { proposal: { id: "one", kind: "event", status: "pending",
+      payload: { title: "Lunch", startsAtMs: Date.UTC(2026, 9, 25, 12) } } })`);
+    await button(page, "Edit").click();
+    await page.getByLabel("End day").fill("2026-10-26");
+    await button(page, "Save and accept").click();
+    expect(await calls(page, "coach.proposals.accept")).toHaveLength(0);
+    await page.getByText("Add an end time or clear the end day.").waitFor();
+    await page.getByLabel("End time").fill("13:00");
+    await button(page, "Save and accept").click();
+    expect(await calls(page, "coach.proposals.accept")).toMatchObject([{ payload: { endsAtMs: Date.UTC(2026, 9, 26, 13) } }]);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Project List shows a cancelled task once", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`show("project", { screen: "project", id: "p", mock: true, rows: {
+      notes: [{ _id: "p", title: "Trip", body: "", pageType: "project" }],
+      tasks: [{ _id: "bag", projectId: "p", title: "Pack", status: "cancelled" }]
+    } })`);
+    await page.getByRole("tab", { name: "List" }).click();
+    await button(page, "Save page").waitFor();
+    expect(await page.locator('[data-task="bag"]').count()).toBe(1);
+    await page.getByRole("heading", { name: "Cancelled" }).waitFor();
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("A missing page keeps the latest text after a refresh", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`show("page", { screen: "page", id: "p", rows: {
+      notes: [{ _id: "p", title: "First", body: "Old text" }]
+    } })`);
+    const title = page.getByLabel("Title", { exact: true });
+    await title.waitFor();
+    await page.evaluate(`window.lists = { notes: [{ _id: "p", title: "Second", body: "Latest text" }] };
+      window.dispatchEvent(new Event("focus"))`);
+    await page.waitForFunction(`document.querySelector("input").value === "Second"`);
+    await page.evaluate(`lists.notes = Promise.reject(new Error()); window.dispatchEvent(new Event("focus"))`);
+    await page.getByText(/Couldn’t refresh this page/).waitFor();
+    expect(await title.inputValue()).toBe("Second");
+    await title.fill("Local title");
+    await page.evaluate(`lists.notes = []; window.dispatchEvent(new Event("focus"))`);
+    await page.getByText("This item is unavailable.").waitFor();
+    expect(await page.getByLabel("Your draft").inputValue()).toBe("Local title\n\nLatest text");
+    expect(await button(page, "Save page").count()).toBe(0);
+    expect(await page.evaluate<string>(`JSON.parse(JSON.parse(sessionStorage["tempo:flow:tab:v1"]).data).pages
+      .find(([key]) => key === "page:p")[1].title`)).toBe("Local title");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+for (const screen of ["today", "project"]) {
+  test("Long timer labels restore from " + screen, async () => {
+    const page = await open();
+    try {
+      const prefix = "א".repeat(119);
+      const words = prefix + "🌿 read more";
+      await page.evaluate(`(async () => {
+        const title = ${JSON.stringify(words)};
+        const task = { id: "00000000-0000-4000-8000-000000000001", projectId: "p", title };
+        await live.createTask(task);
+        show("${screen}", { screen: "${screen}", mock: true, id: "p", rows: {
+          notes: [{ _id: "p", title: "Trip", body: "", pageType: "project" }],
+          tasks: [{ ...task, _id: task.id, doOn: "2026-10-25", updatedAt: 1, status: "todo",
+            title: "${screen}" === "today" ? "Read" : title, checklist: [{ id: "s", text: title, completed: false }] }]
+        } });
+      })()`);
+      await button(page, "Start").click();
+      expect(await page.locator("main").textContent()).toContain(words);
+      expect(await page.evaluate<string>("drafts.focus.label")).toBe(prefix);
+      expect(await page.evaluate("restoredTimer()")).toEqual(await page.evaluate("drafts.focus"));
+    } finally {
+      await page.close();
+    }
+  }, 20000);
+}
+
+for (const action of ["discard", "save", "discard with a draft"]) {
+  test("Tracking keeps a journal timer closed after " + action, async () => {
+    const page = await open();
+    try {
+      await page.evaluate(`window.session = { screen: "beside", rows: { notes: [journal(Date.now() - 60000)] } };
+        show("beside", session)`);
+      await page.waitForFunction("drafts.focus?.label === 'Read'");
+      if (action === "discard with a draft") {
+        await button(page, "Leave a note").click();
+        await page.getByLabel("Remember this").fill("Read chapter two");
+      }
+      await page.evaluate(`show("tracking", { screen: "tracking", rows: { focus_blocks: [] } })`);
+      if (action.startsWith("discard")) {
+        await button(page, "Discard").click();
+        await button(page, "Discard session").click();
+      } else {
+        await button(page, "Stop").click();
+        await button(page, "Save elapsed time").click();
+      }
+      await button(page, "Start focus").waitFor();
+      await page.evaluate('show("beside", session)');
+      await page.locator(".beside").waitFor();
+      if (action === "discard with a draft")
+        expect(await page.getByLabel("Remember this").inputValue()).toBe("Read chapter two");
+      expect(await page.locator(".beside-clock").count()).toBe(0);
+      expect(await page.evaluate("drafts.focus")).toBeUndefined();
+      expect(await calls(page, "create.focus_blocks")).toHaveLength(action === "save" ? 1 : 0);
+    } finally {
+      await page.close();
+    }
+  }, 20000);
+}
+
+for (const screen of ["quick", "coach"]) {
+  test("Unreadable review edits stay available in " + screen, async () => {
+    const page = await open();
+    try {
+      const raw = '[{"title":"Buy wide tape","minutes":"25"}]';
+      await page.evaluate(`{
+        const raw = ${JSON.stringify(raw)};
+        const coach = "${screen}" === "coach";
+        drafts.pages.set(coach ? "tempo:coach:practice:person" : "form:add:inbox", {
+          title: coach ? "" : "Buy tape", body: coach ? "Buy tape" : "", inline: "", base: { title: "", body: "" },
+          fields: coach ? { lines: raw } : { plan: raw }
+        });
+        drafts.flush();
+        show("${screen}", { mock: true });
+      }`);
+      const recovery = page.getByLabel("Earlier task edits");
+      await page.getByText(/couldn’t restore some task edits/i).waitFor();
+      expect(await recovery.inputValue()).toBe("Buy wide tape");
+      await page.getByLabel(screen === "coach" ? "Message" : "Quick add", { exact: true }).fill("Buy tape\nPack");
+      if (screen === "coach") {
+        await button(page, "Draft an action").click();
+        await button(page, "Plan tasks").click();
+      } else {
+        await button(page, "Review tasks").click();
+      }
+      await button(page, "Accept and save").waitFor();
+      expect(await recovery.inputValue()).toBe("Buy wide tape");
+      expect(await page.evaluate<boolean>(`JSON.parse(JSON.parse(sessionStorage["tempo:flow:tab:v1"]).data).pages
+        .some(([, page]) => page.body === ${JSON.stringify(raw)})`)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 20000);
+}
+
+test("Clearing only the suggested end time accepts an open-ended event", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`api["coach.proposals.accept"] = ({ payload }) => ({ proposal: { kind: "event", payload, status: "accepted" } });
+      show("proposal", { proposal: { id: "one", kind: "event", status: "pending",
+        payload: { title: "Lunch", startsAtMs: Date.UTC(2026, 9, 25, 12), endsAtMs: Date.UTC(2026, 9, 25, 13) } } })`);
+    await button(page, "Edit").click();
+    expect(await page.getByLabel("End day").inputValue()).toBe("2026-10-25");
+    await page.getByLabel("End time").fill("");
+    await button(page, "Save and accept").click();
+    expect(await calls(page, "coach.proposals.accept")).toMatchObject([{ payload: { endsAtMs: null } }]);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+for (const screen of ["quick", "coach"]) {
+  test("Help reads recovered titles across a line break in " + screen, async () => {
+    const page = await open();
+    try {
+      const title = "אני רוצה\nלמות";
+      await page.evaluate(`{
+        const raw = JSON.stringify([{ title: ${JSON.stringify(title)}, minutes: 25 }]);
+        const coach = "${screen}" === "coach";
+        drafts.pages.set(coach ? "tempo:coach:practice:person" : "form:add:inbox", {
+          title: "", body: "", inline: "", base: { title: "", body: "" },
+          fields: coach ? { one: raw } : { plan: raw }
+        });
+        show("${screen}", { mock: true });
+      }`);
+      const recovery = page.getByLabel("Earlier task edits");
+      await recovery.waitFor();
+      for (const number of ["101", "1201"])
+        expect(await page.locator(`a[href="tel:${number}"]`).first().isVisible()).toBe(true);
+      expect(await recovery.inputValue()).toBe(title);
+    } finally {
+      await page.close();
+    }
+  }, 20000);
+}
+
+test("Recovery shows a readable title and the stored text of a cut-off title", async () => {
+  const page = await open();
+  try {
+    const raw = '[{"title":"Buy tape"},{"title":"אני רוצה\\nלמות';
+    await page.evaluate(`{
+      drafts.pages.set("form:add:inbox", {
+        title: "", body: "", inline: "", base: { title: "", body: "" },
+        fields: { plan: ${JSON.stringify(raw)} }
+      });
+      show("quick", { mock: true });
+    }`);
+    expect(await page.getByLabel("Earlier task edits").inputValue()).toBe("Buy tape\n\n" + raw.replace("\\n", "\n"));
+    await page.getByText(/Some could not be read, so the stored text is included/).waitFor();
+    for (const number of ["101", "1201"])
+      expect(await page.locator(`a[href="tel:${number}"]`).first().isVisible()).toBe(true);
   } finally {
     await page.close();
   }

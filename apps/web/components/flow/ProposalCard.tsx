@@ -236,6 +236,7 @@ export function ProposalCard({
   const { run, cal } = useFlow();
   const [proposal, setProposal] = useState(given);
   const [editing, edit] = useState(false);
+  const [needsTime, requireTime] = useState(false);
   // The words of the open form, for help. The fields keep their own values.
   const [written, write] = useState("");
   const [confirmed, confirm] = useState("");
@@ -311,7 +312,17 @@ export function ProposalCard({
         <div style={{ display: "contents" }} onInput={event => write(
           [...event.currentTarget.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input[type="text"]')]
             .map(field => field.value).join("\n")
-        )}>
+        )} onSubmitCapture={event => {
+          if (!(event.target instanceof HTMLFormElement)) return;
+          const data = new FormData(event.target);
+          const endDay = data.get("endDay");
+          if (endDay && !data.get("endTime") &&
+              endDay !== editFields(proposal, cal).find(field => field.name === "endDay")?.value) {
+            event.preventDefault();
+            event.stopPropagation();
+            requireTime(true);
+          }
+        }}>
         <Form
           label={before && !guard ? "Confirm and save" : "Save and accept"}
           submit={(data) =>
@@ -325,14 +336,16 @@ export function ProposalCard({
             })
           }
         >
+          {needsTime && <p role="alert">Add an end time or clear the end day.</p>}
           {editFields(proposal, cal).map(({ type, value, ...field }) =>
             type === "area" ? (
               <Area key={field.name} {...field} defaultValue={value} />
             ) : (
-              <Field key={field.name} {...field} type={type ?? "text"} defaultValue={value} />
+              <Field key={field.name} {...field} type={type ?? "text"} defaultValue={value}
+                onChange={() => requireTime(false)} />
             )
           )}
-          <Button onClick={() => { edit(false); write(""); }}>Cancel</Button>
+          <Button onClick={() => { edit(false); requireTime(false); write(""); }}>Cancel</Button>
         </Form>
         </div>
         </HelpFirst>
