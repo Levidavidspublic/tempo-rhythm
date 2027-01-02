@@ -116,10 +116,10 @@ function useMine() {
   }, []);
   useEffect(() => {
     if (!rows.memories) return;
-    let live = true;
-    refresh().catch(() => live && setFailed(true));
+    const n = asked.current + 1;
+    refresh().catch(() => n === asked.current && setFailed(true));
     return () => {
-      live = false;
+      asked.current++;
     };
   }, [rows.memories, refresh]);
   return { mine, failed, refresh };

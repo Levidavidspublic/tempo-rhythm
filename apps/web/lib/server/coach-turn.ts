@@ -7,7 +7,7 @@ import { LINES } from "../ai/dose-lines";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
-import { chatOp, chatRoute, helpFirst, helpReply, liveProvider, MAX_CHARS, openChat, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
+import { chatOp, chatRoute, helpFirst, helpReply, liveProvider, MAX_CHARS, openChat, parseHistory, refusesChoice, replayExtras, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
 import { readTurn } from "./help-scan";
 
@@ -215,7 +215,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
     if (!isChatId(saved.id) || !isChatId(saved.question))
       return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
     if (typeof saved.answer === "string") return reply({
-      text: saved.answer, chatId: saved.id, saved: true, sources: [], artifact: null, ...emptyCards,
+      text: saved.answer, chatId: saved.id, ...await replayExtras(u, saved.id, saved.message_id, deps), ...emptyCards,
       meta: saved.meta,
     });
     chatId = saved.id;

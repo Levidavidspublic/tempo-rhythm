@@ -166,11 +166,10 @@ export type Ask = {
   chatId?: string | null;
   cards?: true;
 };
-export type Answer = {
+export type Answer = ({ intensityApplied: boolean } | { replayed: true }) & {
   text: string;
   meta: { model: string; intensity: Intensity; byok: boolean };
   modelFailed?: true;
-  intensityApplied: boolean;
   chatId: string | null;
   saved: boolean;
   sources: { ref: string; kind: "file" | "link" | "chat" | "knowledge"; id: string; name: string }[];
@@ -180,7 +179,7 @@ export type Answer = {
 };
 export type ChatError = {
   error: string;
-  code: "bad_input" | "bad_model" | "budget" | "provider" | "unavailable";
+  code: "bad_input" | "bad_model" | "first_words" | "budget" | "provider" | "unavailable";
 };
 export type Send = (
   path: string,

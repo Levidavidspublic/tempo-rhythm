@@ -113,7 +113,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   if (draft instanceof MarkError) return refused(draft.code === "help");
   const { text, cut } = draft;
   // Half a page must not take the place of a whole one, and neither must an empty one. A page that names a medicine is no draft.
-  if ((note && cut) || !text.trim() || namesMedicine(text)) return fail("unavailable");
+  if (cut || !text.trim() || namesMedicine(text)) return fail("unavailable");
   const payload = note
     ? {
         noteId: note.id,
