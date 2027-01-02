@@ -21,7 +21,10 @@ function Bar() {
       more={tell("more")} find={tell("find")} counts={{ notifications: 2 }} />
   </>;
 }
-createRoot(document.body).render(
+/** With ?away the page is made first and comes into the document a moment later. */
+const place = location.search === "?away" ? document.createElement("div") : document.body;
+if (place !== document.body) setTimeout(() => document.body.append(place), 400);
+createRoot(place).render(
   <ThemeProvider>
     <div className="tf" data-tempo-flow="" data-screen="today" data-zen-theme="light">
       <main>

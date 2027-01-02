@@ -591,3 +591,11 @@ test("the feeling finds its place also when the menu comes after the page", asyn
     expect(await page.evaluate(() => window.told)).toContain("mood 4");
   });
 }, 30_000);
+
+test("the feeling finds its place also when the page was made before it was in the document", async () => {
+  await at(menu.url + "?away", 1280, async (page) => {
+    await page.getByRole("button", { name: "Profile" }).click();
+    await page.locator(".look-feelings").getByRole("button", { name: "Good", exact: true }).click();
+    expect(await page.evaluate(() => window.told)).toContain("mood 4");
+  });
+}, 30_000);

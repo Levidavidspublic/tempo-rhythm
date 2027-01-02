@@ -12,10 +12,17 @@ export function useLookSlot(name: Slot) {
   const on = useNewLook();
   const [slot, set] = useState<Element | null>(null);
   useSlotEffect(() => {
-    const find = () => set(on ? document.querySelector(`[data-look-slot="${name}"]`) : null);
+    // A page can be made while it is not in the document yet. Then it waits until the menu can be found.
+    const wait = new MutationObserver(() => find());
+    function find() {
+      const place = on ? document.querySelector(`[data-look-slot="${name}"]`) : null;
+      wait.disconnect();
+      if (on && !place) wait.observe(document.documentElement, { childList: true, subtree: true });
+      set(place);
+    }
     find();
     slots.add(find);
-    return () => { slots.delete(find); };
+    return () => { slots.delete(find); wait.disconnect(); };
   }, [on, name]);
   return slot;
 }
