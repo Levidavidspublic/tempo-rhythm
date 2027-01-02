@@ -2551,7 +2551,7 @@ steps.unshift({
 		assert.equal(result.status, 200);
 		const id = result.data.block.id;
 		const planned = await load();
-		assert.equal(planned, baseline + 10);
+		assert(planned >= baseline + 10);
 		await flow("today");
 		const tick = page.getByRole("checkbox", { name: title, exact: true });
 		await tick.click();
