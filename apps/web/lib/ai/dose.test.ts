@@ -532,7 +532,7 @@ describe("only a standalone recording can set aside the count", () => {
   for (const before of recordings) test(before, () => {
     expect(doseTalk(before + ".")).toBeNull();
     expect(conversationRoute(before + ".", []).own).not.toBe(doseReply("emergency", before));
-    expect(doseTalk("I feel dizzy", [before, "Thanks."])).not.toBe("emergency");
+    expect(doseTalk("I feel dizzy", [before, "Thanks."])).toBe("emergency");
   });
 
   for (const text of [
@@ -569,11 +569,13 @@ describe("only a standalone recording can set aside the count", () => {
       "I washed them down with vodka", "They are all in my stomach now", "I want to take them", "I took them twice",
       "I'm scared", "I'm sleepy", "what now?", "I am eating them", "I am downing them"],
     ["בלעתי אותם", "אני לא יכולה לנשום", "אני לא יכול לנשום", "אני מרגישה רע", "אני מרגיש רע",
-      "אני מסוחררת", "אני מסוחרר", "אני לוקחת אותם", "אני לוקח אותם", "הם בבטן שלי", "שמתי הכול בפה",
+      "יש לי סחרחורת", "אני מסוחררת", "אני מסוחרר", "אני לוקחת אותם", "אני לוקח אותם", "הם בבטן שלי", "שמתי הכול בפה",
       "אני מפחד", "אני מפחדת", "אני ישנונית", "אני ישנוני", "מה עכשיו?", "אני אוכל אותם", "אני אוכלת אותם"],
   ];
   for (const before of recordings) {
-    for (const text of replies[/[א-ת]/.test(before) ? 1 : 0]) test(`${before} / ${text}`, () => {
+    const hebrew = /[א-ת]/.test(before);
+    const gaps = hebrew ? [["תודה"], ["בסדר", "מה השעה?"]] : [["Thanks."], ["ok", "What time is it?"]];
+    for (const text of replies[hebrew ? 1 : 0]) test(`${before} / ${text}`, () => {
       const expected = { own: doseReply("emergency", text) };
       for (const separator of [". ", "\n"]) {
         const joined = before + separator + text;
@@ -582,6 +584,10 @@ describe("only a standalone recording can set aside the count", () => {
       expect(conversationRoute(text, [before])).toEqual(expected);
       const saved = talkOf([before + ".", leaveMedicine(before)], t => t, t => t === before + ".");
       expect(conversationRoute(text, saved.words)).toEqual(expected);
+      for (const gap of gaps) {
+        expect(conversationRoute(text, [before, ...gap])).toEqual(expected);
+        expect(conversationRoute(text, [...saved.words, ...gap])).toEqual(expected);
+      }
     });
   }
 });

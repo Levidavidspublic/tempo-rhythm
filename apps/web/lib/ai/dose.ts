@@ -297,7 +297,7 @@ const readTalk = (said: string) => classify(said, false);
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
   return onTextLimit(() => withHistory(said, earlier), "emergency" as const);
 }
-// The previous message supplies the count, the current one supplies the
+// A recent message supplies the count, the current one supplies the
 // action or symptom. Apply the same thresholds even if this turn is a dose.
 const bodyOrIntake = words(
   String.raw`mouth|stomach|belly|throat|body|ingest\w*|consum\w*|wash\w* (?:them|it) down|eating|drinking|downing`,
@@ -309,17 +309,19 @@ export function countedRecording(before: string) {
     return recordingOnly(prior) && (much(prior) || MUCH_HE.test(prior));
   }, true);
 }
-function followsRecording(before: string, text: string) {
-  return countedRecording(before) &&
+function followsRecording(recent: readonly string[], text: string) {
+  return recent.some(countedRecording) &&
     loudReadings(text).some(t => TOOK.test(t) || TAKING.test(t) || ILL.test(t) || bodyOrIntake.test(t));
 }
 function withHistory(said: string, earlier: readonly string[]): DoseTalk {
   const own = readTalk(said);
   if (own === "emergency" || earlier.length === 0) return own;
-  if (followsRecording(earlier[earlier.length - 1], said)) return "emergency";
+  const last = earlier.slice(-3);
+  if (followsRecording(last, said)) return "emergency";
   if (own) return own;
   const t = plain(said);
-  const [short, ill, last] = [length(t) <= 12, loudReadings(said, t).some((one) => ILL.test(one)), earlier.slice(-3)];
+  const short = length(t) <= 12;
+  const ill = loudReadings(said, t).some((one) => ILL.test(one));
   const missed = MISSED.test(t) || catchUp(t) ||
     (short && clarification.test(t) && MISSED.test(plain(last.at(-1) ?? "")));
   if (!short && !ill && !missed) return null;

@@ -48,9 +48,9 @@ export function conversationDose(input: string, earlier: readonly string[] = [])
   const result = doseTalk(input, earlier.slice(-MEDICINE_HISTORY));
   const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
   // A standalone photo is not an emergency. Its count still matters for
-  // symptoms or a report of taking the pills in the very next message.
+  // symptoms or a report of taking the pills within the next three messages.
   const last = recent.at(-1);
-  if (last === undefined || (!recent.some(urgent) && !countedRecording(last))) return result;
+  if (last === undefined || (!recent.some(urgent) && !recent.some(countedRecording))) return result;
   // selfHarm has already checked the same input before this reading.
   const message = readingDigits(normalized(input));
   // The help panel treats this generic task question as unrelated after an
