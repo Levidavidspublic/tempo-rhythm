@@ -40,7 +40,7 @@ beforeAll(async () => {
       import { ProposalCard } from "./ProposalCard";
       import { ProjectsArea } from "../projects/Projects";
       import { DumpReview } from "./DumpReview";
-      import { Drafts, openDrafts } from "./Pages";
+      import { Drafts, MarkdownEditor, openDrafts } from "./Pages";
       import { BlockEditor, useDay } from "./Plan";
       import { Reminders } from "./Reach";
       import { TaskReview, useReviewHelp } from "./TaskReview";
@@ -93,6 +93,7 @@ beforeAll(async () => {
         coach: () => <Coach />,
         proposal: ({ proposal }) => <ProposalCard proposal={proposal} area="coach" />,
         project: ({ rows }) => <ProjectsArea tasks={rows.tasks} />,
+        page: ({ rows }) => <MarkdownEditor note={rows.notes[0]} />,
         day: () => <DayScreen />,
         block: ({ block }) => <BlockEditor day={day} block={block} close={() => window.show("nothing")} />,
         agenda: ({ block }) => <Agenda day={day} block={() => {}} />,
@@ -1087,6 +1088,32 @@ test("Project List shows a cancelled task once", async () => {
     await button(page, "Save page").waitFor();
     expect(await page.locator('[data-task="bag"]').count()).toBe(1);
     await page.getByRole("heading", { name: "Cancelled" }).waitFor();
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("A missing page keeps the latest text after a refresh", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`show("page", { screen: "page", id: "p", rows: {
+      notes: [{ _id: "p", title: "First", body: "Old text" }]
+    } })`);
+    const title = page.getByLabel("Title", { exact: true });
+    await title.waitFor();
+    await page.evaluate(`window.lists = { notes: [{ _id: "p", title: "Second", body: "Latest text" }] };
+      window.dispatchEvent(new Event("focus"))`);
+    await page.waitForFunction(`document.querySelector("input").value === "Second"`);
+    await page.evaluate(`lists.notes = Promise.reject(new Error()); window.dispatchEvent(new Event("focus"))`);
+    await page.getByText(/Couldn’t refresh this page/).waitFor();
+    expect(await title.inputValue()).toBe("Second");
+    await title.fill("Local title");
+    await page.evaluate(`lists.notes = []; window.dispatchEvent(new Event("focus"))`);
+    await page.getByText("This item is unavailable.").waitFor();
+    expect(await page.getByLabel("Your draft").inputValue()).toBe("Local title\n\nLatest text");
+    expect(await button(page, "Save page").count()).toBe(0);
+    expect(await page.evaluate(`JSON.parse(JSON.parse(sessionStorage["tempo:flow:tab:v1"]).data).pages
+      .find(([key]) => key === "page:p")[1].title`)).toBe("Local title");
   } finally {
     await page.close();
   }
