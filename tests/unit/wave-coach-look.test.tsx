@@ -286,7 +286,7 @@ for (const scenario of cases) {
       await page.route("**/*", (route) => {
         if (route.request().method() === "GET")
           return route.fulfill({ contentType: "text/html", body:
-            `<style>*{box-sizing:border-box}fieldset{min-width:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+            `<style>*{box-sizing:border-box}fieldset{min-width:0}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
         const { op, text, archived } = route.request().postDataJSON();
         if (op === "threads") return route.fulfill({ json: { chats: archived ? [] : chats } });
         if (op === "open") return route.fulfill({ json: { chat: { turns } } });
@@ -695,7 +695,7 @@ test("the screen reader hears the same medicine answer that is shown, also witho
     await page.route("**/*", (route) => {
       if (route.request().method() === "GET")
         return route.fulfill({ contentType: "text/html", body:
-          `<style>*{box-sizing:border-box}fieldset{min-width:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+          `<style>*{box-sizing:border-box}fieldset{min-width:0}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
       const { op, text } = route.request().postDataJSON();
       if (op !== "ask") return route.fulfill({ json: { chats: [], proposals: [] } });
       if (text === "My throat is swollen and my chest hurts") return route.fulfill({ status: 429, json: { error: budget, code: "budget" } });
@@ -738,7 +738,7 @@ test("Coach checks the device zone on Send, Try again, stuck and a message from 
     await page.route("**/*", async (route) => {
       if (route.request().method() === "GET")
         return route.fulfill({ contentType: "text/html", body:
-          `<style>*{box-sizing:border-box}fieldset{min-width:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+          `<style>*{box-sizing:border-box}fieldset{min-width:0}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
       const data = route.request().postDataJSON();
       if (data.op !== "ask" && data.op !== "stuck") return route.fulfill({ json: { chats: [], proposals: [] } });
       requests.push(data);
