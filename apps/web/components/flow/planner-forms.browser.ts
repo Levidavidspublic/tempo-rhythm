@@ -133,8 +133,13 @@ async function slowPage(path: string, operation: string) {
     import { memoryStore } from "../../lib/projects/store";
     const {client,account}=practice();
     const uid=account.user.id;
-    await client.updateProfile(uid, {onboardedAt:1, name:"Alex"});
+    await client.updateProfile(uid, {onboardedAt:1, name:"Alice"});
     await client.create(uid,"notes",{id:"${noteId}",title:"Garden",body:"Seeds",pageType:"plain"});
+    const updateProfile=client.updateProfile;
+    client.updateProfile=async(...args)=>{
+      if(args[1].name) await window.pause("name");
+      return updateProfile(...args);
+    };
     const create=client.create;
     // The practice client sends quick adds to memoryStore. A plain copy
     // exercises the other screens with their intercepted HTTP operations.
@@ -154,7 +159,15 @@ async function slowPage(path: string, operation: string) {
     const view=location.pathname==="/chat" ? <UniversalChat/> :
       <Workspace session={{client:location.search === "?practice" ? client : {...client},account:await client.account(),status:"approved"}}
         path={location.pathname} mock={false} exit={exit} invalidate={exit}/>;
-    createRoot(document.body).render(<LocaleProvider><ThemeProvider>{view}</ThemeProvider></LocaleProvider>);
+    const root=createRoot(document.body);
+    window.reopenSettings=async()=>{
+      const fresh=await client.account();
+      root.render(<LocaleProvider><ThemeProvider><Workspace key="again"
+        session={{client:{...client},account:fresh,status:"approved"}}
+        path="/settings" mock={false} exit={exit} invalidate={exit}/></ThemeProvider></LocaleProvider>);
+      return fresh.profile.name;
+    };
+    root.render(<LocaleProvider><ThemeProvider>{view}</ThemeProvider></LocaleProvider>);
   `);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(12000);
@@ -271,5 +284,22 @@ test("a delayed upload stays out of the next conversation", async () => {
   release();
   await page.getByText("Add a file", { exact: true }).waitFor();
   expect(await page.getByText("garden.txt", { exact: false }).count()).toBe(0);
+  await page.close();
+}, 30000);
+
+test("returning to the original name during save survives reopening settings", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "name");
+  const field = page.getByLabel("Display name", { exact: true });
+  expect(await field.inputValue()).toBe("Alice");
+  await field.fill("Bob");
+  await field.blur();
+  await waiting();
+  await field.fill("Alice");
+  release();
+  await done();
+  const previous = await field.elementHandle();
+  expect(await page.evaluate(() => Reflect.get(window, "reopenSettings")())).toBe("Bob");
+  await page.waitForFunction(node => !node?.isConnected, previous);
+  expect(await field.inputValue()).toBe("Alice");
   await page.close();
 }, 30000);
