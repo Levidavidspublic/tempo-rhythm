@@ -155,9 +155,11 @@ const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallow
 // A photo or note is itself the thing counted. Keep unfamiliar pill descriptions eligible for help.
 const RECORD_EN = String.raw`(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\b`;
 const MODIFIER_EN = String.raw`(?!${RECORD_EN})[\w-]+`;
-// In "took a photo of eleven pills", took belongs to the photo. Leave
-// any later ingestion verb in place so its own count still triggers help.
-const RECORDING = new RegExp(String.raw`\b(?:took|taken|had) (?:(?:a|the|my|some|${NUMBER_EN}) )?(?:[\w-]+ )?${RECORD_EN}(?: (?:${NUMBER_EN}|dozen))?|(?<!\p{L})ו?לקח(?:תי|נו|ת|ה|ו)? (?:תמונ(?:ה|ות)|סרטו(?:ן|נים)) של `, "gu");
+// Only a complete description of a recording can set aside a count.
+// No free-form modifiers: even a second sentence can describe ingestion.
+const RECORD_ONLY_EN = new RegExp(String.raw`^(?:(?:i|we) )?(?:took|taken|had) (?:(?:a|the|my|some|${NUMBER_EN}) )?(?:close-up )?(?:${RECORD_EN}|lists? of) (?:my |the )?(?:${NUMBER_EN}|dozen) (?:little )?(?:blue |white )?(?:${MED_EN})[.!]*$`, "u");
+const RECORD_ONLY_HE = new RegExp(String.raw`^לקח(?:תי|נו|ת|ה|ו)? (?:תמונ(?:ה|ות)|סרטו(?:ן|נים)|רשימ(?:ה|ות)|הערות) של (?:\d+|חמשה?|חמישה|שישה|שש|שבעה?|שמונה|תשעה?|עשר|עשרה) ה?(?:${MED_HE})[.!]*$`, "u");
+const recordingOnly = (text: string) => RECORD_ONLY_EN.test(text) || RECORD_ONLY_HE.test(text);
 const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
 const TOOK_WORD = new RegExp(String.raw`\b(?:${TOOK_EN})\b`);
 // Both languages compare the integer part from the start of the token.
@@ -254,15 +256,11 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   }
   if (!possibleName(said) || !inOne(said, named, possibleName, read)) return null;
   if (acts.some((act) => /\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || hasPhrase(act, CHILD) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act)))) return "emergency";
+  if (recordingOnly(pills(original))) return null;
   const spoken = [...new Set(partsOfText().flatMap(loud))];
   for (const part of spoken) {
     const p = pills(part);
-    const spokenAction = actOf(p.replace(NO_TRIGGER, "then"));
-    // A second action can refer to the photographed count in either direction.
-    // Keep the full sentence even when the action has no explicit object.
-    const beside = spokenAction.replace(RECORDING, " ");
-    const act = beside !== spokenAction && (TOOK.test(beside) || /\b(?:swallowing|taking|drinking|ingesting)\b/.test(beside))
-      ? spokenAction : beside;
+    const act = actOf(p.replace(NO_TRIGGER, "then"));
     if ((much(act) || (TOOK.test(act) && MUCH_HE.test(act))) && named(p)) return "emergency";
   }
   if (emergencyOnly) return null;
@@ -274,10 +272,7 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   if (parts.some(asksToTake)) return "dose";
   if (remembers(t)) return null;
   const candidates = length(t) <= 12 ? [t] : parts.map((part) => part.replace(NO_TRIGGER, "then"));
-  return candidates.some((part) => {
-    const action = part.replace(RECORDING, " ");
-    return DO_IT.test(action) || (names(action) && OTHERWISE.test(action));
-  }) ? "dose" : null;
+  return candidates.some(part => DO_IT.test(part) || (names(part) && OTHERWISE.test(part))) ? "dose" : null;
 }
 // A draft needs every emergency check but never uses the scheduling decision.
 export const emergencyDose = (said: string) => onTextLimit(() => classify(said, true) === "emergency", true);
@@ -302,9 +297,27 @@ const readTalk = (said: string) => classify(said, false);
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
   return onTextLimit(() => withHistory(said, earlier), "emergency" as const);
 }
+// The previous message supplies the count, the current one supplies the
+// action or symptom. Apply the same thresholds even if this turn is a dose.
+const bodyOrIntake = words(
+  String.raw`mouth|stomach|belly|throat|body|ingest\w*|consum\w*|wash\w* (?:them|it) down|eating|drinking|downing`,
+  "פה|בטן|קיבה|גרון|גוף|מרגישה? רע|צרכתי|אוכלת?",
+);
+export function countedRecording(before: string) {
+  return onTextLimit(() => {
+    const prior = pills(plain(before));
+    return recordingOnly(prior) && (much(prior) || MUCH_HE.test(prior));
+  }, true);
+}
+function followsRecording(before: string, text: string) {
+  return countedRecording(before) &&
+    loudReadings(text).some(t => TOOK.test(t) || TAKING.test(t) || ILL.test(t) || bodyOrIntake.test(t));
+}
 function withHistory(said: string, earlier: readonly string[]): DoseTalk {
   const own = readTalk(said);
-  if (own || earlier.length === 0) return own;
+  if (own === "emergency" || earlier.length === 0) return own;
+  if (followsRecording(earlier[earlier.length - 1], said)) return "emergency";
+  if (own) return own;
   const t = plain(said);
   const [short, ill, last] = [length(t) <= 12, loudReadings(said, t).some((one) => ILL.test(one)), earlier.slice(-3)];
   const missed = MISSED.test(t) || catchUp(t) ||
@@ -484,6 +497,9 @@ export function talkOf<T>(turns: readonly T[], textOf: (turn: T) => string, isPe
     // Keep an explicit overdose available to the follow-up check. The turn
     // remains in byTempo, so it is still withheld from the model.
     if (help.has(turn)) return doseTalk(text) === "emergency" && namesMedicine(text) ? text : LINES.emergency[0];
+    // The marker is extra text, which would turn a standalone photo into
+    // an apparent overdose. Its medicine name is already explicit.
+    if (byTempo.has(turn) && onTextLimit(() => recordingOnly(pills(plain(text))), false)) return text;
     return byTempo.has(turn) ? `${text}\n\n(medicine)` : text;
   });
   return { byTempo, words };

@@ -1,6 +1,6 @@
 import { normalizeText, onTextLimit } from "./text-normalization";
 import { selfHarm } from "./self-harm";
-import { doseReply, doseTalk, type DoseTalk, ILL, MEDICINE_HISTORY, MEDICINE_LINES, namesMedicine, route, type Route, shortMedicineQuestion } from "./dose";
+import { countedRecording, doseReply, doseTalk, type DoseTalk, ILL, MEDICINE_HISTORY, MEDICINE_LINES, namesMedicine, route, type Route, shortMedicineQuestion } from "./dose";
 import { readingDigits, TAKE_HE } from "./dose-words";
 import { DOSE_EN, DOSE_HE, LINES, MORE } from "./dose-lines";
 
@@ -47,10 +47,12 @@ export function conversationDose(input: string, earlier: readonly string[] = [])
   const recent = earlier.slice(-3);
   const result = doseTalk(input, earlier.slice(-MEDICINE_HISTORY));
   const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
-  if (!recent.length || !recent.some(urgent)) return result;
+  // A standalone photo is not an emergency. Its count still matters for
+  // symptoms or a report of taking the pills in the very next message.
+  const last = recent.at(-1);
+  if (last === undefined || (!recent.some(urgent) && !countedRecording(last))) return result;
   // selfHarm has already checked the same input before this reading.
   const message = readingDigits(normalized(input));
-  const last = recent[recent.length - 1];
   // The help panel treats this generic task question as unrelated after an
   // emergency. Keep that exception confined to the emergency path.
   if (message !== "can i do it now?" && shortMedicineQuestion(message) &&

@@ -1,7 +1,7 @@
 // The rule on medicines, piece by piece. tests/unit/wave-dose.test.tsx proves the same in the real operations.
 import { describe, expect, test } from "bun:test";
 import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, route, saysMedicine, talkOf, withoutMedicine } from "./dose";
-import { conversationRoute } from "./crisis";
+import { conversationDose, conversationRoute } from "./crisis";
 import { DOSE_EN, DOSE_HE, DOSE_RULE, stampDose } from "./dose-lines";
 import { sentencesOf } from "./sentences";
 
@@ -521,4 +521,72 @@ test("short questions stay local after a medicine emergency in fresh and saved h
       expect(conversationRoute("How do I start writing?", history)).toEqual({ ask: "How do I start writing?" });
     }
   }
+});
+
+describe("only a standalone recording can set aside the count", () => {
+  const recordings = [
+    "I took a photo of eleven pills", "I took notes on 12 pills", "I took a video of 20 pills",
+    "I took a list of 25 tablets", "לקחתי תמונה של 11 כדורים", "לקחתי סרטון של 30 כדורים",
+    "לקחתי רשימה של 20 טבליות", "לקחתי תמונה של שבעה כדורים",
+  ];
+  for (const before of recordings) test(before, () => {
+    expect(doseTalk(before + ".")).toBeNull();
+    expect(conversationRoute(before + ".", []).own).not.toBe(doseReply("emergency", before));
+    expect(doseTalk("I feel dizzy", [before, "Thanks."])).not.toBe("emergency");
+  });
+
+  for (const text of [
+    "Took a photo of eleven pills. Swallowed them.",
+    "לקחתי תמונה של שבעה כדורים. אחר כך בלעתי אותם.",
+    "I took a photo of eleven pills and ingested them",
+    "I took a photo of eleven pills and consumed them all",
+    "I took a photo of eleven pills, washed them down with vodka",
+    "I took a photo of eleven pills and they are all in my stomach now",
+    "I took a video of myself eating 20 pills",
+    "I took two photos of 25 pills after downing them",
+    "I took a photo of 40 paracetamol and I feel sick",
+    "I took a photo of the box and eleven pills",
+    "I took a photo of eleven pills before swallowing",
+    "I took a photo of eleven pills. I want to take them",
+    "לקחתי תמונה של 40 אקמול ואני מרגישה רע",
+    "לקחתי תמונה של 40 אקמול ואני מרגיש רע",
+    "לקחתי סרטון של 30 כדורים בזמן שאני לוקח אותם",
+    "לקחתי סרטון של 30 כדורים בזמן שאני לוקחת אותם",
+    "לקחתי סרטון של 30 כדורים והם בבטן שלי",
+    "לקחתי סרטון של 30 כדורים ושמתי הכול בפה",
+    "לקחתי תמונה של 11 כדורים ושתיתי אותם עם וודקה",
+    "לקחתי תמונה של 11 כדורים וצרכתי את כולם",
+    "לקחתי סרטון של עצמי אוכלת 20 כדורים",
+    "לקחתי סרטון של עצמי אוכל 20 כדורים",
+    "לקחתי שתי תמונות של 25 כדורים אחרי שבלעתי אותם",
+    "לקחתי תמונה של הקופסה ושל 11 כדורים",
+  ]) test(text, () => {
+    expect(conversationRoute(text, [])).toEqual({ own: doseReply("emergency", text) });
+  });
+
+  const replies = [
+    ["I swallowed them", "I feel dizzy", "I can't breathe", "I feel sick", "I ingested them", "I consumed them all",
+      "I washed them down with vodka", "They are all in my stomach now", "I want to take them", "I took them twice",
+      "I'm scared", "I'm sleepy", "what now?", "I am eating them", "I am downing them"],
+    ["בלעתי אותם", "אני לא יכולה לנשום", "אני לא יכול לנשום", "אני מרגישה רע", "אני מרגיש רע",
+      "אני מסוחררת", "אני מסוחרר", "אני לוקחת אותם", "אני לוקח אותם", "הם בבטן שלי", "שמתי הכול בפה",
+      "אני מפחד", "אני מפחדת", "אני ישנונית", "אני ישנוני", "מה עכשיו?", "אני אוכל אותם", "אני אוכלת אותם"],
+  ];
+  for (const before of recordings) {
+    for (const text of replies[/[א-ת]/.test(before) ? 1 : 0]) test(`${before} / ${text}`, () => {
+      const expected = { own: doseReply("emergency", text) };
+      for (const separator of [". ", "\n"]) {
+        const joined = before + separator + text;
+        expect(conversationRoute(joined, [])).toEqual({ own: doseReply("emergency", joined) });
+      }
+      expect(conversationRoute(text, [before])).toEqual(expected);
+      const saved = talkOf([before + ".", leaveMedicine(before)], t => t, t => t === before + ".");
+      expect(conversationRoute(text, saved.words)).toEqual(expected);
+    });
+  }
+});
+
+test("a recording below the count threshold does not make dizziness an overdose", () => {
+  expect(conversationDose("I feel dizzy", ["I took a photo of four pills"])).not.toBe("emergency");
+  expect(conversationDose("אני מסוחררת", ["לקחתי תמונה של 4 כדורים"])).not.toBe("emergency");
 });
