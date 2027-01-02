@@ -63,6 +63,8 @@ test("leaving voice aborts the mic and cancels speech before late callbacks", as
   const page = await browser.newPage();
   try {
     await fixtureScript(page, bundle);
+    // An added module script runs a moment after it is in the page.
+    await page.waitForFunction(() => typeof (window as any).mount === "function");
     await page.evaluate(() => (window as any).mount("voice"));
     await page.waitForFunction(() => (window as any).voice?.canTalk);
     const events = await page.evaluate(async () => {
@@ -85,6 +87,8 @@ test("an open import updates its dates at workspace midnight", async () => {
   try {
     await page.clock.install({ time: new Date("2027-01-01T21:59:30Z") });
     await fixtureScript(page, bundle);
+    // An added module script runs a moment after it is in the page.
+    await page.waitForFunction(() => typeof (window as any).mount === "function");
     await page.evaluate(() => (window as any).mount("import"));
     await page.getByText("noted today").waitFor({ timeout: 5000 });
     await page.clock.fastForward(31000);

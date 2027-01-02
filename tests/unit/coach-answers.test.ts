@@ -31,6 +31,10 @@ function setup(status = 200) {
         return { id, question: turn };
       }
       if (name === "ai_key") return { keys: [] };
+      // Nothing is saved for this person. That is another answer than a read that fails.
+      if (name === "source_context") return { hits: [] };
+      if (name === "flow_self" && args.op === "words") return { words: [] };
+      if (name === "flow_coach" && args.op === "retired") return { gone: [] };
       throw Error("No other data");
     },
     ledger: { readReceipt: async () => receipt, spentToday: async () => 0, record: async () => {} },
