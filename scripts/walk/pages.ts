@@ -723,7 +723,7 @@ const keepSteps: AreaStep[] = [
 			await page.keyboard.type(" across tabs", {delay: 30});
 			const focus = await page.context().newCDPSession(page);
 			await focus.send("Emulation.setFocusEmulationEnabled", { enabled: false });
-			const other = await page.context().newPage();
+			const other = await area.newPage(page.context());
 			try {
 				await other.goto(new URL("/tasks", page.url()).href);
 				await other.getByRole("checkbox", { name: title, exact: true }).click();
@@ -996,7 +996,7 @@ const keepSteps: AreaStep[] = [
 export const steps: AreaStep[] = [
 	{
 		name: "two devices",
-		async run({ page: desktop, signedInTab, user, rows, flow, width }) {
+		async run({ newPage, expectFailure, page: desktop, signedInTab, user, rows, flow, width }) {
 			const [{ id }] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
 				values(${user.id},'Two endings','Opening',1,1) returning id`;
 			const login = await signedInTab();
@@ -1005,7 +1005,7 @@ export const steps: AreaStep[] = [
 			try {
 				await flow("notes/" + id);
 				// Only the phone goes offline and submits a stale save (409).
-				const phone = await context.newPage();
+				const phone = await newPage(context);
 				await login.close();
 				expect((await phone.goto(desktop.url()))?.status()).toBe(200);
 				await expect(phone).toHaveURL(desktop.url());
@@ -1026,6 +1026,7 @@ export const steps: AreaStep[] = [
 				await desktop.getByRole("button", { name: "Save page" }).click();
 				await expect.poll(read).toContain("computer");
 				await context.setOffline(false);
+				expectFailure(phone, "POST", "/api/flow/pages", 409, "save_tasks");
 				await button("Save page").click();
 				await expect(phone.locator(".content > fieldset[aria-busy=false]")).toBeVisible();
 				expect(await read()).toContain("computer");
