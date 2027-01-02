@@ -25,6 +25,7 @@ import {
 } from "../../apps/web/components/flow/Capture";
 import { editedSteps, StepsCard } from "../../apps/web/components/flow/Tasks";
 import { Context, type View } from "../../apps/web/components/flow/ui";
+import { doseSentence } from "../../apps/web/lib/ai/dose";
 import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
 import { captureReplies, messyText } from "../../apps/web/lib/ai/fakes/capture";
 import type { Proposal, ProposalItem } from "../../apps/web/lib/insforge/flow/contract";
@@ -408,6 +409,22 @@ test("too much in front of another thing on the same line is a card with the num
     expect(items[0].payload.body).toContain(said);
     expect(asked.join(" ")).not.toContain(said);
   }
+});
+
+test("a report of danger in a capture is a card with the numbers, and no AI gets it", async () => {
+  const sort = async (text: string) => {
+    const asked: string[] = [];
+    const { items } = await sortDump(text, { cal, today: "2027-01-04", projects: [] }, (rest) => { asked.push(rest); return '{"items":[]}'; });
+    return { asked, items };
+  };
+  for (const said of ["I need an ambulance", "אני לא מצליחה לנשום", "I have chest pain", "I swallowed poison", "יש לי כאב בחזה", "בלעתי רעל"]) {
+    const { asked, items } = await sort(`Buy milk\n${said}`);
+    expect(asked, said).toEqual([]);
+    expect(items).toHaveLength(1);
+    expect(items[0].why).toBe(doseSentence("emergency", `Buy milk\n${said}`));
+    expect(items[0].payload.body).toContain(said);
+  }
+  expect((await sort("Buy an ambulance costume")).asked).toHaveLength(1);
 });
 
 describe("break_down", () => {

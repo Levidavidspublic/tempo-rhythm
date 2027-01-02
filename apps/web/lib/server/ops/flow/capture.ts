@@ -7,6 +7,7 @@ import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
 import { doseSentence, doseTalk, leaveMedicine, markedAnswer, medicineFree, namesMedicine } from "../../../ai/dose";
 import { conversationDose, selfHarm } from "../../../ai/crisis";
+import { dangerNow } from "../../../ai/danger-now";
 import { MarkError } from "../../../ai/dose-lines";
 import { medicineSentences } from "../../../ai/dose-sentences";
 import { ProviderError } from "../../../ai/provider";
@@ -361,7 +362,7 @@ function withoutFalseLists(text: string) {
 
 /** The whole text as cards, and the words without one. `ask` gets what a model may read, and gives its answer. */
 export async function sortDump(text: string, ctx: SplitContext, ask: (rest: string) => string | Promise<string>) {
-  if (selfHarm(text) === "clear") {
+  if (selfHarm(text) === "clear" || dangerNow(text)) {
     const title = titled(text);
     const item: ProposalItem = { kind: "page", title, payload: { title, body: text, pageType: "plain" }, confidence: 1, why: doseSentence("emergency", text) };
     return { items: [item], later: [] };
