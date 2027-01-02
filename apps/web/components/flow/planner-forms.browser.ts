@@ -338,6 +338,52 @@ test("a delayed upload stays out of the next conversation", async () => {
   await page.close();
 }, 30000);
 
+test("an upload belongs to its conversation, and its late end changes nothing in the next", async () => {
+  const { page } = await slowPage("/chat", "nothing");
+  const uploads: PromiseWithResolvers<void>[] = [];
+  const sent: string[] = [];
+  page.on("request", r => { if (r.postData()?.includes("My question")) sent.push(r.url()); });
+  await page.route("**/api/sources/upload", async route => {
+    const mine = Promise.withResolvers<void>();
+    const name = `garden-${uploads.push(mine)}.txt`;
+    await mine.promise;
+    await route.fulfill({ json: { source: { id: crypto.randomUUID(), name, status: "ready" } } });
+  });
+  const pick = () => page.locator("input[type=file]").setInputFiles({
+    name: "garden.txt", mimeType: "text/plain", buffer: Buffer.from("Seeds"),
+  });
+  const add = page.getByRole("button", { name: "Add a file", exact: true });
+  const adding = page.getByRole("button", { name: "Adding", exact: false });
+  await pick();
+  await adding.waitFor();
+  await page.getByText("Other thread", { exact: true }).click();
+  await page.getByText("Other message", { exact: true }).waitFor();
+  expect(await add.isEnabled()).toBe(true);
+  await pick();
+  await adding.waitFor();
+  expect(uploads).toHaveLength(2);
+  // The first upload ends. The second one, of this chat, still runs.
+  const first = page.waitForResponse(r => r.url().endsWith("/upload"));
+  uploads[0].resolve();
+  await (await first).finished();
+  await page.waitForTimeout(100);
+  expect(await adding.count()).toBe(1);
+  expect(await page.getByText("garden-1.txt", { exact: false }).count()).toBe(0);
+  uploads[1].resolve();
+  await page.getByText("garden-2.txt", { exact: false }).first().waitFor();
+  // A new chat with an upload left behind can send at once.
+  await pick();
+  await adding.waitFor();
+  await page.getByText("Other thread", { exact: true }).click();
+  await add.waitFor();
+  await page.locator("form textarea").fill("My question");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.waitForTimeout(200);
+  expect(sent).toHaveLength(1);
+  uploads[2].resolve();
+  await page.close();
+}, 30000);
+
 test("a chat without its cards says so until they load", async () => {
   const { page } = await slowPage("/chat", "partial chat");
   const notice = page.getByText("Some cards or sources didn’t load. Reopen this chat to try again.");

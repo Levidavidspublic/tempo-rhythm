@@ -652,7 +652,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
       } catch {
         if (origin === conversation.current) setError(t("uc.fileError"));
       } finally {
-        setUploading(false);
+        if (origin === conversation.current) setUploading(false);
       }
     },
     [chatId, person, t]
@@ -750,6 +750,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           setOpened(id);
           setMade([]);
           conversation.current++;
+          // An upload that still runs belongs to the chat that was left.
+          setUploading(false);
           setUploads([]);
           setNotice(chat.extrasUnavailable === true
             ? "Some cards or sources didn’t load. Reopen this chat to try again." : null);
@@ -788,6 +790,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setOpened(null);
     setMade([]);
     conversation.current++;
+    setUploading(false);
     setUploads([]);
     setError(null);
     setNotice(null);
