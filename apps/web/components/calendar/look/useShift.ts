@@ -70,7 +70,7 @@ export function useShift({ cal, scale, root, move, place }: {
       const way = event.clientY > box.bottom - 36 ? 14 : event.clientY < box.top + 36 && event.clientY > box.top - 60 ? -14 : 0;
       // Only who stays at the edge wants to go further. Passing it or letting go there moves nothing by itself.
       if (!way) from.edge = undefined;
-      else if (Date.now() - (from.edge ??= Date.now()) > 250) scroller.scrollTop += way;
+      else if (performance.now() - (from.edge ??= performance.now()) > 250) scroller.scrollTop += way;
     }
     const hit = document.elementsFromPoint(event.clientX, event.clientY).map((one) => one.closest<HTMLElement>("[data-drop]")).find(Boolean);
     const day = hit?.dataset.drop;

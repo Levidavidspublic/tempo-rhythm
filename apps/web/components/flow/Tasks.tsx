@@ -466,7 +466,7 @@ export function QuickAdd({ project, primary = !project, reload, list: asked = 0 
       <form className="look-message look-add" data-line={line || undefined} data-help={warning && showHelp ? "" : undefined} aria-busy={busy || undefined}
         // On a low phone the box is one line until somebody goes into the field. Then it stays open: a button that is
         // being pressed must not move away.
-        onFocus={event => { if (event.target === listBox.current) event.currentTarget.dataset.open = ""; }}
+        onFocus={event => { if (event.target instanceof HTMLTextAreaElement) event.currentTarget.dataset.open = ""; }}
         onSubmit={event => {
           event.preventDefault();
           submit();

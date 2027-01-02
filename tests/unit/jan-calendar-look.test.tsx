@@ -308,6 +308,42 @@ for (const [width, height] of [[390, 844], [1280, 900]]) test(`time kept for you
 });
 
 describe("moving", () => {
+  test("letting go near the lower edge moves as far as the hand went, and staying there goes on", async () => {
+    const page = await show("live", { width: 1280, height: 900 });
+    const scroller = page.locator(".cal-hours");
+    const place = async () => {
+      // The event stands so that one hour further is inside the last strip above the edge.
+      await scroller.evaluate((el) => {
+        const one = [...el.querySelectorAll<HTMLElement>(".cal-event")].find((event) => event.textContent?.includes("Call the bank"))!;
+        el.scrollTop += one.getBoundingClientRect().top - el.getBoundingClientRect().bottom + 90;
+      });
+      const box = (await event(page, "Call the bank").boundingBox())!;
+      return { x: box.x + 60, y: box.y + box.height / 2 };
+    };
+    const hour = await page.evaluate(() => document.querySelectorAll<HTMLElement>(".cal-hour-line")[1].offsetTop);
+    await scroller.hover();
+    const from = await place();
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (const part of [0.3, 0.7, 1, 1]) await page.mouse.move(from.x, from.y + hour * part);
+    await page.mouse.up();
+    await seen.poll(() => hours(page, "Call the bank")).toBe("2027-01-03 15:00-15:15");
+    // Who stays at the edge goes further down the day.
+    const again = await place();
+    const top = await scroller.evaluate((el) => el.scrollTop);
+    await page.mouse.move(again.x, again.y);
+    await page.mouse.down();
+    const edge = (await scroller.boundingBox())!;
+    for (let i = 0; i < 12; i++) {
+      await page.mouse.move(again.x, edge.y + edge.height - 20 + (i % 2));
+      await page.waitForTimeout(60);
+    }
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(top + 30);
+    await page.close();
+  });
+
   test("by hand, with a place shown before it lands, and back again", async () => {
     const page = await show();
     const box = (await event(page, "Dentist").boundingBox())!;
