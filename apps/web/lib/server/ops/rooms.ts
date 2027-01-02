@@ -1027,6 +1027,10 @@ export async function decideApproval(
   const { clearWaiting, system } = roomTools(ctx);
   const asksAgent = decision === "approved" && handle && !pending.connect_job_id && !p.change && !p.briefSuggestion;
   let turn: ActiveTurn | null = null;
+  // Look at the job before the yes is saved. When the list cannot be read, nothing is decided and the card stays.
+  const jobId = decision === "approved" ? pending.connect_job_id : null;
+  const waiting = jobId && deps.jobs ? await deps.jobs.needsYou(u).catch(() => null) : null;
+  if (jobId && !waiting) return { ok: false, error: "no_jobs" };
   if (asksAgent) {
     const begun = agent ? await beginYes(ctx, pending, agent, revision) : "no_agent";
     // Nobody is there to ask, so nothing is decided and the card stays.
@@ -1056,10 +1060,7 @@ export async function decideApproval(
   // Approved. An Executor job: run it with the yes, and post what came back.
   if (pending.connect_job_id) {
     const jobs = deps.jobs;
-    const jobId = pending.connect_job_id;
-    const job = jobs
-      ? (await jobs.needsYou(u).catch(() => [])).find((j) => j.id === jobId)
-      : undefined;
+    const job = waiting?.find((j) => j.id === jobId);
     if (!jobs || !job) {
       await system("This Executor job is no longer waiting. Check Executor before trying again.");
       return done();
