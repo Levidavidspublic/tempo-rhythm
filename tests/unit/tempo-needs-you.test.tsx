@@ -815,12 +815,20 @@ test("a yes whose agent cannot start leaves the card waiting, and the next yes a
       const fake = fakeAdapter();
       const deps: EngineDeps = { db: w.db, adapters: {}, adapterFor: () => fake };
       const input = { id: await cardFor(w, deps), decision: "approved" as const };
-      await expect(decideApproval(U, input, { ...deps, db: async (name, args) => {
+      const first = decideApproval(U, input, { ...deps, db: async (name, args) => {
         const hit = args.op === failing || (args.a as Row)[failing];
         const out = hit && !lost ? {} : await w.db(name, args);
         if (hit) throw new Error("down");
         return out;
-      } })).rejects.toThrow("down");
+      } });
+      if (lost && failing === "decide") {
+        // The yes is saved and its turn is still open: read back, it goes on at once, with this turn and one call.
+        expect(await first).toMatchObject({ ok: true, results: [{ outcome: "reply" }] });
+        expect(await decideApproval(U, input, deps)).toEqual({ ok: false, error: "already_decided" });
+        expect([w.decides.length, fake.calls.length]).toEqual([1, 1]);
+        continue;
+      }
+      await expect(first).rejects.toThrow("down");
       expect([w.approvals[0].status, fake.calls.length, w.agents[1].status]).toEqual(["pending", 0, "idle"]);
       expect(await decideApproval(U, input, deps)).toMatchObject({ ok: true, results: [{ outcome: "reply" }] });
       expect((await decideApproval(U, input, deps)).ok).toBe(false);

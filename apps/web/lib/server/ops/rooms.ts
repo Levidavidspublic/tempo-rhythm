@@ -349,8 +349,16 @@ const LOOKS = 10;
 const LOOK_EVERY_MS = 200;
 const pause = (ms = LOOK_EVERY_MS) =>
   new Promise<void>((resolve) => void setTimeout(resolve, ms).unref?.());
-/** For a write that changes nothing the second time. Its first reply may have got lost. */
+/** For a write that changes nothing the second time, and that cannot open again what a Stop has ended. */
 const twice = <T>(write: () => Promise<T>) => write().catch(write);
+/** For a write that opens something. When its reply got lost, it is read back and never written again: a Stop may have
+ *  ended it since. Null: nothing of it is open, so the error stays. */
+const once = (write: () => Promise<Input>, readBack: () => Promise<Input | null>) =>
+  write().catch(async (error) => {
+    const found = await readBack();
+    if (!found) throw error;
+    return found;
+  });
 
 /** Workers of this server that gave up before they asked an agent. A retry goes on in the name of one of them. */
 const gaveUp = new Set<string>();
@@ -461,12 +469,16 @@ async function beginTurn(ctx: RunCtx, agent: RoomAgent, turn: Turn, reserved = f
   const room = snap.room.id;
   const beat = (more: Input = {}) => deps.db("room", { u, op: "heartbeat", a: { room, ...turn, ...more } });
   const initial = { room, ...turn, agent_id: agent.id, status: "working" };
+  const stillOpen = async () => {
+    const now = (await snapshot(u, room, deps.db))?.agents.find((a) => a.id === agent.id);
+    return now?.turns && turn.turn_id in now.turns && now.owners?.[turn.turn_id]?.by === turn.worker ? { ok: true } : null;
+  };
   // Two answers have to be a clear yes before an agent is asked: the turn is ours, and it is saved that we ask now.
   // A lost answer is asked for again. A Stop that came in between has ended the turn, and then the answer is no.
   const ours = async () =>
     reserved
       ? (await twice(() => beat({ start: true }))).ok === true && (await twice(() => beat())).ok === true
-      : (await twice(() => roomCall(u, "set_status", initial, deps.db))).ok === true;
+      : (await once(() => roomCall(u, "set_status", initial, deps.db), stillOpen)).ok === true;
   // Stop has to find this turn while the answers are still on their way, so it is listed before the first question.
   const control = new AbortController();
   const untrack = track(room, { u, control, handle: agent.handle, turnId: turn.turn_id });
@@ -926,7 +938,11 @@ async function beginYes(
   try {
     if (!card.turn_id) {
       const answer = { id: card.id, decision: "approved", ...(revision && { revision }), turn: { agent_id: agent.id, turn_id: turn.turn_id } };
-      const out = await twice(() => roomCall(u, "decide", answer, deps.db));
+      const out = await once(() => roomCall(u, "decide", answer, deps.db), async () => {
+        const now = (await roomCall(u, "approval", { id: card.id }, deps.db)).approval as RoomApproval | null;
+        if (now && isOpenYes(now) && now.turn_id === turn.turn_id) return { ok: true };
+        return now && now.status !== "pending" ? { ok: false, error: "already_decided" } : null;
+      });
       const refused = (["changed", "no_room", "no_agent", "already_decided"] as const).find((code) => code === out.error);
       if (refused) return refused;
       if (!wasSaved(out)) return "not_saved";

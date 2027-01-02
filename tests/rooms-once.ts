@@ -421,6 +421,36 @@ if (socket) {
         assert.equal(runningIn(place), 0, label);
         console.log("OK", label + ", calls", calls);
       }
+    // The write that opens a turn is saved, its reply gets lost, and Stop ends the turn. It is not opened a second time.
+    for (const kind of ["yes", "send without an id"] as const) {
+      const place = ((await real("room", { op: "create", a: { title: "Once" } })).room as { id: string }).id;
+      await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } });
+      let calls = 0;
+      const adapters: EngineDeps["adapters"] = { builtin: { kind: "builtin", async send() { calls++; return { kind: "final", text: "Done." }; } } };
+      const said = async () => (await db`select body from room_messages where room_id=${place} and sender_kind<>'human' order by created_at`).map((m) => m.body);
+      const payload = { from: "human", to: "reed", verb: "instruct", text: "Water it" };
+      const id = ((await real("room", { op: "approval_add", a: { room: place, reason: "send", payload } })).approval as { id: string }).id;
+      for (const stop of [true, false]) {
+        let writes = 0;
+        calls = 0;
+        const lossy: Rpc = async (name, args) => {
+          const a = args.a as Record<string, unknown>;
+          const answer = await real(name, args);
+          if (!(args.op === "decide" || (args.op === "set_status" && a.status === "working"))) return answer;
+          writes++;
+          if (writes > 1) return answer;
+          if (stop) await stopRoom(person, place, { db: real, adapters: {} });
+          throw Error("reply lost");
+        };
+        const first = await (kind === "yes" ? decideApproval(person, { id, decision: "approved" }, { db: lossy, adapters })
+          : postMessage(person, { room: place, sender: { kind: "human", handle: "human" }, body: "@reed hello" }, { db: lossy, adapters }))
+          .then((out) => (out.ok ? "ok" : out.error), (error: Error) => error.message);
+        const label = `${kind}, its first write lost, ${stop ? "then Stop" : "no Stop"}: ${first}`;
+        assert.deepEqual([writes, calls, first], stop ? [1, 0, "reply lost"] : [1, 1, "ok"], label);
+        if (kind === "yes") assert.equal((await db`select status from room_approvals where id=${id}`)[0].status, stop ? "pending" : "approved", label);
+        console.log("OK", label);
+      }
+    }
     await db`reset role`;
     await db`delete from auth.users where id=${person}`;
     for (const who of people) await db`delete from auth.users where id=${who}`;
