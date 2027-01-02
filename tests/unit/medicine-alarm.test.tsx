@@ -63,6 +63,8 @@ function database(posts: unknown[]): Rpc {
         agents: [{ id: "g", room_id: room, handle: "helper", display_name: "Helper", kind: "builtin",
           status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 }],
       };
+      // As in SQL: the turn is begun.
+      if (op === "set_status") return { ok: true };
       if (op === "brief_get") return { brief: { room_id: room, version: 1, purpose: "Plan", roles: [], decisions: [], open_questions: [] } };
       if (op === "post") {
         posts.push(args.body);
