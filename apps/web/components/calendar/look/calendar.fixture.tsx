@@ -95,7 +95,7 @@ async function start() {
   );
   if (ask.get("view")) localStorage.setItem("tempo-calendar-view:" + uid, ask.get("view")!);
   open("/calendar");
-  return { open, state, takeAway: (id: string) => client.remove(uid, "calendar_events", id), events: () => list(uid, "calendar_events"), blocks: () => list(uid, "time_blocks") };
+  return { open, state, takeAway: (id: string) => client.archive(uid, "calendar_events", id, false), events: () => list(uid, "calendar_events"), blocks: () => list(uid, "time_blocks") };
 }
 declare global { interface Window { calendarFixture: Awaited<ReturnType<typeof start>> } }
 void start().then((fixture) => { window.calendarFixture = fixture; });

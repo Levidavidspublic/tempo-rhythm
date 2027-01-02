@@ -512,6 +512,41 @@ steps.push(
 		},
 	},
 	{
+		name: "new look: words typed over those of an event taken away elsewhere stay when the form is closed",
+		async run(walk) {
+			const { page, width, flow, rows } = walk;
+			const cal = calendar(await zoneOf(walk));
+			const title = "Taken away " + width;
+			const id = await put(walk, title, cal.at(cal.date(), "21:00"), cal.at(cal.date(), "21:30"));
+			const asked: string[] = [];
+			// The browser's own question before a reload is not one of Tempo's.
+			const question = (dialog: import("@playwright/test").Dialog) => { if (dialog.type() !== "beforeunload") asked.push(dialog.message()); void dialog.accept(); };
+			page.on("dialog", question);
+			try {
+				await flow("calendar");
+				await event(page, title).click();
+				await button(page, "Change").click();
+				await name(page).fill(title + " changed");
+				await rows`update calendar_events set deleted_at=${Date.now()}, updated_at=updated_at+5 where id=${id}`;
+				await flow("calendar");
+				await seen(page.getByText(/An event was removed/).first()).toBeVisible();
+				await button(page, "New event").first().click();
+				await expect(name(page)).toHaveValue(title + " changed");
+				await name(page).fill("New words " + width);
+				await button(page, "Close").click();
+				await expect(form(page)).toHaveCount(0);
+				await button(page, "New event").first().click();
+				await expect(name(page)).toHaveValue("New words " + width);
+				await name(page).fill("");
+				await button(page, "Close").click();
+				assert.deepEqual(asked, []);
+				assert.equal((await times(walk, title + " changed")).length, 0);
+			} finally {
+				page.off("dialog", question);
+			}
+		},
+	},
+	{
 		name: "new look: a closed form asks nothing, keeps its words, and lets the person leave",
 		async run(walk) {
 			const { page, width, flow } = walk;
@@ -524,6 +559,7 @@ steps.push(
 			page.on("dialog", question);
 			await button(page, "Close").click();
 			await expect(form(page)).toHaveCount(0);
+			assert.equal(asked, false);
 			await button(page, "New event").first().click();
 			await expect(name(page)).toHaveValue(title);
 			await button(page, "Close").click();

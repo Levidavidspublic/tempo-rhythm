@@ -372,8 +372,9 @@ function EventEditor({
     close();
   };
   function dismiss() {
-    // In the new look closing never throws words away, so it has nothing to ask.
-    if (fresh && !removed) {
+    // In the new look closing never throws words away, so it has nothing to ask. Also not the words of an event that was
+    // taken away elsewhere and that came back here.
+    if (fresh) {
       const kept = drafts?.pages.has(key);
       close();
       if (kept) tell("Your words are kept. Open it again to go on.");

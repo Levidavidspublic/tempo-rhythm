@@ -206,6 +206,34 @@ test("words of danger in the name or the place of an event are never saved, and 
   }
 });
 
+// An event is taken away elsewhere while somebody changes it. Its words come back with the next new event of that day. Closing
+// that form keeps what is written in it, like every other form of the calendar, and asks nothing.
+test("words typed over those of an event that was taken away stay when the form is closed at once", async () => {
+  const page = await show("live", { width: 390, height: 844 });
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => { asked.push(dialog.message()); void dialog.accept(); });
+  const field = () => page.getByRole("dialog").getByLabel("What is it", { exact: true });
+  const [lunch] = (await page.evaluate(() => (window as Win).calendarFixture.events())).filter((one: { title: string }) => one.title.startsWith("Lunch"));
+  await event(page, "Lunch").click();
+  await button(page, "Change").click();
+  await field().fill("Lunch in the garden");
+  await page.evaluate((id) => (window as Win).calendarFixture.takeAway(id), lunch._id);
+  await page.evaluate(() => (window as Win).calendarFixture.open("/tasks"));
+  await seen(page.locator(".cal-new")).toHaveCount(0);
+  await page.evaluate(() => (window as Win).calendarFixture.open("/calendar"));
+  await seen(page.getByText(/An event was removed/).first()).toBeVisible();
+  // Nothing is waited for between these presses but the form itself.
+  await button(page, "New event").first().click();
+  await seen(field()).toHaveValue("Lunch in the garden");
+  await field().fill("Walk by the sea");
+  await button(page, "Close").click();
+  await seen(field()).toHaveCount(0);
+  await button(page, "New event").first().click();
+  await seen(field()).toHaveValue("Walk by the sea");
+  expect(asked).toEqual([]);
+  await page.close();
+});
+
 describe("moving", () => {
   test("by hand, with a place shown before it lands, and back again", async () => {
     const page = await show();
