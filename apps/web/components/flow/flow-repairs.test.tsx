@@ -277,19 +277,128 @@ test("Coach: an answer for the first task that comes late is not shown under the
   }
 }, 20000);
 
-test("Coach: words that raise the help lines stay, with the lines, when another task is asked for", async () => {
+const coachTasks = (a = "Task A") => `window.lists = { tasks: [["A", ${JSON.stringify(a)}], ["B", "Task B"], ["C", "Task C"]]
+  .map(([_id, title]) => ({ _id, title, status: "todo", updatedAt: 1 })) };
+  api["coach.stuck"] = () => ({ firstStep: "Open the letter", minutes: 2, askNext: "" });`;
+const choice = (page: Page) => page.getByRole("combobox", { name: "Which task?" });
+const coach = async (page: Page, id: string, title = id ? "Task " + id : "Something else") => {
+  await page.evaluate(`show("coach", { screen: "coach", id: ${JSON.stringify(id)} })`);
+  await choice(page).filter({ hasText: title }).waitFor();
+};
+const pickTask = async (page: Page, title: string) => {
+  await choice(page).click();
+  await page.getByRole("option", { name: title, exact: true }).click();
+};
+const way = (page: Page) => page.getByLabel("What is in the way? (optional)");
+const phone = (page: Page) => page.locator('a[href="tel:1201"]').first();
+const closeHelp = (page: Page) => page.getByRole("alert").getByRole("button", { name: "Close", exact: true });
+
+test("Coach: help that is open stays when another task is asked for, and the words wait under their own task", async () => {
   const page = await open();
   try {
-    await page.evaluate(`window.lists = { tasks: ["A", "B"].map(n => ({ _id: n, title: "Task " + n, status: "todo", updatedAt: 1 })) };
-      show("coach", { screen: "coach", id: "A" })`);
-    await page.getByRole("combobox").filter({ hasText: "Task A" }).waitFor();
-    const words = page.getByLabel("What is in the way? (optional)");
-    await words.fill("I want to kill myself");
-    await page.locator('a[href="tel:1201"]').first().waitFor();
-    await page.evaluate(`show("coach", { screen: "coach", id: "B" })`);
-    await page.getByRole("combobox").filter({ hasText: "Task B" }).waitFor();
-    expect(await words.inputValue()).toBe("I want to kill myself");
-    expect(await page.locator('a[href="tel:1201"]').first().isVisible()).toBe(true);
+    await page.evaluate(coachTasks());
+    await coach(page, "A");
+    await way(page).fill("I want to kill myself");
+    await phone(page).waitFor();
+    await coach(page, "B");
+    expect(await way(page).inputValue()).toBe("");
+    expect(await phone(page).isVisible()).toBe(true);
+    // It stays through a step for B, and closing it leaves that step alone.
+    await button(page, "I’m stuck").click();
+    await page.getByRole("heading", { name: "Open the letter" }).waitFor();
+    expect(await closeHelp(page).count()).toBe(1);
+    expect(JSON.stringify(await calls(page, "coach.stuck"))).not.toContain("kill");
+    await closeHelp(page).click();
+    await closeHelp(page).waitFor({ state: "detached" });
+    expect(await page.getByRole("heading", { name: "Open the letter" }).count()).toBe(1);
+    await coach(page, "A");
+    expect(await way(page).inputValue()).toBe("I want to kill myself");
+    await closeHelp(page).waitFor();
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach: a title that raises a hint does not carry the words of its task to another", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(coachTasks("I want to disappear"));
+    await coach(page, "A", "I want to disappear");
+    await closeHelp(page).waitFor();
+    await way(page).fill("Draft for A");
+    await coach(page, "B");
+    expect(await closeHelp(page).count()).toBe(1);
+    expect(await way(page).inputValue()).toBe("");
+    await button(page, "I’m stuck").click();
+    await page.waitForFunction(`calls.some(c => c.name === "coach.stuck")`);
+    const sent = (await calls(page, "coach.stuck"))[0]!;
+    expect(sent.taskId).toBe("B");
+    expect(JSON.stringify(sent)).not.toContain("Draft for A");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach: closed and opened again on a task, it shows the words of that task", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(coachTasks());
+    await coach(page, "A");
+    await way(page).fill("For A");
+    await coach(page, "B");
+    await way(page).fill("For B");
+    for (const [id, title, words] of [["A", "Task A", "For A"], ["B", "Task B", "For B"], ["C", "Task C", ""], ["", "Task B", "For B"]]) {
+      await page.evaluate(`show("nothing")`);
+      await choice(page).waitFor({ state: "detached" });
+      // Without a task it opens where the last words were typed.
+      await coach(page, id!, title);
+      expect(await way(page).inputValue()).toBe(words!);
+    }
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach: the picker and the route keep the words of each task apart", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(coachTasks());
+    await coach(page, "A");
+    await way(page).fill("For A");
+    await coach(page, "B");
+    await way(page).fill("For B");
+    await pickTask(page, "Task A");
+    expect(await way(page).inputValue()).toBe("For A");
+    await coach(page, "C");
+    expect(await way(page).inputValue()).toBe("");
+    await coach(page, "A");
+    expect(await way(page).inputValue()).toBe("For A");
+    await pickTask(page, "Task B");
+    expect(await way(page).inputValue()).toBe("For B");
+    await pickTask(page, "Something else");
+    expect(await way(page).inputValue()).toBe("");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach: words typed before a task was picked go with the pick, but never over words the task has", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(coachTasks());
+    await page.evaluate(`show("coach", { screen: "coach", id: "" })`);
+    await button(page, "I’m stuck").first().click();
+    await choice(page).waitFor();
+    await way(page).fill("The letter is long");
+    await pickTask(page, "Task A");
+    expect(await way(page).inputValue()).toBe("The letter is long");
+    await pickTask(page, "Something else");
+    expect(await way(page).inputValue()).toBe("");
+    await way(page).fill("Other words");
+    await pickTask(page, "Task A");
+    expect(await way(page).inputValue()).toBe("The letter is long");
+    await pickTask(page, "Something else");
+    expect(await way(page).inputValue()).toBe("Other words");
   } finally {
     await page.close();
   }

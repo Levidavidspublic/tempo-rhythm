@@ -17,7 +17,7 @@ import { doseSentence, medicineWords, namesMedicine } from "@/lib/ai/dose";
 import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
 import { AnswerText, Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useNowledge } from "./Nowledge";
-import { Drafts } from "./Pages";
+import { Drafts, type SessionDrafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { SkillCoach } from "./Skills";
 import { TooLong } from "./TooLong";
@@ -91,6 +91,14 @@ function StepHelp({ failure }: { failure: boolean }) {
   );
 }
 
+/** Where the words for one task wait. Words for "Something else" have no task in their key. */
+const draftKey = (key: string, task: string) => task ? key + ":" + task : key;
+/** The task whose words were typed last, "" for "Something else". Undefined when no words wait. */
+function lastTask(drafts: SessionDrafts | null, key: string) {
+  const own = [...(drafts?.pages.keys() ?? [])].findLast(k => k === key || k.startsWith(key + ":"));
+  return own?.slice(key.length + 1);
+}
+
 /** One step of two minutes or less, then the next. Open it on a task with go("coach", taskId). */
 function useStuck(active: boolean, key: string, persist: (key: string, value: string) => void, open: () => void) {
   const { client, uid, id, screen } = useFlow();
@@ -99,24 +107,27 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
   const [failedAttempt, setFailedAttempt] = useState<number>();
   const [attempt, retryTasks] = useState(0);
-  const [taskId, pick] = useState(id);
   const drafts = useContext(Drafts);
-  const [text, setText] = useState(() => drafts?.pages.get(key)?.body ?? "");
+  const [taskId, pick] = useState(() => id || (lastTask(drafts, key) ?? ""));
+  const words = (task: string) => drafts?.pages.get(draftKey(key, task))?.body ?? "";
+  const [text, setText] = useState(() => words(taskId));
   const revision = useRef(0);
   function invalidate() {
     revision.current++;
     setBusy(false);
     warn("");
   }
-  function write(value: string) {
+  function write(value: string, task = taskId) {
     invalidate();
     setText(value);
     if (!drafts) return;
-    if (value) drafts.pages.set(key, {
+    const own = draftKey(key, task);
+    // Taken out first, so that the words typed last stand last.
+    drafts.pages.delete(own);
+    if (value) drafts.pages.set(own, {
       title: "", body: value, inline: "", base: { title: "", body: "" },
     });
-    else drafts.pages.delete(key);
-    persist(key, value);
+    persist(own, value);
   }
   const [step, show] = useState<StuckStep & { question?: string }>();
   const [done, setDone] = useState<string[]>([]);
@@ -124,24 +135,29 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   const [busy, setBusy] = useState(false);
   const [problem, warn] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
-  // The coach stays mounted, so a later go("coach", other) has to change the task here. The step and the words of the
-  // task before belong to that task: they wait under its name and come back with it.
+  /** Help that was open when the task changed. It stays until the person closes it, without the words that opened it. */
+  const [held, hold] = useState<{ hint?: string }>();
+  // The step and the words of the task before belong to that task. Its words wait under its key and come back with it.
+  function change(next: string, picked = false) {
+    if (next === taskId) return;
+    gate.reset();
+    close(false);
+    pick(next);
+    // Words typed before any task was picked are about the task the person picks now, unless it has words of its own.
+    if (picked && !taskId && !words(next)) {
+      drafts?.pages.delete(draftKey(key, ""));
+      write(text, next);
+      return;
+    }
+    if (help) hold({ hint });
+    setText(words(next));
+    restart();
+  }
+  // The coach stays mounted, so a later go("coach", other) has to change the task here.
   const follow = useEffectEvent((next: string) => {
     open();
     if (next === taskId) return;
-    // Words that raise the help lines stay where they are, with the lines.
-    if (!worried) {
-      const own = (task: string) => key + ":" + task;
-      const before = drafts?.pages.get(key);
-      const kept = drafts?.pages.get(own(next))?.body ?? "";
-      if (before) drafts?.pages.set(own(taskId), before);
-      drafts?.pages.delete(own(next));
-      write(kept);
-      gate.reset();
-      close(false);
-    }
-    restart();
-    pick(next);
+    change(next);
     if (!tasks.some(task => task._id === next)) retryTasks(n => n + 1);
   });
   useLayoutEffect(() => {
@@ -230,19 +246,23 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
     void ask([], []);
   };
   const emergency = emergencyAnswer(step?.firstStep);
+  const naming = step?.askNext === ASK_NAME;
+  const raised = !!emergency || (!!worried && !closed && (!step || naming));
+  // Clear words of danger get no "something else" line, also when a hint stands beside them.
+  const hint = (raised && !worried?.hint) || (held && !held.hint) ? undefined : worried?.hint ?? held?.hint;
   function closeHelp() {
-    gate.close(worried);
+    hold(undefined);
     requestAnimationFrame(() => field.current?.focus());
+    // Help that was only held says nothing about this task, so its step stays.
+    if (!raised) return;
+    gate.close(worried);
     close(true);
     show(undefined);
   }
-  const naming = step?.askNext === ASK_NAME;
-  const help = (emergency || (worried && !closed && (!step || naming))) && (
-    <Help hint={worried?.hint} close={closeHelp} typing />
-  );
+  const help = (raised || held) && <Help hint={hint} close={closeHelp} typing />;
   if (!active) return { panel: null, help };
   const editing = !step || naming;
-  const contacts = editing && (help || <StepHelp failure={!!problem} />);
+  const contacts = (editing || held) && (help || <StepHelp failure={!!problem} />);
   const panel = (
     <>
     <section className="coach-stuck" aria-busy={busy}>
@@ -266,7 +286,7 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
           {failedAttempt === attempt && <p role="alert">Couldn’t load tasks. <Button onClick={() => retryTasks(n => n + 1)}>Try again</Button></p>}
           {tasks.length > 0 && (
             <TaskChoice tasks={tasks} value={taskId}
-              choose={id => { gate.reset(); close(false); invalidate(); pick(id); }} />
+              choose={id => change(id, true)} />
           )}
           <Field
             ref={field}
@@ -352,7 +372,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   // messages replace the entire tools subtree.
   const stepKey = storageKey + ":step";
   const [{ panel, returnToStep }, navigate] = useState({
-    panel: !mock && (id || drafts?.pages.has(stepKey)) ? "step" : "",
+    panel: !mock && (id || lastTask(drafts, stepKey) !== undefined) ? "step" : "",
     returnToStep: false,
   });
   const [storageError, warn] = useState(false);
