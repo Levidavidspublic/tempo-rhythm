@@ -666,14 +666,14 @@ html[data-newlook][data-look="glass"]:not(#_#_#_) .tf[data-tempo-flow] {
   /* The last buttons of the card stand whole at its foot while the advice moves behind them. */
   .coach-contacts:not([data-tight]):has([role="alert"]) {
     max-height: min(100%, max(calc(var(--phone-height) + 40px + 1rem), 45%));
-    [role="alert"] > div:last-child:has(> button) { position: sticky; z-index: 1; bottom: 0; padding-block: 3px; background: var(--look-paper); }
+    [role="alert"] > div:last-child:has(> button) { position: sticky; z-index: 1; bottom: 0; box-sizing: border-box; width: 100%; padding-block: 3px; background: var(--look-paper); }
   }
   /* While somebody writes on a phone and help stands there, the field and its buttons come first and the head after them. */
   @media (max-width: 920px) { .coach-space:has(.coach-contacts [role="alert"]) .coach-head { order: 9; } }
   @container (max-width: 15rem) {
     .coach-space:has(.coach-contacts [role="alert"]) {
       .coach-keys { display: none; }
-      .coach-contacts:not([data-tight]) { max-height: calc(var(--phone-height) + 40px + 1rem); }
+      .coach-contacts:not([data-tight]) { max-height: calc(var(--phone-height) + 52px + 1rem); }
     }
     .coach-stuck [role="alert"] p:has(> a[href^="tel:"]) { padding: 0 0 2px; line-height: 1.3; }
   }

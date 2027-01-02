@@ -619,16 +619,22 @@ export const steps: AreaStep[] = [
 					if (place === "message") await expect(page.locator("[data-component=Composer] textarea:visible").first()).toHaveValue(new RegExp(words.slice(0, 12)));
 					assert.deepEqual(sent, [], label);
 					// The words wait in the tab, and help with them. The next size begins without both.
+					// Under "I'm stuck" the numbers stand in the place of the field until Close is pressed. Then it is there again, with the words.
+					if (place === "stuck") {
+						await expect(field).toHaveCount(0);
+						await button("Close").click();
+						await expect(field).toHaveValue(words);
+					}
 					await field.fill("");
 				}
 				assert.equal(await turns(), before);
 			} finally {
 				page.off("request", watch);
-				await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
 				await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
 				// Words of danger that are still in the field keep help open, so the field is emptied first.
 				await page.goto(page.url());
-				await page.locator("[data-component=Composer] textarea:visible").first().fill("");
+				await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+				for (const name of ["Clear text", "Close"]) if (await button(name).isVisible()) await button(name).click();
 				await flow("coach");
 			}
 		},

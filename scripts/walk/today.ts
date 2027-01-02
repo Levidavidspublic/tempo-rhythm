@@ -634,16 +634,24 @@ const before: AreaStep[] = [
         const start = Number(block.starts_at_ms);
         if (look) {
           // A short event has room for its start. Its card, one press away, says the end too.
-          await expect(row.or(page.locator(".cal-event").filter({ hasText: "Sketch" + width })).first()).toContainText(await displayedTime(page, start, zone));
+          const short = page.locator(".cal-event").filter({ hasText: "Sketch" + width }).first();
+          await expect(short).toContainText(await displayedTime(page, start, zone));
+          await short.click();
+          const card = page.getByRole("dialog", { name: "Event", exact: true });
+          await expect(card).toContainText(await displayedTime(page, start, zone) + " to " + await displayedTime(page, Number(block.ends_at_ms), zone));
+          await card.getByRole("button", { name: "Close", exact: true }).click();
+          await expect(card).toHaveCount(0);
         } else await expect(row).toContainText(await displayedTime(page, start, zone) + " to " + await displayedTime(page, Number(block.ends_at_ms), zone));
         const day = new Intl.DateTimeFormat("en-GB", {
           timeZone: zone, day: "numeric", month: width === 390 ? "short" : "long",
         }).format(start);
-        await expect(page.locator(".cal-heading")).toHaveText(day);
+        // The new look has room for the whole month and the day of the week at both widths.
+        await expect(page.locator(look ? ".cal-title > span" : ".cal-heading")).toHaveText(look
+          ? new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long", day: "numeric", month: "long" }).format(start) : day);
       } else {
         await expect(row).toContainText("today " + await displayedTime(page, Number(block.starts_at_ms)));
       }
-      await row.scrollIntoViewIfNeeded();
+      await (look && screen === "calendar" ? page.locator(".cal-event").filter({ hasText: "Sketch" + width }).first() : row).scrollIntoViewIfNeeded();
       assert(!/\d{4}-\d{2}-\d{2}/.test(await page.locator(".content").innerText()));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     },
@@ -1306,8 +1314,13 @@ const before: AreaStep[] = [
       const other = page.locator("[data-move-id='" + hidden + "']");
       await expect(other).toContainText("today " + await displayedTime(page, at + 90 * 60000, zone));
       await other.getByRole("button", { name: /^Move / }).click();
+      if (look) {
+        await typeStart(page, calendar(zone).time(at + 45 * 60000));
+        await button("Move time").press("Enter");
+      } else {
       await field.fill(calendar(zone).time(at + 45 * 60000));
       await field.press("Enter");
+      }
       await expect(more).toHaveCount(0);
       await page.locator(ready).waitFor();
       await honest(hidden, at + 45 * 60000, 15);

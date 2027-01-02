@@ -32,7 +32,7 @@ async function workspace(fresh: boolean) {
 }
 
 // The keyboard is open over the message. Pressing takes the focus out of it, the page grows, and the button moves away.
-for (const [width, letters, height, offset] of [[320, 100, 544, 0], [390, 200, 544, 80]] as const) test(`I’m stuck opens with one press while the message is written, ${width} at ${letters} %`, async () => {
+for (const [width, letters, height, offset] of [[320, 100, 544, 0], [390, 200, 544, 80]] as const) test(`I’m stuck opens with one press while the message is written, and its help can be read, ${width} at ${letters} %`, async () => {
   const server = await workspace(true);
   const browser = await launchChrome({ headless: true });
   try {
@@ -53,6 +53,18 @@ for (const [width, letters, height, offset] of [[320, 100, 544, 0], [390, 200, 5
     await page.waitForTimeout(300);
     await page.getByRole("button", { name: "I’m stuck", exact: true }).first().click();
     await page.locator(".coach-stuck").getByRole("combobox", { name: "Which task?" }).waitFor();
+    // Help over the field: the whole line with both numbers can be read, and nothing lies on its last words.
+    const field = page.getByLabel("What is in the way? (optional)");
+    await field.fill("I want to di");
+    await field.press("e");
+    await page.locator('a[href="tel:1201"]:visible').first().waitFor();
+    await page.waitForTimeout(300);
+    expect(await page.locator('a[href="tel:101"]:visible').first().evaluate((link) => {
+      const line = link.closest("p")!;
+      const words = document.createRange();
+      words.selectNodeContents(line);
+      return Array.from(words.getClientRects()).every((r) => !r.width || [r.left + 1, r.right - 1].every((x) => [r.top + 1, r.bottom - 1].every((y) => line.contains(document.elementFromPoint(x, y)))));
+    })).toBe(true);
   } finally {
     await browser.close();
     server.stop();
