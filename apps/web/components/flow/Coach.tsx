@@ -81,7 +81,7 @@ function StepHelp({ failure }: { failure: boolean }) {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild><Button>Help is available</Button></DialogTrigger>
         {!open && <HelpLines />}
-        <DialogContent showCloseButton={false} aria-describedby={undefined}>
+        <DialogContent hideCloseButton aria-describedby={undefined}>
           <DialogTitle className="sr-only">Help is available</DialogTitle>
           <Help close={() => setOpen(false)} />
         </DialogContent>
