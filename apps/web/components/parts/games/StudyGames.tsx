@@ -7,7 +7,7 @@ import { studyCards } from "../../../lib/parts/games/study";
 import Games from "./Games";
 
 export default function StudyGames() {
-  const { rows, create, update, remove, go, client, uid } = useFlow();
+  const { rows, create, update, go, client, uid } = useFlow();
   const gate = useHelpGate();
   const [cards] = useState(() => studyCards(rows.flow_items.filter(row => row.kind === "card").map(row => ({
     id: row._id, front: row.title, back: row.body, review: !row.enabled,
@@ -23,7 +23,9 @@ export default function StudyGames() {
           current.title !== example.front || current.body !== example.back) {
         throw new Error("Card changed");
       }
-      await remove("flow_items", id);
+      // Straight to the store, without the workspace's own Undo: that one would bring the card back behind this
+      // deck's back, and practicing again would then add it twice. "Practice again" is the way back here.
+      await client.archive(uid, "flow_items", id, false);
     },
   }));
   // One Help panel covers the current deck. Only dismiss matching ambiguous text.

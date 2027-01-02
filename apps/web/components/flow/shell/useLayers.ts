@@ -11,7 +11,8 @@ function watch(change: () => void) {
 
 // Each covering layer owns one same-address entry. A destination selected in
 // that layer replaces its entry. Dismissing it traverses back to its opener.
-export function useLayers() {
+/** `onBack` hears a real step back or forward, not the one that leads to a chosen destination. */
+export function useLayers(onBack: () => void) {
   const narrow = useSyncExternalStore(
     watch,
     () => phone().matches,
@@ -21,6 +22,8 @@ export function useLayers() {
   const desktop = useRef(false);
   const forwardDialog = useRef(false);
   const destination = useRef<string | null>(null);
+  /** close() has asked for the step back and the browser has not made it yet. */
+  const closing = useRef(false);
   // Reload keeps the same-address entries but discards the covering UI.
   // Return to its opener once, including Find opened over a phone coach.
   const started = useRef(false);
@@ -53,8 +56,12 @@ export function useLayers() {
     history.pushState({ tempo: { coach: true, depth: 1 } }, "");
   }, [narrow, layers]);
   const close = () => {
-    if (history.state?.tempo) history.back();
-    else {
+    // A second Close before the first has landed would leave the opener too.
+    if (closing.current) return;
+    if (history.state?.tempo) {
+      closing.current = true;
+      history.back();
+    } else {
       desktop.current = false;
       set({});
       opener.current?.focus();
@@ -62,11 +69,19 @@ export function useLayers() {
   };
   useEffect(() => {
     function restore(event: PopStateEvent) {
+      closing.current = false;
       if (destination.current !== null) {
+        // Find lay over a phone coach: that entry goes too, the destination belongs on the opener.
+        if (event.state?.tempo) {
+          closing.current = true;
+          history.back();
+          return;
+        }
         history.pushState(null, "", destination.current);
         destination.current = null;
         return;
       }
+      onBack();
       const next = event.state?.tempo ?? { coach: desktop.current };
       forwardDialog.current = !!layers.dialog && next.coach && next.depth === 1;
       if (layers.coach && !layers.dialog && !next.coach) opener.current?.focus();
@@ -74,14 +89,19 @@ export function useLayers() {
     }
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [layers]);
+  }, [layers, onBack]);
   const navigate = useCallback((url: string, fullCoach: boolean) => {
     if (phone().matches || fullCoach) desktop.current = false;
     set({ coach: desktop.current });
-    if (forwardDialog.current && history.state?.tempo) {
+    if (closing.current) {
+      // The entry on the screen is on its way out. The destination waits for the opener.
+      forwardDialog.current = false;
+      destination.current = url;
+    } else if (forwardDialog.current && history.state?.tempo) {
       // Return to the opener and push from there, dropping both covering entries.
       forwardDialog.current = false;
       destination.current = url;
+      closing.current = true;
       history.back();
     } else if (history.state?.tempo) history.replaceState(null, "", url);
     else history.pushState(null, "", url);

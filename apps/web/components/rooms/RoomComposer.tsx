@@ -272,6 +272,7 @@ export function RoomComposer({
       onPick={pick}
       onSend={send}
       onKeyDown={(event) => {
+        // composerKey refuses the other IME case, key code 229, and leaves Shift+Enter to the box.
         if (event.nativeEvent.isComposing) return;
         const act = composerKey(event.key, {
           open: options !== null,

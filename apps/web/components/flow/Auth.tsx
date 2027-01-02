@@ -68,7 +68,7 @@ function RefusedHelp() {
   );
 }
 
-type Approved = Extract<Session, { status: "approved" }>;
+type Approved = Extract<Session, { status: "approved" }> & { readAt?: number };
 
 const signOutChannel = "tempo:flow:sign-out";
 
@@ -387,6 +387,7 @@ function CheckedFlow({ path }: { path: string }) {
           }
         } else {
           const notes = signOutNotes();
+          const readAt = performance.now();
           const next = await live.restore((id) => {
             if (token !== epoch) return;
             // A chosen sign-out came in between: what is under the cover is from before it, and goes first.
@@ -429,7 +430,7 @@ function CheckedFlow({ path }: { path: string }) {
           setEnded(false);
           shown.current = true;
           showPerson(id);
-          setSession(next);
+          setSession({ ...next, readAt });
           void keepTicket(next.account.user.id);
         }
         settle();

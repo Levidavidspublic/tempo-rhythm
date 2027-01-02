@@ -197,8 +197,8 @@ function OneProject({
   const { run, setFocus, go, focus, day, cal } = useFlow();
   const [view, setView] = useState<ViewName>(() => start ?? readView(project._id));
   const [note, setNote] = useState("");
-  const [stuck, setStuck] = useState("");
-  const [stepFailed, setStepFailed] = useState(false);
+  // Each answer stays with the task it was asked for, also when it arrives after the next step changed.
+  const [steps, setSteps] = useState<Record<string, { words: string; failed: boolean }>>({});
   const [wantAdd, setWantAdd] = useState(false);
   const addTask = () => {
     setView("list");
@@ -220,6 +220,7 @@ function OneProject({
     requestAnimationFrame(focus);
   }, [wantAdd, view]);
   const next = nextStep(tasks, hold.extras);
+  const step = next && steps[next._id];
   const done = tasks.filter((t) => t.status === "done").length;
   const resting = !!hold.resting[project._id];
   const versionOf = (task: Task) => shownVersion(task.updatedAt, hold.versions[task._id]);
@@ -282,8 +283,8 @@ function OneProject({
           <p>
             <b>Next small step:</b> <bdi>{next.title}</bdi>
           </p>
-          {stepFailed && <p role="alert">Couldn’t get a step. Try “I’m stuck” again.</p>}
-          {stuck && <p>{stuck}</p>}
+          {step?.failed && <p role="alert">Couldn’t get a step. Try “I’m stuck” again.</p>}
+          {step && <p>{step.words}</p>}
           <div className="line">
             <Button
               className="primary"
@@ -305,12 +306,13 @@ function OneProject({
               onClick={() =>
                 run(async () => {
                   try {
-                    const step = await askForStep(next._id);
-                    setStepFailed(false);
-                    setStuck(step.firstStep);
+                    const { firstStep } = await askForStep(next._id);
+                    setSteps((all) => ({ ...all, [next._id]: { words: firstStep, failed: false } }));
                   } catch {
-                    setStepFailed(true);
-                    setStuck("Write down one thing you need to begin.");
+                    setSteps((all) => ({
+                      ...all,
+                      [next._id]: { words: "Write down one thing you need to begin.", failed: true },
+                    }));
                   }
                 })
               }
