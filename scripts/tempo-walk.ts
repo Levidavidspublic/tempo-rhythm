@@ -858,8 +858,6 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		await server.db`delete from access_attempts where bucket in ('code', 'check')`;
 		await p.goto(beta + "/sign-in?lang=en");
 		await p.locator("input[type=email]").fill(email);
-		// Let the sign-in page finish loading its links before leaving it.
-		await p.waitForLoadState("networkidle");
 		await button("Request sign-in code", p).click();
 		await p.locator("#otp-code").waitFor();
 		await expect(p).toHaveURL(/\/sign-in\/verify/);
@@ -869,7 +867,6 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	}
 	async function submit(p: typeof page, code: string) {
 		await p.locator("#otp-code").fill(code);
-		await p.waitForLoadState("networkidle");
 		await button("Verify code", p).click();
 	}
 	async function reject(p: typeof page, code: string) {
@@ -926,7 +923,6 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	await step("sign-in", async () => {
 		await page.goto(beta + "/sign-in");
 		await page.locator("input[type=email]").waitFor();
-		await page.waitForLoadState("networkidle");
 	});
 	let code = "";
 	await step("verify", async () => {
