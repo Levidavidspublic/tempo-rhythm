@@ -358,7 +358,6 @@ function quickSteps(project: boolean): AreaStep[] {
       const { page, rows, user } = walk;
       const f = await form(walk);
       const words = f.title("Late");
-      const release = Promise.withResolvers<void>();
       let first: Route | undefined;
       let holdLookup = true;
       const posts: string[] = [];
@@ -368,11 +367,14 @@ function quickSteps(project: boolean): AreaStep[] {
         posts.push(route.request().postDataJSON().id);
         if (!first) {
           first = route;
-          return walk.failRoute(route, { abortAfter: release.promise });
+          return walk.failRoute(route, "abortOnReload");
         }
         // Deliver the original only once the retry's empty lookup has led to another POST.
+        assert.deepEqual(posts, [posts[0], posts[0]]);
         assert.ok((await first.fetch({ ignoreHTTPSErrors: true })).ok());
-        await route.continue();
+        const duplicate = await route.fetch({ ignoreHTTPSErrors: true });
+        assert.equal(duplicate.status(), 400);
+        return walk.failRoute(route, { status: 400, response: duplicate });
       };
       await page.route(match, handler);
       try {
@@ -390,21 +392,17 @@ function quickSteps(project: boolean): AreaStep[] {
         await f.done(words);
         const id = await f.read(words);
         assert.deepEqual(posts, [id, id]);
-      } finally {
-        release.resolve();
-        await page.unroute(match, handler);
-      }
+      } finally { await page.unroute(match, handler); }
     }),
     scenario("keeps the same ID when the original arrives after the retry", async (walk) => {
       const { page } = walk;
       const f = await form(walk);
       const words = f.title("After");
-      const release = Promise.withResolvers<void>();
       let first: Route | undefined;
       const handler = async (route: Route) => {
         if (!first && route.request().method() === "POST") {
           first = route;
-          return walk.failRoute(route, { abortAfter: release.promise });
+          return walk.failRoute(route, "abortOnReload");
         }
         await route.continue();
       };
@@ -421,16 +419,12 @@ function quickSteps(project: boolean): AreaStep[] {
         const late = await first.fetch({ ignoreHTTPSErrors: true });
         assert.equal(late.ok(), false);
         assert.equal(await f.read(words), id);
-      } finally {
-        release.resolve();
-        await page.unroute(match, handler);
-      }
+      } finally { await page.unroute(match, handler); }
     }),
     scenario("a rate-limited retry keeps the original ID until it arrives", async (walk) => {
       const { page, rows, user } = walk;
       const f = await form(walk);
       const words = f.title("Slow");
-      const release = Promise.withResolvers<void>();
       let first: Route | undefined;
       const posts: string[] = [];
       const handler = async (route: Route) => {
@@ -438,7 +432,7 @@ function quickSteps(project: boolean): AreaStep[] {
         posts.push(route.request().postDataJSON().id);
         if (!first) {
           first = route;
-          return walk.failRoute(route, { abortAfter: release.promise });
+          return walk.failRoute(route, "abortOnReload");
         }
         if (posts.length === 2) return walk.failRoute(route, { status: 429, json: { message: "Please wait" } });
         await route.continue();
@@ -472,10 +466,7 @@ function quickSteps(project: boolean): AreaStep[] {
         assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 1);
         assert.equal(offeredAdd, false);
         assert.deepEqual(posts, [id, id]);
-      } finally {
-        release.resolve();
-        await page.unroute(match, handler);
-      }
+      } finally { await page.unroute(match, handler); }
     }),
     scenario("a throttled receipt after duplicate delivery keeps the first ID", async (walk) => {
       const { page, rows, user } = walk;
