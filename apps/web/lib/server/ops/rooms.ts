@@ -415,7 +415,8 @@ function safeReply(reply: Reply, talks: string[][]): Reply {
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
   if (LINES.emergency.some(line => line === reply.text)) return { kind: "final", text: reply.text };
-  const safe = (text: string) => (text.trim() ? withoutMedicine(text, { asked: last }) || leaveMedicine(last) : "");
+  const said = talk.slice(-4, -1).join("\n\n");
+  const safe = (text: string) => (text.trim() ? withoutMedicine(text, { asked: last, said }) || leaveMedicine(last) : "");
   return {
     ...reply,
     text: safe(reply.text) || (reply.kind === "final" ? didNotCome(last) : ""),
