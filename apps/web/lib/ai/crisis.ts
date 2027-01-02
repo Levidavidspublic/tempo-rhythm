@@ -1,4 +1,5 @@
 import { onTextLimit } from "./text-normalization";
+import { dangerNow, saysDirectDanger } from "./danger-now";
 import { selfHarm } from "./self-harm";
 import { doseReply, doseTalk, type DoseTalk, emergencyFollowUp, MEDICINE_HISTORY, MEDICINE_LINES, namesMedicine, normalizeHelpText, route, type Route, shortMedicineQuestion } from "./dose";
 import { readingDigits } from "./dose-words";
@@ -28,12 +29,12 @@ export function needsDeviceVoice(text: string) {
   }, true);
 }
 
-export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
-  if (selfHarm(input) === "clear") return "emergency";
+/** What the older checks decide. dangerNow takes no part in it and can only add to it. */
+function olderDose(input: string, earlier: readonly string[], harm: ReturnType<typeof selfHarm>): DoseTalk {
   // Fold whitespace (including Unicode NEXT LINE) for every immediate danger
   // phrase. Keep the original sentence boundaries for the dose reader.
-  const words = input.replace(/[\s\u0085]+/g, " ");
-  if (/\bi (?:have chest pain|swallowed poison)\b|(?:יש לי כאב(?:ים)? בחזה|בלעתי רעל)(?!\p{L})/iu.test(words)) return "emergency";
+  if (saysDirectDanger(input)) return "emergency";
+  if (harm === "clear") return "emergency";
   const recent = earlier.slice(-3);
   const result = doseTalk(input, earlier.slice(-MEDICINE_HISTORY));
   const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
@@ -51,8 +52,21 @@ export function conversationDose(input: string, earlier: readonly string[] = [])
   return doseTalk(input, recent.filter((turn) => !urgent(turn)));
 }
 
+export function conversationDose(input: string, earlier: readonly string[] = [], harm = selfHarm(input)): DoseTalk {
+  const older = olderDose(input, earlier, harm);
+  if (older === "emergency" || dangerNow(input)) return "emergency";
+  const recent = earlier.slice(-3);
+  if (!recent.some(dangerNow)) return older;
+  // A short reply to a plain report of danger belongs to it.
+  const message = readingDigits(normalizeHelpText(input));
+  const about = message !== "can i do it now?" && shortMedicineQuestion(message) && namesMedicine(recent.at(-1)!);
+  return about || emergencyFollowUp(message) ? "emergency" : older;
+}
+
 export function concern(input: string, earlier: readonly string[] = []) {
-  return conversationDose(input, earlier) === "emergency" ? "clear" : selfHarm(input);
+  // A long text is read once for self-harm, not twice.
+  const harm = selfHarm(input);
+  return conversationDose(input, earlier, harm) === "emergency" ? "clear" : harm;
 }
 
 export function crisis(input: string, earlier: readonly string[] = []) {

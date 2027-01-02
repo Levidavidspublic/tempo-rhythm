@@ -1,7 +1,7 @@
 // The list a person looks through before anything is saved, and the calls that save what they kept.
 import type { Fields } from "../insforge/flow/contract";
 import { fail, uuid } from "../insforge/flow/contract";
-import { MAX_FACT, MAX_MEANING, readSkill, type Skill, splitFacts, splitWords, type Word, wordSize } from "./split";
+import { MAX_FACT, MAX_MEANING, MAX_WORD, readSkill, type Skill, splitFacts, splitWords, type Word, wordSize } from "./split";
 import type { Doc } from "./zip";
 
 export type Box = "memories" | "words" | "skills";
@@ -56,9 +56,10 @@ export const reviewMemories = (raw: string, source: Source): Candidate[] =>
   splitFacts(raw).map(({ content, day }) => candidate("memories", content, source, [...content].length <= MAX_FACT ? null : "too long", { day }));
 
 export const reviewWords = (raw: string, source: Source): Candidate[] =>
-  splitWords(raw).map((word) =>
-    candidate("words", word.word === null ? word.meaning : `${word.word} = ${word.meaning}`, source, !word.meaning.trim() ? "missing meaning" : [...word.meaning].length <= MAX_MEANING ? null : "too long", { word })
-  );
+  splitWords(raw).map((word) => {
+    const fits = [...(word.word ?? "")].length <= MAX_WORD && [...word.meaning].length <= MAX_MEANING;
+    return candidate("words", word.word === null ? word.meaning : `${word.word} = ${word.meaning}`, source, !word.meaning.trim() ? "missing meaning" : fits ? null : "too long", { word });
+  });
 
 export function reviewSkills(docs: readonly Doc[], source: Source): Candidate[] {
   // A ZIP of skill folders also holds other notes. Only the skills themselves count there. A pasted text has no name.
