@@ -356,3 +356,19 @@ test("embedding coordinates must be finite numbers", async () => {
   const reply = () => Response.json({ data: [{ embedding: Array(1024).fill(null) }] });
   await expect(embed(["one"], deps({ DEEPINFRA_API_KEY: KEY }, [reply]))).rejects.toMatchObject({ code: "bad_response" });
 });
+
+test("embedding indices must cover each input exactly once", async () => {
+  const vector = (index: unknown, n = 0) => ({ index, embedding: Array.from({ length: 1024 }, (_, i) => Number(i === n)) });
+  const read = (data: unknown[]) => embed(["one", "two"], deps({ DEEPINFRA_API_KEY: KEY }, [() => Response.json({ data })]));
+  for (const indices of [[1, 1], [0, 0], [0, 2], [-1, 1], [0, 0.5], [0, "1"], [undefined, 1], [null, 1]]) {
+    await expect(read(indices.map(vector))).rejects.toMatchObject({ code: "bad_response" });
+  }
+  await expect(read([null, vector(1)])).rejects.toMatchObject({ code: "bad_response" });
+  const ordered = await read([vector(1, 1), vector(0)]);
+  expect(ordered.map(v => v.slice(0, 2))).toEqual([[1, 0], [0, 1]]);
+});
+
+test("valid indices do not excuse invalid embedding coordinates", async () => {
+  const reply = () => Response.json({ data: [{ index: 0, embedding: Array(1024).fill(null) }] });
+  await expect(embed(["one"], deps({ DEEPINFRA_API_KEY: KEY }, [reply]))).rejects.toMatchObject({ code: "bad_response" });
+});
