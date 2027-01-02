@@ -6,9 +6,17 @@ import type { Rpc } from "../server/ops/connect";
 /** Stands for the server itself. No account has this id, so no signed-in person can ask for its work. */
 export const SERVER = "00000000-0000-0000-0000-000000000000";
 
+let told = false;
+
+/** Every InsForge sign-in needs both settings. Without one nobody gets a code, so the log names it once. */
 function settings() {
   const baseUrl = process.env.NEXT_PUBLIC_INSFORGE_URL?.trim();
   const apiKey = process.env.INSFORGE_API_KEY?.trim();
+  const missing = [!baseUrl && "NEXT_PUBLIC_INSFORGE_URL", !apiKey && "INSFORGE_API_KEY"].filter(Boolean);
+  if (missing.length && !told) {
+    told = true;
+    console.error(`InsForge sign-in cannot work: ${missing.join(" and ")} is not set. See DEPLOY.md.`);
+  }
   if (!baseUrl || !apiKey || new URL(baseUrl).protocol !== "https:") throw Error("Unavailable");
   return { baseUrl, apiKey };
 }
