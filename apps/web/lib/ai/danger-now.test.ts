@@ -243,6 +243,27 @@ test("a thing that does not wake up is quiet only right beside the words, and no
   ]) expect(dangerNow(text), text).toBe(true);
 });
 
+test("a thing in one clause does not silence a person in the other", () => {
+  for (const text of [
+    "I can't get my phone working and I can't get my son to wake up", "I can't get my son to wake up and my phone is dead", "My laptop won't wake up and my son won't wake up", "My son won't wake up and my laptop won't wake up",
+    "I can't get my phone and my son to wake up", "I can't wake my laptop or my son", "My son and my phone won't wake up", "I can't wake my son and my phone is dead",
+    "אני לא מצליחה להפעיל את הטלפון ואני לא מצליחה להעיר את הבן שלי", "אני לא מצליחה להעיר את הבן שלי והטלפון מת", "המחשב לא מתעורר והבן שלי לא מתעורר", "הבן שלי לא מתעורר והמחשב לא מתעורר",
+  ]) expect(conversationRoute(text, []), text).toEqual({ own: doseReply("emergency", text) });
+});
+
+test("every form of not counts before waking", () => {
+  for (const text of [
+    "My son didn't wake up. His lips are blue.", "They don't wake up when I shake them", "My children aren't waking up. Please help.", "My kids do not wake up when I shake them", "He did not wake up", "They are not waking up", "She wasn't waking up", "He never wakes up when I shake him, he refuses to wake up",
+    "My son refuses to wake up", "She will never wake up", "Why didn't he wake up?", "Why aren't my kids waking up?",
+    "My son didnt wake up", "They dont wake up when I shake them", "My children arent waking up", "She wasnt waking up",
+    "הוא לא התעורר. השפתיים שלו כחולות", "היא לא התעוררה, הצילו", "הם לא מתעוררים כשאני מנערת אותם", "הילדים לא מתעוררים. בבקשה עזרה", "הוא לא קם. הוא לא נושם", "היא לא קמה. אין לה דופק", "הבן שלי לא קם, השפתיים שלו כחולות",
+  ]) expect(conversationRoute(text, []), text).toEqual({ own: doseReply("emergency", text) });
+  for (const text of [
+    "Do not wake up the baby", "Don't wake up the baby", "Buy milk. Don't wake up the baby", "I hope my kids don't wake up too early", "I didn't wake up early", "I don't wake up well on Mondays", "I never wake up early", "My laptop didn't wake up", "My phone refuses to wake up", "Don't let the baby wake up",
+    "הוא לא קם לבית הספר", "היא לא קמה מוקדם", "אני לא קם מוקדם", "לא התעוררתי בזמן", "המחשב לא התעורר", "היא לא התעוררה בזמן",
+  ]) expect(dangerNow(text), text).toBe(false);
+});
+
 test("a grey face and no pulse are signs of need", () => {
   for (const text of [
     "I can't wake my son for school. His face is turning gray.", "He won't wake up for school. He is turning grey", "She won't wake up early. Her face is grey", "He won't wake up for work. No pulse", "He won't wake up for work. He has no pulse", "She won't wake up early. She is pulseless",
