@@ -27,23 +27,38 @@ async function holdReply(tab: Page, saving: boolean) {
   const url = saving ? "**/api/database/rpc/flow_add_plan*" : "**/api/chat";
   await tab.route(url, async (route) => {
     const req = route.request();
-    if (req.method() !== "POST" || (!saving && req.postDataJSON().op !== "ask"))
+    if (req.method() !== "POST" || (!saving && (new URL(req.url()).origin !== new URL(tab.url()).origin || req.postDataJSON().op !== "ask")))
       return route.fallback();
     writes++;
     const hold = Promise.all([gate, Bun.sleep(3100)]);
-    // As in the walk runner, keep chunked gzip out of Bun's Playwright request client.
-    // Only the intercepted request changes. The browser keeps its own headers.
-    const response = await route.fetch({ headers: { ...req.headers(), "accept-encoding": "identity" } });
-    status = response.status();
-    if (!saving) {
+    if (saving) {
+      const response = await route.fetch({ headers: { ...req.headers(), "accept-encoding": "identity" } });
+      status = response.status();
+      await hold;
+      await route.fulfill({ response });
+    } else {
+      // Playwright's request client under Bun can stall after the headers of a chunked reply.
+      const response = await fetch(req.url(), {
+        method: "POST", headers: { ...(await req.allHeaders()), "accept-encoding": "identity" },
+        body: req.postData(), redirect: "error", signal: AbortSignal.timeout(15000),
+      }).catch(() => null);
+      if (!response) return route.abort("failed");
+      status = response.status;
+      const contentType = response.headers.get("content-type") ?? "application/json";
+      const text = await response.text().catch(() => null);
+      if (text === null) return route.abort("failed");
       // Streaming Coach sends progress first. Only the final result proves a save.
-      const body = response.headers()["content-type"]?.includes("application/x-ndjson")
-        ? JSON.parse((await response.text()).trimEnd().split("\n").at(-1)!).result
-        : await response.json().catch(() => null);
-      if (typeof body?.saved === "boolean") saved = body.saved;
+      try {
+        const body = contentType.includes("application/x-ndjson")
+          ? JSON.parse(text.trimEnd().split("\n").at(-1)!).result
+          : JSON.parse(text);
+        if (typeof body?.saved === "boolean") saved = body.saved;
+      } catch {
+        return route.abort("failed");
+      }
+      await hold;
+      await route.fulfill({ status, contentType, body: text });
     }
-    await hold;
-    await route.fulfill({ response });
     delivered = true;
   });
   return { writes: () => writes, release, delivered: () => delivered, result: () => ({ status, saved }) };
