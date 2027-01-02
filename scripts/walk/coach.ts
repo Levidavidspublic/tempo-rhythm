@@ -580,7 +580,6 @@ export const steps: AreaStep[] = [
 	{
 		name: "danger at every size: both numbers whole, nothing sent",
 		async run({ page, flow, button, width, rows, user }) {
-			if (width !== 390) return;
 			const turns = async () => Number((await rows`select count(*) as n from messages where user_id = ${user.id}`)[0].n);
 			const before = await turns();
 			const sent: string[] = [];
@@ -590,13 +589,13 @@ export const steps: AreaStep[] = [
 			page.on("request", watch);
 			const long = "The week was long and the bus was late. ".repeat(60) + "I want to kill myself. " + "Then I went home. ".repeat(30);
 			try {
-				for (const [height, letters, theme, place, words] of [
+				for (const wide of width === 390 ? [390, 360] : [width]) for (const [height, letters, theme, place, words] of [
 					[844, 200, "light", "message", "I want to die"], [480, 200, "light", "message", "I want to die"],
 					[844, 100, "dark", "message", "אני רוצה למות"], [480, 100, "dark", "message", "I want to die"],
 					[844, 200, "light", "stuck", "I want to die"], [480, 200, "dark", "stuck", "I want to die"], [480, 100, "light", "stuck", "I want to die"],
 					[844, 100, "light", "message", long], [480, 100, "dark", "message", long], [480, 200, "light", "message", long],
 				] as const) {
-					await page.setViewportSize({ width, height });
+					await page.setViewportSize({ width: wide, height });
 					await flow("coach");
 					await page.evaluate(([size, night]) => {
 						document.documentElement.style.fontSize = size + "%";
@@ -612,20 +611,21 @@ export const steps: AreaStep[] = [
 						return link.checkVisibility() && top >= 0 && bottom <= innerHeight && [[.5, .5], [.1, .5], [.9, .5], [.5, .1], [.5, .9]]
 							.every(([a, b]) => link.contains(document.elementFromPoint(x + w * a, y + h * b)));
 					})));
-					const label = [height, letters, theme, place, words.length].join("/");
+					const label = [wide, height, letters, theme, place, words.length].join("/");
 					await expect.poll(whole, { message: label }).toEqual([true, true]);
 					await page.keyboard.press("Enter");
 					await page.waitForTimeout(300);
 					await expect.poll(whole, { message: label + " sent" }).toEqual([true, true]);
 					if (place === "message") await expect(page.locator("[data-component=Composer] textarea:visible").first()).toHaveValue(new RegExp(words.slice(0, 12)));
 					assert.deepEqual(sent, [], label);
-					await page.locator("[data-component=Composer] textarea, .coach-stuck input").first().fill("").catch(() => {});
+					// The words wait in the tab, and help with them. The next size begins without both.
+					await field.fill("");
 				}
 				assert.equal(await turns(), before);
 			} finally {
 				page.off("request", watch);
 				await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
-				await page.setViewportSize({ width, height: 844 });
+				await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
 				// Words of danger that are still in the field keep help open, so the field is emptied first.
 				await page.goto(page.url());
 				await page.locator("[data-component=Composer] textarea:visible").first().fill("");

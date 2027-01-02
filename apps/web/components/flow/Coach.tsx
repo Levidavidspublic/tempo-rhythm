@@ -480,17 +480,23 @@ function Conversation({ storageKey }: { storageKey: string }) {
     remember(text, { ...plans, [oneTask ? "one" : "lines"]: next }, picked);
   }
   const fresh = useNewLook();
+  // While somebody writes, the page is shorter. If the press took the focus at once, the page would grow and the button
+  // would be somewhere else before the finger is up. So the focus moves only when the press has landed.
+  const press = (next: Parameters<typeof show>[0]) => ({
+    onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
+    onClick: (event: React.MouseEvent<HTMLButtonElement>) => { event.currentTarget.focus(); show(next); },
+  });
   const starters = (waiting: boolean) => fresh ? (
     <div className="coach-welcome">
       {!panel && !mock ? (
         <Hero small title="Where shall we start?" note="One small step at a time">
-          <Lit size="small" onClick={() => show("step")}>I’m stuck</Lit>
+          <Lit size="small" {...press("step")}>I’m stuck</Lit>
         </Hero>
-      ) : !mock && <Quiet onClick={() => show("step")}>I’m stuck</Quiet>}
+      ) : !mock && <Quiet {...press("step")}>I’m stuck</Quiet>}
       {mock && !panel && <p>Live replies are off, but you can still draft and review an action here.</p>}
       <div className="look-choices">
-        <Choice disabled={waiting} onClick={() => show("draft")}>Draft an action</Choice>
-        <Choice onClick={() => show("ground")}>I feel overwhelmed</Choice>
+        <Choice disabled={waiting} {...press("draft")}>Draft an action</Choice>
+        <Choice {...press("ground")}>I feel overwhelmed</Choice>
         {mock && <Choice onClick={() => show("options")}>Coach intensity</Choice>}
       </div>
     </div>

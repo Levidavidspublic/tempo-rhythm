@@ -31,6 +31,34 @@ async function workspace(fresh: boolean) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
+// The keyboard is open over the message. Pressing takes the focus out of it, the page grows, and the button moves away.
+for (const [width, letters, height, offset] of [[320, 100, 544, 0], [390, 200, 544, 80]] as const) test(`I’m stuck opens with one press while the message is written, ${width} at ${letters} %`, async () => {
+  const server = await workspace(true);
+  const browser = await launchChrome({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(7500);
+    await page.route("**/api/**", r => r.fulfill({ json: { allowed: true, chats: [], proposals: [], models: [] } }));
+    await page.goto(server.url + "coach");
+    await page.waitForFunction(() => !!window.reviewFixture);
+    await page.evaluate(() => window.reviewFixture.open("/coach"));
+    const message = page.getByLabel("Message", { exact: true });
+    await message.waitFor();
+    await page.evaluate(([size, high, top]) => {
+      document.documentElement.style.fontSize = size + "%";
+      Object.defineProperties(visualViewport!, { height: { configurable: true, value: high }, offsetTop: { configurable: true, value: top } });
+      visualViewport!.dispatchEvent(new Event("resize"));
+    }, [letters, height, offset] as const);
+    await message.click();
+    await page.waitForTimeout(300);
+    await page.getByRole("button", { name: "I’m stuck", exact: true }).first().click();
+    await page.locator(".coach-stuck").getByRole("combobox", { name: "Which task?" }).waitFor();
+  } finally {
+    await browser.close();
+    server.stop();
+  }
+}, 40000);
+
 for (const fresh of [true, false]) test("Coach reading and writing, new look " + fresh, async () => {
   // The bar of the views gives the conversation another height, so it is on here as it is for testers.
   const server = await workspace(fresh);
