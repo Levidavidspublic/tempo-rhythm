@@ -20,18 +20,7 @@ async function pickDay(page: AreaWalk["page"], day: string) {
     const trigger = page.getByRole("button", { name: /Day to work on it/ });
     if (await trigger.count()) {
       await trigger.click();
-      const [year, month, date] = day.split("-").map(Number);
-      const label = new Date(year, month - 1, date).toLocaleDateString("en-GB", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      });
-      const cell = page.getByRole("gridcell", { name: new RegExp(String(date) + ".*" + year) }).or(
-        page.getByRole("button", { name: new RegExp(label, "i") })
-      );
-      if (await cell.count()) await cell.first().click();
-      else await page.locator(`[data-day="${day}"], [data-date="${day}"]`).first().click();
+      await page.locator(`[role="gridcell"][data-day="${day}"]:not([data-outside]) button`).click();
       return;
     }
     await hidden.fill(day);

@@ -2543,18 +2543,19 @@ steps.unshift({
 		const title = "Read for ten minutes";
 		const [task] = await rows`insert into tasks(user_id,title,status,priority,do_on,created_at,updated_at)
 			values(${user.id},${title},'todo','high',${day},1,1) returning id`;
+		const load = async () => (await api("today", "open_day", { date: day })).data.load.minutes;
+		const baseline = await load();
 		const result = await api("today", "block_from_task", {
 			date: day, taskId: task.id, startMinute: 840, durationMinutes: 10,
 		});
 		assert.equal(result.status, 200);
 		const id = result.data.block.id;
-		const load = async () => (await api("today", "open_day", { date: day })).data.load.minutes;
 		const planned = await load();
-		assert(planned >= 10);
+		assert.equal(planned, baseline + 10);
 		await flow("today");
 		const tick = page.getByRole("checkbox", { name: title, exact: true });
 		await tick.click();
-		await seen.poll(load).toBe(0);
+		await seen.poll(load).toBe(baseline);
 		const row = page.locator('[data-move-id="' + id + '"]');
 		if (cal.time(Date.now()) < "14:00") await seen(row.first()).toHaveAttribute("data-state", "Done");
 		await flow("calendar");
