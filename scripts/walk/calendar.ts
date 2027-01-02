@@ -184,7 +184,7 @@ async function checkPicker(page: Page, width: number, theme: string) {
 export const steps: AreaStep[] = [
 	{
 		name: "five views, persisted moves and placement",
-		async run({ page, rows, user, other, width, flow }) {
+		async run({ newPage, expectFailure, page, rows, user, other, width, flow }) {
 			mkdirSync(folder, { recursive: true });
 			const [pref] =
 				await rows`select theme,time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
@@ -370,7 +370,7 @@ export const steps: AreaStep[] = [
 			const [placed] =
 				await rows`select starts_at_ms from time_blocks where user_id=${user.id} and task_id=${task.id}`;
 			assert.equal(Number(placed.starts_at_ms), cal.at(date, proposed));
-			const tab = await page.context().newPage();
+			const tab = await newPage(page.context());
 			try {
 				await tab.goto(page.url());
 				await show(tab);
@@ -381,6 +381,7 @@ export const steps: AreaStep[] = [
 				await editor(page).waitFor({ state: "hidden" });
 				const version = await check(at, 75);
 				await input(tab, "length").fill("90");
+				expectFailure(tab, "POST", "/api/flow/today", 409, "move");
 				await input(tab, "length").press("Enter");
 				await tab
 					.getByText("This changed in another tab", { exact: true })
@@ -839,13 +840,14 @@ for (const [i, kind] of [
 						return route.fallback();
 					await Promise.all([held, page.waitForTimeout(4000)]);
 					if (kind === "failed")
-						return route.fulfill({ status: 503, body: "null" });
+						return w.failRoute(route, { status: 503, body: "null" });
 					await route.continue();
 				},
 				{ times: 1 },
 			);
 			const field = input(page, kind === "length" ? "length" : "title");
 			try {
+				if (kind === "stale") w.expectFailure(page, "POST", "/api/flow/today", 409, "move");
 				if (kind === "undo") await button(page, "Undo").click();
 				else await dragIt();
 				if (kind === "stale")
@@ -1058,7 +1060,7 @@ for (const [i, kind] of [
 	steps.push({
 		name: "leave during " + kind + " save",
 		async run(w) {
-			const page = await w.page.context().newPage();
+			const page = await w.newPage(w.page.context());
 			try {
 				const { rows, user } = w;
 				const { day, cal, seed, saved } = await openDay(w, 20 + i);
@@ -1212,13 +1214,13 @@ steps.push(
 				// A refused create keeps its ID only when verification also fails.
 				// The SDK retries 503 reads. Hold the failure through all attempts.
 				if (req.method() === "GET" && ids.length === 1 && checking) {
-					return route.fulfill({ status: 503, body: "null" });
+					return w.failRoute(route, { status: 503, body: "null" });
 				}
 				if (req.method() !== "POST") return route.fallback();
 				const payload = req.postDataJSON();
 				ids.push((Array.isArray(payload) ? payload[0] : payload).id);
 				if (ids.length === 1)
-					return route.fulfill({ status: 400, body: "null" });
+					return w.failRoute(route, { status: 400, body: "null" });
 				return route.fallback();
 			});
 			try {
@@ -1562,7 +1564,7 @@ async function withDraft(
 		cal: ReturnType<typeof calendar>,
 	) => Promise<void>,
 ) {
-	const page = await w.page.context().newPage();
+	const page = await w.newPage(w.page.context());
 	try {
 		const { day, cal } = await openDay(w, offset);
 		await page.goto(new URL("/calendar", w.page.url()).href);
@@ -1711,7 +1713,7 @@ steps.push({
 			const drop = await hold(page, path, async (route) => {
 				if (route.request().method() !== "PATCH") return route.fallback();
 				assert((await fetchPlain(route)).ok());
-				await route.fulfill({ status: 503, body: "null" });
+				await w.failRoute(route, { status: 503, body: "null" });
 			});
 			try {
 				await button(page, "Save").click();
@@ -1812,7 +1814,7 @@ steps.push({
 			const path = "**/calendar_events*";
 			const drop = await hold(page, path, (route) =>
 				route.request().method() === "GET"
-					? route.fulfill({ status: 503, body: "null" })
+					? w.failRoute(route, { status: 503, body: "null" })
 					: route.fallback(),
 			);
 			try {
@@ -1912,18 +1914,15 @@ for (const block of [false, true]) {
 							const drop = await hold(page, path, async (route) => {
 								if (route.request().method() !== "POST") {
 									if (written && mode === "lost")
-										return route.fulfill({ status: 503, body: "null" });
+										return w.failRoute(route, { status: 503, body: "null" });
 									return route.fallback();
 								}
 								const response = await fetchPlain(route);
 								assert(response.ok());
 								written = true;
 								if (mode === "slow") await page.waitForTimeout(4000);
-								await route.fulfill(
-									mode === "slow"
-										? { response }
-										: { status: 503, body: "null" },
-								);
+								if (mode === "slow") await route.fulfill({ response });
+								else await w.failRoute(route, { status: 503, body: "null" });
 								returned = true;
 							});
 							try {
@@ -2021,7 +2020,7 @@ for (const block of [false, true]) {
 						await input(page, block ? "date" : "end").fill(day);
 						await page.route(path, (route) =>
 							["POST", "PATCH"].includes(route.request().method())
-								? route.fulfill({ status: 400, body: "null" })
+								? w.failRoute(route, { status: 400, body: "null" })
 								: route.fallback(),
 						);
 						const refusal = page.waitForResponse((r) => r.status() === 400);
@@ -2196,7 +2195,7 @@ for (const block of [false, true]) {
 					: "**/calendar_events*";
 				await page.route(path, (route) =>
 					route.request().method() === "POST"
-						? route.fulfill({ status: 400, body: "null" })
+						? w.failRoute(route, { status: 400, body: "null" })
 						: route.fallback(),
 				);
 				await button(page, "Save").click();
@@ -2320,8 +2319,7 @@ for (const block of [false, true]) {
 								committed = true;
 								// Keep the acknowledgement pending until reload cancels
 								// the request. Never send the committed POST again.
-								await reloaded.promise;
-								await route.abort("aborted");
+								await w.failRoute(route, { abortAfter: reloaded.promise });
 							});
 							try {
 								await button(first, "Save").click();

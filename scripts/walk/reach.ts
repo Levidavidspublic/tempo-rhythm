@@ -124,7 +124,7 @@ export const steps: AreaStep[] = [
 	},
 	{
 		name: "start",
-		needs: ["morning"],
+		needs: ["open the plan"],
 		run: async (walk) => {
 			const sent = await twice(walk, 2, "10:00");
 			assert.equal(sent.length, 1);
@@ -440,7 +440,7 @@ export const steps: AreaStep[] = [
 			const [theirs] = await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, state, once_key, created_at, updated_at)
 				values (${walk.other.id}, 'morning', ${later}, ${later}, ${words}, 'sent', ${"walk:shared:" + walk.width}, 1, 1) returning id`;
 			const owners = async () => (await walk.rows`select user_id from push_subscriptions where endpoint = ${endpoint} and deleted_at is null`).map((r: { user_id: string }) => r.user_id);
-			const tab = await walk.page.context().newPage();
+			const tab = await walk.newPage(walk.page.context());
 			try {
 				await tab.addInitScript(
 					({ endpoint, keys }) => {
@@ -488,7 +488,7 @@ export const steps: AreaStep[] = [
 			const coach = async () => (await rows`select timezone from outreach_settings where user_id = ${user.id}`)[0]?.timezone;
 			// As on the first day: no preferences. What the other areas saved is put back at the end.
 			const old = await rows`update user_preferences set deleted_at = 1 where user_id = ${user.id} and deleted_at is null returning id`;
-			const tab = await walk.page.context().newPage();
+			const tab = await walk.newPage(walk.page.context());
 			try {
 				// Chromium calls this zone Asia/Katmandu.
 				const session = await tab.context().newCDPSession(tab);

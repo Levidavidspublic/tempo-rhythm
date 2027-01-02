@@ -752,7 +752,7 @@ export const steps: AreaStep[] = [
     name: "a list that is out of date writes over nothing",
     async run(w) {
       const { page, user } = w;
-      const other = await page.context().newPage();
+      const other = await w.newPage(page.context());
       const words = async () => (await w.rows`select meaning, deleted_at is null as live from self_words where user_id = ${user.id} and word = 'spot' order by created_at, id`).map((r: { meaning: string; live: boolean }) => [r.meaning, r.live]);
       const facts = async () => (await w.rows`select content, deleted_at is null as live from memories where user_id = ${user.id} and (content like 'I prefer sea%' or content = 'Fresh markers') order by content`).map((r: { content: string; live: boolean }) => [r.content, r.live]);
       try {
@@ -874,7 +874,7 @@ export const steps: AreaStep[] = [
     name: "undo after a retry leaves the other tab alone",
     async run(w) {
       const { page, user } = w;
-      const other = await page.context().newPage();
+      const other = await w.newPage(page.context());
       const skill = async () => (await w.rows`select body from connect_skills where user_id = ${user.id} and name = 'Arrow' and deleted_at is null`).map((r: { body: string }) => r.body);
       const list = async (tab: typeof page, text: string) => {
         await tab.goto(`${w.beta}/settings/memory/import`);
@@ -948,7 +948,7 @@ export const steps: AreaStep[] = [
       await memories.fill("- Oak later");
       assert.equal(await asks(page), false);
       await memories.fill("");
-      const blocked = await page.context().newPage();
+      const blocked = await w.newPage(page.context());
       try {
         await blocked.addInitScript(() => Object.defineProperty(window, "sessionStorage", { get() { throw new Error("Blocked"); } }));
         await blocked.goto(`${w.beta}/settings/memory/import`);

@@ -131,7 +131,7 @@ async function quickPhones(walk: AreaWalk, screen: QuickPage = "today", keyboard
 	if (width !== 390) return;
 	const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
 	try {
-		const page = await browser.newPage({ hasTouch: true, ignoreHTTPSErrors: true });
+		const page = await walk.newPage(await browser.newContext({ hasTouch: true, ignoreHTTPSErrors: true }));
 		await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname)
 			? route.continue() : route.abort());
 		await signedInTab(page);
@@ -274,14 +274,14 @@ function phoneProbe(page: Page, failures: string[]) {
 }
 
 // Use viewport coordinates throughout. Locator.tap would scroll a covered link into view.
-async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) {
+async function phoneTargets({ newPage, signedInTab, beta, width, rows, user }: AreaWalk) {
 	if (width !== 390) return;
 	const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
 		values(${user.id},'Read the outline','todo','medium',1,1) returning id`;
 	// The default headless browser hides scrollbars and gives the panel extra width.
 	const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
 	try {
-		const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true, ignoreHTTPSErrors: true });
+		const page = await newPage(await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, ignoreHTTPSErrors: true }));
 		await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname)
 			? route.continue() : route.abort());
 		await signedInTab(page);
@@ -479,8 +479,8 @@ async function composerAccess(w: AreaWalk) {
 	let status = 0;
 	const fail = (route: import("@playwright/test").Route) => {
 		if (!status || route.request().postDataJSON()?.op !== "ask") return route.fallback();
-		if (status === -1) return route.abort("internetdisconnected");
-		return route.fulfill({ status, json: { error: "Try again later.", code: status === 429 ? "budget" : "provider" } });
+		if (status === -1) return w.failRoute(route, "internetdisconnected");
+		return w.failRoute(route, { status, json: { error: "Try again later.", code: status === 429 ? "budget" : "provider" } });
 	};
 	await page.route(url, fail);
 	async function reachable() {
@@ -571,7 +571,7 @@ export const steps: AreaStep[] = [
 				const { id } = await direct(w).call("chat_thread", "begin", {
 					user: body.text, title: question, turn: body.turn ?? crypto.randomUUID(), id: body.chatId,
 				});
-				await route.fulfill({ status: 502, json: { chatId: id, code: "provider", error: "Busy" } });
+				await w.failRoute(route, { status: 502, json: { chatId: id, code: "provider", error: "Busy" } });
 			});
 			try {
 				await box.fill(question);

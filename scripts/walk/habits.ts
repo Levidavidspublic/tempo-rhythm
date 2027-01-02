@@ -176,7 +176,7 @@ async function clocked(walk:AreaWalk, path:string, run:(page:Page, pass:(seconds
   });
   context.setDefaultTimeout(15000);
   try {
-    const page = await context.newPage();
+    const page = await walk.newPage(context);
     const now = Date.now();
     await page.clock.install({time:now});
     await page.goto(walk.beta+path);
@@ -191,7 +191,7 @@ async function clocked(walk:AreaWalk, path:string, run:(page:Page, pass:(seconds
 
 export const steps: AreaStep[] = [{
   name: "amounts, timer, three views and a smaller day",
-  async run({ user, other, page, width, rows, flow, button, api }) {
+  async run({ newPage, expectFailure, user, other, page, width, rows, flow, button, api }) {
     // These pairs straddle the date line at the same wall time. Pick the pair
     // at least an hour from midnight. No test-only clock in the server.
     const now = Date.now();
@@ -432,7 +432,7 @@ export const steps: AreaStep[] = [{
     await past.waitFor({state:"hidden"});
     assert.equal(await pastTotal(),1);
     // Keep an editor open while a separate request changes this exact day.
-    const tab = await page.context().newPage();
+    const tab = await newPage(page.context());
     try {
       await tab.goto(page.url());
       await tab.getByRole("button",{name:"Water "+date,exact:true}).click();
@@ -446,6 +446,7 @@ export const steps: AreaStep[] = [{
         from habits where id=${water}`;
       assert.equal(otherWrite.result.count,2);
       const save = tab.getByRole("button",{name:"Save amount"});
+      expectFailure(tab, "POST", "/api/flow/habits", 409, "history");
       await save.click();
       await expect(tab.getByRole("dialog")).toContainText("The latest amount is shown.");
       await expect(field).toHaveValue("2");
@@ -534,13 +535,13 @@ export const steps: AreaStep[] = [{
     await send("add",{id:water,version:1});
     // Chromium 151, Playwright's own, loses the content of a size container inside a fieldset when one
     // update adds a message and changes a row. A newer system Chromium does not, so ask for that one.
-    const own = await chromium.launch().catch(()=>undefined);
+    const own = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined }).catch(()=>undefined);
     const context = await (own ?? walk.page.context().browser()!).newContext({
       storageState:await walk.page.context().storageState(), ignoreHTTPSErrors:true,
       viewport:{width,height:900}, serviceWorkers:"block",
     });
     try {
-      const page = await context.newPage();
+      const page = await walk.newPage(context);
       page.setDefaultTimeout(15000);
       await page.goto(walk.beta+"/habits");
       const undo = page.getByRole("button",{name:"Water מים Undo",exact:true});
@@ -725,7 +726,7 @@ export const steps: AreaStep[] = [{
     const { seen } = await set(1);
     await walk.rows`update habits set amount=3 where id=${water}`;
     // A tab of its own: the conflict is an answer of 409, which is expected here.
-    const tab = await page.context().newPage();
+    const tab = await walk.newPage(page.context());
     try {
       await tab.goto(beta+"/habits");
       await tab.getByRole("button",{name:"Water",exact:true}).click();
@@ -736,6 +737,7 @@ export const steps: AreaStep[] = [{
       await expect(field).toHaveValue("1");
       const other = await set(2,seen);
       const save = tab.getByRole("button",{name:"Save amount",exact:true});
+      walk.expectFailure(tab, "POST", "/api/flow/habits", 409, "history");
       await save.click();
       await expect(dialog).toContainText("The latest amount is shown.");
       await expect(field).toHaveValue("2");
@@ -807,7 +809,7 @@ export const steps: AreaStep[] = [{
     const feel = async (mood:number) => assert.equal((await api("today","set_mood",{date:day,mood})).status,200);
     await feel(4);
     // A tab of its own: the refused tap is an answer of 409, which is expected here.
-    const tab = await page.context().newPage();
+    const tab = await walk.newPage(page.context());
     try {
       const button = (name:string) => tab.getByRole("button",{name,exact:true}).first();
       const row = tab.locator(".habit-row");
@@ -825,6 +827,7 @@ export const steps: AreaStep[] = [{
       await expect(row.filter({hasText:"Bread"})).toContainText("1 of 4 glasses");
       // Soup was changed elsewhere, so this tap is refused.
       await rows`update habits set updated_at=updated_at+1 where id=${soup}`;
+      walk.expectFailure(tab, "POST", "/api/flow/habits", 409, "add");
       await button("Soup + 1").click();
       await expect(tab.getByText(/changed in another tab/)).toBeVisible();
       await only("Bread");

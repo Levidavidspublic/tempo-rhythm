@@ -1,3 +1,4 @@
+import { InjectedFailures, pageRecorder } from "./injected-failures";
 import { firstUse } from "./first-words";
 // Browser steps of the keys area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 //   TEMPO_WALK_AREAS=keys bun scripts/tempo-walk.ts
@@ -136,8 +137,8 @@ async function lostSave(walk: AreaWalk) {
 	return lost;
 }
 /** Tab B: the same person, in a second tab, with Kimi's row open. */
-async function secondTab({ page, beta }: AreaWalk) {
-	const tab = await page.context().newPage();
+async function secondTab({ newPage, page, beta }: AreaWalk) {
+	const tab = await newPage(page.context());
 	await tab.goto(`${beta}/settings/ai-keys`);
 	await opener(tab, "kimi").click();
 	await row(tab, "kimi").getByRole("button", { name: "Replace Kimi" }).waitFor();
@@ -179,6 +180,26 @@ async function reload(page: Page) {
 	await page.locator(".keys-row").first().waitFor();
 }
 
+// A refused address, a stale write or an invalid request produces a real HTTP
+// error. Keep these checks in their own tab in the signed-in browser.
+function inRefusalTab(run: AreaStep["run"]): AreaStep["run"] {
+	return async walk => {
+		const page = await walk.newPage(walk.page.context());
+		try {
+			const flow = async (path: string) => {
+				const url = walk.beta + "/" + path;
+				assert.equal((await page.goto(url))?.status(), 200);
+				await expect(page).toHaveURL(url);
+				await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+				await expect(page.locator(".tf [role=alert]")).toHaveCount(0);
+			};
+			await run({ ...walk, page, flow });
+		} finally {
+			await page.close();
+		}
+	};
+}
+
 export const steps: AreaStep[] = [
 	{
 		name: "list from Settings, without the other tester's key",
@@ -197,10 +218,14 @@ export const steps: AreaStep[] = [
 			}
 			const { data } = await flowKeys(page, "providers", { u: other.id, userId: other.id });
 			assert(data.providers.every((p: { connected: boolean }) => !p.connected));
-			for (const input of [{ op: "remove" }, { op: "replace", key: RIGHT }, { op: "test" }]) {
-				const answer = await call(page, { ...input, id: planted(width), u: other.id });
-				assert(answer.data.removed === false || answer.data.code === "missing" || answer.data.reason === "missing");
-			}
+			await inRefusalTab(async ({ page: tab, flow }) => {
+				await flow("settings/ai-keys");
+				for (const input of [{ op: "remove" }, { op: "replace", key: RIGHT }, { op: "test" }]) {
+					if (input.op === "replace") walk.expectFailure(tab, "POST", "/api/ai-keys", 404, input.op);
+					const answer = await call(tab, { ...input, id: planted(width), u: other.id });
+					assert(answer.data.removed === false || answer.data.code === "missing" || answer.data.reason === "missing");
+				}
+			})(walk);
 			const [theirs] = await rows`select secret_ciphertext, version, deleted_at from ai_keys where id=${planted(width)}`;
 			assert.deepEqual({ ...theirs }, { secret_ciphertext: "invented", version: 1, deleted_at: null });
 			await sound(page);
@@ -299,10 +324,14 @@ export const steps: AreaStep[] = [
 			assert.equal(rest.length, 0);
 			assert(after.id === before.id && after.secret_hint === "bb22" && after.version === 2 && after.secret_ciphertext !== before.secret_ciphertext);
 			// Another tab that still has the first version.
-			for (const op of ["replace", "remove"]) {
-				const late = await call(page, { op, id: after.id, key: RIGHT, version: 1 });
-				assert.deepEqual([late.status, late.data.code], [409, "stale"]);
-			}
+			await inRefusalTab(async ({ page: tab, flow }) => {
+				await flow("settings/ai-keys");
+				for (const op of ["replace", "remove"]) {
+					walk.expectFailure(tab, "POST", "/api/ai-keys", 409, op);
+					const late = await call(tab, { op, id: after.id, key: RIGHT, version: 1 });
+					assert.deepEqual([late.status, late.data.code], [409, "stale"]);
+				}
+			})(walk);
 			assert.deepEqual({ ...(await mine(walk))[0] }, { ...after });
 			await reload(page);
 			await opener(page, "xai").click();
@@ -312,8 +341,9 @@ export const steps: AreaStep[] = [
 	{
 		name: "a custom address stays outside",
 		needs: ["test and replace"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page } = walk;
+			await walk.flow("settings/ai-keys");
 			await opener(page, "custom").click();
 			const form = row(page, "custom");
 			await types(page, form.getByLabel("Name", { exact: true }), "Elsewhere");
@@ -321,6 +351,7 @@ export const steps: AreaStep[] = [
 			await types(page, form.getByLabel("Models"), MODEL);
 			for (const address of ["https://openrouter.ai/api/v1", "https://127.0.0.1/v1", "https://box.internal/v1"]) {
 				await types(page, form.getByLabel("Address"), address);
+				walk.expectFailure(page, "POST", "/api/ai-keys", 400, "test");
 				await form.getByRole("button", { name: "Try it and connect" }).click();
 				await expect(note(page, "custom")).toContainText("That address can’t be used");
 				await seen(note(page, "custom"));
@@ -328,7 +359,7 @@ export const steps: AreaStep[] = [
 			}
 			await sound(page);
 			assert.equal((await mine(walk)).length, 1);
-		},
+		}),
 	},
 	{
 		name: "a lost answer, then another key and model",
@@ -384,7 +415,7 @@ export const steps: AreaStep[] = [
 	{
 		name: "two tabs: replaced elsewhere after a lost answer",
 		needs: ["test and replace"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page } = walk;
 			for (const edited of [false, true]) {
 				await lostSave(walk);
@@ -398,6 +429,7 @@ export const steps: AreaStep[] = [
 				if (edited) await types(page, row(page, "kimi").getByLabel("Models"), "second");
 				// Again and again: it never writes.
 				for (let i = 0; i < 2; i++) {
+					walk.expectFailure(page, "POST", "/api/ai-keys", 409, "add");
 					await press(page, "Try it and connect");
 					if (edited)
 						await expect(note(page, "kimi")).toHaveText(
@@ -429,12 +461,12 @@ export const steps: AreaStep[] = [
 				}
 				await cleanKimi(walk);
 			}
-		},
+		}),
 	},
 	{
 		name: "two tabs: removed elsewhere after a lost answer",
 		needs: ["test and replace"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page } = walk;
 			for (const edited of [false, true]) {
 				await lostSave(walk);
@@ -446,6 +478,7 @@ export const steps: AreaStep[] = [
 				assert(gone.length === 1 && gone[0].deleted_at !== null && gone[0].secret_ciphertext === null);
 				if (edited) await types(page, row(page, "kimi").getByLabel("Models"), "second");
 				for (let i = 0; i < 2; i++) {
+					walk.expectFailure(page, "POST", "/api/ai-keys", 409, "add");
 					await press(page, "Try it and connect");
 					await expect(note(page, "kimi")).toContainText("removed somewhere else. Nothing was saved now.");
 					await expect(row(page, "kimi").locator(".keys-state")).toHaveText("Not on yet");
@@ -461,7 +494,7 @@ export const steps: AreaStep[] = [
 				assert.deepEqual(fresh.model_list, [edited ? "second" : "first"]);
 				await cleanKimi(walk);
 			}
-		},
+		}),
 	},
 	{
 		name: "a lost answer, nobody else, the same form again",
@@ -479,16 +512,20 @@ export const steps: AreaStep[] = [
 	{
 		name: "two tabs at the same moment, and an old tab that removes",
 		needs: ["test and replace"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page } = walk;
 			for (const edited of [false, true]) {
 				await lostSave(walk);
 				const tab = await secondTab(walk);
 				await startReplace(tab, RIGHT2);
 				if (edited) await types(page, row(page, "kimi").getByLabel("Models"), "second");
+				const stopAdd = walk.expectFailure(page, "POST", "/api/ai-keys", 409, "add");
+				const stopReplace = walk.expectFailure(tab, "POST", "/api/ai-keys", 409, "replace");
 				await Promise.all([press(page, "Try it and connect"), press(tab, "Try it and replace")]);
 				await expect(note(page, "kimi")).toHaveText(/^Connected\.|changed somewhere else/);
 				await expect(note(tab, "kimi")).toHaveText(/^Replaced\.|This key changed since you opened it/);
+				stopAdd();
+				stopReplace();
 				const [now, ...more] = await kimi(walk);
 				assert(more.length === 0 && now.version === 2);
 				const [a, b] = [await note(page, "kimi").innerText(), await note(tab, "kimi").innerText()];
@@ -511,6 +548,7 @@ export const steps: AreaStep[] = [
 			await expect(note(page, "kimi")).toContainText("this took its place");
 			const kept = await kimi(walk);
 			assert(kept.length === 1 && kept[0].version === 2 && kept[0].secret_hint === "bb22");
+			walk.expectFailure(tab, "POST", "/api/ai-keys", 409, "remove");
 			await press(tab, "Yes, remove it");
 			await expect(note(tab, "kimi")).toContainText("This key changed since you opened it");
 			await expect(row(tab, "kimi").getByTestId("aik-hint")).toHaveText("bb22");
@@ -518,12 +556,12 @@ export const steps: AreaStep[] = [
 			assert.deepEqual(await kimi(walk), kept);
 			await tab.close();
 			await cleanKimi(walk);
-		},
+		}),
 	},
 	{
 		name: "review: replace after a conflict keeps the typed models",
 		needs: ["two tabs: replaced elsewhere after a lost answer"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page, rows, user, flow } = walk;
 			const live = () =>
 				rows`select id, version, model_list, secret_hint from ai_keys where user_id=${user.id} and provider='zai' and deleted_at is null order by created_at`;
@@ -536,7 +574,7 @@ export const steps: AreaStep[] = [
 			await expect(note(page, "zai")).toContainText("Try again in a moment");
 			const [lost, ...none] = await live();
 			assert(none.length === 0 && lost.version === 1);
-			const tab = await page.context().newPage();
+			const tab = await walk.newPage(page.context());
 			await tab.goto(`${walk.beta}/settings/ai-keys`);
 			await opener(tab, "zai").click();
 			await row(tab, "zai").getByRole("button", { name: "Replace Z.ai" }).click();
@@ -546,8 +584,10 @@ export const steps: AreaStep[] = [
 			await tab.close();
 			const theirs = await live();
 			assert(theirs.length === 1 && theirs[0].version === 2 && theirs[0].secret_hint === "bb22");
+			walk.expectFailure(page, "POST", "/api/ai-keys", 409, "add");
 			await row(page, "zai").getByRole("button", { name: "Try it and connect" }).click();
 			await types(page, row(page, "zai").getByLabel("Models"), "second");
+			walk.expectFailure(page, "POST", "/api/ai-keys", 409, "add");
 			await row(page, "zai").getByRole("button", { name: "Try it and connect" }).click();
 			await expect(note(page, "zai")).toContainText("Replace on that key changes only the key; its models stay: first");
 			await expect(note(page, "zai")).toContainText("Save it as a new key");
@@ -570,7 +610,7 @@ export const steps: AreaStep[] = [
 			assert.deepEqual(saved.find((r: { model_list: string[] }) => r.model_list.includes("second"))?.model_list, ["second"]);
 			await sound(page);
 			await rows`delete from ai_keys where user_id=${user.id} and provider='zai'`;
-		},
+		}),
 	},
 	{
 		name: "a saved key whose list could not be read",
@@ -745,7 +785,7 @@ export const steps: AreaStep[] = [
 	{
 		name: "save it as a new key, and again after a lost answer",
 		needs: ["two tabs: replaced elsewhere after a lost answer"],
-		async run(walk) {
+		run: inRefusalTab(async walk => {
 			const { page } = walk;
 			try {
 				for (const lose of ["the save", "the list"]) {
@@ -756,6 +796,7 @@ export const steps: AreaStep[] = [
 					await expect(note(tab, "kimi")).toHaveText("Replaced. The new key works.");
 					await tab.close();
 					await types(page, row(page, "kimi").getByLabel("Models"), "second");
+					walk.expectFailure(page, "POST", "/api/ai-keys", 409, "add");
 					await press(page, "Try it and connect");
 					await expect(note(page, "kimi")).toContainText("Save it as a new key");
 					await startReplace(page, RIGHT);
@@ -790,7 +831,7 @@ export const steps: AreaStep[] = [
 			} finally {
 				await cleanKimi(walk);
 			}
-		},
+		}),
 	},
 	{
 		name: "a form that was changed after it was sent stays open",
@@ -986,7 +1027,8 @@ export const steps: AreaStep[] = [
 	{
 		name: "whose key answered",
 		needs: ["test and replace"],
-		async run({ page, rows, user, other }) {
+		async run(walk) {
+			const { page, rows, user, other } = walk;
 			const made: string[] = [];
 			const save = async (id: string, byok: boolean) => {
 				const [{ out }] = await rows`select chat_thread(${id},'save',${JSON.stringify({ title: "Keys walk", user: "Hello", assistant: "Hi", model: MODEL, intensity: "fast", provider: byok ? "xai" : "deepinfra", byok })}::text::jsonb) as out`;
@@ -1001,7 +1043,11 @@ export const steps: AreaStep[] = [
 					{ messageId: own, whose: "yours", provider: "xai" },
 				],
 			});
-			assert.deepEqual(await flowKeys(page, "answered", { messageIds: [] }), { status: 400, data: { error: "validation" } });
+			await inRefusalTab(async ({ page: tab, flow }) => {
+				await flow("settings/ai-keys");
+				walk.expectFailure(tab, "POST", "/api/flow/keys", 400, "answered");
+				assert.deepEqual(await flowKeys(tab, "answered", { messageIds: [] }), { status: 400, data: { error: "validation" } });
+			})(walk);
 			// Made-up chats of this step only: later steps look at the newest chat.
 			for (const id of made) {
 				await rows`delete from messages where conversation_id=${id}`;
@@ -1358,8 +1404,9 @@ require("node:module").syncBuiltinESMExports();`,
 			const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width, height: width === 390 ? 844 : 900 }, serviceWorkers: "block" });
 			context.setDefaultTimeout(30_000);
 			await context.route("**/*", (r) => ([beta, env.NEXT_PUBLIC_INSFORGE_URL].includes(new URL(r.request().url()).origin) ? r.continue() : r.abort()));
-			const page = await context.newPage();
-			page.on("pageerror", (error) => report(`${width} page error`, error.name));
+			let failures: InjectedFailures | undefined;
+			const { newPage } = pageRecorder(event => report(`${width} diagnostics`, event), () => failures);
+			const page = await newPage(context);
 			const button = (label: string) => page.getByRole("button", { name: label, exact: true }).first();
 			const flow = async (path: string) => {
 				const response = await page.goto(`${beta}/${path}`);
@@ -1400,11 +1447,14 @@ require("node:module").syncBuiltinESMExports();`,
 					continue;
 				}
 				let problem = "";
+				failures = new InjectedFailures();
 				try {
-					await step.run(area);
+					await step.run({ ...area, newPage, expectFailure: failures.expectFailure, failRoute: failures.failRoute });
 				} catch (error) {
 					problem = where(error);
 					stopped = step.name;
+				} finally {
+					failures = undefined;
 				}
 				await page
 					.screenshot({ path: join(output, `${width}-${step.name.replaceAll(/[^a-z0-9]+/gi, "-")}.jpg`), quality: 82, fullPage: true, mask: [page.locator("#otp-code,input[type=password]")] })
