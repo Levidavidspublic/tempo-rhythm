@@ -551,6 +551,34 @@ if (socket) {
         }
         console.log("OK", label);
       }
+    // The list of cards and the person's Stop or removal meet at a turn that has run out. Whoever comes first ends it, and
+    // the other one finds nothing to end: either one new card and "did not answer", or the person's own end and no card.
+    for (const first of ["list", "person"] as const)
+      for (const does of ["Stop", "removal"] as const) {
+        const place = ((await real("room", { op: "create", a: { title: "Both orders" } })).room as { id: string }).id;
+        const agent = ((await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } })).agent as { id: string }).id;
+        const { id } = (await real("room", { op: "approval_add", a: { room: place, reason: "send", payload: { to: "reed", text: "Water it" } } })).approval as { id: string };
+        const turn = { room: place, handle: "reed", turn_id: crypto.randomUUID(), worker: "one" };
+        await real("room", { op: "decide", a: { id, decision: "approved", turn: { agent_id: agent, turn_id: turn.turn_id } } });
+        await real("room", { op: "heartbeat", a: { ...turn, start: true } });
+        assert.equal((await real("room", { op: "heartbeat", a: turn })).ok, true);
+        await db`update room_agents set turns=jsonb_build_object(${turn.turn_id}::text,clock_timestamp()-interval '1 second') where id=${agent}`;
+        const label = `an asked turn has run out, ${first === "list" ? `the list is read, then ${does}` : `${does}, then the list is read`}`;
+        const list = () => real("room", { op: "approvals", a: {} });
+        if (first === "list") await list();
+        if (does === "Stop")
+          assert.deepEqual(await stopRoom(person, place, { db: real, adapters: {} }, "reed", [turn.turn_id]), { stopped: first === "list" ? 0 : 1 }, label);
+        else assert.equal((await real("room", { op: "remove_agent", a: { room: place, handle: "reed" } })).ok, true, label);
+        await list();
+        await real("room", { op: "get", a: { id: place } });
+        await list();
+        const said = (await db`select body from room_messages where room_id=${place}`).map((m) => m.body);
+        const cards = (await db`select 1 from room_approvals where room_id=${place} and status='pending'`).length;
+        assert.deepEqual([said, cards], first === "list" ? [["@reed did not answer. You can ask again."], 1]
+          : [[does === "Stop" ? "Stopped @reed." : "@reed was removed before it answered."], 0], label);
+        assert.deepEqual({ ...(await db`select turns,owners from room_agents where id=${agent}`)[0] }, { turns: {}, owners: {} }, label);
+        console.log("OK", label);
+      }
     // Stop is pressed for a turn that has ended by now. The one that began since goes on.
     {
       const place = ((await real("room", { op: "create", a: { title: "Shown" } })).room as { id: string }).id;

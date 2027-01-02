@@ -251,6 +251,7 @@ create function public.room_cards_back(u uuid) returns void
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 declare
   c record;
+  who text;
 begin
   for c in select id,room_id,turn_id from public.room_approvals
     where user_id=u and status='approved' and turn_id is not null order by room_id,id
@@ -259,6 +260,14 @@ begin
     if not exists(select from public.room_agents g where g.user_id=u and g.room_id=c.room_id and g.deleted_at is null
         and g.turns ? c.turn_id::text and coalesce((g.turns->>c.turn_id::text)::timestamptz>clock_timestamp(),true)) then
       perform public.room_turn_went(u,c.room_id,c.turn_id::text,'expired');
+      -- The turn ends here, with its line in the room, so a later Stop or removal cannot end it again.
+      update public.room_agents set turns=turns-c.turn_id::text,owners=owners-c.turn_id::text,updated_at=clock_timestamp(),
+        status=case when turns-c.turn_id::text<>'{}' then 'working' else 'offline' end
+        where user_id=u and room_id=c.room_id and deleted_at is null and turns ? c.turn_id::text returning handle into who;
+      if found then
+        insert into public.room_messages(user_id,room_id,sender_kind,verb,body)
+          values(u,c.room_id,'system','report','@'||who||' did not answer. You can ask again.');
+      end if;
     end if;
   end loop;
 end $$;
