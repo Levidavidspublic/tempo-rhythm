@@ -103,10 +103,10 @@ if (socket) {
     await db`update account_gate set approval_status='approved' where user_id=${person}`;
     const real: Rpc = async (_, { op, a }) =>
       (await db`select room(${person},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result;
-    let tried = 0;
+    let tried = 0, told = 0;
     const room = (await real("room", { op: "create", a: { title: "Losses" } })).room as { id: string };
     await real("room", { op: "add_agent", a: { room: room.id, handle: "reed", display_name: "Reed", kind: "builtin" } });
-    const one = async (kind: "send" | "yes", at: number, arrives: boolean, burst: number) => {
+    const one = async (kind: "send" | "card" | "yes", at: number, arrives: boolean, burst: number) => {
       const requestId = crypto.randomUUID();
       const asked: string[] = [];
       const deps = (link: Rpc): EngineDeps => ({ db: link, adapters: { builtin: { kind: "builtin", async send(env) {
@@ -119,7 +119,7 @@ if (socket) {
         card = ((await real("room", { op: "approval_add", a })).approval as { id: string }).id;
       }
       const go = (link: Rpc) => kind === "yes" ? decideApproval(person, { id: card, decision: "approved" }, deps(link))
-        : postMessage(person, { room: room.id, sender: { kind: "human", handle: "human" }, body: "@reed hello", requestId }, deps(link));
+        : postMessage(person, { room: room.id, sender: { kind: "human", handle: "human" }, body: "@reed hello", requestId, verb: kind === "card" ? "instruct" : "chat" }, deps(link));
       let n = 0, over = false, hit = "";
       const first = await go(async (name, args) => {
         const mine = over ? 0 : ++n;
@@ -139,8 +139,16 @@ if (socket) {
       for (let again = 0; again < 4 && last !== "ok" && last !== "already_decided"; again++)
         last = await go(real).then((out) => (out.ok ? "ok" : out.error), (error: Error) => error.message);
       assert(last === "ok" || last === "already_decided", label + ", then " + last);
-      assert.equal(asked.length, 1, label + ", asked " + asked.length);
-      if (kind === "send") {
+      if (kind === "card") {
+        const cards = await db`select 1 from room_approvals a join room_messages m on m.id=a.message_id where m.request_id=${requestId}`;
+        assert.deepEqual([cards.length, asked.length], [1, 0], label);
+        await db`update room_approvals set status='declined' where room_id=${room.id} and status='pending'`;
+      } else if (asked.length === 0) {
+        // Never in silence: this send said in the room that its agent could not start.
+        const [{ n: notes }] = await db`select count(*)::int as n from room_messages where room_id=${room.id} and body='@reed could not start. You can ask again.'`;
+        assert.deepEqual([kind, notes], ["send", ++told], label);
+      } else assert.equal(asked.length, 1, label + ", asked " + asked.length);
+      if (kind !== "yes") {
         const rows = await db`select 1 from room_messages where room_id=${room.id} and request_id=${requestId}`;
         assert.equal(rows.length, 1, label + ", messages " + rows.length);
       } else {
@@ -149,11 +157,44 @@ if (socket) {
       console.log("OK", label + ", then " + last);
       return true;
     };
-    for (const kind of ["send", "yes"] as const)
+    for (const kind of ["send", "card", "yes"] as const)
       for (const arrives of [true, false])
         for (const burst of [1, 2, Infinity])
           for (let at = 1; await one(kind, at, arrives, burst); at++);
     assert(tried > 50);
+    // A yes is saved and its server dies before it asks the agent. The send comes again, then the yes. The send keeps
+    // to its own turn, and the yes still asks once: for a card of the rule table, and for an agent that asked.
+    for (const needs of ["rule", "agent"] as const) {
+      await db`update room_approvals set status='declined' where room_id=${room.id} and status='pending'`;
+      const asked: string[] = [];
+      const requestId = crypto.randomUUID();
+      const deps = (link: Rpc): EngineDeps => ({ db: link, adapters: { builtin: { kind: "builtin", async send(env) {
+        asked.push(env.text);
+        return needs === "agent" && asked.length === 1
+          ? { kind: "needs_you", text: "Go on?", approval: { reason: "send", message: "Go on?" } }
+          : { kind: "final", text: "Done." };
+      } } } });
+      const send = () => postMessage(person, { room: room.id, sender: { kind: "human", handle: "human" }, body: "@reed prepare",
+        requestId, verb: needs === "rule" ? "instruct" : "chat" }, deps(real));
+      assert((await send()).ok);
+      const cards = () => db`select id,status from room_approvals where room_id=${room.id} and status='pending'`;
+      const [{ id }] = await cards();
+      const dead = new Promise<never>(() => {});
+      const saved = Promise.withResolvers<void>();
+      void decideApproval(person, { id, decision: "approved" }, deps(async (name, args) => {
+        if (args.op === "heartbeat") saved.resolve();
+        return args.op === "heartbeat" ? dead : real(name, args);
+      }));
+      await saved.promise;
+      assert((await send()).ok);
+      assert.equal((await cards()).length, 0, "a replayed send made a card");
+      assert.equal(asked.length, needs === "agent" ? 1 : 0, "a replayed send used the turn of a yes");
+      assert((await decideApproval(person, { id, decision: "approved" }, deps(real))).ok);
+      assert((await send()).ok);
+      assert.deepEqual(asked, needs === "agent" ? ["@reed prepare", "Approved by you. Go on?"] : ["@reed prepare"]);
+      assert.equal((await cards()).length, 0);
+      console.log("OK a send and a yes keep their own turns,", needs);
+    }
     await db`reset role`;
     await db`delete from auth.users where id=${person}`;
     await db`set role project_admin`;

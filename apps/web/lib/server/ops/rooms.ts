@@ -288,25 +288,26 @@ export async function postMessage(
   if (snap.room.archived_at) return { ok: false, error: "archived" };
   const hop = input.sender.kind === "agent" ? (input.parentHop ?? 0) + 1 : 0;
   const { known, unknown } = parseMentions(input.body, snap.agents);
-  // Keyed sends reserve the first turns in the same commit as the message.
+  const body = input.body.slice(0, 20000);
+  const verb = input.verb ?? "chat";
+  // A keyed send saves with the message what each agent waits for: its turn, or the card that needs a yes first.
+  const asked = input.requestId ? pickTargets(snap, known, input.sender) : [];
+  const gated = (a: RoomAgent) => needsApproval(snap.rules, HUMAN, a.handle, verb);
   const turns = input.requestId
-    ? Object.fromEntries(
-        pickTargets(snap, known, input.sender)
-          .filter((a) => !needsApproval(snap.rules, HUMAN, a.handle, input.verb ?? "chat"))
-          .map((a) => [a.id, newTurn(input.requestId as string)])
-      )
+    ? Object.fromEntries(asked.filter((a) => !gated(a)).map((a) => [a.id, newTurn(input.requestId as string)]))
     : undefined;
+  const cards = asked.filter(gated).map((a) => ruleCard(HUMAN, a.handle, verb, body));
   // 1. Save the message.
   const saved = await roomCall(
     u,
     "post",
     {
       room: input.room,
-      ...(turns && { turns, request_id: input.requestId }),
+      ...(turns && { turns, cards, request_id: input.requestId }),
       sender_kind: input.sender.kind,
       sender_handle: input.sender.kind === "agent" ? input.sender.handle : null,
-      verb: input.verb ?? "chat",
-      body: input.body.slice(0, 20000),
+      verb,
+      body,
       mentions: known,
       hop: Math.min(hop, 100),
       task_id: input.taskId ?? null,
@@ -321,8 +322,14 @@ export async function postMessage(
       { ok: true, message, replayed: true, ignored: [], results: [], followUps: [] }
     );
   snap.messages.push(message);
-  return dispatch(u, snap, message, input.sender, known, unknown, hop, deps, turns);
+  return dispatch(u, snap, message, input.sender, known, unknown, hop, deps, turns, saved.cards as RoomApproval[] | undefined);
 }
+
+/** What the card of the rule table asks, and what it does after a yes. */
+const ruleCard = (from: string, to: string, verb: RoomVerb, text: string) => ({
+  reason: asReason(verb, "send"),
+  payload: { from, to, verb, text, complete: true },
+});
 
 /** Long enough for another worker to say that its agent is asked. After that the caller has to try again. */
 const LOOKS = 10;
@@ -372,7 +379,7 @@ async function finishSend(
     if (at >= 0) snap.messages.splice(at);
     snap.messages.push(message);
     const turns = Object.fromEntries(free.map(({ agent, id }) => [agent.id, id]));
-    const went = await dispatch(u, snap, message, input.sender, known, unknown, hop, deps, turns, true);
+    const went = await dispatch(u, snap, message, input.sender, known, unknown, hop, deps, turns, undefined, free.map((turn) => turn.agent));
     result ??= went;
   }
   throw Error("An agent is not asked yet");
@@ -423,27 +430,28 @@ function roomTools(ctx: RunCtx) {
 }
 
 type Turn = { handle: string; turn_id: string; worker: string };
+const turnFor = (agent: RoomAgent, id: string): Turn => ({ handle: agent.handle, turn_id: id, worker: newWorker() });
+/** A send and a yes about the same message never share a turn: each has its own key. */
+const sendKey = (m: RoomMessage) => m.request_id ?? m.id;
+const yesKey = (m: RoomMessage) => `yes:${sendKey(m)}`;
 
 // The local controller only saves work. Postgres owns the turn, including
 // when Stop or a new question reached another server.
-async function beginTurn(ctx: RunCtx, agent: RoomAgent, reserved?: string) {
+async function beginTurn(ctx: RunCtx, agent: RoomAgent, turn: Turn, reserved = false) {
   const { u, deps, snap } = ctx;
   const room = snap.room.id;
-  const worker = newWorker();
-  const turn = { handle: agent.handle, turn_id: reserved ?? newTurn(ctx.message.request_id ?? ctx.message.id), worker };
   const beatWith = (more: Input = {}) => deps.db("room", { u, op: "heartbeat", a: { room, ...turn, ...more } });
   const renew = () => beatWith();
   const initial = { room, ...turn, agent_id: agent.id, status: "working" };
   // A reserved turn is taken once. Only an owner that gave up before it asked the agent can be followed.
-  const before = reserved ? agent.owners?.[reserved]?.by : undefined;
+  const before = reserved ? agent.owners?.[turn.turn_id]?.by : undefined;
   const from = before && gaveUp.has(before) ? { from: before } : {};
   const start = await twice(() =>
     reserved ? beatWith({ start: true, ...from }) : roomCall(u, "set_status", initial, deps.db)
-  ).catch(async (error) => {
+  ).catch((error) => {
     // Nobody knows whether the turn is ours. This worker never asks the agent now, so another may.
-    gaveUp.add(worker);
-    setTimeout(() => gaveUp.delete(worker), 120_000).unref?.();
-    if (reserved) await beatWith({ release: restOf(agent) }).catch(() => undefined);
+    gaveUp.add(turn.worker);
+    setTimeout(() => gaveUp.delete(turn.worker), 120_000).unref?.();
     throw error;
   });
   if (start.ok === false) return null;
@@ -477,8 +485,6 @@ async function beginTurn(ctx: RunCtx, agent: RoomAgent, reserved?: string) {
   };
   return { turn, control, close, report };
 }
-/** What an agent goes back to when it was not asked. */
-const restOf = (agent: RoomAgent) => (agent.status === "waiting" ? "waiting" : "idle");
 type ActiveTurn = NonNullable<Awaited<ReturnType<typeof beginTurn>>>;
 
 /** What a person already said yes to: skip that gate when the card's call runs (P15). */
@@ -538,7 +544,7 @@ function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?
   const turn = turnId?.toLowerCase();
   // A named turn is found or it is not. No message beside it takes its place.
   const asked = messages.find((m) =>
-    turn === undefined ? m.id === messageId : isTurnFor(turn, m.request_id ?? m.id)
+    turn === undefined ? m.id === messageId : isTurnFor(turn, sendKey(m)) || isTurnFor(turn, yesKey(m))
   );
   if (asked) return { talks: [talkUpTo(messages, asked)], replyTo: asked.id };
   if (turnId !== undefined || messageId !== undefined) return null;
@@ -589,19 +595,13 @@ async function runAgent(
     return { handle, outcome: "failed", text };
   };
   // 4. Rule table: needs approval → a card, no adapter call.
-  if (!skip.rules && needsApproval(snap.rules, from, handle, verb)) {
-    const reason = asReason(verb, "send");
-    const approvalId = await approval(reason, {
-      from,
-      to: handle,
-      verb,
-      text: message.body,
-      complete: true,
-    });
+  if (!held && !skip.rules && needsApproval(snap.rules, from, handle, verb)) {
+    const { reason, payload } = ruleCard(from, handle, verb, message.body);
+    const approvalId = await approval(reason, payload);
     return { handle, outcome: "approval", reason, approvalId };
   }
   // 5. Hops: above max_hops → a hop_limit card.
-  if (!skip.hops && hop > snap.room.max_hops) {
+  if (!held && !skip.hops && hop > snap.room.max_hops) {
     const approvalId = await approval("hop_limit", {
       from,
       to: handle,
@@ -616,8 +616,18 @@ async function runAgent(
   const adapter = deps.adapterFor ? deps.adapterFor(agent) : deps.adapters[agent.kind];
   // 6. Working; call with the brief and the last 20 messages.
   const stopped: TargetOutcome = { handle, outcome: "stopped", text: "Stopped." };
-  const reserved = typeof held === "string" ? held : undefined;
-  const active = held && typeof held === "object" ? held : await beginTurn(ctx, agent, reserved);
+  const reserved = typeof held === "string";
+  const mine = turnFor(agent, reserved ? held : newTurn(sendKey(message)));
+  let active: ActiveTurn | null;
+  try {
+    active = held && !reserved ? held : await beginTurn(ctx, agent, mine, reserved);
+  } catch (error) {
+    if (!reserved) throw error;
+    // Say it at once. If that cannot be saved either, this throws, and the turn stays for a retry.
+    const text = `@${handle} could not start. You can ask again.`;
+    const notice = { room, ...mine, status: "failed", sender_kind: "system", verb: "report", body: text };
+    return (await roomCall(u, "post", notice, db)).error === "stopped" ? stopped : { handle, outcome: "failed", text };
+  }
   if (!active) return reserved ? stopped : removed();
   const { control, turn, close, report } = active;
   // Stop may have come between the start of the turn and this line.
@@ -757,14 +767,20 @@ async function dispatch(
   hop: number,
   deps: EngineDeps,
   turns?: Record<string, string>,
-  onlyTurns = false
+  cards?: RoomApproval[],
+  targets = pickTargets(snap, known, sender)
 ): Promise<PostResult> {
   const ctx: RunCtx = { u, snap, message, sender, hop, deps };
   // Mentioned agents run in parallel.
-  const targets = onlyTurns ? snap.agents.filter((a) => turns?.[a.id]) : pickTargets(snap, known, sender);
   if (sender.kind === "human" && !targets.length && !known.length)
     await roomTools(ctx).system("Nobody was asked. Use @ to choose.");
-  const results = await Promise.all(targets.map((a) => runAgent(ctx, a, {}, turns?.[a.id])));
+  const results = await Promise.all(
+    targets.map(async (a): Promise<TargetOutcome> => {
+      const card = cards?.find((c) => c.payload.to === a.handle);
+      if (card) return { handle: a.handle, outcome: "approval", reason: card.reason, approvalId: card.id };
+      return runAgent(ctx, a, {}, turns?.[a.id]);
+    })
+  );
   const followUps = await passOn(u, snap, results, deps);
   const talk = talkUpTo(snap.messages, message);
   const own = conversationRoute(talk.at(-1) ?? "", talk.slice(0, -1)).own !== undefined;
@@ -861,7 +877,7 @@ async function declineLinkedJob(u: string, jobs: JobsPort, id: string): Promise<
 export type Decision = "approved" | "declined";
 
 export type DecideResult =
-  | { ok: false; error: "no_jobs" | Exclude<BriefAnswer, "saved" | "kept" | "same"> }
+  | { ok: false; error: "no_jobs" | "no_agent" | Exclude<BriefAnswer, "saved" | "kept" | "same"> }
   | {
       ok: true;
       decision: Decision;
@@ -889,26 +905,24 @@ async function beginYes(
   card: RoomApproval,
   agent: RoomAgent,
   revision?: number
-): Promise<ActiveTurn | "already_decided" | "changed" | "no_room" | "not_saved" | null> {
+): Promise<ActiveTurn | "already_decided" | "changed" | "no_room" | "no_agent" | "not_saved"> {
   const { u, message, snap, deps } = ctx;
-  let id = card.turn_id;
-  if (card.status === "pending") {
-    const mine = newTurn(message.request_id ?? message.id);
-    id = mine;
-    const answer = { id: card.id, decision: "approved", ...(revision && { revision }), turn: { agent_id: agent.id, turn_id: mine } };
-    const out = await twice(() => roomCall(u, "decide", answer, deps.db)).catch(async (error) => {
-      // It may be saved. Give the turn back, so that the card waits again.
-      const a = { room: snap.room.id, handle: agent.handle, turn_id: mine, worker: newWorker(), release: restOf(agent) };
-      await deps.db("room", { u, op: "heartbeat", a }).catch(() => undefined);
-      throw error;
-    });
-    if (out.ok !== true || !out.approval)
-      return (["changed", "no_room", "not_saved"] as const).find((code) => code === out.error) ?? "already_decided";
-    // A database without this step saves the yes alone.
-    if ((out.approval as RoomApproval).turn_id !== mine) return beginTurn(ctx, agent);
+  const turn = turnFor(agent, card.turn_id ?? newTurn(yesKey(message)));
+  let active: ActiveTurn | null = null;
+  try {
+    if (!card.turn_id) {
+      const answer = { id: card.id, decision: "approved", ...(revision && { revision }), turn: { agent_id: agent.id, turn_id: turn.turn_id } };
+      const out = await twice(() => roomCall(u, "decide", answer, deps.db));
+      if (out.ok !== true || !out.approval)
+        return (["changed", "no_room", "no_agent"] as const).find((code) => code === out.error) ?? "already_decided";
+    }
+    if (canStart(agent.owners?.[turn.turn_id] ?? undefined)) active = await beginTurn(ctx, agent, turn, true);
+  } catch (error) {
+    // The agent was not asked. Give the turn back, so that the card waits again.
+    const back = { room: snap.room.id, ...turn, release: agent.status === "waiting" ? "waiting" : "idle" };
+    await deps.db("room", { u, op: "heartbeat", a: back }).catch(() => undefined);
+    throw error;
   }
-  const owner = agent.owners?.[id as string] ?? undefined;
-  const active = canStart(owner) ? await beginTurn(ctx, agent, id as string) : null;
   if (active) return active;
   // Somebody else has this turn. Wait until it is clear whether the agent is asked.
   for (let look = 0; look < LOOKS; look++) {
@@ -995,10 +1009,13 @@ export async function decideApproval(
     hop: typeof p.hop === "number" ? p.hop : message.hop,
     deps,
   };
-  const asksAgent = decision === "approved" && !pending.connect_job_id && !p.change && !p.briefSuggestion;
+  const { clearWaiting, system } = roomTools(ctx);
+  const asksAgent = decision === "approved" && handle && !pending.connect_job_id && !p.change && !p.briefSuggestion;
   let turn: ActiveTurn | null = null;
-  if (asksAgent && agent) {
-    const begun = await beginYes(ctx, pending, agent, revision);
+  if (asksAgent) {
+    const begun = agent ? await beginYes(ctx, pending, agent, revision) : "no_agent";
+    // Nobody is there to ask, so nothing is decided and the card stays.
+    if (begun === "no_agent") await system(`@${handle} is not in this room any more. Nothing was sent.`);
     if (typeof begun === "string") return { ok: false, error: begun };
     turn = begun;
   } else {
@@ -1008,7 +1025,6 @@ export async function decideApproval(
   }
   if (pending.reason === "plan" && p.briefSuggestion)
     return { ok: true, decision: input.decision, results: [], followUps: [] };
-  const { clearWaiting, system } = roomTools(ctx);
   const done = (results: TargetOutcome[] = [], followUps: PostResult[] = []): DecideResult => ({
     ok: true,
     decision: input.decision,
@@ -1033,7 +1049,7 @@ export async function decideApproval(
       await system("This Executor job is no longer waiting. Check Executor before trying again.");
       return done();
     }
-    const active = agent ? await beginTurn(ctx, agent) : null;
+    const active = agent ? await beginTurn(ctx, agent, turnFor(agent, newTurn(yesKey(message)))) : null;
     // The job was not run. It still waits in the list of jobs.
     if (agent && !active) return { ok: false, error: "no_jobs" };
     const after = await jobs
@@ -1075,12 +1091,8 @@ export async function decideApproval(
     return { ok: true, decision: "approved", results: [], followUps: [], job: after };
   }
 
-  if (!handle) {
-    await system("Approved.");
-    return done();
-  }
   if (!agent) {
-    await system(`@${handle} is not in this room any more. Nothing was sent.`);
+    await system("Approved.");
     return done();
   }
   // A rule or hop card: run the call that was waiting, past the gate the person just opened.

@@ -171,7 +171,7 @@ function world(opts: { handles?: string[]; max_hops?: number; rules?: RoomRule[]
         if (!ap) return { ok: false, approval: null };
         if (turn) {
           const agent = agents.find((g) => g.id === turn.agent_id);
-          if (!agent) return { ok: false, error: "not_saved" };
+          if (!agent) return { ok: false, error: "no_agent" };
           const id = turn.turn_id as string;
           Object.assign(agent, { status: "working", turns: { ...agent.turns, [id]: null }, owners: { ...agent.owners, [id]: null } });
           ap.turn_id = id;
@@ -829,13 +829,18 @@ test("a yes counts only when its agent can be asked, and a lost reply does not a
   const fake = fakeAdapter();
   const deps: EngineDeps = { db: w.db, adapters: {}, adapterFor: () => fake };
   const input = { id: await cardFor(w, deps), decision: "approved" as const };
-  // The agent leaves between the look at the room and the yes.
-  const gone: EngineDeps = { ...deps, db: async (name, args) => {
-    if (args.op === "decide") return { ok: false, error: "not_saved" };
+  // The agent left before the yes, or between the look at the room and the yes.
+  const told = "@coach is not in this room any more. Nothing was sent.";
+  const [coach] = w.agents.splice(1, 1);
+  expect(await decideApproval(U, input, deps)).toEqual({ ok: false, error: "no_agent" });
+  expect([w.decides.length, w.messages.at(-1)?.body]).toEqual([0, told]);
+  w.agents.splice(1, 0, coach);
+  expect(await decideApproval(U, input, { ...deps, db: async (name, args) => {
+    if (args.op === "decide") w.agents.splice(1, 1);
     return w.db(name, args);
-  } };
-  for (let i = 0; i < 2; i++) expect(await decideApproval(U, input, gone)).toEqual({ ok: false, error: "not_saved" });
-  expect([w.approvals[0].status, fake.calls.length]).toEqual(["pending", 0]);
+  } })).toEqual({ ok: false, error: "no_agent" });
+  expect([w.approvals[0].status, fake.calls.length, w.messages.at(-1)?.body]).toEqual(["pending", 0, told]);
+  w.agents.splice(1, 0, coach);
   // Two presses. The first is done before the answer to the second gets lost.
   let first: Promise<unknown> | undefined;
   const late = await decideApproval(U, input, { ...deps, db: async (name, args) => {

@@ -93,7 +93,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
     }
     if (args.op === "post" || args.op === "approval_add") {
       if (tid && !open) return { error: current ? "stopped" : "unknown_sender" };
-      if (tid && a.phase !== "callback" && (current?.owners?.[tid]?.by ?? undefined) !== a.worker) return { error: "stopped" };
+      if (tid && a.phase !== "callback" && (current?.owners?.[tid]?.by ?? a.worker) !== a.worker) return { error: "stopped" };
       if (a.phase === "callback" && !tid && current?.turns) return { error: "stopped" };
       if (tid && current) {
         current.turns?.delete(tid);
@@ -128,7 +128,10 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
           return { message: null, error: "unknown_sender" };
         const m = { request_id: a.request_id, id: id(), room_id: ROOM, sender_kind: a.sender_kind, sender_handle: a.sender_handle ?? null, verb: a.verb ?? "chat", body: a.body, mentions: a.mentions ?? [], hop: a.hop ?? 0, task_id: a.task_id ?? null, artifact: a.artifact ?? null, created_at: new Date().toISOString() };
         messages.push(m);
-        return { message: m };
+        if (!a.request_id) return { message: m };
+        const cards = ((a.cards as Row[]) ?? []).map((c) => ({ id: id(), room_id: ROOM, message_id: m.id, connect_job_id: null, ...c, status: "pending" }));
+        approvals.push(...cards);
+        return { message: m, cards };
       }
       case "set_status": {
         statuses.push({ handle: a.handle as string, status: a.status as string });
@@ -578,18 +581,50 @@ describe("room recovery", () => {
     expect(fake.calls).toHaveLength(2);
   });
 
-  test("a start whose reply and release got lost is no success before its agent is asked", async () => {
+  test("a send that needs a yes is saved with its card, and a retry finds that one", async () => {
+    const w = world({ handles: ["coach"] });
+    const fake = fakeAdapter();
+    const input = { op: "post", room: ROOM, verb: "instruct", body: "@coach send it", requestId: crypto.randomUUID() };
+    const send = (db: typeof w.db) => roomsOp(U, input, { adapters: { builtin: fake }, db });
+    await expect(send(async (name, args) => {
+      const out = await w.db(name, args);
+      if (args.op === "post") throw new Error("lost");
+      return out;
+    })).rejects.toThrow("lost");
+    for (let again = 0; again < 2; again++) expect((await send(w.db)).ok).toBe(true);
+    expect(w.approvals).toHaveLength(1);
+    expect(w.approvals[0]).toMatchObject({ message_id: w.messages[0].id, reason: "instruct",
+      payload: { from: "human", to: "coach", verb: "instruct", text: "@coach send it", complete: true } });
+    expect([w.messages.length, fake.calls.length]).toEqual([1, 0]);
+  });
+
+  test("a turn that cannot start says so in the room at once", async () => {
+    const w = world({ handles: ["coach"] });
+    const fake = fakeAdapter();
+    const input = { op: "post", room: ROOM, body: "@coach hello", requestId: crypto.randomUUID() };
+    const out = await roomsOp(U, input, { adapters: { builtin: fake }, db: async (name, args) => {
+      if (args.op === "heartbeat") throw new Error("down");
+      return w.db(name, args);
+    } });
+    expect(out.ok).toBe(true);
+    expect(w.messages.at(-1)).toMatchObject({ sender_kind: "system", body: "@coach could not start. You can ask again." });
+    expect(w.agents[0].status).toBe("failed");
+    expect(w.agents[0].turns?.size).toBe(0);
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  test("a start whose reply and failure note got lost is no success before its agent is asked", async () => {
     const w = world({ handles: ["coach"] });
     const fake = fakeAdapter({ delayMs: 5 });
     const input = { op: "post", room: ROOM, body: "@coach hello", requestId: crypto.randomUUID() };
     const lossy: typeof w.db = async (name, args) => {
       const a = args.a as Row;
-      if (a.release) throw new Error("down");
+      if (a.status === "failed") throw new Error("down");
       const out = await w.db(name, args);
       if (a.start) throw new Error("lost");
       return out;
     };
-    await expect(roomsOp(U, input, { adapters: { builtin: fake }, db: lossy })).rejects.toThrow("lost");
+    await expect(roomsOp(U, input, { adapters: { builtin: fake }, db: lossy })).rejects.toThrow("down");
     expect([fake.calls.length, w.agents[0].status]).toEqual([0, "working"]);
     // Another server cannot know whether that worker still asks. It says neither yes nor no, and asks nobody.
     const other = await freshEngine();
@@ -615,7 +650,7 @@ describe("room recovery", () => {
       }
       return w.db(name, args);
     } });
-    await expect(first).rejects.toThrow("down");
+    expect((await first).ok).toBe(true);
     expect((await rival)?.ok).toBe(true);
     expect(fake.calls).toHaveLength(1);
     expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "agent"]);
