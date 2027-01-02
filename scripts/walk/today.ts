@@ -1287,11 +1287,14 @@ const before: AreaStep[] = [
       const view = page.viewportSize()!;
       const places: { x?: number; y: number }[] = [{ y: view.height + 8 }];
       if (width === 390) {
-        const bar = await page.getByRole("button", { name: "More", exact: true }).last().boundingBox();
+        const bar = await (look ? page.locator(".dock").getByRole("button", { name: "Coach", exact: true }) : page.getByRole("button", { name: "More", exact: true }).last()).boundingBox();
         assert(bar);
         places.push({ x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 });
         // The coach's word is at most two lines, so the day begins on the first screen.
-        const lines = await page.locator(".coach-says p").evaluate((el) => el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight));
+        const lines = await page.locator(look ? ".look-hero p[dir=auto]" : ".coach-says p").first().evaluate((el) => {
+          const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(el);
+          return (el.getBoundingClientRect().height - Number.parseFloat(paddingTop) - Number.parseFloat(paddingBottom)) / Number.parseFloat(lineHeight);
+        });
         assert(lines < 2.1, "coach's word has " + lines + " lines");
       }
       for (const place of places) {
