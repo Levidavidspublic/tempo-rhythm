@@ -1,7 +1,7 @@
 // Browser steps of the capture area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=capture bun scripts/tempo-walk.ts
 import assert from "node:assert/strict";
-import { expect } from "@playwright/test";
+import { expect, type Route } from "@playwright/test";
 import { messyText } from "../../apps/web/lib/ai/fakes/capture";
 import type { Proposal } from "../../apps/web/lib/insforge/flow/contract";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
@@ -770,15 +770,19 @@ steps.push(
       await button("Sort it for me").click();
       await kept();
       await boxHolds("Water plants");
-      await page.route("**/api/flow/capture", (route) => {
+      const intercept = (route: Route) => {
         const body = route.request().postDataJSON() as { op?: string };
         if (body.op === "split") return route.fulfill({ status: 503, json: { error: "unavailable" } });
         return route.fallback();
-      });
-      await button("Sort it for me").click();
-      await kept();
-      await boxHolds("Water plants");
-      await page.unroute("**/api/flow/capture");
+      };
+      await page.route("**/api/flow/capture", intercept);
+      try {
+        await button("Sort it for me").click();
+        await kept();
+        await boxHolds("Water plants");
+      } finally {
+        await page.unroute("**/api/flow/capture", intercept);
+      }
       await soap.getByRole("button", { name: "Cancel", exact: true }).click();
       await sortLines(walk, "Water plants");
       const fold = page.locator("details.capture-from-before");
@@ -807,35 +811,40 @@ steps.push(
       const held = new Promise<void>((resolve) => {
         release = resolve;
       });
-      await page.route("**/api/flow/capture", async (route) => {
+      const intercept = async (route: Route) => {
         const body = route.request().postDataJSON() as { op?: string };
         if (body.op === "split") await held;
         return route.fallback();
-      });
-      await button("Sort it for me").click();
-      await page.getByText("Sorting…").waitFor();
-      const fold = page.locator("details.capture-from-before");
-      await fold.locator("summary").click();
-      const soap = card(page, "Buy soap");
-      const title = "Buy soap for the guest room";
-      const description = "Unscented, please";
-      await act(page, "Buy soap", "Edit");
-      await type(page, soap.getByLabel("Title"), title);
-      await type(page, soap.getByLabel("Description"), description);
-      await soap.getByLabel("Description").click();
-      release();
-      await page.getByText("Sorted. Your cards are below.").waitFor();
-      await expect(soap.getByLabel("Title")).toHaveValue(title);
-      await expect(soap.getByLabel("Description")).toHaveValue(description);
-      assert.equal(await soap.locator("form").evaluate((form) => form.contains(document.activeElement)), true);
-      await expect(fold.getByRole("heading", { name: "Buy soap", exact: true })).toBeVisible();
-      await soap.getByRole("button", { name: "Save and accept", exact: true }).click();
-      await page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
-        .getByText("Saved", { exact: true }).waitFor();
-      const saved = await rows`select title, description from tasks
-        where user_id = ${user.id} and title = ${title} and deleted_at is null`;
-      assert.deepEqual([...saved].map((r) => ({ ...r })), [{ title, description }]);
-      await page.unroute("**/api/flow/capture");
+      };
+      await page.route("**/api/flow/capture", intercept);
+      try {
+        await button("Sort it for me").click();
+        await page.getByText("Sorting…").waitFor();
+        const fold = page.locator("details.capture-from-before");
+        await fold.locator("summary").click();
+        const soap = card(page, "Buy soap");
+        const title = "Buy soap for the guest room";
+        const description = "Unscented, please";
+        await act(page, "Buy soap", "Edit");
+        await type(page, soap.getByLabel("Title"), title);
+        await type(page, soap.getByLabel("Description"), description);
+        await soap.getByLabel("Description").click();
+        release();
+        await page.getByText("Sorted. Your cards are below.").waitFor();
+        await expect(soap.getByLabel("Title")).toHaveValue(title);
+        await expect(soap.getByLabel("Description")).toHaveValue(description);
+        assert.equal(await soap.locator("form").evaluate((form) => form.contains(document.activeElement)), true);
+        await expect(fold.getByRole("heading", { name: "Buy soap", exact: true })).toBeVisible();
+        await soap.getByRole("button", { name: "Save and accept", exact: true }).click();
+        await page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
+          .getByText("Saved", { exact: true }).waitFor();
+        const saved = await rows`select title, description from tasks
+          where user_id = ${user.id} and title = ${title} and deleted_at is null`;
+        assert.deepEqual([...saved].map((r) => ({ ...r })), [{ title, description }]);
+      } finally {
+        release();
+        await page.unroute("**/api/flow/capture", intercept);
+      }
       await fits(page);
     },
   },

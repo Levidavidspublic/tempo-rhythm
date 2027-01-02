@@ -1,6 +1,6 @@
 // Browser steps of the updates area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=updates bun scripts/tempo-walk.ts
-// The clock of the tick moves, the clock of the screen does not. So the updates here lie ahead of today.
+// Only the tick clock moves. The screen may show today, yesterday or the January date.
 import assert from "node:assert/strict";
 import { expect, type Locator } from "@playwright/test";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
@@ -128,7 +128,7 @@ export const steps: AreaStep[] = [
 			assert.match(start.body, /^I started “Pack for the trip/);
 			await opens(walk);
 			await expect(row(walk, goal(width)).locator(".updates-state")).toHaveText("Working");
-			await expect(row(walk, goal(width))).toContainText("Working since 1");
+			await expect(row(walk, goal(width))).toContainText(/Working since (?:today|yesterday|1[567] January(?: 2027)?) \d{2}:\d{2}/);
 			await expect(row(walk, goal(width))).toContainText(start.body);
 		},
 	},

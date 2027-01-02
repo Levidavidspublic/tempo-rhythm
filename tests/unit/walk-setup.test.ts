@@ -93,3 +93,45 @@ test("daily browser time matches the UTC plan clock", () => {
   expect(context({env:{TEMPO_DAILY_WALK:"1"}}, 390).timezoneId).toBe("UTC");
   expect(context({env:{}}, 390).timezoneId).toBeUndefined();
 });
+
+test("failed slow sort releases the split request and removes just its route", async () => {
+  const code = source("walk/capture.ts").split('name: "typing during a slow sort')[1];
+  const body = code.slice(code.indexOf("let release!"), code.indexOf("await fits(page)"));
+  const run = new Function("page", "button", "card", js("async function check() {" + body + "} return check()"));
+  type Handler = (route: unknown) => Promise<void>;
+  let handler: Handler | undefined;
+  let continued = false;
+  const page = {
+    route(path: string, fn: Handler) {
+      handler = fn;
+      void fn({ request: () => ({ postDataJSON: () => ({ op: "split" }) }), fallback: () => { continued = true; } });
+    },
+    unroute(path: string, fn: Handler) {
+      expect(path).toBe("**/api/flow/capture");
+      expect(fn).toBe(handler);
+      handler = undefined;
+    },
+    locator() {},
+  };
+  await expect(run(page, () => ({ click() { throw Error("failed click"); } }), () => ({}))).rejects.toThrow("failed click");
+  expect(continued).toBe(true);
+  expect(handler).toBeUndefined();
+});
+
+test("habit layout uses system Chromium when present and falls back when absent", async () => {
+  const call = source("walk/habits.ts").match(/const own = await (chromium.launch\(.*?\))\.catch/)![1];
+  const launch = new Function("chromium", "Bun", "return " + call);
+  for (const path of ["/bin/chromium", null]) {
+    const options = await launch({ launch: (options: unknown) => options }, { which: () => path });
+    expect(options?.executablePath).toBe(path ?? undefined);
+  }
+});
+
+test("Working since matches the dated and relative start times", () => {
+  const pattern = source("walk/updates.ts").match(/toContainText\((.*Working since.*)\);/)![1];
+  const expected = new Function("return " + pattern)();
+  for (const date of ["today", "yesterday", "16 January", "16 January 2027"]) {
+    expect("Working since " + date + " 11:46").toMatch(expected);
+  }
+  expect("Working since tomorrow").not.toMatch(expected);
+});
