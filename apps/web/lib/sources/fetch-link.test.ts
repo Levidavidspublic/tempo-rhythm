@@ -164,3 +164,30 @@ test("nested hidden containers stay hidden through the outer close", () => {
     expect(htmlToText(body + "<p>Keep</p>").text).toBe("Keep");
   }
 });
+
+test("a comment opener in a textarea is text", () => {
+  expect(htmlToText("<textarea><!--</textarea><!--omit--><p>Keep</p>").text).toBe("<!--\n\nKeep");
+});
+
+for (const tag of ['<p title="<!--">', "<p title='> <!--'>"]) {
+  test("a quoted attribute cannot start a comment in " + tag, () => {
+    expect(htmlToText(tag + "Keep</p>").text).toBe("Keep");
+  });
+}
+
+for (const body of [
+  "<svg><style/></svg>", "<svg><title/></svg>", '<svg><script href="a.js"/></svg>',
+  "<math><style/></math>", "<math><title/></math>", "<math><script/></math>",
+  "<svg><canvas></svg>", "<template><svg></template>", '<noscript><iframe src="x"></noscript>',
+]) {
+  test("read the paragraph after " + body, () => {
+    expect(htmlToText(body + "<p>Keep</p>").text).toBe("Keep");
+  });
+}
+
+test("unmatched closing tags do not scan a deep container stack", () => {
+  const page = "<template>" + "<svg>".repeat(60000) + "</canvas>".repeat(60000) + "</template><p>Keep</p>";
+  const start = performance.now();
+  expect(htmlToText(page).text).toBe("Keep");
+  expect(performance.now() - start).toBeLessThan(1500);
+}, 2000);
