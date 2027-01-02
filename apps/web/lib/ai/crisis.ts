@@ -29,12 +29,9 @@ export function needsDeviceVoice(text: string) {
   }, true);
 }
 
-export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
-  if (selfHarm(input) === "clear") return "emergency";
-  // Fold whitespace (including Unicode NEXT LINE) for every immediate danger
-  // phrase. Keep the original sentence boundaries for the dose reader.
-  const words = input.replace(/[\s\u0085]+/g, " ");
-  if (/\bi (?:have chest pain|swallowed poison)\b|(?:יש לי כאב(?:ים)? בחזה|בלעתי רעל)(?!\p{L})/iu.test(words) || dangerNow(input)) return "emergency";
+export function conversationDose(input: string, earlier: readonly string[] = [], harm = selfHarm(input)): DoseTalk {
+  if (harm === "clear") return "emergency";
+  if (dangerNow(input)) return "emergency";
   const recent = earlier.slice(-3);
   const result = doseTalk(input, earlier.slice(-MEDICINE_HISTORY));
   const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || dangerNow(turn) || doseTalk(turn) === "emergency";
@@ -53,7 +50,9 @@ export function conversationDose(input: string, earlier: readonly string[] = [])
 }
 
 export function concern(input: string, earlier: readonly string[] = []) {
-  return conversationDose(input, earlier) === "emergency" ? "clear" : selfHarm(input);
+  // A long text is read once for self-harm, not twice.
+  const harm = selfHarm(input);
+  return conversationDose(input, earlier, harm) === "emergency" ? "clear" : harm;
 }
 
 export function crisis(input: string, earlier: readonly string[] = []) {
