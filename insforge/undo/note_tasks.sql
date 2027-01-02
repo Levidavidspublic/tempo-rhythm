@@ -1,4 +1,4 @@
--- Tasks and links that were made stay. Only the two entry points go back to what they were.
+-- Tasks and links that were made stay. The entry points go back to what they were.
 do $$
 declare
   edit record;
@@ -28,7 +28,13 @@ begin
         and turns->>tid is not null;$old$,
       $new$set turns=turns||jsonb_build_object(tid,clock_timestamp()+lease),unstarted=unstarted-tid
       where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle'
-        and turns->>tid is not null and (a->'start' is null or unstarted ? tid);$new$)
+        and turns->>tid is not null and (a->'start' is null or unstarted ? tid);$new$),
+    ('public.flow_proposal_page(uuid,text,uuid,jsonb)'::regprocedure,
+      $old$    revision=coalesce(revision,0)+1,updated_at=greatest(updated_at+1,stamp) where user_id=u and id=note;
+$old$,
+      $new$    revision=coalesce(revision,0)+1,updated_at=greatest(updated_at+1,stamp) where user_id=u and id=note;
+  perform public.move_note_tasks(u,note,case op when 'undo' then p->>'before' else p->>'after' end);
+$new$)
   ) edits(fn,replacement,original) loop
     body := pg_get_functiondef(edit.fn);
     if length(body)-length(replace(body,edit.original,'')) <> length(edit.original) then
@@ -37,5 +43,6 @@ begin
     execute replace(body,edit.original,edit.replacement);
   end loop;
 end $$;
+drop function public.move_note_tasks(uuid,uuid,text);
 drop function public.connect_note_tasks(uuid,uuid,jsonb,boolean);
 alter table public.room_agents drop column unstarted;

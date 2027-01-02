@@ -22,6 +22,17 @@ begin
 end $$;
 revoke execute on function public.connect_note_tasks(uuid,uuid,jsonb,boolean) from public, anon, authenticated;
 
+-- A suggestion for a page replaces its text as well. Each linked block keeps its task and gets its new place.
+-- A block that is gone, was changed or stands there twice waits at zero, and the next page save links it by its ID.
+create function public.move_note_tasks(u uuid, nid uuid, new_body text) returns void
+language sql set search_path = pg_catalog, pg_temp as $$
+  update public.page_tasks p set start_pos=case
+      when length(new_body)-length(replace(new_body,p.source,''))=length(p.source) then strpos(new_body,p.source)
+      else 0 end
+    where p.user_id=u and p.note_id=nid
+$$;
+revoke execute on function public.move_note_tasks(uuid,uuid,text) from public, anon, authenticated;
+
 -- A turn that a send reserved stays listed here until one worker starts it. A retry can then ask that agent.
 alter table public.room_agents add column unstarted jsonb not null default '{}';
 
@@ -54,7 +65,13 @@ begin
         and turns->>tid is not null;$old$,
       $new$set turns=turns||jsonb_build_object(tid,clock_timestamp()+lease),unstarted=unstarted-tid
       where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle'
-        and turns->>tid is not null and (a->'start' is null or unstarted ? tid);$new$)
+        and turns->>tid is not null and (a->'start' is null or unstarted ? tid);$new$),
+    ('public.flow_proposal_page(uuid,text,uuid,jsonb)'::regprocedure,
+      $old$    revision=coalesce(revision,0)+1,updated_at=greatest(updated_at+1,stamp) where user_id=u and id=note;
+$old$,
+      $new$    revision=coalesce(revision,0)+1,updated_at=greatest(updated_at+1,stamp) where user_id=u and id=note;
+  perform public.move_note_tasks(u,note,case op when 'undo' then p->>'before' else p->>'after' end);
+$new$)
   ) edits(fn,original,replacement) loop
     body := pg_get_functiondef(edit.fn);
     if length(body)-length(replace(body,edit.original,'')) <> length(edit.original) then

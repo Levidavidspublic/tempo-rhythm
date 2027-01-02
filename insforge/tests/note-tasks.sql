@@ -56,13 +56,24 @@ begin
   assert exists(select from public.page_tasks where note_id=n2 and task_id=tid), 'a pasted block lost its task';
   assert (select count(*) from public.tasks where user_id=u)=2;
   assert not exists(select from public.tasks where user_id=other);
+  -- An accepted suggestion moves the block in this page too, and its undo moves it back.
+  body := E'Intro\n'||fence;
+  perform public.flow_proposal_page(u,'accept',gen_random_uuid(),jsonb_build_object('noteId',n2,'before',fence,'after',body));
+  update public.tasks set title='Read on' where id=tid;
+  assert (select x.body like E'Intro\n%Read on%' from public.notes x where x.id=n2), 'a suggestion left the block behind';
+  select x.body into body from public.notes x where x.id=n2;
+  perform public.flow_proposal_page(u,'accept',gen_random_uuid(),jsonb_build_object('noteId',n2,'before',body,'after','Short'));
+  assert (select start_pos=0 from public.page_tasks where task_id=tid);
+  perform public.flow_proposal_page(u,'undo',gen_random_uuid(),jsonb_build_object('noteId',n2,'before',body,'after','Short'));
+  assert (select start_pos=7 from public.page_tasks where task_id=tid), 'the undo did not link the block again';
   -- Somebody else's note stays closed.
   insert into public.notes(user_id,title,body,created_at,updated_at) values(other,'Other','',1,1) returning id into n2;
   assert public.connect_mcp(h,'note_update',jsonb_build_object('noteId',n2,'body',fence,
     'links',jsonb_build_array(jsonb_build_object('id',block->>'id','source',fence,'start',1,'block',block))))='{"failed":true}';
   assert (select x.body='' from public.notes x where x.id=n2);
   assert not has_function_privilege('authenticated','public.connect_note_tasks(uuid,uuid,jsonb,boolean)','execute')
-    and not has_function_privilege('anon','public.connect_note_tasks(uuid,uuid,jsonb,boolean)','execute');
+    and not has_function_privilege('anon','public.connect_note_tasks(uuid,uuid,jsonb,boolean)','execute')
+    and not has_function_privilege('authenticated','public.move_note_tasks(uuid,uuid,text)','execute');
 end $$;
 
 do $$
