@@ -9,6 +9,7 @@ import { keepKind, type Kind, kindOf, kinds, kindWords, readKinds } from "@/lib/
 import { gaps, itemsOn, minute, type Clock, type Item, type Mode } from "@/lib/calendar/schedule";
 import type { Understood } from "@/lib/calendar/sentence";
 import type { Row } from "@/lib/insforge/flow/contract";
+import { shortDay } from "@/components/today/PlanRow";
 import { Manage } from "../../flow/Quiet";
 import { Sheet } from "../../flow/ui";
 import { signs } from "./Chip";
@@ -126,7 +127,7 @@ export default function Look(p: LookProps) {
         <>
           <ul className="cal-loose">{tasks.map((task) => (
             <li key={task._id}><button type="button" {...drag.bind({ task }, () => { show(undefined); p.plan(task, day < today ? today : day); })} aria-label={"Find a place for " + task.title}>
-              <GripVertical aria-hidden="true" size={17} /><bdi>{task.title}</bdi>{task.timeEstimate ? <small><bdi>{task.timeEstimate} min</bdi></small> : null}
+              <GripVertical aria-hidden="true" size={17} /><bdi>{task.title}</bdi>{p.cal.dueDay(task) ? <small><bdi>{shortDay(task, today, p.cal)}</bdi></small> : task.timeEstimate ? <small><bdi>{task.timeEstimate} min</bdi></small> : null}
             </button></li>
           ))}</ul>
           <p className="cal-note">{phone ? "Press one to find a free time for it." : "Drag one into the day, or press it to find a free time."}</p>

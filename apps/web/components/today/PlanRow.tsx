@@ -53,7 +53,7 @@ export function useMoves() {
 }
 
 /** The day in one or two words, for the end of a line. The whole sentence is there for a screen reader. */
-function shortDay(task: Task, day: string, cal: ReturnType<typeof useFlow>["cal"]) {
+export function shortDay(task: Pick<Task, "dueAt" | "dueOn" | "doOn">, day: string, cal: ReturnType<typeof useFlow>["cal"]) {
   const due = cal.dueDay(task);
   const at = due ?? task.doOn;
   if (!at || (!due && at === day)) return "";

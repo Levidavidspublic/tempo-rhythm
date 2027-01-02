@@ -94,6 +94,8 @@ export const steps: AreaStep[] = [
     name: "new look: left over from before moves behind three dots",
     needs: ["new look: one next thing, a tick and Undo in its line"],
     async run({ page, flow, rows, user, width, button }) {
+      // An earlier step has started fresh. Its five minutes of Undo are over here, as they are for a person who comes back.
+      await rows`update today_fresh set previous='[]',until_ms=0 where user_id=${user.id}`;
       await flow("today");
       const title = "Earlier" + width;
       const day = calendar(await zoneOf(page)).date();

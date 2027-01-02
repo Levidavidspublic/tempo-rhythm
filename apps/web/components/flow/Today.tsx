@@ -10,7 +10,7 @@ import { DayRule, useOneColumn, usePhone } from "@/components/today/DayRule";
 import { AboutDay, BesideDate } from "@/components/today/MoodPick";
 import { Hero, Lit, Menu, type MenuItem, Quiet, Rows } from "@/components/look";
 import { useNewLook } from "@/components/look/mark";
-import { PlanRow, undoNext, useSteady } from "@/components/today/PlanRow";
+import { PlanRow, shortDay, undoNext, useSteady } from "@/components/today/PlanRow";
 import { DayPicks } from "./DayPicks";
 import { portraitOf } from "./glass/portraits";
 import { betaScreens, type Screen } from "./routes";
@@ -516,6 +516,7 @@ function TodayContent() {
           )}
           {next ? <>
             {step(next)}
+            {cal.dueDay(next) && <p className="today-facts" data-due="">{shortDay(next, day, cal)}</p>}
             {next.description && !emergencyAnswer(next.description) && <p dir="auto" className="today-facts">{next.description}</p>}
           </> : (
             <Hero className="today-hero" small aria-label="Your next thing" face={portraitOf(uid, mock)}

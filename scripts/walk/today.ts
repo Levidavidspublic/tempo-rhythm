@@ -1811,7 +1811,8 @@ const before: AreaStep[] = [
             await expect(row).not.toContainText(hour);
             await flow("calendar");
             if (width === 390) { await button("More for the calendar").click(); await page.getByRole("menuitem", { name: /^Not planned yet/ }).click(); }
-            await expect(page.locator(".cal-loose li, .cal-aside li").filter({ hasText: title }).first()).not.toContainText(hour);
+            const loose = page.locator(".cal-loose li").filter({ hasText: title });
+            await expect(loose.locator("small")).toHaveText("By " + new Date(day).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }));
             continue;
           }
           await expect(row.locator("small")).toHaveText("by " + words(zone).day(day));
@@ -1841,8 +1842,10 @@ const before: AreaStep[] = [
         const today = calendar("America/Los_Angeles").date();
         await rows`update tasks set due_at=${berlin.at(today)},due_on=${today} where id=${task.id}`;
         await flow("today");
-        await expect(row.first()).toContainText("by today");
-        await expect(row.first()).not.toHaveText(hour);
+        // In the new look it is the next thing on its card, with its day right under it, or a line of the list.
+        const due = look ? page.locator(`.look-hero[data-task="${task.id}"] ~ .today-facts[data-due], .look-row[data-task="${task.id}"] .look-row-note > [aria-hidden]`).first() : row.first();
+        await (look ? expect(due).toHaveText("By today") : expect(due).toContainText("by today"));
+        await expect(due).not.toHaveText(hour);
         await rows`update tasks set deleted_at=1 where id=${task.id}`;
       } finally {
         await rows`update user_preferences set time_zone=${before.time_zone} where user_id=${user.id}`;
