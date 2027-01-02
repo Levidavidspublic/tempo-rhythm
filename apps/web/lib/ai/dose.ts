@@ -256,7 +256,8 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   }
   if (!possibleName(said) || !inOne(said, named, possibleName, read)) return null;
   if (acts.some((act) => /\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || hasPhrase(act, CHILD) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act)))) return "emergency";
-  if (recordingOnly(pills(original))) return null;
+  // The plain reading removes symbols, including warning and illness emoji.
+  if (recordingOnly(pills(normalizeHelpText(said)))) return null;
   const spoken = [...new Set(partsOfText().flatMap(loud))];
   for (const part of spoken) {
     const p = pills(part);
@@ -297,27 +298,52 @@ const readTalk = (said: string) => classify(said, false);
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
   return onTextLimit(() => withHistory(said, earlier), "emergency" as const);
 }
-// A recent message supplies the count, the current one supplies the
-// action or symptom. Apply the same thresholds even if this turn is a dose.
+export function normalizeHelpText(input: string) {
+  return normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "")
+    .replace(/[’‘]/g, "'").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+const symptoms = /\b(?:scared|afraid|feel(?:ing)? bad)\b|מרגיש[ה]? רע|הראש מסתובב לי|מפחדת?|\b(?:sleepy|sleepier|sleepiness|numb\w*|blur\w*|shak(?:e|y|es|ing)|trembl\w*|weak\w*|sweat\w*|pain|gasp\w*|chok\w*|palpitations|dizziness|lightheaded|collapse\w*|can(?:'?t|not) (?:stay awake|see|stand|move|focus|think|walk|wake up))\b|\bcan(?:'?t|not)$|ישנו?ני\p{L}*|רדומ\p{L}*|נימול|טשטוש|מטושטש\p{L}*|להתעלף|מעולפ\p{L}*|חולשה|רעד|דפיקות לב|לא מצליח\p{L}* (?:לקום|לראות|לזוז)/u;
+const question = /^(?:(?:and|so|please) )?(?:what now|what (?:should|can|do) (?:i|we)(?: do)?(?: now)?|is (?:that|this|it) (?:dangerous|safe|bad)|will (?:i|we|he|she|they) be (?:ok(?:ay)?|fine|alright)|מה (?:עכשיו|(?:אני )?(?:צריך |צריכה |כדאי )?לעשות|עושים)(?: עכשיו)?|(?:האם )?(?:זה מסוכן|(?:אני )?אהיה בסדר))$/;
+const takingEn = /(?:^| )(?:take|taking|took|taken|swallow(?:ed|ing)?)(?: (?:it|them|those|both|one|two|three|four|five|half|some|\d+|another|more|again|now|today|already|extra|all|of|the same))*(?: at (?:noon|night|midnight|\d+(?::\d\d)?))?$/;
+const takingHe = new RegExp(String.raw`(?:^| )[ושהבלכמ]{0,3}(?:${TAKE_HE}|שתי(?= עוד$))(?: (?:אות[הוםן]|עוד|שוב|אח[דת]|שתיים|שניים|שתי|שני|\d+|עכשיו|היום|פעמיים))*$`, "u");
+const quantity = /^(?:(?:can|should) i have )?(?:(?:one|two|three|\d+|some|a little) more|more|another(?: one)?|again|עוד(?: אח[דת]| שניים| שתיים| \d+)?|שוב|עוד פעם)$/;
+
+// These short replies can signal danger after an emergency or alongside a high pill count.
+export function emergencyFollowUp(message: string) {
+  const text = message.replace(/[.!?…]+$/, "");
+  return ILL.test(text) || symptoms.test(text) || question.test(text) || quantity.test(text) ||
+    takingEn.test(text) || takingHe.test(text);
+}
+
 const bodyOrIntake = words(
   String.raw`mouth|stomach|belly|throat|body|ingest\w*|consum\w*|wash\w* (?:them|it) down|eating|drinking|downing`,
-  "פה|בטן|קיבה|גרון|גוף|מרגישה? רע|צרכתי|אוכלת?",
+  "פה|בטן|קיבה|גרון|גוף|מרגישה? רע|צרכתי|אוכלת?|לא מצליחה? להישאר ערה?",
 );
-export function countedRecording(before: string) {
-  return onTextLimit(() => {
-    const prior = pills(plain(before));
-    return recordingOnly(prior) && (much(prior) || MUCH_HE.test(prior));
-  }, true);
+function countedRecording(text: string) {
+  const prior = pills(plain(text));
+  return recordingOnly(prior) && (much(prior) || MUCH_HE.test(prior));
 }
-function followsRecording(recent: readonly string[], text: string) {
-  return recent.some(countedRecording) &&
-    loudReadings(text).some(t => TOOK.test(t) || TAKING.test(t) || ILL.test(t) || bodyOrIntake.test(t));
+function reportsDanger(text: string) {
+  // In a standalone recording, “took” describes the photo itself.
+  if (recordingOnly(pills(plain(text)))) return false;
+  return emergencyFollowUp(readingDigits(normalizeHelpText(text))) ||
+    loudReadings(text).some(t => TOOK.test(t) || TAKING.test(t) || ILL.test(t) || bodyOrIntake.test(t)) ||
+    emergencyDose(text);
+}
+// A preceding report can use unfamiliar words. Only whole messages
+// known to be harmless let us set aside the count in a new recording.
+const smallTalk = /^(?:thanks?(?: you)?(?: (?:a lot|so much))?|ok(?:ay)?|great|cool|hi|hello|hey|good (?:morning|evening)|תודה(?: רבה)?|אוקיי|בסדר|סבבה|יופי|היי|שלום|בוקר טוב|ערב טוב)$/;
+function harmless(text: string) {
+  const t = normalizeHelpText(text);
+  return recordingOnly(pills(t)) || unrelatedQuestion.test(t) || smallTalk.test(t.replace(/[.!…]+$/, ""));
 }
 function withHistory(said: string, earlier: readonly string[]): DoseTalk {
   const own = readTalk(said);
   if (own === "emergency" || earlier.length === 0) return own;
   const last = earlier.slice(-3);
-  if (followsRecording(last, said)) return "emergency";
+  if (countedRecording(said)) return last.every(harmless) ? own : "emergency";
+  if (last.some(countedRecording) && reportsDanger(said)) return "emergency";
   if (own) return own;
   const t = plain(said);
   const short = length(t) <= 12;
