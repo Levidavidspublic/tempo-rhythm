@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { DAY_UNREAD, dayLine, FACTS_PREFIX, nowLine, withFreshClock } from "./now";
 import { fakeEmbed } from "./fake-provider";
 import { findFakeTag, FAKE_DEFAULT_REPLY } from "./fake-replies";
 import { costOf, FALLBACK_PER_1K, priceFor } from "./prices";
@@ -189,6 +190,23 @@ describe("retry and errors", () => {
 
 describe("an endpoint with its own sender", () => {
   const own = { provider: "custom", baseUrl: "https://llm.example.com/v1", apiKey: "user-key" };
+
+  test("each custom send gets a fresh clock and drops stale day facts on retry", async () => {
+    const before = Date.UTC(2026, 11, 1, 23, 59);
+    const after = before + 120_000;
+    const d = deps({}, []);
+    const custom = deps({}, [() => new Response("busy", { status: 429 }), () => okReply()]);
+    d.resolveUserEndpoint = async () => ({ ...own, byok: true, send: custom.fetch });
+    const facts = FACTS_PREFIX + "\n" + dayLine(before, "UTC");
+    const messages = [{ role: "system" as const, content: facts }, ...base.messages];
+    await chat({ ...base, messages }, withFreshClock(d, () => nowLine(custom.calls.length ? after : before, "UTC")));
+    expect(d.calls).toHaveLength(0);
+    expect(custom.calls.map(c => c.body.messages)).toEqual([before, after].map(ms => [
+      { role: "system", content: ms === before ? facts : DAY_UNREAD },
+      { role: "system", content: nowLine(ms, "UTC") },
+      ...base.messages,
+    ]));
+  });
 
   test("answers through it, with the same request, and never through the normal one", async () => {
     const d = deps({ DEEPINFRA_API_KEY: KEY }, [() => okReply("normal")]);
