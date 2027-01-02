@@ -276,6 +276,37 @@ test("words typed over those of an event that was taken away stay when the form 
   await page.close();
 });
 
+for (const [width, height] of [[390, 844], [1280, 900]]) test(`time kept for yourself keeps its words when the form is closed, until they are thrown away, ${width}`, async () => {
+  const page = await show("live", { width, height });
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => { asked.push(dialog.message()); void dialog.accept(); });
+  const open = async () => {
+    await button(page, "More for the calendar").click();
+    await page.getByRole("menuitem", { name: "Keep time for yourself" }).click();
+  };
+  const what = () => page.getByRole("dialog").getByLabel("What is it", { exact: true });
+  await open();
+  await what().fill("Read by the window");
+  await button(page, "Close").click();
+  await seen(what()).toHaveCount(0);
+  await open();
+  await seen(what()).toHaveValue("Read by the window");
+  await page.keyboard.press("Escape");
+  await seen(what()).toHaveCount(0);
+  await page.evaluate(() => (window as Win).calendarFixture.open("/tasks"));
+  await seen(page.locator(".cal-new")).toHaveCount(0);
+  await page.evaluate(() => (window as Win).calendarFixture.open("/calendar"));
+  await open();
+  await seen(what()).toHaveValue("Read by the window");
+  // On purpose, and then they are gone.
+  await button(page, "Discard draft").click();
+  await seen(what()).toHaveCount(0);
+  await open();
+  await seen(what()).toHaveValue("");
+  expect(asked).toEqual([]);
+  await page.close();
+});
+
 describe("moving", () => {
   test("by hand, with a place shown before it lands, and back again", async () => {
     const page = await show();

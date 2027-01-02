@@ -6,6 +6,7 @@ import { Button, type View } from "../../flow/ui";
 import { callFlow } from "../../../lib/insforge/flow/operations";
 import { reason } from "../../../lib/insforge/flow/contract";
 import { exampleJobs, type Job, type Jobs, type Mode, modes, readMode, screensByMode } from "../../../lib/parts/modes/display";
+import { useNewLook } from "../../look/mark";
 import { useLookSlot } from "../../look/PersonMenu";
 import "./modes.css";
 
@@ -127,19 +128,22 @@ export default function Modes(props: Props) {
   }
   useReadingDetails(mode === "advanced");
   const compact = mode === "simple" && !expanded;
-  const showBand = screen === "today";
+  // Without the new look the strip stands on every page, as before.
+  const fresh = useNewLook();
+  const today = screen === "today";
+  const showBand = !fresh || today;
   // In the new look the view is chosen in the menu behind the person, on every page.
   const menu = useLookSlot("modes");
   const hasControls = (showBand && !menu) || expanded || compact || (mode === "advanced" && narrow);
   const views = <>
-    <fieldset className="mode-switch water-glass" aria-label="View">
+    <fieldset className={fresh ? "mode-switch water-glass" : "mode-switch"} aria-label="View">
       {modes.map(key => <button key={key} type="button" aria-pressed={key === mode}
         aria-disabled={locked} onClick={() => change(key)}>{names[key]}</button>)}
     </fieldset>
     {previous?.to === mode && <button type="button" className="mode-undo" aria-label="Undo view" disabled={locked}
       onClick={() => change(previous.from, true)}>↶</button>}
   </>;
-  const hardDay = mode === "standard" &&
+  const hardDay = mode === "standard" && (fresh || today) &&
     <Button className="link mode-suggest" disabled={locked} onClick={() => change("simple")}>Hard day? Try Simple</Button>;
   return <div ref={bar} className="mode-bar" data-mode={mode}
     data-focus={expanded ? "workspace" : screensByMode[screen][mode]}
@@ -150,12 +154,12 @@ export default function Modes(props: Props) {
       {showBand && !menu && hardDay}
     </div>}
     {menu && createPortal(<><h2>View</h2><div className="mode-line">{views}</div>{hardDay}</>, menu)}
-    {compact && <nav className="water-glass" aria-label="Main">
+    {compact && <nav className={fresh ? "water-glass" : undefined} aria-label="Main">
       <Button onClick={() => go("today")}>Now</Button>
       <Button onClick={coach}>Coach</Button>
       <Button onClick={() => expand(place)}>Show me more</Button>
     </nav>}
-    {compact && showBand && <div className="mode-empty">
+    {compact && today && <div className="mode-empty">
       <p>Start with one thing on your mind.</p>
       <Button className="primary" onClick={() => go("dump")}>Write it down</Button>
       <Button className="link" onClick={coach}>I'm stuck</Button>

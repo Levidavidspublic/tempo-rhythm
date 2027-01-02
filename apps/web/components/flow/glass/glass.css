@@ -2211,33 +2211,6 @@ html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) .coach
   }
 }
 
-/* The phone account menu behind the avatar button keeps rectangular pill rows, not round topbar circles. */
-html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar .avatar-menu {
-  background:var(--water-solid);
-  color:var(--water-ink);
-  box-shadow:var(--water-depth);
-  border:1px solid var(--tp-line);
-}
-html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar .avatar-menu button {
-  width:100%;
-  min-width:44px;
-  min-height:44px;
-  padding:8px 14px;
-  border-radius:16px;
-  justify-content:flex-start;
-  gap:10px;
-  background:transparent;
-  color:var(--water-ink);
-  box-shadow:none;
-  white-space:nowrap;
-}
-html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar .avatar-menu button:hover {
-  background:var(--tp-hover);
-}
-html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar .avatar-menu button span {
-  display:inline;
-}
-
 /* A window that a part opens from the top bar keeps its own buttons, not the round ones of the bar. */
 html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .topbar dialog button {
   min-width:44px;
@@ -2278,23 +2251,23 @@ html[data-look=glass] .tf:has(.mode-bar:is([data-focus="list"], [data-focus="set
 }
 /* The simple mode has no bar behind its controls. Undo must not stand on the sky. */
 html[data-look=glass] .tf .mode-bar .mode-undo { background: var(--water-reading); }
-/* On Today the mode switcher floats as a small glass pill over the scene instead of a full-width bar. */
-html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-bar {
+/* In the new look the mode switcher is a small glass pill instead of a full-width bar. Without it the bar is as before. */
+html[data-look=glass]:where([data-newlook]) .tf[data-tempo-flow][data-zen-theme] .mode-bar {
   background: transparent;
   border-block-end: 0;
   padding: 4px clamp(12px, 3vw, 36px) 2px;
   overflow: visible;
 }
-html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-bar:has(.mode-drawer[open]) {
+html[data-look=glass]:where([data-newlook]) .tf[data-tempo-flow][data-zen-theme] .mode-bar:has(.mode-drawer[open]) {
   overflow: auto;
 }
-html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-bar .mode-drawer {
+html[data-look=glass]:where([data-newlook]) .tf[data-tempo-flow][data-zen-theme] .mode-bar .mode-drawer {
   margin-block-start: 6px;
   padding: 6px 14px;
   border-radius: 22px;
   background: var(--water-reading);
 }
-html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-switch {
+html[data-look=glass]:where([data-newlook]) .tf[data-tempo-flow][data-zen-theme] .mode-switch {
   animation: none;
   width: fit-content;
   max-width: 100%;
@@ -2302,7 +2275,7 @@ html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-switch {
   gap: 2px;
   border-radius: 999px;
 }
-html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-switch button {
+html[data-look=glass]:where([data-newlook]) .tf[data-tempo-flow][data-zen-theme] .mode-switch button {
   min-height: 44px;
   min-width: 44px;
   padding-inline: clamp(10px, 2vw, 18px);
@@ -2315,22 +2288,22 @@ html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-switch button {
   box-shadow: none;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
-html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-switch button[aria-pressed="true"] {
+html[data-look=glass]:where([data-newlook]) .tf[data-tempo-flow][data-zen-theme] .mode-switch button[aria-pressed="true"] {
   background: var(--tp-accent);
   color: var(--tp-on-accent);
   box-shadow: inset 0 1px var(--water-rim);
 }
-html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-bar nav.water-glass {
+html[data-look=glass]:where([data-newlook]) .tf[data-tempo-flow][data-zen-theme] .mode-bar nav.water-glass {
   animation: none;
   padding: 3px;
   gap: 2px;
   border-radius: 999px;
 }
 @media (max-width: 360px) {
-  html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-bar {
+  html[data-look=glass]:where([data-newlook]) .tf[data-tempo-flow][data-zen-theme] .mode-bar {
     padding-inline: 6px;
   }
-  html[data-look=glass] .tf[data-tempo-flow][data-zen-theme] .mode-switch button {
+  html[data-look=glass]:where([data-newlook]) .tf[data-tempo-flow][data-zen-theme] .mode-switch button {
     padding-inline: 8px;
   }
 }

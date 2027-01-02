@@ -1163,10 +1163,8 @@ export const steps: AreaStep[] = [
       if (look) {
         await more(page, title, "Tomorrow");
         await expect.poll(async () => (await read()).day).toBe(tomorrow);
-      } else {
-        await line.getByRole("button", { name: "Tomorrow" }).click();
-        await expect(line).toHaveCount(0);
-      }
+      } else await line.getByRole("button", { name: "Tomorrow" }).click();
+      await expect(line).toHaveCount(0);
       await openProject(walk, project);
       await dates.click();
       await expect(dated.locator("small")).toHaveText(/^for tomorrow · by /);

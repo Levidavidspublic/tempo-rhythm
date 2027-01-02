@@ -116,7 +116,7 @@
   padding: 4px;
   background: var(--tp-paper);
 }
-.tf .mode-switch { width: fit-content; max-width: 100%; }
+html[data-newlook] .tf .mode-switch { width: fit-content; max-width: 100%; }
 .tf .mode-switch, .tf .mode-bar nav { box-shadow: var(--tp-shadow-desk); }
 .tf .mode-switch button, .tf .mode-actions button, .tf .mode-bar nav button, .tf .mode-undo {
   border-radius: 28px;

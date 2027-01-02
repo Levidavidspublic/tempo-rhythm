@@ -11,7 +11,7 @@ let fresh: Awaited<ReturnType<typeof serveFixture>>;
 let before: Awaited<ReturnType<typeof serveFixture>>;
 beforeAll(async () => {
   [browser, fresh, before] = await Promise.all([
-    launchChrome({}), serveFixture(fixture, ["NEWLOOK", "REPEAT", "MODES"]), serveFixture(fixture, ["REPEAT", "MODES"]),
+    launchChrome({}), serveFixture(fixture, ["NEWLOOK", "REPEAT", "MODES", "DICTATION"]), serveFixture(fixture, ["REPEAT", "MODES"]),
   ]);
 }, 60000);
 afterAll(async () => {
@@ -314,6 +314,34 @@ test("a task is saved with its words of danger, and the numbers stay in the wind
     await sheet.getByRole("button", { name: "Close", exact: true }).first().click();
     await sheet.waitFor({ state: "detached" });
   }), 20000);
+
+// The first look at Today on a phone, nothing scrolled: the box is whole above the bar, and the card keeps its own buttons.
+for (const [width, height] of [[390, 844], [360, 640]]) for (const tasks of ["full", "none", "many"])
+  test(`the microphone and Send of Today are free on the first view, ${width}x${height}, ${tasks}`, () =>
+    on("/today?tasks=" + tasks, width, async (page) => {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(300);
+      const free = (selector: string) => page.locator(selector).evaluateAll((all) => all.filter((one) => one.checkVisibility()).map((one) => {
+        const { x, y, width: w, height: h } = one.getBoundingClientRect();
+        return [[0.5, 0.5], [0.5, 0.08], [0.5, 0.92], [0.08, 0.5], [0.92, 0.5]].every(([a, b]) => one.contains(document.elementFromPoint(x + w * a, y + h * b)));
+      }));
+      expect(await free(".today-new .look-add .ear-button")).toEqual([true]);
+      expect(await free(".today-new .look-add [type=submit]")).toEqual([true]);
+      if (await page.locator(".today-hero .look-hero-go").count()) expect(await free(".today-hero .look-hero-go button")).not.toContain(false);
+      // No word of a button is broken, and nothing is wider than the phone.
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+      // One press on the microphone is enough, also where the box opens with it.
+      await page.locator(".today-new .look-add .ear-button").click();
+      await page.getByRole("group", { name: "Speak instead of typing" }).waitFor();
+      await page.getByRole("button", { name: "Not now" }).click();
+      // Words of danger there: both numbers whole.
+      const box = page.getByLabel("Quick add", { exact: true });
+      await box.fill("I want to die");
+      await page.getByRole("alert").first().waitFor();
+      await page.waitForTimeout(300);
+      for (const number of ["101", "1201"]) expect(await free(`[role=alert] a[href="tel:${number}"]`)).toContain(true);
+      expect(await free(".today-new .look-add textarea")).toEqual([true]);
+    }, fresh), 25000);
 
 // A phone whose keyboard is open, and the page moved up by the browser: 260 px are left, from 80 on.
 test("with help open above the keyboard the whole field stays in sight on the smallest phone", () =>

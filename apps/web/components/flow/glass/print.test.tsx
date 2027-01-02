@@ -488,26 +488,14 @@ test("the phone topbar keeps the whole logo and 44px buttons reachable at 320, 3
           oneRow: new Set(buttons.map(b => b.top)).size === 1,
         };
       });
-      // Two-tap sign out via Profile menu on phone.
-      const avatar = page.locator(".topbar button.avatar");
-      await avatar.click();
-      const menuExit = page.locator(".topbar .avatar-menu").getByRole("button", { name: /Sign out|Exit practice/ });
-      const menuProfile = page.locator(".topbar .avatar-menu").getByRole("button", { name: "Profile" });
-      const menuVisible = (await menuExit.isVisible().catch(() => false)) && (await menuProfile.isVisible().catch(() => false));
-      let menuOk = false;
-      if (menuVisible) {
-        menuOk = await page.evaluate(() => {
-          const items = [...document.querySelectorAll<HTMLElement>(".topbar .avatar-menu button")];
-          return items.length === 2 && items.every(el => {
-            const r = el.getBoundingClientRect();
-            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-            return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= window.innerWidth && !!hit && el.contains(hit);
-          });
-        });
-        await page.keyboard.press("Escape");
-        await page.locator(".topbar .avatar-menu").waitFor({ state: "detached" });
-      }
-      results.push({ label: `${width}/${dir}`, ...data, menuVisible, menuOk });
+      // Without the new look Sign out stands in the bar on a phone too, and Profile opens the page, as on the base.
+      const out = page.locator(".topbar > button.exit");
+      const outVisible = await out.isVisible() && await out.evaluate((button) => {
+        const r = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      });
+      const noMenu = await page.locator(".topbar button.avatar").getAttribute("aria-haspopup") === null;
+      results.push({ label: `${width}/${dir}`, ...data, outVisible, noMenu });
     }
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.evaluate(() => document.querySelector(".tf")!.setAttribute("dir", "ltr"));
@@ -520,9 +508,11 @@ test("the phone topbar keeps the whole logo and 44px buttons reachable at 320, 3
     expect(row.brandEdge, row.label).toBe(true);
     expect(row.minSize, row.label).toBeGreaterThanOrEqual(44);
     expect(row.allInside, row.label).toBe(true);
-    expect(row.oneRow, row.label).toBe(true);
-    expect(row.menuVisible, row.label).toBe(true);
-    expect(row.menuOk, row.label).toBe(true);
+    // Seven buttons and the seal are wider than 320. There the bar has two rows, 100 high on the base and not higher here.
+    if (row.vw === 320) expect(row.barHeight, row.label).toBeLessThanOrEqual(100);
+    else expect(row.oneRow, row.label).toBe(true);
+    expect(row.outVisible, row.label).toBe(true);
+    expect(row.noMenu, row.label).toBe(true);
   }
   expect(seen.desktopExitVisible).toBe(true);
 }, 60000);
@@ -610,7 +600,7 @@ test("number badges stay on one line, show 99+ from 100 and keep the full count 
   }
 }, 60000);
 
-test("the mode band is a Today-only glass pill and the choice lives in Settings", async () => {
+test("without the new look the band of the views stands on every page, as on the base", async () => {
   const seen = await openPhone(async page => {
     await page.evaluate(() => window.reviewFixture.open("/today"));
     await page.locator(".mode-bar .mode-switch").waitFor();
@@ -632,7 +622,7 @@ test("the mode band is a Today-only glass pill and the choice lives in Settings"
           (btnStyle.transitionProperty === "none" || Number.parseFloat(btnStyle.transitionDuration) <= 0.001),
       };
     });
-    // Navigate to Settings at 390: band must be gone, choice must live in Settings.
+    // Settings at 390: the band is there too, and the choice also stands in Settings.
     await page.evaluate(() => window.reviewFixture.open("/settings"));
     await page.locator(".tf[data-screen=settings] .content > fieldset[aria-busy=false]").waitFor();
     const onSettings = await page.evaluate(() => {
@@ -640,7 +630,7 @@ test("the mode band is a Today-only glass pill and the choice lives in Settings"
       const barSwitch = document.querySelector(".mode-bar .mode-switch");
       const settingsSwitch = document.querySelector("#flow-content .mode-switch");
       return {
-        bandGone: !barSwitch && (!bar || !bar.checkVisibility() || bar.getBoundingClientRect().height === 0),
+        bandThere: !!barSwitch && !!bar?.checkVisibility() && bar.getBoundingClientRect().height >= 44,
         settingsChoicePresent: !!settingsSwitch && settingsSwitch.checkVisibility(),
       };
     });
@@ -654,20 +644,27 @@ test("the mode band is a Today-only glass pill and the choice lives in Settings"
       await page.locator('.mode-bar[data-mode="advanced"] .mode-switch button[aria-pressed="true"]').waitFor();
       switchedInSettings = (await page.locator('.mode-bar .mode-switch button[aria-pressed="true"]').textContent()) === "Advanced";
     }
-    // Also verify band is gone on Tasks.
+    // And on Tasks and Pages, with all three views to press.
     await page.evaluate(() => window.reviewFixture.open("/tasks"));
     await page.locator(".tf[data-screen=tasks] .content > fieldset[aria-busy=false]").waitFor();
-    const bandGoneOnTasks = await page.evaluate(() => !document.querySelector(".mode-bar .mode-switch"));
-    return { today390, onSettings, switchedInSettings, bandGoneOnTasks };
+    const bandOnTasks = await page.locator(".mode-bar .mode-switch button:visible").count();
+    await page.locator(".mode-bar .mode-switch").getByRole("button", { name: "Standard", exact: true }).click();
+    await page.locator('.mode-bar[data-mode="standard"]').waitFor();
+    // "Hard day?" belongs to Today only.
+    const hardDay = await page.locator(".mode-suggest").count();
+    await page.evaluate(() => window.reviewFixture.open("/notes"));
+    await page.locator(".tf[data-screen=notes] .content > fieldset[aria-busy=false]").waitFor();
+    const bandOnPages = await page.locator(".mode-bar .mode-switch button:visible").count();
+    return { today390, onSettings, switchedInSettings, bandOnTasks, bandOnPages, hardDay };
   }, "MODES", "LOOKS");
   expect(seen.today390).toEqual({
-    barTransparent: true,
-    barNoBorder: true,
+    barTransparent: false,
+    barNoBorder: false,
     pillCompact: true,
-    hasGlassClass: true,
+    hasGlassClass: false,
     motionStopped: true,
   });
-  expect(seen.onSettings).toEqual({ bandGone: true, settingsChoicePresent: true });
+  expect(seen.onSettings).toEqual({ bandThere: true, settingsChoicePresent: true });
   expect(seen.switchedInSettings).toBe(true);
-  expect(seen.bandGoneOnTasks).toBe(true);
+  expect([seen.bandOnTasks, seen.bandOnPages, seen.hardDay]).toEqual([3, 3, 0]);
 }, 60000);

@@ -516,6 +516,13 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   function close() {
     if (!draft) return;
     changeEditor();
+    // In the new look closing never throws words away. Only "Discard draft" does.
+    if (fresh && !draft.item && !draft.task) {
+      const kept = drafts?.pages.has(draft.key);
+      edit(undefined);
+      if (kept) tell("Your words are kept. Open it again to go on.");
+      return;
+    }
     const keep =
       (draft.compare || (draft.copy && drafts?.pages.has(draft.key))) &&
       !window.confirm(
@@ -1120,6 +1127,14 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             >
               {draft.restored && !draft.existing && !message && (
                 <p>Restored unsaved changes. Check the time before saving.</p>
+              )}
+              {fresh && draft.restored && !draft.item && !draft.task && (
+                <Button onClick={() => {
+                  drafts?.pages.delete(draft.key);
+                  drafts?.flush();
+                  changeEditor();
+                  edit(undefined);
+                }}>Discard draft</Button>
               )}
               {draft.item || draft.task ? (
                 <>

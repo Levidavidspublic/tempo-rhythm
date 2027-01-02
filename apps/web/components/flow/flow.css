@@ -577,35 +577,6 @@
 .tf .avatar {
   padding: 0;
 }
-.tf .topbar .avatar-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-.tf .topbar .avatar-menu {
-  position: absolute;
-  inset-block-start: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 20;
-  inline-size: max-content;
-  min-inline-size: 168px;
-  max-inline-size: calc(100vw - 16px);
-  padding: 6px;
-  display: grid;
-  gap: 4px;
-  border-radius: 20px;
-  background: var(--tp-paper);
-  box-shadow: var(--tp-shadow-desk);
-}
-.tf .topbar .avatar-menu button {
-  width: 100%;
-  min-height: 44px;
-  justify-content: flex-start;
-  gap: 10px;
-  padding: 8px 12px;
-  white-space: nowrap;
-}
 .tf .avatar span {
   display: grid;
   place-items: center;

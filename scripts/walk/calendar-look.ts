@@ -262,6 +262,22 @@ async function keepBoth(page: Page) {
 	await expect(both).toBeVisible({ timeout: 15000 });
 	await both.click();
 }
+/** Another window of the same person, opened from this one: the browser gives it a copy of what is not saved yet. */
+async function copyOf(walk: Walk, day: string) {
+	const popup = walk.page.waitForEvent("popup");
+	await walk.page.evaluate(() => { window.open(location.href, "_blank"); });
+	const second = await popup;
+	await second.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+	await button(second, "Day after").waitFor();
+	await goTo(second, calendar(await zoneOf(walk)).date(), day);
+	return second;
+}
+/** The names of the calendar's drafts that this window still holds. */
+const eventDrafts = (page: Page) => page.evaluate(() => {
+	const raw = sessionStorage.getItem("tempo:flow:tab:v1");
+	const pages: [string, unknown][] = raw ? JSON.parse(JSON.parse(raw).data).pages : [];
+	return pages.map(([key]) => key).filter((key) => /^(?:form:event:|calendar:)/.test(key));
+});
 const writes = "**/api/**";
 const isWrite = (route: import("@playwright/test").Route) => route.request().method() === "POST" && /calendar_events|flow\/today/.test(route.request().url()) &&
 	!/"op":"(?:range|open_day|check_time|check_days)"/.test(route.request().postData() ?? "");
@@ -547,6 +563,123 @@ steps.push(
 				assert.equal((await times(walk, title + " changed")).length, 0);
 			} finally {
 				page.off("dialog", question);
+			}
+		},
+	},
+	// A second window takes a copy of the words that are not saved yet. Both can save: that is one event, or two on purpose.
+	{
+		name: "new look: a copied draft and simultaneous submits save one event",
+		async run(walk) {
+			const { page, width, flow } = walk;
+			const cal = calendar(await zoneOf(walk));
+			const day = shift(cal.date(), 14);
+			const title = "Paired event " + width;
+			await flow("calendar");
+			await goTo(page, cal.date(), day);
+			await newEvent(page, title, "09:00", "09:30");
+			const second = await copyOf(walk, day);
+			try {
+				await button(second, "New event").first().click();
+				await expect(name(second)).toHaveValue(title);
+				await Promise.all([page, second].map((tab) => form(tab).locator("form").evaluate((one) => {
+					(one as HTMLFormElement).requestSubmit();
+					(one as HTMLFormElement).requestSubmit();
+				})));
+				for (const tab of [page, second]) {
+					await expect(form(tab)).toHaveCount(0, { timeout: 20000 });
+					await expect.poll(() => eventDrafts(tab)).toEqual([]);
+				}
+				assert.deepEqual(await times(walk, title), [[cal.at(day, "09:00"), cal.at(day, "09:30")]]);
+			} finally {
+				await second.close();
+			}
+		},
+	},
+	{
+		name: "new look: a copied draft can be saved as an event of its own",
+		async run(walk) {
+			const { page, width, flow, rows, user } = walk;
+			const cal = calendar(await zoneOf(walk));
+			const day = shift(cal.date(), 15);
+			const [first, other] = ["Dentist appointment " + width, "Grocery run " + width];
+			const read = async () => (await rows`select id,title,starts_at_ms,updated_at from calendar_events where user_id=${user.id} and title in (${first},${other}) and deleted_at is null order by title`).map((row: object) => ({ ...row }));
+			await flow("calendar");
+			await goTo(page, cal.date(), day);
+			await newEvent(page, first, "09:00", "09:30");
+			const second = await copyOf(walk, day);
+			try {
+				await button(second, "New event").first().click();
+				await expect(name(second)).toHaveValue(first);
+				await name(second).fill(other);
+				await save(page);
+				await expect(form(page)).toHaveCount(0, { timeout: 15000 });
+				await save(second);
+				await expect(form(second)).toContainText("Save again to apply your changes to that event", { timeout: 15000 });
+				const before = await read();
+				assert.equal(before.length, 1);
+				await button(second, "Save as a new one").click();
+				await keepBoth(second);
+				await expect(form(second)).toHaveCount(0, { timeout: 15000 });
+				const after = await read();
+				assert.equal(after.length, 2);
+				assert.deepEqual(after[0], before[0]);
+				assert.equal(after[1].title, other);
+				assert.equal(Number(after[1].starts_at_ms), cal.at(day, "09:00"));
+				assert.notEqual(after[0].id, after[1].id);
+			} finally {
+				await second.close();
+			}
+		},
+	},
+	{
+		name: "new look: time kept for yourself keeps its words, and a copy of it can be saved by itself",
+		async run(walk) {
+			const { page, width, flow, rows, user } = walk;
+			const cal = calendar(await zoneOf(walk));
+			const day = shift(cal.date(), 16);
+			const [first, other] = ["First hour " + width, "Second hour " + width];
+			const keep = async (tab: Page) => {
+				await button(tab, "More for the calendar").click();
+				await tab.getByRole("menuitem", { name: "Keep time for yourself" }).click();
+			};
+			const read = async () => (await rows`select id,title,updated_at from time_blocks where user_id=${user.id} and local_date=${day} and deleted_at is null order by title`).map((row: object) => ({ ...row }));
+			await flow("calendar");
+			await goTo(page, cal.date(), day);
+			await keep(page);
+			await name(page).fill(first);
+			// Closed and opened again, and after a reload: nothing is lost and nothing was saved.
+			await button(page, "Close").click();
+			await expect(form(page)).toHaveCount(0);
+			await keep(page);
+			await expect(name(page)).toHaveValue(first);
+			await button(page, "Close").click();
+			await flow("calendar");
+			await goTo(page, cal.date(), day);
+			await keep(page);
+			await expect(name(page)).toHaveValue(first);
+			assert.deepEqual(await read(), []);
+			const second = await copyOf(walk, day);
+			try {
+				await keep(second);
+				await expect(name(second)).toHaveValue(first);
+				await name(second).fill(other);
+				await save(page);
+				await expect(form(page)).toHaveCount(0, { timeout: 15000 });
+				const before = await read();
+				assert.equal(before.length, 1);
+				await save(second);
+				await expect(form(second)).toContainText("Save again to apply your changes to that block", { timeout: 15000 });
+				await button(second, "Save as a new one").click();
+				await keepBoth(second);
+				await expect(form(second)).toHaveCount(0, { timeout: 15000 });
+				const after = await read();
+				assert.equal(after.length, 2);
+				assert.deepEqual(after[0], before[0]);
+				assert.equal(after[1].title, other);
+				assert.notEqual(after[0].id, after[1].id);
+				await expect.poll(() => eventDrafts(second)).toEqual([]);
+			} finally {
+				await second.close();
 			}
 		},
 	},

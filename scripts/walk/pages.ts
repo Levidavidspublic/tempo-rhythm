@@ -1448,10 +1448,8 @@ export const steps: AreaStep[] = [
 			await button("Left over from before").click();
 			const line = page.locator(".day-later li").filter({ hasText: title });
 			if (look) await more(page, title, "Tomorrow");
-			else {
-				await line.getByRole("button", { name: "Tomorrow" }).click();
-				await expect(line).toHaveCount(0);
-			}
+			else await line.getByRole("button", { name: "Tomorrow" }).click();
+			await expect(line).toHaveCount(0);
 			const planned = () => rows`select do_on::text as day,due_at from tasks where user_id=${user.id} and title=${title}`;
 			await expect.poll(async () => (await planned())[0].day).toBe(shift(today, 1));
 			const [saved] = await planned();

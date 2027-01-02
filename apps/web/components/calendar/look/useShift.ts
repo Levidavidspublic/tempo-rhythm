@@ -31,7 +31,7 @@ export function useShift({ cal, scale, root, move, place }: {
 }) {
   const [ghost, show] = useState<Ghost>();
   const [target, aim] = useState<{ day: string; at?: number }>();
-  const held = useRef<{ source: Source; x: number; y: number; grab: number; day?: string; on: boolean; timer?: ReturnType<typeof setTimeout>; drop?: () => void } | undefined>(undefined);
+  const held = useRef<{ source: Source; x: number; y: number; grab: number; day?: string; on: boolean; edge?: number; timer?: ReturnType<typeof setTimeout>; drop?: () => void } | undefined>(undefined);
   const skip = useRef(false);
 
   function stop() {
@@ -67,8 +67,10 @@ export function useShift({ cal, scale, root, move, place }: {
     const scroller = root.current?.querySelector<HTMLElement>("[data-scroll]");
     if (scroller) {
       const box = scroller.getBoundingClientRect();
-      if (event.clientY > box.bottom - 36) scroller.scrollTop += 14;
-      else if (event.clientY < box.top + 36 && event.clientY > box.top - 60) scroller.scrollTop -= 14;
+      const way = event.clientY > box.bottom - 36 ? 14 : event.clientY < box.top + 36 && event.clientY > box.top - 60 ? -14 : 0;
+      // Only who stays at the edge wants to go further. Passing it or letting go there moves nothing by itself.
+      if (!way) from.edge = undefined;
+      else if (Date.now() - (from.edge ??= Date.now()) > 250) scroller.scrollTop += way;
     }
     const hit = document.elementsFromPoint(event.clientX, event.clientY).map((one) => one.closest<HTMLElement>("[data-drop]")).find(Boolean);
     const day = hit?.dataset.drop;

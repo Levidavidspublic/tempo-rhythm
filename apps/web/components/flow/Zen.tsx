@@ -22,7 +22,7 @@ import {
   Sun,
   UserRound,
 } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useTheme } from "@/components/providers/ThemeProvider";
 import { HelpLink } from "@/components/help/HelpLink";
 import { GUIDE_FILE, isHelpScreen } from "@/components/help/text";
@@ -327,16 +327,6 @@ export function Dock({ screen, go, coach, panel, coachNotice }: NavProps) {
   );
 }
 
-function watchPhoneBar(change: () => void) {
-  const media = matchMedia("(max-width: 640px)");
-  media.addEventListener("change", change);
-  return () => media.removeEventListener("change", change);
-}
-const isPhoneBar = () => matchMedia("(max-width: 640px)").matches;
-function usePhoneBar() {
-  return useSyncExternalStore(watchPhoneBar, isPhoneBar, () => false);
-}
-
 export function TopBar({
   waiting,
   find,
@@ -366,39 +356,6 @@ export function TopBar({
     .join("")
     .toLocaleUpperCase();
   const glass = useGlass();
-  const phone = usePhoneBar();
-  const menuExit = glass && phone && !intro;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const showMenu = menuExit && menuOpen;
-  const menuWrap = useRef<HTMLDivElement>(null);
-  const avatarBtn = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!showMenu) return;
-    function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setMenuOpen(false);
-      avatarBtn.current?.focus();
-    }
-    function onOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !menuWrap.current?.contains(event.target)) {
-        setMenuOpen(false);
-      }
-    }
-    function onFocus(event: FocusEvent) {
-      if (event.target instanceof Node && !menuWrap.current?.contains(event.target)) {
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onOutside);
-    document.addEventListener("focusin", onFocus);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onOutside);
-      document.removeEventListener("focusin", onFocus);
-    };
-  }, [showMenu]);
   const leave = mock ? "Exit practice" : "Sign out";
   const fresh = useNewLook();
   if (fresh) return (
@@ -447,55 +404,15 @@ export function TopBar({
           <Search size={19} />
         </Button>
       )}
-      {!intro &&
-        (menuExit ? (
-          <div ref={menuWrap} className="avatar-wrap">
-            <Button
-              ref={avatarBtn}
-              className="quiet-button avatar"
-              aria-label="Profile"
-              aria-haspopup="menu"
-              aria-expanded={showMenu}
-              onClick={() => setMenuOpen((open) => !open)}
-            >
-              <span>{initials || <UserRound size={18} />}</span>
-            </Button>
-            {showMenu && (
-              <nav className="avatar-menu" aria-label="Account">
-                <Button
-                  className="quiet-button avatar-menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    go("profile");
-                  }}
-                >
-                  <UserRound size={18} aria-hidden="true" />
-                  <span>Profile</span>
-                </Button>
-                <Button
-                  className="quiet-button avatar-menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    exit();
-                  }}
-                >
-                  <LogOut size={18} aria-hidden="true" />
-                  <span>{leave}</span>
-                </Button>
-              </nav>
-            )}
-          </div>
-        ) : (
-          <Button className="quiet-button avatar" aria-label="Profile" onClick={() => go("profile")}>
-            <span>{initials || <UserRound size={18} />}</span>
-          </Button>
-        ))}
-      {!menuExit && (
-        <Button aria-label={leave} className="quiet-button exit" onClick={exit}>
-          <LogOut size={18} />
-          <span>{leave}</span>
+      {!intro && (
+        <Button className="quiet-button avatar" aria-label="Profile" onClick={() => go("profile")}>
+          <span>{initials || <UserRound size={18} />}</span>
         </Button>
       )}
+      <Button aria-label={leave} className="quiet-button exit" onClick={exit}>
+        <LogOut size={18} />
+        <span>{leave}</span>
+      </Button>
     </header>
   );
 }
