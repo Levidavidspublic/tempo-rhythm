@@ -228,6 +228,8 @@ async function main() {
     }
     if (!inbox.address) throw new Error("inbox address missing");
     await page.locator("#sign-in-email").fill(inbox.address);
+    // The link way asks everyone for the age statement.
+    await page.locator("#age-statement").check();
     await page.getByRole("button", { name: "Send magic link" }).click();
     await page.getByText("Check your email").waitFor({ timeout: 20_000 });
     log("form", { submitted: "magic-link" });

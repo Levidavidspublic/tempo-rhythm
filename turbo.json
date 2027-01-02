@@ -1,7 +1,7 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "ui": "tui",
-  "globalDependencies": ["packages/config/biome.json"],
+  "globalDependencies": ["packages/config/biome.json", "packages/core/**/*.ts"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
