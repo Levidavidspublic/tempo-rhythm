@@ -285,6 +285,24 @@ for (const [width, height, size] of [[390, 844, 100], [390, 664, 100], [390, 844
     expect(reach).not.toContain(false);
   }, { width, height, packs: false }));
 
+for (const width of [390, 1280]) test(`the line of the microphone takes no room from the words, and goes with them, Coach ${width}`, () => at("/coach", async (page) => {
+  const field = page.locator("form[data-component=Composer] textarea:visible");
+  const free = (await field.boundingBox())!.width;
+  await mic(page).click();
+  await page.getByText("Listening. Speak now.").waitFor();
+  expect((await field.boundingBox())!.width).toBeGreaterThan(free * 0.9);
+  const line = (await page.locator(".ear-line").boundingBox())!;
+  const box = (await field.boundingBox())!;
+  expect(line.y >= box.y + box.height - 1 || line.y + line.height <= box.y + 1).toBe(true);
+  await page.evaluate(() => new BroadcastChannel("test-ear").postMessage({ type: "last", words: "Call the dentist on Thursday at quarter past four." }));
+  await page.waitForTimeout(100);
+  await page.getByRole("button", { name: "Stop listening" }).click();
+  await page.locator(".ear-times").waitFor();
+  // Practice has nobody to send to, so Send is closed here. The press itself is in the walk.
+  await page.locator("form[data-component=Composer]").evaluate((form) => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await page.locator(".ear-line").waitFor({ state: "detached" });
+}, { width }));
+
 test("the button is the same in every place", async () => {
   for (const path of ["/tasks", "/brain-dump", "/coach", "/journal"]) await at(path, async (page) => {
     expect(await page.locator(".ear-button:visible").count()).toBe(1);

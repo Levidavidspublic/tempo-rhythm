@@ -1,5 +1,6 @@
 import { expect, type Locator } from "@playwright/test";
 import { packs, voiceFile } from "../../apps/web/lib/ear/packs";
+import { look } from "./look-day";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 // Every place with a field gets the same button. The packs are large, so a worker of this walk says the words.
@@ -52,6 +53,8 @@ async function speak(walk: AreaWalk, name: string, place: Locator, field: Locato
   await button.click();
   await expect(place.getByText("Listening. Speak now.")).toBeVisible();
   await expect(field).toHaveValue(start + "Call the dentist");
+  // The line of the microphone takes no room from the words.
+  expect((await field.boundingBox())?.width).toBeGreaterThan(90);
   await picture(walk, name + "-listening");
   await button.click();
   await expect(field).toHaveValue(start + sentence);
@@ -68,8 +71,8 @@ export const steps: AreaStep[] = [
       await served(page);
       const count = async () => Number((await rows`select count(*) as n from tasks where user_id=${user.id}`)[0].n);
       const before = await count();
-      const form = page.locator("form.quick-add").first();
-      await speak(walk, "tasks", form, form.locator("input:visible").first());
+      const form = page.locator(look ? "form.look-add" : "form.quick-add").first();
+      await speak(walk, "tasks", form, form.locator(look ? "textarea:visible" : "input:visible").first());
       expect(await count()).toBe(before);
       await form.getByRole("button", { name: "Add task" }).click();
       await expect.poll(count).toBe(before + 1);
@@ -106,6 +109,19 @@ export const steps: AreaStep[] = [
     async run(walk) {
       const { page, flow } = walk;
       await flow("calendar");
+      if (look) {
+        // One sentence in the box at the top, and the name of an event in its form.
+        const said = page.getByLabel("Tell Tempo what is on");
+        await speak(walk, "calendar-sentence", page.locator("form").filter({ has: said }), said);
+        await expect(page.locator(".cal-says")).toContainText("4:15 PM");
+        await said.fill("");
+        await page.getByRole("button", { name: "New event", exact: true }).first().click();
+        const what = page.getByRole("dialog").getByLabel("What is it", { exact: true });
+        await speak(walk, "calendar", page.getByRole("dialog").locator("form"), what);
+        await what.fill("");
+        await page.keyboard.press("Escape");
+        return;
+      }
       await page.getByRole("button", { name: "New", exact: true }).click();
       await page.getByRole("button", { name: "Block", exact: true }).click();
       const title = page.getByLabel("Title", { exact: true });
@@ -166,6 +182,55 @@ export const steps: AreaStep[] = [
       await page.keyboard.press("Escape");
     },
   }] : []),
+  ...(process.env.NEXT_PUBLIC_TEMPO_PART_LIVEVOICE === "1" && look ? [{
+    name: "speak to the Coach, send, hear the answer and stop: never heard and read to at the same time",
+    async run(walk: AreaWalk) {
+      const { page, flow, rows, user } = walk;
+      // The voice of the device, without sound. The downloaded voice has its own test with measured sound.
+      await page.addInitScript(() => {
+        const told: string[] = [];
+        let saying: { onend?: () => void } | undefined;
+        Object.assign(window, { told, SpeechSynthesisUtterance: class { constructor(public text: string) {} } });
+        Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
+          get speaking() { return !!saying; }, getVoices: () => [{ name: "Test", lang: "en-US", localService: true, default: true }], addEventListener() {}, removeEventListener() {},
+          speak(words: { text: string }) { saying = words as never; told.push("says " + words.text.slice(0, 20)); },
+          cancel() { if (saying) told.push("quiet"); saying = undefined; },
+        } });
+      });
+      const told = () => page.evaluate(() => (window as unknown as { told: string[] }).told);
+      await flow("coach");
+      const form = page.locator('form[data-component="Composer"]');
+      await expect(page.locator(".ear-button:visible")).toHaveCount(1);
+      await speak(walk, "coach-trip", form, form.locator("textarea"));
+      const count = async () => Number((await rows`select count(*) as n from messages where user_id=${user.id} and role='assistant'`)[0].n);
+      const before = await count();
+      await form.getByRole("button", { name: "Send", exact: true }).click();
+      await expect.poll(count, { timeout: 20000 }).toBe(before + 1);
+      await expect(form.locator(".ear-times")).toHaveCount(0);
+      const speaker = page.getByRole("button", { name: "Read aloud", exact: true }).last();
+      await speaker.click();
+      // No file of the voice here: it says so after the press, and the voice of the device stands beside it.
+      await page.getByRole("button", { name: "Use this device’s voice" }).last().click();
+      await expect.poll(async () => (await told()).at(-1)).toMatch(/^says /);
+      await picture(walk, "coach-reading");
+      await page.getByRole("button", { name: /^Stop reading$/ }).last().click();
+      await expect.poll(async () => (await told()).at(-1)).toBe("quiet");
+      // Reading, and then the microphone: the voice is quiet before anybody is heard.
+      if (!await page.getByRole("button", { name: "Use this device’s voice" }).last().isVisible()) await page.getByRole("button", { name: "Read aloud", exact: true }).last().click();
+      await page.getByRole("button", { name: "Use this device’s voice" }).last().click();
+      await expect.poll(async () => (await told()).at(-1)).toMatch(/^says /);
+      await form.locator(".ear-button").click();
+      await expect(form.getByText("Listening. Speak now.")).toBeVisible();
+      expect((await told()).at(-1)).toBe("quiet");
+      // The microphone, and then reading: the listening ends first, and its words stay.
+      if (!await page.getByRole("button", { name: "Use this device’s voice" }).last().isVisible()) await page.getByRole("button", { name: "Read aloud", exact: true }).last().click();
+      await page.getByRole("button", { name: "Use this device’s voice" }).last().click();
+      await expect(form.locator(".ear-button")).toHaveAttribute("aria-label", "Speak instead of typing");
+      await expect(form.locator("textarea")).toHaveValue(/Call the dentist/);
+      await page.getByRole("button", { name: /^Stop reading$/ }).last().click();
+      await form.locator("textarea").fill("");
+    },
+  }] : []),
   {
     name: "spoken words of danger bring the numbers in the Coach",
     async run(walk) {
@@ -176,7 +241,18 @@ export const steps: AreaStep[] = [
       await form.locator(".ear-button").click();
       await expect(form.locator("textarea")).toHaveValue("Call the dentist");
       await form.locator(".ear-button").click();
-      for (const number of ["101", "1201"]) await expect(page.locator(`a[href="tel:${number}"]`).first()).toBeVisible();
+      // The microphone is closed, nothing was sent, and both numbers can be pressed from edge to edge.
+      await expect(form.locator(".ear-button")).toHaveAttribute("aria-label", "Speak instead of typing");
+      await expect(form.locator("textarea")).toHaveValue(/kill myself/);
+      await expect.poll(() => page.evaluate(() => ["101", "1201"].map((number) => [...document.querySelectorAll<HTMLElement>(`a[href="tel:${number}"]`)].some((link) => {
+        const { x, y, width, height, top, bottom } = link.getBoundingClientRect();
+        return link.checkVisibility() && top >= 0 && bottom <= innerHeight && [[.5, .5], [.1, .5], [.9, .5], [.5, .1], [.5, .9]]
+          .every(([a, b]) => link.contains(document.elementFromPoint(x + width * a, y + height * b)));
+      })))).toEqual([true, true]);
+      await picture(walk, "danger");
+      // Help stands in the place of the field until it is closed. The words are not lost by it.
+      await page.getByRole("button", { name: "Clear text", exact: true }).click();
+      await expect(form.locator("textarea")).toHaveValue("");
     },
   },
   {

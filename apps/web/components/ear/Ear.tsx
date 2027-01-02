@@ -100,6 +100,14 @@ function Button({ off }: { off?: boolean }) {
       document.removeEventListener("click", call, true);
     };
   }, [on]);
+  // What was understood belongs to the words in the field. When they have been sent, it goes with them.
+  const told = state.at === "heard" || state.at === "sorry";
+  useEffect(() => {
+    if (!told) return;
+    const sent = (event: Event) => { if (event.target instanceof Element && event.target.contains(button.current)) set({ at: "rest" }); };
+    document.addEventListener("submit", sent, true);
+    return () => document.removeEventListener("submit", sent, true);
+  }, [told]);
   const blocked = off && on;
   useEffect(() => { if (blocked) ear.current?.drop(); }, [blocked]);
   useEffect(() => {

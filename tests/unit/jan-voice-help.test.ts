@@ -188,6 +188,7 @@ class MiniEl {
     this.tagName = tag.toUpperCase();
     this.nodeName = this.tagName;
   }
+  hasAttribute(name: string) { return name in this.attributes; }
   get firstChild() { return this.childNodes[0] ?? null; }
   get lastChild() { return this.childNodes.at(-1) ?? null; }
   get nextSibling() {
@@ -277,6 +278,7 @@ async function shownLine(id: string, text: string) {
     HTMLElement: Object.getOwnPropertyDescriptor(globalThis, "HTMLElement"),
     Node: Object.getOwnPropertyDescriptor(globalThis, "Node"),
     getComputedStyle: Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle"),
+    MutationObserver: Object.getOwnPropertyDescriptor(globalThis, "MutationObserver"),
   };
   const speech = globalThis.window as { SpeechSynthesisUtterance?: unknown; speechSynthesis?: unknown };
   for (const [key, value] of Object.entries({
@@ -289,6 +291,7 @@ async function shownLine(id: string, text: string) {
     HTMLElement: MiniEl,
     Node: MiniEl,
     getComputedStyle: view.getComputedStyle,
+    MutationObserver: class { observe() {} disconnect() {} },
   })) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   const host = doc.createElement("div");
   doc.body.appendChild(host);
