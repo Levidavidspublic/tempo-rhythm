@@ -1274,3 +1274,23 @@ for (const screen of ["quick", "coach"]) {
     }
   }, 20000);
 }
+
+test("Recovery shows a readable title and the stored text of a cut-off title", async () => {
+  const page = await open();
+  try {
+    const raw = '[{"title":"Buy tape"},{"title":"אני רוצה\\nלמות';
+    await page.evaluate(`{
+      drafts.pages.set("form:add:inbox", {
+        title: "", body: "", inline: "", base: { title: "", body: "" },
+        fields: { plan: ${JSON.stringify(raw)} }
+      });
+      show("quick", { mock: true });
+    }`);
+    expect(await page.getByLabel("Earlier task edits").inputValue()).toBe("Buy tape\n\n" + raw.replace("\\n", "\n"));
+    await page.getByText(/Some could not be read, so the stored text is included/).waitFor();
+    for (const number of ["101", "1201"])
+      expect(await page.locator(`a[href="tel:${number}"]`).first().isVisible()).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 20000);

@@ -23,9 +23,19 @@ export function useReviewRecovery(scope: string, unread?: string) {
       titles.push(JSON.parse(match[1]));
     } catch { /* Keep looking for readable titles. */ }
   }
-  const words = titles.join("\n") || kept;
+  const incomplete = kept.split("\n").some(line => {
+    try {
+      const rows = JSON.parse(line);
+      return !Array.isArray(rows) || rows.some(row => typeof row?.title !== "string");
+    } catch {
+      return true;
+    }
+  });
+  const words = [titles.join("\n"), incomplete && kept.replace(/\\n/g, "\n")].filter(Boolean).join("\n\n") || kept;
   return <HelpFirst goal={words}>
-    <p role="alert">We couldn’t restore some task edits. You can copy them here.</p>
+    <p role="alert">We couldn’t restore some task edits. You can copy them here.
+      {incomplete && " Some could not be read, so the stored text is included."}
+    </p>
     <Area label="Earlier task edits" readOnly value={words} onFocus={event => event.currentTarget.select()} />
     {!unread && <Button onClick={copy.clear}>Discard earlier edits</Button>}
   </HelpFirst>;
