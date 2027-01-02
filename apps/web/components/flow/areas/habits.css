@@ -1,0 +1,173 @@
+.tf .habit-bar,
+.tf .habit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--tp-space-2);
+}
+.tf .habit-facts,
+.tf .habit-form {
+  display: grid;
+  gap: var(--tp-space-4);
+  align-items: start;
+  min-width: 0;
+}
+/* Two columns from 46rem of room (list, gap, side), found by wrapping. Not a container query: a size container
+   inside the page's fieldset loses its content in Chromium 151 when a message appears beside it. */
+.tf .habit-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--tp-space-4) var(--tp-space-5);
+  min-width: 0;
+}
+.tf .habit-layout > div {
+  flex: 1.8 1 calc(29rem - var(--tp-space-5));
+}
+.tf .habit-layout > aside {
+  flex: 1 1 18rem;
+}
+.tf form.habit-form {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+.tf .habit-form :is([data-slot="field-label"], input, [data-slot="select-trigger"]) {
+  width: 100%;
+  min-width: 0;
+}
+.tf form.habit-form > button {
+  align-self: start;
+  justify-self: start;
+}
+.tf :is(.habit-layout, .habit-row, .habits) small {
+  font-family: var(--tp-font-sans);
+  font-size: 0.9375rem;
+}
+.tf .habit-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+.tf .habit-facts > div {
+  padding: var(--tp-space-3);
+  border-block-start: 1px solid var(--tp-line);
+}
+.tf .habit-group h2,
+.tf .habit-peek h2 {
+  margin: var(--tp-space-4) 0 var(--tp-space-1);
+  font: 500 1.25rem / 1.3 var(--tp-font-serif);
+}
+.tf .habit-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--tp-space-3);
+}
+.tf .habit-name small,
+.tf .habit-peek small {
+  display: block;
+  color: var(--tp-ink-muted);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+.tf .habit-row .habit-name small {
+  margin-block-start: -4px;
+  padding-block-end: 4px;
+}
+.tf .habit-peek {
+  gap: var(--tp-space-1);
+  padding: var(--tp-space-4);
+}
+.tf .habit-peek h2 {
+  margin-top: 0;
+}
+.tf .habit-progress p {
+  margin-block: var(--tp-space-3);
+  font: 500 1.25rem / 1.35 var(--tp-font-serif);
+}
+.tf .habit-calendar {
+  margin-block: var(--tp-space-3);
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--tp-space-1);
+}
+.tf .habit-day {
+  display: grid;
+  justify-items: center;
+  gap: var(--tp-space-1);
+}
+.tf .habit-dot {
+  display: grid;
+  place-items: center;
+  width: min(100%, 2.5rem);
+  flex: none;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid var(--tp-line-strong);
+}
+.tf .habit-dot[data-state="done"] {
+  background: var(--tp-done);
+  color: var(--tp-paper);
+}
+.tf .habit-dot[data-state="part"] {
+  background: linear-gradient(transparent 50%, var(--tp-done) 50%);
+}
+@media (min-width: 70rem) {
+  .tf .habit-bar {
+    justify-content: end;
+  }
+}
+.tf .habit-row:has([role="timer"]) .habit-actions {
+  grid-column: 1 / -1;
+}
+@media (max-width: 640px) {
+  .tf .habit-row {
+    padding-inline: 0;
+    gap: var(--tp-space-2);
+  }
+  .tf .habit-actions {
+    flex-direction: column;
+    gap: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf :is(.habits, .habit-row, .habit-form, .habit-layout) * {
+    animation: none;
+    transition: none;
+  }
+}
+.tf .habit-dot[aria-current="date"] {
+  outline: 2px solid var(--tp-info);
+}
+.tf .habit-layout > :is(aside, div) {
+  min-width: 0;
+}
+.tf .habit-layout .habit-calendar {
+  gap: var(--tp-space-1) 0;
+}
+.tf .habit-layout .habit-calendar .habit-dot {
+  width: min(2.4rem, 9vw);
+  max-width: 100%;
+}
+.tf .focus-layout > div {
+  flex: 1.3 1 20rem;
+  align-items: flex-start;
+}
+.tf .focus-layout > div > :is(label, form) {
+  width: 100%;
+}
+.tf .habit-layout [data-slot="item"],
+.tf .habit-layout .habit-name {
+  min-width: 0;
+}
+.tf .habit-layout [data-slot="item"] > [data-slot="progress"] {
+  flex-basis: 100%;
+}
+/* Give the editor and history the same room as the list. */
+.tf[data-tempo-flow] .content:has(.habit-layout) {
+  max-width: 1200px;
+}
+@media (max-width: 920px) {
+  .tf[data-screen="goal"] .habit-layout > aside {
+    order: -1;
+  }
+}

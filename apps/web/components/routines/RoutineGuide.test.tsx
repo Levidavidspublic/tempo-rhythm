@@ -281,6 +281,7 @@ const brokenStorage = {
 };
 
 let tabStorage: FakeStorage | typeof brokenStorage | "blocked" = new FakeStorage();
+const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
 Object.defineProperty(globalThis, "sessionStorage", {
   configurable: true,
   get() {
@@ -306,6 +307,8 @@ const realModules = {
   "@/components/providers/LocaleProvider": { ...(await import("@/components/providers/LocaleProvider")) },
 };
 afterAll(() => {
+  if (previousStorage) Object.defineProperty(globalThis, "sessionStorage", previousStorage);
+  else Reflect.deleteProperty(globalThis, "sessionStorage");
   for (const [key, real] of Object.entries(realModules)) mock.module(key, () => real);
 });
 

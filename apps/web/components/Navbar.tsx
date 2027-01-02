@@ -128,25 +128,25 @@ export default function Navbar() {
                 <Button
                   variant="ghost"
                   onClick={() => setIsDebugOpen((v) => !v)}
-                  className="h-10 w-10 rounded-lg bg-yellow-500/20 border border-yellow-500/50 hover:bg-yellow-500/30 hover:border-yellow-500/70"
+                  className="h-10 w-10 rounded-lg bg-caution/20 border border-caution/50 hover:bg-caution/30 hover:border-caution/70"
                   aria-label="Debug console"
                 >
-                  <Bug className="h-5 w-5 text-yellow-400" />
+                  <Bug className="h-5 w-5 text-caution" />
                 </Button>
 
                 <div
                   className={[
-                    "absolute left-0 mt-2 w-80 overflow-hidden rounded-xl border border-orange-500/30 bg-gray-900/95 shadow-xl backdrop-blur-sm transition-all",
+                    "absolute left-0 mt-2 w-80 overflow-hidden rounded-xl border border-primary/30 bg-background/95 shadow-xl backdrop-blur-sm transition-all",
                     isDebugOpen ? "max-h-[480px] opacity-100" : "max-h-0 opacity-0",
                   ].join(" ")}
                 >
                   <div className="p-4" dir="ltr">
                     <div className="mb-3 flex items-center justify-between">
-                      <div className="text-sm font-bold text-white">Debug console</div>
-                      <div className="text-xs text-gray-400">{APP_ENV}</div>
+                      <div className="text-sm font-bold text-foreground">Debug console</div>
+                      <div className="text-xs text-muted-foreground">{APP_ENV}</div>
                     </div>
 
-                    <div className="mb-4 space-y-1 text-xs text-gray-300">
+                    <div className="mb-4 space-y-1 text-xs text-foreground">
                       <DebugRow label="Paywall enabled" value={PAYWALL_ENABLED ? "Yes" : "No"} />
                       <DebugRow
                         label="Payments enabled"
@@ -163,21 +163,21 @@ export default function Navbar() {
                       <button
                         type="button"
                         onClick={() => setShowSignInModal(true)}
-                        className="w-full rounded-lg border border-gray-700 bg-gray-800/60 px-3 py-2 text-right text-sm text-white transition hover:border-orange-500/40"
+                        className="w-full rounded-lg border border-input bg-paper/60 px-3 py-2 text-right text-sm text-foreground transition hover:border-primary/40"
                       >
                         Preview sign-in
                       </button>
                       <button
                         type="button"
                         onClick={() => setShowSignUpModal(true)}
-                        className="w-full rounded-lg border border-gray-700 bg-gray-800/60 px-3 py-2 text-right text-sm text-white transition hover:border-orange-500/40"
+                        className="w-full rounded-lg border border-input bg-paper/60 px-3 py-2 text-right text-sm text-foreground transition hover:border-primary/40"
                       >
                         Preview registration
                       </button>
                       <button
                         type="button"
                         onClick={() => setShowPaywallModal(true)}
-                        className="w-full rounded-lg border border-gray-700 bg-gray-800/60 px-3 py-2 text-right text-sm text-white transition hover:border-orange-500/40"
+                        className="w-full rounded-lg border border-input bg-paper/60 px-3 py-2 text-right text-sm text-foreground transition hover:border-primary/40"
                       >
                         Preview paywall
                       </button>
@@ -188,7 +188,7 @@ export default function Navbar() {
                           onClick={async () => {
                             await updateUserType({ userType: "paid" });
                           }}
-                          className="w-full rounded-lg border border-orange-500/40 bg-orange-500/10 px-3 py-2 text-right text-sm text-orange-100 transition hover:bg-orange-500/15"
+                          className="w-full rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-right text-sm text-primary transition hover:bg-primary/15"
                         >
                           Test a Premium upgrade
                         </button>
@@ -200,7 +200,7 @@ export default function Navbar() {
             )}
 
             {isLoading ? (
-              <div className="w-8 h-8 rounded-full bg-gray-200 animate-pulse" />
+              <div className="w-8 h-8 rounded-full bg-background animate-pulse" />
             ) : isAuthenticated ? (
               <div className="relative" ref={dropdownRef}>
                 <Button
@@ -235,7 +235,7 @@ export default function Navbar() {
                         <Button
                           variant="ghost"
                           onClick={goToDeleteConfirm}
-                          className="w-full justify-start px-3 py-2 text-right hover:bg-red-950/20 text-red-500 rounded-md border border-red-900/30"
+                          className="w-full justify-start px-3 py-2 text-right hover:bg-destructive/20 text-destructive rounded-md border border-destructive/30"
                         >
                           <Trash2 className="w-4 h-4 ml-2" />
                           <span className="text-sm font-medium">Delete account</span>
@@ -248,7 +248,7 @@ export default function Navbar() {
             ) : (
               <Button
                 onClick={() => setShowSignInModal(true)}
-                className="bg-linear-to-r from-orange-500 to-red-600 hover:from-orange-600 hover:to-red-700 text-white font-medium px-6 py-2 rounded-lg shadow-md transition-all"
+                className="bg-linear-to-r from-primary to-[var(--tp-seal)] hover:from-[var(--tp-seal)] hover:to-primary text-primary-foreground font-medium px-6 py-2 rounded-lg shadow-md transition-all"
               >
                 Sign in
               </Button>
@@ -280,30 +280,30 @@ export default function Navbar() {
           }
         }}
       >
-        <DialogContent className="sm:max-w-lg bg-linear-to-br from-gray-900 via-gray-800 to-black border-gray-700 p-0">
-          <div className="rounded-2xl bg-gray-800/50 backdrop-blur-sm p-8" dir="ltr">
+        <DialogContent className="sm:max-w-lg bg-linear-to-br from-background via-paper to-background border-input p-0">
+          <div className="rounded-2xl bg-paper/50 backdrop-blur-sm p-8" dir="ltr">
             {logoutStep === "main" ? (
               <>
                 <DialogHeader className="mb-6">
-                  <DialogTitle className="text-2xl font-bold text-white text-center">
+                  <DialogTitle className="text-2xl font-bold text-foreground text-center">
                     Sign out
                   </DialogTitle>
-                  <p className="text-gray-400 text-center mt-2">
+                  <p className="text-muted-foreground text-center mt-2">
                     Sign out of your account? You can also delete your account permanently.
                   </p>
                 </DialogHeader>
 
-                <div className="mb-6 rounded-xl border border-gray-700 bg-gray-900/40 p-4 text-right">
-                  <div className="text-sm text-gray-400">Signed in as</div>
-                  <div className="mt-1 text-base font-semibold text-white">{displayName}</div>
-                  <div className="mt-1 text-xs text-gray-500 truncate">{user?.email || ""}</div>
+                <div className="mb-6 rounded-xl border border-input bg-background/40 p-4 text-right">
+                  <div className="text-sm text-muted-foreground">Signed in as</div>
+                  <div className="mt-1 text-base font-semibold text-foreground">{displayName}</div>
+                  <div className="mt-1 text-xs text-muted-foreground truncate">{user?.email || ""}</div>
                 </div>
 
                 <div className="space-y-3">
                   <button
                     type="button"
                     onClick={confirmSignOut}
-                    className="w-full rounded-xl bg-linear-to-r from-orange-500 to-red-600 px-6 py-3 font-bold text-white shadow-md transition-all hover:from-orange-600 hover:to-red-700 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 focus:ring-offset-gray-800"
+                    className="w-full rounded-xl bg-linear-to-r from-primary to-[var(--tp-seal)] px-6 py-3 font-bold text-primary-foreground shadow-md transition-all hover:from-[var(--tp-seal)] hover:to-primary focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background"
                   >
                     Sign out
                   </button>
@@ -311,7 +311,7 @@ export default function Navbar() {
                   <button
                     type="button"
                     onClick={goToDeleteConfirm}
-                    className="w-full rounded-xl border-2 border-red-900 bg-red-950/30 px-6 py-3 font-bold text-red-200 transition hover:bg-red-950/40"
+                    className="w-full rounded-xl border-2 border-destructive bg-danger-wash px-6 py-3 font-bold text-destructive transition hover:bg-destructive/15"
                   >
                     Delete account
                   </button>
@@ -319,7 +319,7 @@ export default function Navbar() {
                   <button
                     type="button"
                     onClick={() => setShowLogoutDialog(false)}
-                    className="w-full rounded-xl border border-gray-700 bg-gray-900/40 px-6 py-3 font-semibold text-gray-200 transition hover:border-orange-500/30"
+                    className="w-full rounded-xl border border-input bg-background/40 px-6 py-3 font-semibold text-foreground transition hover:border-primary/30"
                   >
                     Cancel
                   </button>
@@ -328,10 +328,10 @@ export default function Navbar() {
             ) : (
               <>
                 <DialogHeader className="mb-6">
-                  <DialogTitle className="text-2xl font-bold text-white text-center">
+                  <DialogTitle className="text-2xl font-bold text-foreground text-center">
                     Confirm account deletion
                   </DialogTitle>
-                  <p className="text-gray-300 text-center mt-2 leading-relaxed">
+                  <p className="text-foreground text-center mt-2 leading-relaxed">
                     This will permanently delete your account and its data.
                     <br />
                     You cannot recover the data after deletion.
@@ -343,7 +343,7 @@ export default function Navbar() {
                     type="button"
                     onClick={confirmDeleteAccount}
                     disabled={isDeleteLoading}
-                    className="w-full rounded-xl bg-red-600 px-6 py-3 font-bold text-white transition hover:bg-red-700 disabled:opacity-60"
+                    className="w-full rounded-xl bg-destructive px-6 py-3 font-bold text-destructive-foreground transition hover:bg-destructive disabled:opacity-60"
                   >
                     {isDeleteLoading ? "Deleting account…" : "Yes, delete my account"}
                   </button>
@@ -351,7 +351,7 @@ export default function Navbar() {
                   <button
                     type="button"
                     onClick={() => setLogoutStep("main")}
-                    className="w-full rounded-xl border border-gray-700 bg-gray-900/40 px-6 py-3 font-semibold text-gray-200 transition hover:border-orange-500/30"
+                    className="w-full rounded-xl border border-input bg-background/40 px-6 py-3 font-semibold text-foreground transition hover:border-primary/30"
                   >
                     Back
                   </button>
@@ -368,8 +368,8 @@ export default function Navbar() {
 function DebugRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between">
-      <div className="text-gray-200">{value}</div>
-      <div className="text-gray-500">{label}</div>
+      <div className="text-foreground">{value}</div>
+      <div className="text-muted-foreground">{label}</div>
     </div>
   );
 }

@@ -1,4 +1,20 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { ChooseTime } from "@/lib/calendar/overlap";
+import { displayChoices } from "./settingChoices";
+import { type Failure, reconciliationIds } from "@tempo/utils/src/tempo-backend";
+import { createPortal } from "react-dom";
+import { CoachSession } from "../chat/UniversalChat";
+import { roomsApi } from "../rooms/api";
+import { useLayers } from "./shell/useLayers";
+import {
+  Activity,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type FailureCode,
   fail,
@@ -6,84 +22,195 @@ import {
   type Session,
   type Tables,
 } from "@/lib/insforge/flow/contract";
+import { displayPreferences, readDisplay, saveDisplay } from "@/lib/device-display";
+import { applyTextSize } from "@/lib/settings/textSize";
+import { plannedTasks } from "@/lib/projects/store";
 import { calendar } from "@/lib/insforge/flow/dates";
+import { watchTyped } from "@/lib/self/draft";
+import { heldDrafts, holdDrafts, letGo } from "@/lib/self/morning";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
-import { Calendar } from "./Calendar";
-import { Explore } from "./Explore";
-import { Life } from "./Life";
-import { Pages } from "./Pages";
-import { Personal } from "./Personal";
+import { Drafts, openDrafts } from "./Pages";
+import { WelcomeDoor } from "../parts/welcome/Door";
+import { readTimes } from "./PersonalSettings";
+import { Content } from "./registry";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
-import { Settings } from "./Settings";
-import { Tasks } from "./Tasks";
-import { type Answer, Button, Context, type Device, Missing, To, type View } from "./ui";
+import { type Answer, Button, Context, type Device, Missing, type View } from "./ui";
 
 import { Dock, Mascot, PageTitle, Rail, TopBar, useZenTheme } from "./Zen";
 
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { Directory, entries, type Entry } from "./shell/Directory";
+
+// A pending receipt can add a task read even on screens that load tasks separately.
+const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily"]);
+
+const Find = lazy(() => import("./shell/Find"));
+
 type Props = {
-  session: Extract<Session, { status: "approved" }>;
+  /** `readAt`: when this account was asked for. */
+  session: Extract<Session, { status: "approved" }> & { readAt?: number };
   mock: boolean;
   exit: () => void;
   invalidate: () => void;
   path: string;
 };
 type Snapshot = Pick<View, "rows" | "queue" | "connection"> & { path: string };
-const initialDevice = {
-  largeText: false,
-  readingMode: false,
-  reducedMotion: false,
-  plainMode: false,
-};
-export function Workspace({ session, path, mock, exit, invalidate }: Props) {
+function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
+  if (drafts.focus || drafts.capture) return true;
+  return [...drafts.pages.keys()].some((key) => !key.startsWith("tempo:coach:"));
+}
+
+export function Workspace(props: Props) {
+  return <AccountWorkspace key={props.session.account.user.id} {...props} />;
+}
+
+function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const { client } = session;
+  // This workspace is keyed by account. Drafts never leave the session.
+  const [drafts] = useState(() => holdDrafts(mock ? "practice" : session.account.user.id, () => openDrafts(mock ? null : session.account.user.id)));
+  useEffect(watchTyped, []);
+  const leave = () => {
+    if (hasUnsavedChanges(drafts) &&
+      !window.confirm("Leave and discard your unsaved changes?")) return;
+    stopRef.current?.();
+    // Keep the first account’s theme for the next sign-in if this device had no choice.
+    if (!mock && !readDisplay().theme) saveDisplay({ theme: display.theme });
+    // The live shell clears them once the sign-out is confirmed, so a failed one keeps them.
+    if (mock) drafts.clear();
+    letGo();
+    exit();
+  };
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedChanges(drafts)) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [drafts]);
   const [profile, setProfile] = useState(session.account.profile);
+  if (session.account.profile && !readTimes.has(session.account.profile))
+    readTimes.set(session.account.profile, session.readAt ?? performance.now());
   useEffect(() => setProfile(session.account.profile), [session.account.profile]);
   const account = { ...session.account, profile };
   const uid = account.user.id;
   const active = useRef(false);
   const gen = useRef(0);
   const lock = useRef(false);
+  const waiting = useRef<Array<() => void>>([]);
+  const hiddenFailure = useRef<FailureCode | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<FailureCode>();
-  const [undo, setUndo] = useState<Undo[]>([]);
-  const [saved, setSaved] = useState(false);
-  const [focus, setFocus] = useState<View["focus"]>();
+  const [undo, setUndo] = useState<(Undo & { path: string })[]>([]);
+  const [saved, setSaved] = useState<string>();
+  const [focus, showFocus] = useState<View["focus"]>(drafts.focus);
+  const setFocus: View["setFocus"] = (next) => {
+    let timer: View["focus"];
+    if (typeof next === "function") {
+      // Late work of an earlier workspace, or about another timer, writes nothing.
+      if (heldDrafts() !== drafts) return;
+      timer = next(drafts.focus);
+      if (timer === drafts.focus) return;
+    } else timer = next;
+    drafts.focus = timer;
+    drafts.flush();
+    showFocus(timer);
+  };
   const [memoryReview, setMemoryReview] = useState<View["memoryReview"]>([]);
   const [draft, setDraft] = useState("");
-  const [device, setDevice] = useState<Device>(initialDevice);
+  const [choices, setChoices] = useState(() => mock ? {} : readDisplay());
+  const [plainMode, setPlainMode] = useState(false);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [now, setNow] = useState(Date.now);
-  const [snapshot, setSnapshot] = useState<Snapshot>();
+  // Only the coach can use the previous snapshot, and only for display.
+  const [snapshot, setSnapshot] = useState<Snapshot>({
+    path: "", rows: {} as Tables, queue: [], connection: null,
+  });
+  const [unavailable, setUnavailable] = useState(false);
+  const pending = useRef<{
+    resource: "tasks" | "notes" | "templates";
+    ids: readonly string[];
+  } | null>(null);
+  const [receipt, setReceipt] = useState("");
+  const lastClose = useRef<{ rect: DOMRect; until: number } | null>(null);
   const route = resolve(path);
   const needsIntro = !profile?.onboardedAt;
   const screen = needsIntro ? "onboarding" : (route?.screen ?? "today");
   // Static sheet destinations use a session-local selection, never a query string.
   const [selection, select] = useState<{ screen: Screen; id: string }>();
+  const resetSelection = useCallback(() => select(undefined), []);
   const id = route?.id || (selection?.screen === screen ? selection.id : "");
+  const personal = screen === "settings" || screen === "preferences" || screen === "profile";
   const denied = screen === "approvals" && !account.access?.isAdmin;
   const valid = !!route?.valid && !denied;
-  const go = useCallback((s: Screen, id?: string) => {
-    if (!active.current) return;
-    const url = routes[s].path.replace(":id", id ?? "");
-    if (!(mock ? resolve(url)?.valid : betaRoute(url))) return;
-    select(id && !routes[s].path.includes(":") ? { screen: s, id } : undefined);
-    history.pushState(null, "", url);
-    window.scrollTo(0, 0);
-  }, [mock]);
+  const { coach: visible, narrow, dialog, open, close, navigate } = useLayers(resetSelection);
+  const full = (screen === "coach" || screen === "chat") && valid;
+  const panel = visible && !full ? "open" : "closed";
+  const covered = narrow && panel === "open";
+  // A single React tree owns the draft in both locations. Activity pauses the
+  // hidden coach's effects so opening it reads the current task list again.
+  const [host, setHost] = useState<HTMLDivElement>();
+  const [coachNotice, setCoachNotice] = useState<string>();
+  const [stopAnswer, setStopAnswer] = useState<(() => void) | null>(null);
+  const stopRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => stopRef.current?.(), []);
+  const [focusDraft, requestFocus] = useState(false);
+  const pageSlot = useRef<HTMLDivElement>(null);
+  const sideSlot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!host && (full || visible)) setHost(document.createElement("div"));
+    if (!host) return;
+    // Keep the portal alive without leaving a second composer on Chat.
+    const slot = full ? pageSlot.current : panel === "open" ? sideSlot.current : null;
+    if (slot && coachNotice) setCoachNotice(undefined);
+    if (!slot) host.remove();
+    else if (host.parentNode !== slot) slot.appendChild(host);
+  });
+  const coach = () => {
+    if (full || location.pathname === routes.coach.path) {
+      requestFocus(true);
+      return;
+    }
+    if (visible) return close();
+    open();
+  };
+  useLayoutEffect(() => {
+    if (panel === "open") lastClose.current = null;
+  }, [panel]);
+  useEffect(() => {
+    if (panel === "open") document.getElementById("coach-close")?.focus();
+  }, [panel]);
+  const go = useCallback(
+    (s: Screen, id?: string) => {
+      if (!active.current) return;
+      const url = routes[s].path.replace(":id", id ?? "");
+      if (!(mock ? resolve(url)?.valid : betaRoute(url))) return;
+      select(id && !routes[s].path.includes(":") ? { screen: s, id } : undefined);
+      navigate(url, s === "coach" || s === "chat");
+      window.scrollTo(0, 0);
+    },
+    [mock, navigate]
+  );
+  const choose = (key: Entry) => {
+    if (key === "mailbox") return open("mailbox");
+    go(key === "updates" ? "agentMap" : key);
+  };
+  const more = () => open("more");
+  const nav = { go, screen, coachNotice, panel: panel === "open", coach, more };
   const invalidateRef = useRef(invalidate);
   useEffect(() => {
     invalidateRef.current = invalidate;
   }, [invalidate]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = true;
+    if (!lock.current) waiting.current.shift()?.();
     const timer = setInterval(() => setNow(Date.now()), 15000);
-    const resetSelection = () => select(undefined);
-    window.addEventListener("popstate", resetSelection);
     const key = (e: KeyboardEvent) => {
       if (!needsIntro && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        go("command");
+        if (!document.querySelector('[role="dialog"]')) open("find");
       }
     };
     window.addEventListener("keydown", key);
@@ -92,31 +219,40 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       gen.current++;
       clearInterval(timer);
       window.removeEventListener("keydown", key);
-      window.removeEventListener("popstate", resetSelection);
     };
-  }, [go, needsIntro]);
+  }, [needsIntro, open]);
   useEffect(() => {
     if (needsIntro && path !== "/onboarding") history.replaceState(null, "", "/onboarding");
     if (!needsIntro && (screen === "onboarding" || isAuth(screen)))
       history.replaceState(null, "", "/today");
   }, [path, screen, needsIntro]);
-  const report = useCallback((err: unknown) => {
-    if (!active.current) return;
-    const code = reason(err);
-    if (["session", "approval", "forbidden"].includes(code)) {
-      invalidateRef.current();
-      return;
-    }
-    setFailure(code);
-  }, []);
+  const report = useCallback(
+    (err: unknown) => {
+      if (!active.current) return;
+      const code = reason(err);
+      if (["session", "approval", "forbidden"].includes(code)) {
+        invalidateRef.current();
+        return;
+      }
+      setFailure(code);
+    },
+    []
+  );
+  const readPlannedTasks = useCallback(() => plannedTasks(client, uid, mock), [client, uid, mock]);
   const load = useCallback(async () => {
     const seq = ++gen.current;
+    const started = performance.now();
     const rows = {} as Tables;
     try {
-      const reads = valid ? routes[screen].read : [];
+      const reads = new Set(valid ? routes[screen].read : []);
+      if (personal) reads.add("coach_settings");
+      const check = pending.current;
+      if (check) reads.add(check.resource);
       await Promise.all(
         [...reads, "user_preferences" as const].map(async (key) => {
-          let data = await client.list(uid, key);
+          let data = key === "tasks" && plannedTaskScreens.has(screen)
+            ? await readPlannedTasks()
+            : await client.list(uid, key);
           if (key === "flow_items") {
             const kind =
               screen === "study"
@@ -129,80 +265,203 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
           Object.assign(rows, { [key]: data });
         })
       );
+      readTimes.set(rows.user_preferences, started);
+      if (rows.time_blocks && rows.tasks) {
+        const finished = new Set(rows.tasks.filter(task => task.status === "done").map(task => task._id));
+        rows.time_blocks = rows.time_blocks.map(block => block.taskId && finished.has(block.taskId)
+          ? { ...block, status: "done" } : block);
+      }
       const queue = screen === "approvals" && valid ? await client.approvals(uid) : [];
       const connection =
         screen === "integrations" && valid ? await client.connectionStatus(uid) : null;
       if (seq !== gen.current || !active.current) return;
+      if (check) {
+        const found = rows[check.resource].filter((row) => check.ids.includes(row._id)).length;
+        setReceipt(found
+          ? `Found ${found} of ${check.ids.length} records. Check them before saving again.`
+          : "No matching records found. You can try saving again.");
+        pending.current = null;
+      }
       setSnapshot({ path, rows, queue, connection });
+      setUnavailable(false);
     } catch (e) {
       if (seq === gen.current) {
-        setSnapshot(undefined);
+        setUnavailable(true);
         report(e);
       }
     }
-  }, [client, uid, screen, path, valid, report]);
+  }, [client, uid, screen, path, valid, personal, report, readPlannedTasks]);
   useEffect(() => {
-    setFailure(undefined);
-    setSaved(false);
+    // Activity reconnects this effect when the same account returns.
+    const code = hiddenFailure.current;
+    hiddenFailure.current = undefined;
+    if (code) report({ code });
+    else setFailure(undefined);
+    setSaved(undefined);
+    setReceipt("");
     void load();
     return () => {
       gen.current++;
     };
-  }, [load]);
+  }, [load, report]);
   useEffect(() => {
     if (!saved) return;
-    const timer = setTimeout(() => setSaved(false), 2600);
+    const timer = setTimeout(() => setSaved(undefined), 2600);
     return () => clearTimeout(timer);
   }, [saved]);
-  const data = snapshot?.path === path ? snapshot : undefined;
-  const pref = data?.rows.user_preferences[0];
+  const data = !unavailable && snapshot.path === path ? snapshot : undefined;
+  const inMore = dialog === "more";
+  const [counts, count] = useState<{ notifications?: number; needsYou?: number }>({});
+  useEffect(() => {
+    if (mock || !data || needsIntro) return;
+    let live = true;
+    const notifications = (!inMore && data.rows.notifications) || client.list(uid, "notifications");
+    void Promise.allSettled([notifications, roomsApi({ op: "needs_you" })]).then(
+      ([inbox, needs]) => {
+        if (!live) return;
+        count({
+          notifications:
+            inbox.status === "fulfilled" ? inbox.value.filter((n) => !n.readAt).length : undefined,
+          needsYou:
+            needs.status === "fulfilled" && Array.isArray(needs.value.items)
+              ? needs.value.items.length
+              : undefined,
+        });
+      }
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, uid, data, mock, needsIntro, inMore]);
+  // The URL may already say /coach while its page fieldset is still loading.
+  // Wait for the live slot, including the first settings read, before focusing.
+  useEffect(() => {
+    const slot = pageSlot.current;
+    if (!focusDraft || !full || !data || !slot || busy) return;
+    const focus = () => {
+      const field =
+        slot.querySelector<HTMLTextAreaElement>('[data-component=Composer] textarea') ??
+        slot.querySelector("textarea");
+      if (!field) return false;
+      field.focus();
+      requestFocus(false);
+      return true;
+    };
+    if (focus()) return;
+    const observer = new MutationObserver(focus);
+    observer.observe(slot, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [focusDraft, full, data, busy]);
+  const pref = snapshot.rows.user_preferences?.[0];
   const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const theme = useZenTheme(pref?.theme);
+  const display = displayChoices(pref ?? {}, displayPreferences(choices, pref));
+  const theme = useZenTheme(display.theme);
+  const { largeText, readingMode, reducedMotion } = display;
+  const device: Device = { largeText, readingMode, reducedMotion, plainMode };
   const ops = operations(client, uid, (item) => {
+    // Removing a detail record closes its editor. Its list owns the undo.
+    const lists: Partial<Record<Screen, Screen>> = {
+      page: "notes", daily: "notes", weekly: "notes", editor: "templates",
+      goal: "goals", routine: "routines", habit: "habits", preview: "modules",
+    };
+    const list = lists[screen];
+    const undoPath = list && item.removed && routes[list].read.includes(item.removed)
+      ? routes[list].path : path;
     if (active.current)
       setUndo((prev) => [
-        item,
+        { ...item, path: undoPath },
         ...prev.filter((u) => u.id !== item.id && u.expiresAt > Date.now()),
       ]);
   });
   const reloadNeeded =
     failure && ["stale", "conflict", "missing", "expired", "unconfirmed"].includes(failure);
-  const run: View["run"] = async (write, after) => {
-    if (lock.current || reloadNeeded) return;
+  // A Coach action belongs to this account even if its starting page goes away.
+  // Refresh only the current route. Other screens still discard stale callbacks.
+  const currentLoad = useRef(load);
+  useLayoutEffect(() => {
+    currentLoad.current = load;
+  }, [load]);
+  // Blurring a text field starts a save before the following click is delivered.
+  // Keep the controls focusable and serialize those writes under the same account lock.
+  const run = async (write: () => Promise<unknown>, after?: () => void, fromCoach = false) => {
+    if (!data || reloadNeeded || !active.current) return;
+    if (lock.current) {
+      if (personal && !fromCoach) waiting.current.push(() => void run(write, after));
+      return;
+    }
+    setReceipt("");
     const seq = gen.current;
     lock.current = true;
     setBusy(true);
     setFailure(undefined);
-    setSaved(false);
+    setSaved(undefined);
     try {
-      await write();
-      if (!active.current || seq !== gen.current) return;
+      const out = (await write()) as { proposal?: { status?: string } } | undefined;
+      if (!active.current || (!fromCoach && seq !== gen.current)) return;
       after?.();
-      setSaved(true);
-      await load();
+      // The server refused, and the card says why. Then nothing was saved.
+      setSaved(out?.proposal?.status !== "rejected" ? path : undefined);
+      await currentLoad.current();
     } catch (e) {
-      if (seq === gen.current) report(e);
+      // Never replay pending changes against a rejected or uncertain snapshot.
+      waiting.current.length = 0;
+      if (!active.current) {
+        hiddenFailure.current = reason(e);
+        return;
+      }
+      if (!fromCoach && !personal && seq !== gen.current) return;
+      if (reason(e) === "unconfirmed" && (full || panel === "open")) {
+        const { resource } = e as Failure;
+        const ids = reconciliationIds(e as Failure, uid);
+        if (ids.length && (resource === "tasks" || resource === "notes" || resource === "templates"))
+          pending.current = { resource, ids };
+      }
+      if (!(e instanceof ChooseTime)) report(e);
     } finally {
       lock.current = false;
-      if (active.current) setBusy(false);
+      setBusy(false);
+      if (active.current) waiting.current.shift()?.();
     }
   };
-  const view: View | undefined = data && {
+  const reload = () => {
+    setFailure(undefined);
+    if (reloadNeeded) setUnavailable(true);
+    void load();
+  };
+  function syncDisplay(change: ReturnType<typeof readDisplay>) {
+    if (mock) return;
+    saveDisplay(change);
+    const root = document.documentElement;
+    if (change.largeText != null) applyTextSize(root, change.largeText ? "l" : "m");
+    if (change.readingMode != null) {
+      if (change.readingMode) root.setAttribute("data-dyslexia", "on");
+      else root.removeAttribute("data-dyslexia");
+    }
+    if (change.reducedMotion != null) {
+      if (change.reducedMotion) root.setAttribute("data-still", "true");
+      else root.removeAttribute("data-still");
+    }
+  }
+  const view: View = {
     failure,
+    reload,
+    taskSaved: () => setSaved(path),
     ...ops,
-    ...data,
+    ...snapshot,
     go,
     uid,
     screen,
     id,
+    asked: selection?.screen === screen ? selection : undefined,
     run,
     day: cal.date(now),
     cal,
     account,
     mock,
-    exit,
+    exit: leave,
     client,
-    prefs: pref ?? {},
+    readPlannedTasks,
+    prefs: { ...pref, theme: display.theme },
     focus,
     setFocus,
     memoryReview,
@@ -211,19 +470,57 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     setDraft,
     answers,
     device,
-    toggle: (key) => setDevice((prev) => ({ ...prev, [key]: !prev[key] })),
+    toggle: (key) => {
+      if (key === "plainMode") return setPlainMode(!plainMode);
+      const change = { [key]: !device[key] };
+      setChoices((prev) => ({ ...prev, ...change }));
+      syncDisplay(change);
+    },
     answer: (id, a) => setAnswers((prev) => ({ ...prev, [id]: a })),
     preferences: async (patch) => {
-      if (pref) await ops.update("user_preferences", pref._id, patch);
+      // Two queued edits can both have rendered before the first row existed.
+      const current = pref ?? (personal ? (await client.list(uid, "user_preferences"))[0] : undefined);
+      if (current) await ops.update("user_preferences", current._id, patch);
       else await ops.create("user_preferences", patch);
+      // Keep the sign-in screen in sync. Undo of an inherited value uses this device's fallback.
+      if ("largerType" in patch || "friendlyLetters" in patch || "lessMotion" in patch) {
+        const fallback = displayPreferences(choices, pref);
+        syncDisplay({
+          ...("largerType" in patch && { largeText: patch.largerType ?? fallback.largeText }),
+          ...("friendlyLetters" in patch && { readingMode: patch.friendlyLetters ?? fallback.readingMode }),
+          ...("lessMotion" in patch && { reducedMotion: patch.lessMotion ?? fallback.reducedMotion }),
+        });
+      }
+      if (patch.theme) {
+        setChoices((prev) => ({ ...prev, theme: patch.theme }));
+        if (!mock) saveDisplay({ theme: patch.theme });
+      }
     },
     refreshAccount: async () => {
+      const started = performance.now();
       const fresh = await client.account();
       if (fresh.user.id !== uid || fresh.access?.status !== "approved") fail("session");
+      if (fresh.profile) readTimes.set(fresh.profile, started);
       setProfile(fresh.profile);
     },
   };
-  const last = undo.find((item) => item.expiresAt > now);
+  const last = undo.find((item) => item.path === path && item.expiresAt > now);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!last || failure || busy) return;
+    function undoFromKeyboard(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey ||
+        event.defaultPrevented || event.repeat || event.key.toLowerCase() !== "z") return;
+      if (document.querySelector('[role="dialog"]') ||
+        document.activeElement?.closest("input,textarea,select,[contenteditable],[role=textbox]")) return;
+      if (!undoButton.current) return;
+      event.preventDefault();
+      undoButton.current.click();
+    }
+    window.addEventListener("keydown", undoFromKeyboard);
+    return () => window.removeEventListener("keydown", undoFromKeyboard);
+  }, [last, failure, busy]);
+  const hasUndo = !failure && !!last;
   const feedback = failure ? (
     <div id="flow-error" role="alert" className="alert">
       {failure === "validation"
@@ -236,20 +533,61 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
               ? "Please wait before trying again."
               : "Couldn’t complete this request. Please retry."}
       <Button
-        onClick={() => {
-          setFailure(undefined);
-          if (reloadNeeded) setSnapshot(undefined);
-          void load();
-        }}
+        onClick={reload}
       >
         Reload
       </Button>
     </div>
-  ) : null;
+  ) : (
+    <>
+      {receipt && data && <output>{receipt}</output>}
+      {data && last && (
+        <div className="undo">
+          <output>{last.message}</output>
+          <Button
+            ref={undoButton}
+            aria-keyshortcuts="Control+z Meta+z"
+            disabled={busy}
+            disabledReason="Saving changes…"
+            onClick={() =>
+              run(
+                async () => {
+                  if (Date.now() >= last.expiresAt) fail("expired");
+                  await last.restore();
+                },
+                () => setUndo((prev) => prev.filter((u) => u !== last))
+              )
+            }
+          >
+            Undo
+          </Button>
+          <Button aria-label="Dismiss undo" onClick={() => setUndo(prev => prev.filter(u => u.path !== path))}>
+            ×
+          </Button>
+        </div>
+      )}
+      {saved === path && !last && !personal && <output className="saved">
+        {screen === "tasks" && "Task · "}<span>Saved</span>
+      </output>}
+    </>
+  );
   return (
     <div
+      onClickCapture={(event) => {
+        // A second tap can land on Sign out as the phone panel disappears.
+        const tap = lastClose.current;
+        if (panel === "open" || !tap || !event.detail || event.timeStamp > tap.until) return;
+        const { left, right, top, bottom } = tap.rect;
+        if (event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
       data-tempo-flow=""
       data-screen={screen}
+      data-panel={panel}
+      data-covered={covered}
+      style={display.style}
       data-zen-theme={theme}
       className={`tf${needsIntro ? " auth" : ""}`}
       lang="en"
@@ -262,120 +600,196 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       <a className="skip" href="#flow-content">
         Skip to content
       </a>
-      {!needsIntro && <Rail screen={screen} go={go} />}
-      <main>
-        <TopBar
-          name={profile?.name ?? ""}
-          intro={needsIntro}
-          mock={mock}
-          go={go}
-          exit={exit}
-        />
-        <div
-          className="content"
-          tabIndex={-1}
-          id="flow-content"
-          aria-describedby={failure ? "flow-error" : undefined}
-        >
-          {needsIntro && <Mascot />}
-          <PageTitle screen={screen} day={cal.date(now)} />
-          {feedback}
-          {last && (
-            <div className="undo">
-              <span>Change saved</span>
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  run(
-                    async () => {
-                      if (Date.now() >= last.expiresAt) fail("expired");
-                      await last.restore();
-                    },
-                    () => setUndo((prev) => prev.filter((u) => u !== last))
-                  )
-                }
-              >
-                Undo
-              </Button>
+      {!needsIntro && <Rail {...nav} counts={counts} find={() => open("find")} />}
+      {/* Overlapping phone panes have no resize target. A hidden separator still captures pointerdown. */}
+      <ResizablePanelGroup className="workspace-panes" disabled={narrow || panel !== "open"}>
+        <ResizablePanel id="workspace-page" minSize="43%">
+          <main>
+            <TopBar
+              name={profile?.name ?? ""}
+              intro={needsIntro}
+              waiting={!!(counts.notifications || counts.needsYou)}
+              more={needsIntro ? undefined : more}
+              find={needsIntro ? undefined : () => open("find")}
+              mock={mock}
+              go={go}
+              exit={leave}
+            />
+            <div
+              key={path}
+              className="content"
+              tabIndex={-1}
+              id="flow-content"
+              aria-describedby={failure ? "flow-error" : undefined}
+            >
+              {needsIntro && <Mascot />}
+              <PageTitle screen={screen} day={cal.date(now)} />
+              {!covered && !hasUndo && feedback}
+              {stopAnswer && !full && !visible && (
+                <div className="line">
+                  <output>Waiting for Coach…</output>
+                  <Button onClick={stopAnswer}>Stop</Button>
+                </div>
+              )}
+              {data || full ? (
+                <Context.Provider value={view}>
+                  <Drafts.Provider value={drafts}>
+                    {process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && valid && !needsIntro && <WelcomeDoor busy={busy} today={screen === "today"} />}
+                    {/* More and Find also portal here. A pending page read only locks Coach. */}
+                    <fieldset key={path} disabled={(busy && !personal) || !!reloadNeeded} aria-busy={!data || busy}>
+                      {!valid ? (
+                        <Missing />
+                      ) : needsIntro ? (
+                        <Onboarding />
+                      ) : full ? (
+                        <div ref={pageSlot} />
+                      ) : screen === "command" ? (
+                        <Directory choose={choose} />
+                      ) : (
+                        <Content screen={screen} />
+                      )}
+                    </fieldset>
+                  </Drafts.Provider>
+                </Context.Provider>
+              ) : (
+                !failure && <output>Loading…</output>
+              )}
             </div>
-          )}
-          {saved && !last && <output className="saved">Saved</output>}
-          {view ? (
-            <Context.Provider value={view}>
-              <fieldset key={path} disabled={busy || !!reloadNeeded} aria-busy={busy}>
-                {!valid ? <Missing /> : needsIntro ? <Onboarding /> : <Content screen={screen} />}
+            {!covered && !full && hasUndo && feedback}
+          </main>
+        </ResizablePanel>
+        {host && <ResizableHandle aria-label="Resize coach" />}
+        {host && (
+          <ResizablePanel id="workspace-coach" defaultSize="39%" minSize="32%" maxSize="55%">
+            <aside
+              aria-label="Coach panel"
+              className="side-coach"
+              onKeyDown={(event) => {
+                if (
+                  !full &&
+                  event.key === "Escape" &&
+                  !event.defaultPrevented &&
+                  !document.querySelector('[role="dialog"], [role="listbox"]')
+                )
+                  close();
+              }}
+            >
+              <div className="line">
+                <h2 className="grow">Coach</h2>
+                <Button className="quiet-button" id="coach-close" onClick={(event) => {
+                  if (covered && lastClose.current) return;
+                  if (covered)
+                    lastClose.current = { rect: event.currentTarget.getBoundingClientRect(), until: event.timeStamp + 400 };
+                  close();
+                }}>
+                  Close coach
+                </Button>
+              </div>
+              {covered && !full && feedback}
+              <fieldset disabled={!data || busy || !!reloadNeeded}>
+                <div ref={sideSlot} />
+                {createPortal(
+                  <Activity mode={full || panel === "open" ? "visible" : "hidden"}>
+                    <Drafts.Provider value={drafts}>
+                      {!data && (
+                        <output>
+                          {failure ? "Page unavailable." : "Loading the page…"} Your draft is here.
+                          You can read it while editing and saving are paused.
+                        </output>
+                      )}
+                      <CoachSession.Provider value={{
+                        undo: full && hasUndo ? feedback : null,
+                        pending(stop) {
+                          stopRef.current = stop;
+                          setStopAnswer(() => stop);
+                        },
+                        completed(success) {
+                          if (!host.isConnected)
+                            setCoachNotice(success ? "Coach answered" : "Coach could not answer");
+                          return host.isConnected;
+                        },
+                      }}>
+                        <CoachContent
+                          view={{ ...view, run: (write, after) => run(write, after, true) }}
+                          available={!!data}
+                        />
+                      </CoachSession.Provider>
+                    </Drafts.Provider>
+                  </Activity>,
+                  host
+                )}
               </fieldset>
-            </Context.Provider>
-          ) : (
-            !failure && <output>Loading…</output>
-          )}
-        </div>
-      </main>
-      {!needsIntro && <Dock screen={screen} go={go} />}
+            </aside>
+          </ResizablePanel>
+        )}
+      </ResizablePanelGroup>
+      {!needsIntro && <Dock {...nav} />}
+      {dialog && (
+        <Suspense fallback={<output>Loading…</output>}>
+          <Find
+            key={dialog}
+            list={entries(mock, !!account.access?.isAdmin)}
+            workspace={{ client, uid, go }}
+            email={account.user.email}
+            mailbox={dialog === "mailbox"}
+            choose={choose}
+            narrow={narrow}
+            more={dialog === "more"}
+            current={screen}
+            counts={counts}
+            close={close}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
-function Content({ screen }: { screen: Screen }): ReactNode {
-  switch (screen) {
-    case "today":
-    case "dump":
-    case "tasks":
-    case "priority":
-    case "energy":
-    case "checklists":
-    case "projects":
-    case "project":
-    case "board":
-      return <Tasks />;
-    case "plan":
-    case "calendar":
-      return <Calendar />;
-    case "daily":
-    case "weekly":
-    case "journal":
-    case "notes":
-    case "page":
-    case "newPage":
-    case "templates":
-    case "builder":
-    case "editor":
-    case "sketch":
-    case "run":
-      return <Pages />;
-    case "routines":
-    case "routine":
-    case "habits":
-    case "habit":
-    case "goals":
-    case "goal":
-    case "progress":
-    case "tracking":
-    case "movement":
-    case "breathwork":
-      return <Life />;
-    case "memory":
-    case "importMemory":
-    case "nags":
-    case "coach":
-    case "history":
-      return <Personal />;
-    case "activity":
-    case "insights":
-    case "search":
-    case "marketplace":
-    case "plugin":
-    case "modules":
-    case "preview":
-    case "study":
-    case "command":
-    case "empty":
-      return <Explore />;
-    case "onboarding":
-    case "signIn":
-    case "signUp":
-    case "verify":
-      return <To screen="today" />;
-    default:
-      return <Settings />;
-  }
+
+// Keep the coach mounted across page loads. Its settings are independent of the page's read list.
+function CoachContent({ view, available }: { view: View; available: boolean }) {
+  const { client, uid, rows } = view;
+  const [settings, set] = useState<Tables["coach_settings"]>();
+  const [failed, failRead] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let current = true;
+    const read =
+      rows.coach_settings && !attempt
+        ? Promise.resolve(rows.coach_settings)
+        : client.list(uid, "coach_settings");
+    read.then(
+      (result) => {
+        if (current) {
+          set(result);
+          failRead(false);
+        }
+      },
+      () => {
+        if (current) failRead(true);
+      }
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, uid, rows, attempt]);
+  return (
+    <>
+      {failed && <Button onClick={() => retry((n) => n + 1)}>Retry loading coach settings</Button>}
+      {!settings && !failed && <output>Loading…</output>}
+      {settings && (
+        <Context.Provider
+          value={{
+            ...view,
+            id: view.screen === "coach" ? view.id : "",
+            screen: "coach",
+            rows: { ...rows, coach_settings: settings },
+          }}
+        >
+          <fieldset disabled={!available || failed}>
+            <Content screen="coach" />
+          </fieldset>
+        </Context.Provider>
+      )}
+    </>
+  );
 }

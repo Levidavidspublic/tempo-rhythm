@@ -1620,3 +1620,74 @@ button.tp-list-row { width: 100%; border-inline: 0; border-top: 0; text-align: s
     }
   }
 }
+
+/* Reserve a toolbar cell for Coach. The main scroll area ends below it, even
+   when a long task or a larger text preference changes the height of a row.
+   The Coach page itself has an aside and no launcher. */
+@layer components {
+  @media (min-width: 768px) {
+    .tp-app[data-aside="closed"]:has(> .tp-coach-fab) {
+      height: 100dvh;
+    }
+    .tp-app[data-aside="closed"]:has(> .tp-coach-fab) > .tp-app__main {
+      min-height: 0;
+      overflow: auto;
+    }
+    .tp-app[data-coach="closed"]:has(> .tp-coach-fab) {
+      grid-template-columns: var(--tp-rail-w) minmax(0, 1fr) auto;
+      grid-template-areas:
+        "rail top fab"
+        "rail main main";
+    }
+    .tp-app[data-coach="closed"] > .tp-coach-fab {
+      grid-area: fab;
+      position: relative;
+      inset: auto;
+      margin-block-start: var(--tp-space-2);
+      margin-inline-end: var(--tp-space-4);
+    }
+  }
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .tp-app[data-coach="closed"]:has(> .tp-coach-fab) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "top fab"
+        "main main";
+    }
+  }
+  @media (max-width: 767px) {
+    /* Keep phone controls legible without overriding a chosen text size. */
+    :root:not([data-text-size="s"], [data-text-size="l"]) .tp-app {
+      --tp-text-xs: 1rem;
+      --tp-text-sm: 1rem;
+    }
+  }
+  .tk-screen .tp-chip:has(a) {
+    max-inline-size: 100%;
+    white-space: normal;
+  }
+  .tk-screen :is(.tp-chip a, .tp-pagehead__title, .tp-card) {
+    overflow-wrap: anywhere;
+  }
+  /* The third row is free below main, above the phone launcher and tabs.
+     Let the notice grow with its text without covering task actions. */
+  .tp-app > .tk-undo {
+    max-inline-size: 100%;
+    grid-column: main;
+    grid-row: 3;
+    justify-self: center;
+    padding-block: var(--tp-space-1);
+    min-width: 0;
+  }
+  .tp-app > .tk-undo .tp-toast-region {
+    position: static;
+    transform: none;
+    max-width: min(100%, calc(100vw - 2 * var(--tp-space-4)));
+  }
+  @media (min-width: 1280px) {
+    .tp-app:has(> .tk-undo) > .tp-coach-panel { grid-row-end: 4; }
+  }
+  @media (min-width: 1024px) {
+    .tp-app:has(> .tk-undo) > .tp-rail { grid-row-end: 4; }
+  }
+}

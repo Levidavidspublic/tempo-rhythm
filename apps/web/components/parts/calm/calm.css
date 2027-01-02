@@ -1,0 +1,91 @@
+.tf .calm,
+.tf .calm-form {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tf .calm {
+  width: min(100%, 38rem);
+  padding-inline: 8px;
+  margin-inline: auto;
+  padding-block: 1rem 3rem;
+  font-size: max(18px, 1.125rem);
+}
+.tf[data-tempo-flow] .calm label:not([data-slot]),
+.tf .calm :is(button, input, select, textarea, label, p) {
+  font-size: inherit;
+  line-height: 1.5;
+  white-space: normal;
+  height: auto;
+}
+.tf .calm :is(button, input, select, textarea) {
+  min-height: 48px;
+  max-width: 100%;
+  accent-color: var(--tp-accent);
+}
+.tf .calm :is(input, select, textarea) {
+  width: 100%;
+  display: block;
+  margin-block-start: 0.4rem;
+}
+.tf .calm :is(select, textarea) {
+  padding: 0.6rem;
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  border: 1px solid var(--tp-line-control);
+  border-radius: 0.5rem;
+}
+.tf .calm fieldset.line {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.5rem), 1fr));
+  gap: 0.65rem;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+}
+.tf .calm fieldset.line button {
+  width: 100%;
+  padding-inline: 0.25rem;
+}
+.tf .calm button[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.tf .calm :focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 4px;
+}
+.tf .calm .calm-cue {
+  font: 500 1.65em/1.35 var(--tp-font-serif);
+  min-block-size: 4em;
+  text-wrap: balance;
+}
+.tf .calm dialog[open] {
+  margin: auto;
+  width: min(100%, 40rem);
+  max-height: 95dvh;
+  overflow: auto;
+  padding: 1.5rem;
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+}
+.tf .calm dialog::backdrop {
+  background: var(--tp-paper);
+}
+.tf .calm dialog p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-block: 0.5rem 1.5rem;
+}
+.tf .calm dialog h2 {
+  margin-block-end: 1.5rem;
+}
+.tf .calm::after {
+  content: "";
+  height: clamp(4rem, 12vw, 7rem);
+  background: url("../../flow/art/mountains.svg") bottom center / 100% 100% no-repeat;
+  pointer-events: none;
+}

@@ -1,11 +1,15 @@
 "use client";
 
+import styles from "@/components/auth/entry-display.module.css";
+
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth } from "convex/react";
-import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { signOutInsforge } from "@/app/sign-in/insforge-actions";
+import { AccessSheet } from "@/components/auth/AccessSheet";
+import { useWaiting } from "@/components/auth/use-waiting";
 import { getPostAuthDestination, SignInForm } from "@/components/auth/SignInForm";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { useBetaAccess } from "@/lib/insforge/beta-entry";
@@ -43,50 +47,55 @@ function BetaSignInStatus({ access }: { access: string }) {
   }
 
   const pending = access === "pending";
+  const checkFailed = useWaiting(pending);
   const approved = access === "approved";
   return (
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
-      <div
-        className="tp-auth-card"
-        data-component="AuthCard"
-        data-testid={pending ? "approval-waiting" : undefined}
-      >
-        <a className="tp-auth-card__brand" href="/">
-          Tempo
-        </a>
-        <h1 className="tp-auth-card__title">
-          {approved
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
+      <AccessSheet
+        waiting={pending}
+        title={
+          approved
             ? "Welcome back"
             : pending
               ? "Waiting for approval"
               : access === "revoked"
-                ? "Your access is paused"
-                : "We couldn’t verify access"}
-        </h1>
+                ? "Tempo isn’t open for this account"
+                : "We couldn’t verify access"
+        }
+        guidance={
+          pending
+            ? "Your email is verified. You’re not on the list yet. Someone reviews each new account."
+            : approved
+              ? "Your account is ready."
+              : access === "revoked"
+                ? "Access is paused. You can sign in with another email."
+                : "Try signing in again in a moment."
+        }
+      >
         {pending && (
-          <p className="tp-auth-card__lede">
-            You’re not on the list yet. You can check again here.
-          </p>
+          <div className="grid gap-3">
+            {checkFailed && <p role="alert">Couldn’t check approval. We’ll try again automatically.</p>}
+            <h2 className="font-serif text-2xl">What happens next</h2>
+            <p>Keep this page open. Tempo opens automatically once you’re approved.</p>
+            <p>You can also leave and sign in later with the same email.</p>
+          </div>
         )}
         {(approved || pending) && (
-          <a className="tp-btn tp-btn--primary tp-btn--block" href="/today">
-            {approved ? "Continue to Tempo" : "Check approval"}
-          </a>
+          <Button size="touch" asChild>
+            <a href="/today">{approved ? "Continue to Tempo" : "Check approval"}</a>
+          </Button>
         )}
-        {error && (
-          <p className="tp-notice" role="alert">
-            We couldn’t sign you out. Try again.
-          </p>
-        )}
-        <button
+        {error && <p role="alert">We couldn’t sign you out. Try again.</p>}
+        <Button
           type="button"
-          className="tp-btn tp-btn--secondary tp-btn--block"
+          variant="link"
+          size="touch"
           disabled={!hydrated || busy}
           onClick={restart}
         >
           {busy ? "Signing out…" : "Use a different email"}
-        </button>
-      </div>
+        </Button>
+      </AccessSheet>
     </main>
   );
 }
@@ -129,37 +138,30 @@ function InsforgeEntryRecovery() {
   }
 
   return (
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
-      <div className="tp-auth-card" data-component="AuthCard">
-        <Link className="tp-auth-card__brand" href="/">
-          Tempo
-        </Link>
-        <h1 className="tp-auth-card__title">Continue sign-in</h1>
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
+      <AccessSheet title="Continue sign-in" guidance="Use the same email for both sign-ins.">
         {pairingRejected ? (
-          <p className="tp-auth-card__lede">
+          <p>
             Tempo couldn’t verify these sign-ins for one approved account. Restart both sign-ins
             with the email you were invited to use.
           </p>
         ) : isLoading ? (
-          <output className="tp-auth-card__lede">Checking your sign-in…</output>
+          <output>Checking your sign-in…</output>
         ) : pending ? null : isAuthenticated ? (
-          <a className="tp-btn tp-btn--primary tp-btn--block" href={nextPath}>
-            Continue to Tempo
-          </a>
+          <Button size="touch" asChild>
+            <a href={nextPath}>Continue to Tempo</a>
+          </Button>
         ) : (
-          <p className="tp-auth-card__lede">
+          <p>
             This preview requires a second sign-in in the same browser. Ask your preview contact for
             the approved sign-in link.
           </p>
         )}
-        {error && (
-          <p className="tp-notice" role="alert">
-            We couldn’t restart sign-in. Try again.
-          </p>
-        )}
-        <button
+        {error && <p role="alert">We couldn’t restart sign-in. Try again.</p>}
+        <Button
           type="button"
-          className="tp-btn tp-btn--secondary tp-btn--block"
+          size="touch"
+          variant="outline"
           disabled={pending}
           onClick={retryWithDifferentEmail}
         >
@@ -168,8 +170,8 @@ function InsforgeEntryRecovery() {
             : pairingRejected
               ? "Restart both sign-ins"
               : "Use a different email"}
-        </button>
-      </div>
+        </Button>
+      </AccessSheet>
     </main>
   );
 }
@@ -199,10 +201,11 @@ function SignInScreen({
     return null;
   }
 
+  const form = <SignInForm variant="page" nextPath={nextPath} disabled={!hydrated || isLoading} />;
   return (
     // English-only page: keep it left to right even when the app language is Hebrew.
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
-      <SignInForm variant="page" nextPath={nextPath} disabled={!hydrated || isLoading} />
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
+      {form}
     </main>
   );
 }

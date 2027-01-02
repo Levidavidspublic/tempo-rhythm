@@ -1,0 +1,85 @@
+.tf[data-tempo-flow] .job-state {
+  color: var(--tp-on-sakura-chip);
+  background: var(--tp-sakura-chip);
+  border-radius: 1em;
+  padding: 0.2em 0.75em;
+  display: inline-block;
+  margin-block-end: 0.5em;
+}
+.tf[data-tempo-flow] .job ol {
+  margin: 0;
+  padding-inline-start: 1.6em;
+  list-style: decimal;
+}
+.tf[data-tempo-flow] .job li {
+  padding-block: 0.4em;
+  border-bottom: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .job li::marker {
+  color: var(--tp-seal);
+  font-family: var(--tp-font-mono);
+}
+.tf[data-tempo-flow] .job li strong {
+  color: var(--tp-done);
+}
+.tf[data-tempo-flow] .job button:focus-visible {
+  outline: 2px solid var(--tp-ink);
+  outline-offset: 3px;
+}
+/* Two agents on one goal: rows with a thin line between them, no box in the box. */
+.tf[data-tempo-flow] .job .team {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tf[data-tempo-flow] .job .team > li {
+  display: grid;
+  justify-items: start;
+  gap: 0.5em;
+  padding-block: 0.9em;
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .job .team p {
+  margin: 0;
+}
+/* A name is no finished step. */
+.tf[data-tempo-flow] .job .team > li > p strong {
+  color: inherit;
+}
+.tf[data-tempo-flow] .job .team ol {
+  width: 100%;
+}
+.tf[data-tempo-flow] .job .team-asks {
+  padding-inline-start: 0.75em;
+  border-inline-start: 3px solid var(--tp-seal);
+}
+
+.tf[data-tempo-flow] .jobs-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+.tf[data-tempo-flow] .jobs-layout .job {
+  gap: 0.6em;
+}
+.tf[data-tempo-flow] .jobs-layout .stack > section:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+.tf[data-tempo-flow] .jobs-layout .team > li {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 64rem) {
+  .tf[data-tempo-flow] .jobs-layout {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: calc(2 * var(--gap));
+  }
+  .tf[data-tempo-flow] .jobs-jump {
+    display: none;
+  }
+}
+/* Leave enough scroll room for the last selected job to open in the upper half. */
+.tf[data-tempo-flow] .jobs-layout .job[data-chosen]:last-child {
+  min-block-size: 55dvh;
+}

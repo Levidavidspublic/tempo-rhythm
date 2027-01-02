@@ -1,0 +1,34 @@
+[data-still="true"] .entry *,
+[data-still="true"] .entry *::before,
+[data-still="true"] .entry *::after {
+  transition: none;
+  animation: none;
+  scroll-behavior: auto;
+}
+[data-still="true"] .entry button:active {
+  transform: none;
+}
+[data-text-size="l"] .entry {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+[data-text-size="l"] .entry :global(.tp-btn) {
+  white-space: normal;
+}
+
+/* Access sheets sit outside the workspace. Use the device size for their
+   controls, instructions and waiting steps, including text set by utilities. */
+.entry :is([data-slot="input"], [data-slot="label"], [data-slot="button"], p, ol) {
+  font-size: var(--tp-text-md);
+}
+.entry [data-slot="input"] {
+  height: auto;
+  min-height: var(--tp-touch);
+}
+[data-text-size="l"] .entry h1 {
+  font-size: var(--tp-text-3xl);
+}
+[data-text-size="l"] .entry h2,
+[data-text-size="l"] .entry :global(.access-note) > div {
+  font-size: var(--tp-text-xl);
+}

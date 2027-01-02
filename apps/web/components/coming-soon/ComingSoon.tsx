@@ -51,6 +51,7 @@ function BetaSignIn({ enabled, magicLink = false }: { enabled: boolean; magicLin
 }
 
 export function ComingSoon({ trialHref }: { trialHref: string | null }) {
+  if (process.env.TEMPO_SURFACE?.trim() === "self-host") return <RequestLanding trialHref={null} />;
   const surface = requestSurface(new Headers());
   if (surface === "launch-only" || surface === "invite-beta") {
     return <Landing surface={surface} trialHref={null} />;

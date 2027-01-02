@@ -13,10 +13,10 @@ interface SignUpModalProps {
 export default function SignUpModal({ open, onOpenChange, onSwitchToSignIn }: SignUpModalProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md bg-linear-to-br from-gray-900 via-gray-800 to-black border-gray-700 p-0">
-        <div className="rounded-2xl bg-gray-800/50 backdrop-blur-sm p-8">
+      <DialogContent className="sm:max-w-md bg-linear-to-br from-background via-paper to-background border-input p-0">
+        <div className="rounded-2xl bg-paper/50 backdrop-blur-sm p-8">
           <DialogHeader className="mb-6">
-            <DialogTitle className="text-3xl font-bold text-white text-center">
+            <DialogTitle className="text-3xl font-bold text-foreground text-center">
               Create account
             </DialogTitle>
           </DialogHeader>

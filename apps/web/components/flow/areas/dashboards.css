@@ -1,0 +1,208 @@
+.tf .dashboards {
+  display: grid;
+  gap: 1.3rem;
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: break-word;
+  --daylight: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--tp-highlight) 44%, transparent),
+    transparent 76%
+  );
+}
+.tf .dashboards :is(.dash-switch, .dash-tools, .dash-strip) {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.tf .dashboards .dash-tools {
+  flex-wrap: wrap;
+}
+.tf .dashboards .dash-switch {
+  gap: 0.3rem;
+}
+.tf .dash-switch h2 {
+  margin-right: auto;
+}
+.tf .dash-switch span {
+  font-size: 0.94rem;
+  color: var(--tp-ink-muted);
+  margin-inline-end: 0.4rem;
+}
+.tf .dashboards button[data-slot="button"]:not(.primary) {
+  border: none;
+  box-shadow: none;
+  color: var(--tp-accent);
+  background: transparent;
+}
+.tf .dashboards button[data-slot="button"] {
+  white-space: normal;
+  height: auto;
+  max-width: 100%;
+}
+.tf .dashboards button[data-slot="button"]:not(.primary):hover {
+  background: var(--tp-hover);
+}
+.tf .dash-switch button[data-slot] {
+  padding: 0.55rem;
+  width: 44px;
+}
+.tf .dashboards .dash-strip {
+  align-items: stretch;
+  gap: 1rem;
+}
+.tf .dashboards .dash-strip button[data-slot="button"]:not(.primary) {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-start;
+  flex-direction: column;
+  gap: 0.35rem;
+  text-align: start;
+  background: var(--daylight), var(--tp-sunken);
+  padding: 1.05rem 1.25rem;
+  border-radius: 1.2rem;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--tp-ink-muted);
+}
+.tf .dashboards .dash-strip button[data-slot="button"][aria-pressed="true"]:not(.primary),
+.tf .dashboards .dash-strip button[data-slot="button"]:not(.primary):hover {
+  background: var(--daylight), var(--tp-accent-wash);
+  box-shadow:
+    inset 0 2px var(--tp-edge-light),
+    var(--tp-shadow-card);
+  color: var(--tp-ink);
+}
+.tf .dash-strip strong {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--tp-ink);
+  font-size: 1.13rem;
+}
+.tf .dash-strip svg {
+  color: var(--tp-accent);
+}
+.tf .dash-layout {
+  display: grid;
+  gap: 1.7rem;
+  align-items: start;
+}
+.tf .dash-block {
+  display: grid;
+  min-width: 0;
+  gap: 0.85rem;
+  font-size: 1.08rem;
+  line-height: 1.45;
+}
+.tf .dash-block:first-child {
+  background: var(--daylight), color-mix(in srgb, var(--tp-accent-wash) 74%, var(--tp-paper));
+  border-radius: 1.6rem;
+  padding: clamp(1.2rem, 4cqw, 2.4rem);
+  box-shadow:
+    inset 0 2px var(--tp-edge-light),
+    var(--tp-shadow-card);
+}
+.tf .dash-block:first-child h3 {
+  font-size: 1.8rem;
+}
+.tf .dash-block :is(ul, ol, p, article) {
+  max-width: 60ch;
+}
+.tf .dash-block small {
+  color: var(--tp-ink-muted);
+  font-weight: 500;
+  font-size: 0.95rem;
+}
+.tf .dash-block button[data-slot="button"] {
+  justify-self: start;
+}
+.tf .dash-meter {
+  border-radius: 1rem;
+  background: var(--tp-line);
+  height: 0.72rem;
+  overflow: hidden;
+}
+.tf .dash-meter > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tp-accent);
+}
+.tf .dash-days {
+  display: grid;
+  gap: 0.8rem;
+}
+.tf .dash-days li {
+  display: grid;
+  grid-template-columns: minmax(7rem, 32%) 1fr;
+  gap: 0.45rem;
+}
+.tf .dash-days p {
+  grid-column: 2;
+}
+.tf .dash-days strong {
+  color: var(--tp-accent);
+}
+.tf .dash-date {
+  width: 43%;
+  flex-shrink: 0;
+  font-size: 0.94rem;
+}
+.tf .dash-block .grow {
+  flex: 1 1 0;
+}
+.tf .dash-block .tp-chat-artifact,
+.tf .dash-block .tp-chat-artifact > div,
+.tf .dash-block .tp-chat-artifact .tp-chat-card {
+  padding: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  background: none !important;
+}
+@container (min-width: 800px) {
+  .tf .dash-layout.columns {
+    grid-template-columns: minmax(0, 1.9fr) minmax(16rem, 1fr);
+    gap: 2.2rem;
+  }
+  .tf .dash-layout.columns .dash-block:first-child {
+    grid-row: span 2;
+  }
+  .tf .dash-layout.columns .dash-block:only-child {
+    grid-column: 1 / -1;
+  }
+  .tf .dash-layout.columns:has(> :nth-child(4)) .dash-block:first-child {
+    grid-row: auto;
+  }
+  .tf .dash-layout.columns .dash-block:nth-child(4) {
+    grid-column: 2;
+  }
+}
+@container (max-width: 520px) {
+  .tf .dashboards .dash-switch h2 {
+    font-size: 1.25rem;
+  }
+  .tf .dashboards .dash-tools {
+    gap: 0.25rem;
+  }
+  .tf .dash-tools button[data-slot] {
+    font-size: 0.93rem;
+    padding: 0.45rem 0.7rem;
+  }
+  .tf .dash-block .dash-task {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.15rem 0.8rem;
+    padding-block: 0.42rem;
+  }
+  .tf .dash-task small {
+    grid-column: 2;
+    margin: 0;
+    text-align: start;
+  }
+  .tf .dash-days li {
+    display: block;
+  }
+}

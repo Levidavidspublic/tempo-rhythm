@@ -1,0 +1,614 @@
+/* Styles of the coach area only. flow.css loads after this file, so start each selector with
+   .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+.tf[data-tempo-flow] .coach-step {
+  display: grid;
+  gap: var(--tp-space-2);
+  padding-inline-start: var(--tp-space-4);
+  border-inline-start: 3px solid var(--tp-seal);
+}
+.tf[data-tempo-flow] .coach-stuck ul {
+  margin: 0;
+  padding-inline-start: var(--tp-space-5);
+}
+
+.tf[data-tempo-flow] .content:has(.coach-space) {
+  padding: clamp(12px, 2vw, 24px);
+}
+.tf[data-tempo-flow] .content:has(.coach-space) > .page-head {
+  display: none;
+}
+.tf[data-tempo-flow] .coach-space {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 904px;
+  margin-inline: auto;
+  height: calc(100dvh - 148px);
+  overflow-wrap: anywhere;
+  --coach-body: 1.1875rem;
+  --coach-label: 1.0625rem;
+  --coach-leading: 1.579;
+}
+.tf[data-tempo-flow][data-large="true"] .coach-space {
+  --coach-body: 1.45rem;
+  --coach-label: 1.3rem;
+}
+.tf[data-tempo-flow][data-reading="true"] .coach-space {
+  --coach-leading: 1.9;
+}
+.tf[data-tempo-flow] .coach-head,
+.tf[data-tempo-flow] .coach-row,
+.tf[data-tempo-flow] .coach-used {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: var(--coach-label);
+}
+.tf[data-tempo-flow] .coach-head {
+  position: relative;
+  padding-inline: 28px;
+  gap: 0 16px;
+}
+.tf[data-tempo-flow] .coach-space .coach-head h1 {
+  font-family: var(--tp-font-serif, Georgia, serif);
+  font-size: 3.75rem;
+  line-height: 1;
+  font-weight: 475;
+  letter-spacing: -0.045em;
+  margin-inline-end: auto;
+}
+.tf[data-tempo-flow] .coach-space :is(button, small, .quiet, label, .coach-day h3) {
+  font-size: var(--coach-label);
+}
+.tf[data-tempo-flow] .coach-space button {
+  min-height: 48px;
+  min-width: 48px;
+  max-width: 100%;
+  white-space: normal;
+}
+.tf[data-tempo-flow] .coach-head button,
+.tf[data-tempo-flow] .coach-row button,
+.tf[data-tempo-flow] .coach-used button,
+.tf[data-tempo-flow] .tp-chat-history button {
+  padding-inline: 6px;
+}
+.tf[data-tempo-flow] .coach-space .coach-head button {
+  font-size: max(1.125rem, var(--coach-label));
+  color: var(--tp-accent);
+}
+.tf[data-tempo-flow] .coach-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  padding: 8px 28px;
+  overflow-anchor: none;
+}
+.tf[data-tempo-flow] .coach-space :is(section:not(.proposal-card), .paper, .tp-msg) {
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.tf[data-tempo-flow] .coach-start p {
+  font: 400 22px / 1.4 var(--tp-font-serif, serif);
+  margin-block: 16px;
+}
+.tf[data-tempo-flow] .coach-space .tp-msg {
+  display: flex;
+  width: 100%;
+  margin: 0 0 12px;
+  font-size: var(--coach-body);
+  line-height: var(--coach-leading);
+}
+.tf[data-tempo-flow] .coach-space .tp-msg [data-slot="message-content"] {
+  min-width: 0;
+  gap: 0;
+}
+.tf[data-tempo-flow] .coach-space .tp-msg[data-role="assistant"] {
+  padding-inline-start: 52px;
+}
+.tf[data-tempo-flow] .coach-space .tp-msg__text {
+  max-width: 49ch;
+  font: inherit;
+}
+.tf[data-tempo-flow] .coach-space .tp-msg__text,
+.tf[data-tempo-flow] .coach-tools .coach-review-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.tf[data-tempo-flow] .coach-space .tp-msg[data-role="user"] [data-slot="message-content"] {
+  margin-inline-start: auto;
+  width: fit-content;
+  max-width: 84%;
+  padding: 13px 24px;
+  border-radius: 32px;
+  border-end-end-radius: 8px;
+  box-shadow: inset 0 1px var(--tp-edge-light);
+  background: var(--tp-accent-wash);
+  color: var(--tp-ink);
+}
+.tf[data-tempo-flow] .coach-used {
+  gap: 0 18px;
+  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .coach-used button {
+  color: var(--tp-accent);
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 20px 14px;
+  background: var(--tp-paper);
+  border: 0;
+  border-radius: 40px;
+  box-shadow: inset 0 1px var(--tp-edge-light), var(--tp-shadow-lift);
+}
+@supports (backdrop-filter: blur(1px)) {
+  .tf[data-tempo-flow] .coach-space [data-component="Composer"] {
+    background: color-mix(in srgb, var(--tp-paper) 94%, transparent);
+    backdrop-filter: blur(12px);
+  }
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] textarea[data-slot] {
+  resize: none;
+  width: 100%;
+  min-height: max(50px, 1lh + 18px);
+  height: 50px;
+  max-height: 104px;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 2px solid var(--tp-line-control);
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--tp-ink);
+  font-size: var(--coach-body);
+  line-height: var(--coach-leading);
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] textarea::placeholder {
+  color: var(--tp-ink-muted);
+  opacity: 1;
+}
+.tf[data-tempo-flow] .side-coach .coach-space [data-component="Composer"] textarea[data-slot] {
+  border: 1px solid var(--tp-line-control);
+  border-radius: 16px;
+  background: var(--tp-input);
+}
+.tf[data-tempo-flow] .coach-row {
+  gap: 8px;
+}
+.tf[data-tempo-flow] .coach-row > button {
+  border-radius: 99px;
+}
+.tf[data-tempo-flow] .coach-row > button[aria-label="Add"] {
+  min-height: 60px;
+}
+/* HelpDoor sets compact inline sizes in the shared thread. */
+.tf[data-tempo-flow] .coach-row button:has(.help-suffix) {
+  font-size: var(--coach-label) !important;
+  min-height: 48px !important;
+  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .coach-row > :is([type="submit"], [aria-label="Stop"]) {
+  margin-inline-start: auto;
+  width: 60px;
+  min-height: 60px;
+  padding: 0;
+}
+.tf[data-tempo-flow] .coach-row > button svg {
+  width: 26px;
+  height: 26px;
+}
+.tf[data-tempo-flow] .coach-row [data-slot="field-label"] > span:first-child,
+.tf[data-tempo-flow] .coach-row label > span:first-child,
+.tf[data-tempo-flow] .tp-chat-history .tp-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.tf[data-tempo-flow] .coach-row [role="combobox"] {
+  border-radius: 4px;
+  width: auto;
+}
+.tf[data-tempo-flow] .coach-row input[hidden] {
+  display: none;
+}
+.tf[data-tempo-flow] .coach-space :focus-visible {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 2px;
+}
+@container (max-width: 660px) {
+  .tf[data-tempo-flow] .coach-head {
+    padding-inline: 4px;
+    gap: 0 4px;
+  }
+  .tf[data-tempo-flow] .coach-space .coach-head h1 {
+    font-size: 2.4375rem;
+  }
+  .tf[data-tempo-flow] .coach-space .coach-head button,
+  .tf[data-tempo-flow] .coach-row button {
+    padding-inline: 2px;
+    font-size: var(--coach-label);
+  }
+  .tf[data-tempo-flow] .coach-scroll {
+    padding: 4px;
+  }
+  .tf[data-tempo-flow] .coach-space .tp-msg[data-role="assistant"] {
+    padding-inline-start: 30px;
+  }
+  .tf[data-tempo-flow] .coach-space .tp-msg[data-role="user"] [data-slot="message-content"] {
+    padding: 10px 17px;
+    border-radius: 26px;
+    border-end-end-radius: 7px;
+  }
+  .tf[data-tempo-flow] .coach-space [data-component="Composer"] {
+    padding: 5px 12px;
+    border-radius: 30px;
+  }
+  .tf[data-tempo-flow] .coach-row {
+    gap: 2px;
+  }
+}
+@container (max-width: 420px) {
+  .tf[data-tempo-flow] .coach-row label {
+    max-width: max(64px, 100% - 166px);
+  }
+  .tf[data-tempo-flow] .coach-row [role="combobox"] {
+    gap: 2px;
+    white-space: normal;
+    line-height: 1.2;
+  }
+  .tf[data-tempo-flow] .coach-row [data-slot="select-value"] {
+    display: block;
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+}
+@container (max-width: 335px) {
+  .tf[data-tempo-flow] .coach-row .help-suffix {
+    display: none;
+  }
+  .tf[data-tempo-flow] .coach-space .coach-head h1 {
+    font-size: 2rem;
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 640px) {
+  .tf[data-tempo-flow] .coach-space {
+    height: calc(100dvh - 152px - env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf[data-tempo-flow] .coach-space * {
+    animation: none;
+    transition: none;
+  }
+}
+.tf[data-tempo-flow] .coach-proposal:not(:has([data-status="pending"])) > h2 {
+  display: none;
+}
+.tf[data-tempo-flow] .coach-proposal > h2 {
+  margin-bottom: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] textarea[data-slot]:not(:placeholder-shown) {
+  field-sizing: content;
+  height: auto;
+}
+
+.tf[data-tempo-flow] .coach-space[hidden] {
+  display: none;
+}
+.tf[data-tempo-flow] .coach-row [role="combobox"],
+.tf[data-tempo-flow] .coach-tools button:not(.primary, [role="combobox"]),
+.tf[data-tempo-flow] .coach-start button {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  font-weight: 400;
+  color: var(--tp-accent);
+}
+.tf[data-tempo-flow] .coach-row [role="combobox"],
+.tf[data-tempo-flow] .coach-day h3,
+.tf[data-tempo-flow] .tp-chat-history [data-chat-id] button:not([title]) {
+  color: var(--tp-ink-muted);
+  font-weight: 400;
+}
+.tf[data-tempo-flow] .tp-chat-history [data-chat-id] button:not([title]) {
+  font-size: var(--coach-label);
+}
+.tf[data-tempo-flow] .coach-day h3 {
+  margin-block: 12px 0;
+  font-size: var(--coach-label);
+}
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .tf[data-tempo-flow] .tp-chat-history [data-chat-id]:not(:hover, :focus-within) button:not([title]) {
+    opacity: 0;
+  }
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"]:has(textarea:focus-visible) {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 2px;
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] textarea:focus-visible {
+  outline: none;
+}
+.tf[data-tempo-flow] .coach-row .primary:enabled {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+}
+.tf[data-tempo-flow] .coach-scroll {
+  min-height: clamp(100px, 100dvh - 540px, 200px);
+}
+@media (max-width: 920px) {
+  .tf[data-tempo-flow] > main > .content:has(.coach-space) {
+    min-height: 0;
+  }
+  .tf[data-tempo-flow] > main > .content:has(.coach-space) > fieldset,
+  .tf[data-tempo-flow] > main > .content > fieldset > .coach-space {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+}
+@media (max-height: 600px) {
+  /* Leave room for the focus outline and fractional scrolling at the bottom. */
+  .tf[data-tempo-flow] .coach-space [data-component="Composer"] {
+    scroll-margin-block-end: 4px;
+  }
+  .tf[data-tempo-flow] .coach-space,
+  .tf[data-tempo-flow] > main > .content > fieldset > .coach-space,
+  .tf[data-tempo-flow] > main > .content:has(.coach-space) > fieldset,
+  .tf[data-tempo-flow] .coach-scroll {
+    height: auto;
+    flex: none;
+    overflow: visible;
+  }
+  .tf[data-tempo-flow] .coach-space:has(.coach-scroll > div:not([hidden]) > .coach-start) {
+    gap: 4px;
+  }
+  .tf[data-tempo-flow] .coach-start p {
+    margin-block: 4px;
+    font-size: 18px;
+  }
+  .tf[data-tempo-flow] .coach-scroll:has(> div:not([hidden]) > .coach-start) {
+    padding-block: 0;
+    min-height: 0;
+  }
+  .tf[data-tempo-flow] .coach-below {
+    position: sticky;
+    bottom: 8px;
+  }
+}
+
+.tf[data-tempo-flow] .coach-draft-warning {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  z-index: 1;
+  padding: 8px;
+  background: var(--tp-input);
+  color: var(--tp-ink);
+  box-shadow: var(--tp-shadow-lift);
+  pointer-events: none;
+}
+
+.tf[data-tempo-flow] .coach-task-review {
+  list-style: decimal;
+  padding-inline-start: 1.75em;
+}
+.tf[data-tempo-flow] .coach-task-review li {
+  padding-block: var(--tp-space-3);
+  border-block-start: 1px solid var(--tp-line-control);
+  overflow-wrap: anywhere;
+}
+@media (max-height: 600px) {
+  .tf[data-tempo-flow] .coach-draft-warning {
+    position: fixed;
+    top: 12px;
+    inset-inline: 12px;
+    margin-inline: auto;
+    max-width: 32rem;
+  }
+}
+
+.tf[data-tempo-flow] .review-controls[data-active="true"] {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--tp-paper);
+  padding-block: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .coach-task-review :is(mark, .coach-review-text) {
+  scroll-margin-block-start: 8em;
+}
+.tf[data-tempo-flow] .coach-task-review li[aria-current] {
+  border-inline-start: 3px solid var(--tp-seal);
+  padding-inline-start: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .coach-task-review .line {
+  flex-wrap: wrap;
+  gap: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .coach-task-review .line > label {
+  flex: 1 1 9em;
+  min-width: 0;
+}
+.tf[data-tempo-flow] .coach-task-review .coach-review-text {
+  white-space: pre-wrap;
+  padding-block: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .coach-task-review mark {
+  background: var(--tp-ink);
+  color: var(--tp-paper);
+  outline: 2px solid var(--tp-ink);
+}
+.tf[data-tempo-flow] .today-main > form.quick-add > label:has(textarea) {
+  height: auto;
+  flex-basis: 100%;
+  overflow: visible;
+}
+/* Keep the shortcut and list action together while using Quick add. */
+.tf[data-tempo-flow] .today-main > .quick-add:not(:focus-within):has(input[name="task"]:placeholder-shown)
+  + .quick-add-keys:not(:focus-within, :hover, :active) {
+  display: none;
+}
+.tf[data-tempo-flow] .coach-keys {
+  margin-block: -6px;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .coach-task-review input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
+}
+
+/* Keep the entire calling sentence in its own row. The additional advice
+   and actions can scroll below it, independently of the writing controls. */
+.tf[data-tempo-flow] .coach-contacts {
+  flex: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: max(calc(var(--phone-height) + 54px), 45%);
+  scroll-padding-top: var(--phone-height);
+}
+/* Help that takes the place of the message has the whole space. */
+.tf[data-tempo-flow] .coach-contacts:only-child { max-height: 100%; }
+.tf[data-tempo-flow] .coach-contacts :is(div:first-child, [role="alert"]):has(> p > a[href^="tel:"]) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.tf[data-tempo-flow] .coach-contacts p:has(> a[href^="tel:"]) {
+  order: -1;
+  position: sticky;
+  top: 0;
+  background: var(--tp-paper);
+  width: 100%;
+  margin: 0;
+  line-height: 1.25;
+  padding-block: 4px;
+}
+/* At double text size adjacent glyph boxes can extend into a link. */
+.tf[data-tempo-flow] [data-quick-help] > .writing-phones a[href^="tel:"],
+.tf[data-tempo-flow] .coach-contacts a[href^="tel:"] {
+  position: relative;
+  margin-block: clamp(0px, 1rem - 20px, 2px);
+}
+@media (max-width: 640px) {
+  .tf[data-tempo-flow]:not(.auth) .content:has(.coach-contacts) {
+    padding: 2px;
+    margin-inline: 4px;
+    border-radius: 0;
+    overflow: clip;
+  }
+  .tf[data-tempo-flow] .coach-space:has(.coach-contacts) { gap: 2px; }
+  /* With large text this link would push the second number out of a small window. */
+  .tf[data-tempo-flow] .content:has(.coach-contacts) .welcome-link { display: none; }
+  /* Its empty box would still take a gap from the writing field. */
+  .tf[data-tempo-flow] .content:has(.coach-contacts) > :has(.welcome-link),
+  .tf[data-tempo-flow] .content:has(.coach-contacts) [data-welcome] { display: contents; }
+}
+.tf[data-tempo-flow] .coach-controls {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  flex: 1;
+}
+.tf[data-tempo-flow] .coach-controls > .coach-scroll {
+  min-height: 112px;
+}
+@media (max-height: 600px) {
+  .tf[data-tempo-flow] .coach-controls > * { flex: none; }
+}
+@media (min-width: 921px) and (min-height: 800px) {
+  .tf[data-tempo-flow] .coach-controls { display: contents; }
+  .tf[data-tempo-flow] .coach-controls > .coach-head { order: -1; }
+}
+
+.tf[data-tempo-flow] .writing-phones {
+  padding: 4px 12px;
+  margin: 0;
+  background: var(--tp-paper);
+}
+.tf[data-tempo-flow] main > section.writing-phones {
+  background: var(--tp-paper);
+  margin-bottom: var(--help-inset);
+  /* The page above keeps its padding when no height is left for it. */
+  position: relative;
+  z-index: 1;
+}
+/* The welcome guide and Find scroll as one sheet, behind the same row, in the part of the
+   window that the keyboard leaves free. */
+.tf[data-tempo-flow] [data-help-sheet=""]:is(dialog, [role="dialog"]):has(> .writing-phones) {
+  top: calc(var(--help-top) + 8px);
+  bottom: auto;
+  margin-block: 0;
+  translate: var(--tw-translate-x, 0) 0;
+  max-height: calc(var(--help-height) - 16px);
+  padding-block: 8px 0;
+}
+.tf[data-tempo-flow] [data-help-sheet] > section.writing-phones[role] {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  gap: 5px;
+  padding: 4px 0;
+  background: var(--tp-paper);
+}
+.tf[data-tempo-flow] [data-help-sheet] > .writing-phones > p { line-height: 1.25; }
+.tf[data-tempo-flow] [data-help-sheet] > .writing-phones > div { max-height: 44px; }
+.tf[data-tempo-flow] [role="dialog"] > .writing-phones {
+  position: sticky;
+  bottom: var(--help-inset);
+  background: var(--tp-floating);
+}
+
+/* Centering a focused field must not scroll the workspace behind its sticky
+   header. The phone row and controls already own their scrolling. */
+.tf[data-tempo-flow] main:has(> .content .coach-contacts) { overflow: clip; }
+.tf[data-tempo-flow] .coach-space .coach-scroll .coach-stuck input[data-slot] { border-radius: 12px; }
+
+/* Keep the actions in the same alert as the links, with room for the editor. */
+.tf[data-tempo-flow] .writing-phones > p { margin: 0; }
+.tf[data-tempo-flow] .writing-phones > div {
+  max-height: min(96px, 16dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Reserve one editable line above the phone row on a short keyboard viewport. */
+.tf[data-tempo-flow] main[data-quick-help] > section.writing-phones[role] {
+  padding: 2px 12px;
+  gap: 5px;
+  border-radius: 0;
+}
+.tf[data-tempo-flow] main[data-quick-help] > .writing-phones > div {
+  max-height: 44px;
+}
+.tf[data-tempo-flow] main[data-quick-help] > .writing-phones > p {
+  line-height: 1.25;
+}
+.tf[data-tempo-flow] main[data-quick-help] form.quick-add textarea {
+  min-height: 44px;
+  max-height: 2.6em;
+}
+.tf[data-tempo-flow] main[data-quick-help] form.quick-add > label:first-child {
+  flex-basis: 100%;
+}
+/* Keep scrollbar gutters from taking a line from the editor or phone row. */
+.tf[data-tempo-flow] #workspace-page > div:has(> main[data-quick-help="short"]),
+.tf[data-tempo-flow] main[data-quick-help="short"] > #flow-content {
+  scrollbar-width: none;
+}

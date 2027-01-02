@@ -1,7 +1,8 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { HelpLines } from "@/components/coach-crisis/HelpLines";
 import getInsforgeClient from "@/lib/insforge/client";
 import { type Benefit, ComplimentaryContext, readBenefit } from "@/lib/insforge/complimentary";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -34,8 +35,37 @@ export function ApprovalGate({ children }: { children: ReactNode }) {
   );
 }
 
+/** An open screen can close by itself. The help sentences then stand above whatever takes its place. */
+function KeepHelp({ open, children }: { open: boolean; children: ReactNode }) {
+  const opened = useRef(false);
+  useEffect(() => {
+    if (open) opened.current = true;
+  }, [open]);
+  return (
+    <>
+      {!open && opened.current && (
+        <div className="bg-background p-4 text-sm text-foreground" dir="ltr" lang="en">
+          <HelpLines />
+        </div>
+      )}
+      {children}
+    </>
+  );
+}
+
 function ConvexApprovalGate({ children }: { children: ReactNode }) {
   const me = useQuery(api.approval.myStatus);
+  return (
+    <KeepHelp open={me === null || me?.status === "approved"}>
+      {convexView(me, children)}
+    </KeepHelp>
+  );
+}
+
+function convexView(
+  me: { status: string; email: string } | null | undefined,
+  children: ReactNode
+) {
   if (me === undefined) {
     // Loading: never mount protected children before the status is known.
     return <ApprovalLoading />;
@@ -50,6 +80,18 @@ function ConvexApprovalGate({ children }: { children: ReactNode }) {
 function InsforgeApprovalGate({ children }: { children: ReactNode }) {
   const session = useInsforgeSession();
   const me = useAccountGate(session);
+  return (
+    <KeepHelp open={session.status === "signedIn" && me?.status === "approved"}>
+      {insforgeView(session, me, children)}
+    </KeepHelp>
+  );
+}
+
+function insforgeView(
+  session: ReturnType<typeof useInsforgeSession>,
+  me: ReturnType<typeof useAccountGate>,
+  children: ReactNode
+) {
   if (session.status === "signedOut") return null;
   if (session.status === "loading" || me === undefined) return <ApprovalLoading />;
   if (me?.status === "error") return <ApprovalReadError />;

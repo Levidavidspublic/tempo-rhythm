@@ -60,12 +60,20 @@ export const routes = {
   goals: route("/goals", "Goals", "מטרות", "goals"),
   goal: route("/goals/:id", "Goal", "מטרה", "goals"),
   progress: route("/goals/progress", "Goal progress", "התקדמות במטרות", "goals"),
+  beside: route("/focus", "Work beside me", "לעבוד יחד", "notes"),
   tracking: route("/tracking", "Focus & time", "מיקוד וזמן", "focus_blocks", "tasks"),
   movement: route("/movement", "Movement", "תנועה"),
   breathwork: route("/breathwork", "Breathwork", "תרגול נשימה"),
   insights: route("/insights", "Insights", "תובנות", ...stats),
   activity: route("/activity", "Activity", "פעילות", ...stats),
   coach: route("/coach", "Coach", "אימון", "coach_settings"),
+  chat: route("/chat", "Chat", "Chat"),
+  jobs: route("/jobs", "Jobs", "Jobs"),
+  rooms: route("/rooms", "Rooms", "Rooms"),
+  room: route("/rooms/:id", "Room", "Room"),
+  needsYou: route("/needs-you", "Needs you", "Needs you"),
+  agentMap: route("/agents", "Who is doing what", "Who is doing what"),
+  guide: route("/guide", "Guide", "Guide"),
   history: route("/history", "Coach history", "שיחות קודמות", "conversations", "messages"),
   memory: route("/settings/memory", "Memory", "זיכרון", "memories"),
   importMemory: route("/settings/memory/import", "Import memory", "ייבוא זיכרונות", "memories"),
@@ -82,6 +90,7 @@ export const routes = {
   settings: route("/settings", "Settings", "הגדרות"),
   profile: route("/settings/profile", "Profile", "פרופיל"),
   preferences: route("/settings/preferences", "Preferences", "העדפות"),
+  aiKeys: route("/settings/ai-keys", "AI providers", "AI providers"),
   integrations: route("/settings/integrations", "Integrations", "חיבורים"),
   privacy: route("/settings/privacy", "Privacy", "פרטיות"),
   founder: route("/ask-founder", "Ask the founder", "שאלה למייסד"),
@@ -90,9 +99,25 @@ export const routes = {
   approvals: route("/admin/approvals", "Approvals", "אישור חשבונות"),
 };
 export type Screen = keyof typeof routes;
-export const screens = Object.keys(routes) as Screen[];
+// Standalone browser bundles can load this catalogue without a process global.
+export const calmEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1";
+export const focusEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS === "1";
+
+// Keep the route catalogue and its old search terms stable across menu renames.
+const names: Partial<Record<Screen, string>> = {
+  notifications: "Inbox",
+  notes: "Pages",
+  rooms: "Agent rooms",
+  needsYou: "Needs your yes",
+  command: "More",
+  ...(calmEnabled ? { breathwork: "Calm and breathing" } : {}),
+};
+export const screenName = (key: Screen) => names[key] ?? routes[key].en;
+export const screens = (Object.keys(routes) as Screen[]).filter(key => key !== "beside" || focusEnabled);
 export const isAuth = (s: Screen) => s === "signIn" || s === "signUp" || s === "verify";
 export function resolve(path: string) {
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1" && path === "/study/games")
+    return { screen: "study" as Screen, id: "games", valid: true };
   const normalized = path.replace(/^\/p\//, "/notes/");
   if (normalized.startsWith("/week/")) {
     const id = normalized.slice(6);
@@ -159,12 +184,20 @@ export const betaScreens = new Set<Screen>([
   "goals",
   "goal",
   "progress",
+  ...(focusEnabled ? ["beside" as const] : []),
   "tracking",
   "movement",
   "breathwork",
   "insights",
   "activity",
   "coach",
+  "chat",
+  "jobs",
+  "rooms",
+  "room",
+  "needsYou",
+  "agentMap",
+  "guide",
   "history",
   "memory",
   "importMemory",
@@ -181,6 +214,7 @@ export const betaScreens = new Set<Screen>([
   "settings",
   "profile",
   "preferences",
+  "aiKeys",
   "integrations",
   "privacy",
   "founder",
@@ -188,10 +222,12 @@ export const betaScreens = new Set<Screen>([
 
 export function betaRoute(path: string) {
   const match = resolve(path);
-  if (!match?.valid || !betaScreens.has(match.screen)) return null;
+  // The admin's screen is not a beta screen: the proxy asks for a proven admin first.
+  if (!match?.valid || !(betaScreens.has(match.screen) || match.screen === "approvals")) return null;
   const canonical = routes[match.screen].path.replace(":id", match.id);
   if (
     path === canonical ||
+    (match.screen === "study" && match.id === "games") ||
     (match.screen === "page" && path === `/p/${match.id}`) ||
     (match.screen === "weekly" && path === `/week/${match.id}`)
   )

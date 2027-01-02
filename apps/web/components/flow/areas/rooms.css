@@ -1,0 +1,154 @@
+/* Styles of the rooms area only. flow.css can load after this file, so start each selector with
+   .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+.tf[data-tempo-flow] :is([data-component="RoomList"], [data-component="NeedsYou"])
+  .tp-pagehead__title,
+.tf[data-tempo-flow][data-screen="room"] .page-head h1 {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+}
+.tf[data-tempo-flow]
+  :is([data-component="RoomView"], [data-component="NewRoomForm"], [data-component="RoomList"]) {
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tf[data-tempo-flow] [data-component="RoomList"] .tp-pagehead,
+.tf[data-tempo-flow] .room-actions {
+  display: flex;
+  gap: var(--tp-space-3);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.tf[data-tempo-flow] .room-member [data-component="AgentStatus"] {
+  margin-inline-start: auto;
+}
+.tf[data-tempo-flow] .room-editor {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+  padding-block: 0.75rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tf[data-tempo-flow] .room-editor fieldset {
+  padding: 0;
+  min-inline-size: 0;
+}
+.tf[data-tempo-flow] .room-editor .line :is(label, [data-slot="label"]) {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+.tf[data-tempo-flow] .room-editor .line strong {
+  margin-inline-end: auto;
+}
+.tf[data-tempo-flow] .room-change dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  margin: 0.5rem 0;
+}
+
+.tf[data-tempo-flow] .room-change dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tf[data-tempo-flow] .room-layout,
+.tf[data-tempo-flow] .room-thread,
+.tf[data-tempo-flow] .room-about {
+  display: grid;
+  align-content: start;
+  gap: var(--tp-space-4);
+  min-width: 0;
+}
+.tf[data-tempo-flow] .room-layout .tp-pagehead__text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  flex-direction: row-reverse;
+  gap: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .room-layout :is(.room-thread, .room-brief) > section {
+  padding: 0;
+}
+.tf[data-tempo-flow] .room-message {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tp-space-3);
+  padding-block: var(--tp-space-1);
+  line-height: 1.4;
+}
+.tf[data-tempo-flow] .room-message[data-sender="system"] {
+  margin-inline-start: 44px;
+}
+.tf[data-tempo-flow] .room-identity {
+  display: grid;
+  flex: 1 1 7rem;
+}
+.tf[data-tempo-flow] .room-actions {
+  flex-wrap: nowrap;
+}
+.tf[data-tempo-flow] .room-mentions {
+  max-height: 30dvh;
+  overflow-y: auto;
+}
+.tf[data-tempo-flow] :is(.room-layout, [data-component="NewRoomForm"]) .tp-field {
+  display: grid;
+  gap: var(--tp-space-2);
+}
+.tf[data-tempo-flow] [data-component="NeedsYou"] ul {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+}
+
+.tf[data-tempo-flow] :is(.room-layout, [data-component="NeedsYou"]) .room-request {
+  overflow-wrap: anywhere;
+}
+
+.tf[data-tempo-flow] .room-brief-change {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--tp-space-3);
+}
+.tf[data-tempo-flow] .room-brief-change :is(h4, p) {
+  margin: 0;
+}
+
+.tf[data-tempo-flow] .room-layout [data-component="RoomComposer"] {
+  min-width: 0;
+}
+.tf[data-tempo-flow]:is([data-screen="rooms"], [data-screen="room"]) main {
+  container: rooms / inline-size;
+}
+@container rooms (min-width: 850px) {
+  .tf[data-tempo-flow] .room-layout,
+  .tf[data-tempo-flow] [data-component="NewRoomForm"] {
+    grid-template-columns: minmax(0, 1fr) minmax(19rem, 36%);
+    column-gap: var(--tp-space-6);
+    align-items: start;
+  }
+  .tf[data-tempo-flow] .room-layout {
+    grid-template-rows: max-content 1fr;
+  }
+  .tf[data-tempo-flow] .room-about {
+    grid-column: 2;
+    grid-row: 1 / 3;
+
+    padding-inline-start: var(--tp-space-5);
+    position: sticky;
+    top: var(--tp-space-3);
+    max-height: calc(100dvh - 9rem);
+    overflow-y: auto;
+    padding-inline-end: var(--tp-space-2);
+  }
+  .tf[data-tempo-flow] .room-thread {
+    grid-column: 1;
+  }
+  .tf[data-tempo-flow] [data-component="NewRoomForm"] > fieldset {
+    grid-column: 2;
+    grid-row: 1 / span 6;
+  }
+}

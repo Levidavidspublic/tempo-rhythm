@@ -1,5 +1,7 @@
 "use client";
 
+import styles from "@/components/auth/entry-display.module.css";
+
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
@@ -7,6 +9,9 @@ import { type FormEvent, useRef, useState } from "react";
 import { signOutInsforge } from "@/app/sign-in/insforge-actions";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon, TpIconSprite } from "@/components/tempo/TpIcon";
+import { AccessSheet } from "@/components/auth/AccessSheet";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { invalidateInsforgeSession } from "@/lib/insforge/client";
@@ -35,20 +40,14 @@ export function WaitingForApproval({
   const { t } = useLocale();
 
   return (
-    <main
-      className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground"
-      data-testid="approval-waiting"
-    >
-      <TpIconSprite />
-      <section className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-6 text-center">
-        <h1 className="text-xl font-semibold">
-          {revoked ? t("approval.pausedTitle") : t("approval.waitingTitle")}
-        </h1>
-        {revoked ? (
-          <p className="text-sm text-muted-foreground">{t("approval.paused")}</p>
-        ) : (
+    <main className={`tp-auth ${styles.entry}`} data-testid="approval-waiting">
+      <AccessSheet
+        title={revoked ? t("approval.pausedTitle") : t("approval.waitingTitle")}
+        guidance={revoked ? t("approval.paused") : t("approval.waitingLede")}
+      >
+        <TpIconSprite />
+        {!revoked && (
           <>
-            <p className="text-sm text-muted-foreground">{t("approval.waitingLede")}</p>
             <div className="space-y-2 text-start">
               <h2 className="text-sm font-semibold">{t("approval.nextTitle")}</h2>
               <ol className="list-decimal space-y-1 ps-5 text-sm text-muted-foreground">
@@ -60,14 +59,14 @@ export function WaitingForApproval({
             {backend === "convex" ? <WaitingName email={email} /> : null}
           </>
         )}
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {t("approval.signedInAs")}{" "}
           <span className="font-medium text-foreground" dir="ltr">
             {email}
           </span>
         </p>
         {backend === "insforge" ? <InsforgeSignOut /> : <ConvexSignOut />}
-      </section>
+      </AccessSheet>
     </main>
   );
 }
@@ -99,7 +98,13 @@ function InsforgeSignOut() {
           Sign-out did not finish. You are still signed in, so try again.
         </p>
       ) : null}
-      <Button type="button" variant="outline" onClick={onSignOut} disabled={signingOut}>
+      <Button
+        type="button"
+        variant="outline"
+        size="touch"
+        onClick={onSignOut}
+        disabled={signingOut}
+      >
         {signingOut ? t("approval.signingOut") : t("approval.signOut")}
       </Button>
     </div>
@@ -123,7 +128,7 @@ function ConvexSignOut() {
   }
 
   return (
-    <Button type="button" variant="outline" onClick={onSignOut} disabled={signingOut}>
+    <Button type="button" variant="outline" size="touch" onClick={onSignOut} disabled={signingOut}>
       {signingOut ? t("approval.signingOut") : t("approval.signOut")}
     </Button>
   );
@@ -182,17 +187,17 @@ function WaitingName({ email }: { email: string }) {
       data-component="Field"
       data-testid="approval-name"
     >
-      <label className="tp-label" htmlFor="waiting-name">
+      <Label htmlFor="waiting-name">
         <span>{t("approval.nameLabel")}</span>{" "}
         <span className="tp-label__opt">{t("approval.nameOptional")}</span>
-      </label>
+      </Label>
       <p className="tp-help" id="waiting-name-help">
         {t("approval.nameHelp")}
       </p>
       <div className="flex items-start gap-2">
-        <input
+        <Input
           ref={inputRef}
-          className="tp-input min-w-0 flex-1"
+          className="flex-1"
           id="waiting-name"
           name="name"
           type="text"
@@ -207,13 +212,9 @@ function WaitingName({ email }: { email: string }) {
             if (state !== "saving") setState("idle");
           }}
         />
-        <button
-          type="submit"
-          className="tp-btn tp-btn--secondary"
-          aria-disabled={saving ? true : undefined}
-        >
+        <Button type="submit" size="touch" aria-disabled={saving ? true : undefined}>
           {saving ? t("approval.nameSaving") : t("approval.nameSave")}
-        </button>
+        </Button>
       </div>
       {problem ? (
         <p className="tp-error-text" id="waiting-name-hint" role="alert">

@@ -40,11 +40,11 @@ export function TodayTaskList({ tasks }: TodayTaskListProps) {
 
   return (
     <section
-      className="rounded-3xl border border-border/80 bg-card/90 p-6 shadow-[0_10px_30px_rgba(26,25,23,0.08)]"
+      className="rounded-3xl border border-border/80 bg-card/90 p-6 shadow-[0_10px_30px_color-mix(in_srgb,_var(--tp-shade)_8%,_transparent)]"
       aria-labelledby="today-task-list-heading"
     >
       <div className="mb-6 flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-linear-to-br from-[#D97757] to-[#E8A87C] text-primary-foreground shadow-inner">
+        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-linear-to-br from-primary to-[var(--tp-seal)] text-primary-foreground shadow-inner">
           <ListTodo className="h-5 w-5" aria-hidden />
         </div>
         <div>
@@ -86,7 +86,7 @@ export function TodayTaskList({ tasks }: TodayTaskListProps) {
                 <li
                   key={task._id}
                   className={cn(
-                    "rounded-2xl border border-border/80 bg-background/70 px-4 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] transition",
+                    "rounded-2xl border border-border/80 bg-background/70 px-4 py-4 shadow-[inset_0_1px_0_color-mix(in_srgb,_var(--tp-highlight)_45%,_transparent)] transition",
                     isDone && "opacity-75"
                   )}
                 >

@@ -1,0 +1,139 @@
+.print-site {
+  font: 400 clamp(18px, 1.55vw, 22px)/1.52 var(--tp-font-sans);
+  color: var(--tp-ink);
+  background: linear-gradient(160deg, var(--tp-paper), var(--tp-ground) 60%, var(--tp-paper));
+  min-height: 100svh;
+  overflow-wrap: anywhere;
+  overflow-x: clip;
+}
+.print-site .print-wrap { width: min(88%, 1260px); margin-inline: auto; }
+.print-site header, .print-site nav, .print-actions, .print-site a {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px clamp(16px, 2vw, 36px);
+}
+.print-site header, .print-site footer { font-size: 18px; font-weight: 600; }
+.print-site header { position: relative; z-index: 1; min-height: 84px; border-bottom: 1px solid var(--tp-line); }
+.print-site a, .print-site summary {
+  width: fit-content;
+  max-width: 100%;
+  min-width: 48px;
+  min-height: 48px;
+  color: var(--tp-accent);
+  gap: 10px;
+  text-decoration: underline;
+  text-underline-offset: .23em;
+  font-weight: 600;
+}
+.print-site header a, .print-site footer a { text-decoration: none; color: var(--tp-ink); }
+.print-site a:hover { text-decoration: underline; }
+.print-site .print-logo { margin-right: auto; font: 600 27px/1.2 var(--tp-font-serif); padding-top: 4px; }
+.print-logo svg { margin-top: -5px; }
+.print-site .kb73-theme-toggle { width: 48px; height: 48px; color: var(--tp-ink); }
+.print-site details { display: none; }
+.print-site summary { cursor: pointer; display: flex; align-items: center; }
+.print-site footer { padding-block: 36px; border-top: 1px solid var(--tp-line); }
+.print-site h1, .print-site h2 {
+  font: 500 clamp(50px, 5.5vw, 82px)/1.04 var(--tp-font-serif);
+  letter-spacing: -.025em;
+  color: var(--tp-ink);
+  margin: 0 0 24px;
+}
+.print-site .front-hero h1 { font-size: clamp(56px, 7.3vw, 110px); line-height: .98; }
+.print-site h2 { font-size: clamp(36px, 4vw, 56px); }
+.print-site em { color: var(--tp-accent); }
+.print-site p { margin: 0 0 1em; max-width: 44ch; }
+.print-site .print-kicker { color: var(--tp-accent); font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: 12px; }
+.print-kicker::before { content: ""; width: 40px; height: 2px; background: currentColor; }
+.print-actions { margin-top: 32px; }
+.print-site .print-cta {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+  border-radius: 40px;
+  padding: 12px 26px;
+  min-height: 62px;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--tp-accent) 24%, transparent);
+}
+.print-site .front-hero, .print-story, .print-row {
+  display: grid;
+  grid-template-columns: minmax(0, 47fr) minmax(0, 53fr);
+  align-items: center;
+  gap: 4%;
+  padding-block: clamp(56px, 6vw, 96px);
+}
+.print-site .front-hero { min-height: min(830px, calc(100svh - 84px)); }
+.print-story { min-height: calc(100svh - 208px); }
+.print-row { border-top: 1px solid var(--tp-line); align-items: start; }
+.print-art { position: relative; aspect-ratio: 1.04; width: 116%; isolation: isolate; pointer-events: none; mask-image: linear-gradient(90deg, transparent, black 20%); }
+.print-sun {
+  position: absolute;
+  width: 57%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  right: 16%;
+  top: 3%;
+  background: linear-gradient(var(--tp-wave-light), transparent), url("../flow/art/paper.svg");
+}
+.print-birds { position: absolute; width: 25%; top: 9%; left: 9%; }
+.print-art .front-hills {
+  position: absolute;
+  inset: 20% 0 20% 0;
+  background: url("../flow/art/mountains.svg") bottom / 140% 72% no-repeat;
+  mask-image: linear-gradient(black 55%, transparent);
+}
+.print-art .front-print {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  mask-image: linear-gradient(90deg, transparent, black 35%);
+}
+.print-mascot {
+  position: absolute;
+  width: 36%;
+  aspect-ratio: 5/6;
+  left: 23%;
+  bottom: 17%;
+  background: url("../flow/art/mascot-leaning.svg") center/contain no-repeat;
+  filter: drop-shadow(0 6px 3px var(--tp-shade));
+}
+.print-site figure img { width: 100%; height: auto; }
+.print-site figcaption { margin-top: 10px; font-size: 18px; }
+.print-site .print-row:has(figure) { grid-template-columns: minmax(0, 35fr) minmax(0, 65fr); align-items: center; }
+.print-site dl > div { display: flex; justify-content: space-between; gap: 10px; padding-block: 12px; border-bottom: 1px solid var(--tp-line); }
+@media (max-width: 1100px) {
+  .print-site header > nav { display: none; }
+  .print-site details { display: block; }
+  .print-site details nav {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    background: var(--tp-paper);
+    border: 1px solid var(--tp-line);
+    padding: 12px 28px;
+    flex-direction: column;
+    align-items: start;
+    box-shadow: 0 12px 25px var(--tp-shade);
+  }
+  .print-site .front-hero h1 { font-size: 7vw; }
+}
+@media (max-width: 760px) {
+  .print-site header { min-height: 72px; column-gap: 8px; }
+  .print-site .print-logo { font-size: 22px; gap: 6px; }
+  .print-site .front-hero, .print-story, .print-site .print-row, .print-site .print-row:has(figure) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding-block: 38px;
+    min-height: auto;
+  }
+  .print-site .front-hero h1 { font-size: min(14vw, 76px); }
+  .print-actions { margin-top: 20px; }
+  .print-site .print-cta { padding-inline: 18px; }
+  .print-art { width: min(110%, 480px); margin-left: auto; }
+}
+@media (max-width: 375px) {
+  .print-site .print-logo span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .print-site * { animation: none; transition: none; }
+}

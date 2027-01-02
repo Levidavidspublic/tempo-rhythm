@@ -1,0 +1,4 @@
+/* While the page is locked, its dialogs and menus that hang directly on the body go as well. */
+body[data-page-locked] > :not([data-page-locked]) {
+  display: none !important;
+}

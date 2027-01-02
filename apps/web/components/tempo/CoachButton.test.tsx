@@ -12,6 +12,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { CoachButton } from "./CoachButton";
+import { launchChrome } from "../../../../tests/unit/launch-chrome";
 
 const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const tempoCss = strip(readFileSync(join(import.meta.dir, "../../app/tempo.css"), "utf8"));
@@ -227,7 +228,7 @@ function browserExecutable(): string {
 
 describe("on a phone, the coach button, task inputs and tab labels do not overlap", () => {
   test("every label is visible and tappable at 360px and 390px", async () => {
-    const browser = await chromium.launch({
+    const browser = await launchChrome({
       executablePath: browserExecutable(),
       headless: true,
       args: ["--no-sandbox"],

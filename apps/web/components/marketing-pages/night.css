@@ -1,0 +1,62 @@
+/* Public pages and Workspace bind the same night colours from globals.css. */
+/* Night: chosen by hand, or by the system when nothing is chosen. Tailwind writes the rules below out
+   for both, so there is one list. */
+@custom-variant night {
+  html[data-theme="dark"] & {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme]) & {
+      @slot;
+    }
+  }
+}
+:is(.front, .tf-page)[data-tempo-flow] {
+  @variant night {
+    color-scheme: dark;
+    --tp-ground: var(--tp-night-ground);
+    --tp-paper: var(--tp-night-paper);
+    --tp-sunken: var(--tp-night-sunken);
+    --tp-sheet-foot: var(--tp-sheet-foot-dark);
+    --tp-hover: var(--tp-night-hover);
+    --tp-ink: var(--tp-night-ink);
+    --tp-ink-muted: var(--tp-night-ink-muted);
+    --tp-ink-subtle: var(--tp-night-ink-subtle);
+    --tp-line: var(--tp-night-line);
+    --tp-line-strong: var(--tp-night-line-strong);
+    --tp-line-control: var(--tp-night-line-control);
+    --tp-accent: var(--tp-night-accent);
+    --tp-on-accent: var(--tp-night-on-accent);
+    --tp-accent-wash: var(--tp-night-accent-wash);
+    --tp-done: var(--tp-night-done);
+    --tp-done-wash: var(--tp-night-done-wash);
+    --tp-info: var(--tp-night-info);
+    --tp-info-wash: var(--tp-night-info-wash);
+    --tp-caution: var(--tp-night-caution);
+    --tp-caution-wash: var(--tp-night-caution-wash);
+    --tp-danger: var(--tp-night-danger);
+    --tp-danger-wash: var(--tp-night-danger-wash);
+    --tp-glass-solid: var(--tp-night-glass-solid);
+    --tp-input: var(--tp-night-input);
+    --tp-card: var(--tp-night-card);
+    --tp-floating: var(--tp-night-floating);
+    --tp-edge-light: var(--tp-night-edge-light);
+    --tp-edge-dark: var(--tp-night-edge-dark);
+    --tp-well: var(--tp-night-well);
+    --tp-soft: var(--tp-night-soft);
+    --tp-seal: var(--tp-night-seal);
+    --tp-on-seal: var(--tp-night-on-seal);
+    --tp-sakura: var(--tp-night-sakura);
+    --tp-sakura-chip: var(--tp-night-sakura-chip);
+    --tp-on-sakura-chip: var(--tp-night-on-sakura-chip);
+    --tp-sakura-wash: var(--tp-night-sakura-wash);
+    --tp-wave-wash: var(--tp-night-wave-wash);
+    --tp-wave-light: var(--tp-night-wave-light);
+    --tp-wood: var(--tp-night-wood);
+    --tp-wood-dark: var(--tp-night-wood-dark);
+    --tp-highlight: var(--tp-night-highlight);
+    --tp-shade: var(--tp-night-shade);
+    --tp-glass: var(--tp-night-glass);
+    --tp-scrim: var(--tp-night-scrim);
+  }
+}
