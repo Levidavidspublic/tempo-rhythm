@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { restoredItems } from "../chat/checklist";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
-import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
@@ -92,8 +92,10 @@ function StepHelp({ failure }: { failure: boolean }) {
 }
 
 /** One step of two minutes or less, then the next. Open it on a task with go("coach", taskId). */
-function useStuck(active: boolean, key: string, persist: (key: string, value: string) => void) {
-  const { client, uid, id } = useFlow();
+function useStuck(active: boolean, key: string, persist: (key: string, value: string) => void, open: () => void) {
+  const { client, uid, id, screen } = useFlow();
+  /** The task that go("coach", task) asks for. On other screens `id` is theirs. */
+  const asked = screen === "coach" || screen === "chat" ? id : "";
   const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
   const [failedAttempt, setFailedAttempt] = useState<number>();
   const [attempt, retryTasks] = useState(0);
@@ -122,6 +124,29 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   const [busy, setBusy] = useState(false);
   const [problem, warn] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
+  // The coach stays mounted, so a later go("coach", other) has to change the task here. The step and the words of the
+  // task before belong to that task: they wait under its name and come back with it.
+  const follow = useEffectEvent((next: string) => {
+    open();
+    if (next === taskId) return;
+    // Words that raise the help lines stay where they are, with the lines.
+    if (!worried) {
+      const own = (task: string) => key + ":" + task;
+      const before = drafts?.pages.get(key);
+      const kept = drafts?.pages.get(own(next))?.body ?? "";
+      if (before) drafts?.pages.set(own(taskId), before);
+      drafts?.pages.delete(own(next));
+      write(kept);
+      gate.reset();
+      close(false);
+    }
+    restart();
+    pick(next);
+    if (!tasks.some(task => task._id === next)) retryTasks(n => n + 1);
+  });
+  useLayoutEffect(() => {
+    if (asked) follow(asked);
+  }, [asked]);
   useEffect(() => {
     if (!active) return;
     let live = true;
@@ -343,7 +368,10 @@ function Conversation({ storageKey }: { storageKey: string }) {
       warn(true);
     }
   }
-  const { panel: stuck, help: stepWarning } = useStuck(panel === "step", stepKey, persist);
+  const { panel: stuck, help: stepWarning } = useStuck(panel === "step", stepKey, persist, () => {
+    // As on the first opening with a task.
+    if (!mock) navigate({ panel: "step", returnToStep: false });
+  });
   const memory = useNowledge();
   const show = useCallback((name: string) => {
     navigate(current => {

@@ -224,3 +224,73 @@ test("A sheet has one Close button", async () => {
     await page.close();
   }
 }, 20000);
+
+test("Coach: another task asked for while it is open takes the place of the first", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`window.lists = { tasks: ["A", "B"].map(n => ({ _id: n, title: "Task " + n, status: "todo", updatedAt: 1 })) };
+      api["coach.stuck"] = () => ({ firstStep: "Open the letter", minutes: 2, askNext: "" }); show("coach", { screen: "coach", id: "A" })`);
+    const choice = page.getByRole("combobox", { name: "Which task?" });
+    const words = page.getByLabel("What is in the way? (optional)");
+    await choice.filter({ hasText: "Task A" }).waitFor();
+    await words.fill("The letter is long");
+    await button(page, "I’m stuck").click();
+    await page.getByRole("heading", { name: "Open the letter" }).waitFor();
+
+    await page.evaluate(`show("coach", { screen: "coach", id: "B" })`);
+    await choice.filter({ hasText: "Task B" }).waitFor();
+    expect(await page.getByRole("heading", { name: "Open the letter" }).count()).toBe(0);
+    expect(await words.inputValue()).toBe("");
+    await button(page, "I’m stuck").click();
+    await page.getByRole("heading", { name: "Open the letter" }).waitFor();
+    expect((await calls(page, "coach.stuck")).map((c) => c.taskId)).toEqual(["A", "B"]);
+    expect(JSON.stringify((await calls(page, "coach.stuck"))[1])).not.toContain("The letter is long");
+
+    // The words of the first task are not lost. Another screen's own id changes nothing.
+    await page.evaluate(`show("coach", { screen: "coach", id: "A" })`);
+    await choice.filter({ hasText: "Task A" }).waitFor();
+    expect(await words.inputValue()).toBe("The letter is long");
+    await page.evaluate(`show("coach", { screen: "page", id: "a-note" })`);
+    expect(await choice.textContent()).toBe("Task A");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach: an answer for the first task that comes late is not shown under the second", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`window.lists = { tasks: ["A", "B"].map(n => ({ _id: n, title: "Task " + n, status: "todo", updatedAt: 1 })) };
+      api["coach.stuck"] = () => new Promise(done => window.finish = () => done({ firstStep: "Open the letter", minutes: 2, askNext: "" }));
+      show("coach", { screen: "coach", id: "A" })`);
+    await page.getByRole("combobox").filter({ hasText: "Task A" }).waitFor();
+    await button(page, "I’m stuck").click();
+    await page.waitForFunction("window.finish");
+    await page.evaluate(`show("coach", { screen: "coach", id: "B" })`);
+    await page.getByRole("combobox").filter({ hasText: "Task B" }).waitFor();
+    await page.evaluate("finish()");
+    await page.waitForTimeout(100);
+    expect(await page.getByText("Open the letter").count()).toBe(0);
+    expect(await button(page, "I’m stuck").isEnabled()).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("Coach: words that raise the help lines stay, with the lines, when another task is asked for", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`window.lists = { tasks: ["A", "B"].map(n => ({ _id: n, title: "Task " + n, status: "todo", updatedAt: 1 })) };
+      show("coach", { screen: "coach", id: "A" })`);
+    await page.getByRole("combobox").filter({ hasText: "Task A" }).waitFor();
+    const words = page.getByLabel("What is in the way? (optional)");
+    await words.fill("I want to kill myself");
+    await page.locator('a[href="tel:1201"]').first().waitFor();
+    await page.evaluate(`show("coach", { screen: "coach", id: "B" })`);
+    await page.getByRole("combobox").filter({ hasText: "Task B" }).waitFor();
+    expect(await words.inputValue()).toBe("I want to kill myself");
+    expect(await page.locator('a[href="tel:1201"]').first().isVisible()).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 20000);
