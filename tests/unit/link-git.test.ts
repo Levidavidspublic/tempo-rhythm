@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, sourceHash, linkHash, lockBuild } from "../../scripts/link/git";
@@ -23,6 +23,15 @@ test("editing an untracked file in a new directory changes the build fingerprint
   } finally {
     rmSync(tree, { recursive: true });
   }
+});
+
+test("the launcher takes the checkout lock before building", () => {
+  const launcher = readFileSync(join(import.meta.dir, "../../scripts/tempo-link.ts"), "utf8");
+  const body = launcher.match(/async function main\(\) \{[\s\S]*?^}/m)![0];
+  const main = new Bun.Transpiler({ loader: "ts" }).transformSync(body);
+  const lock = main.indexOf("closers.push(lockBuild(tree))");
+  expect(lock).toBeGreaterThanOrEqual(0);
+  expect(main.indexOf("build(env)")).toBeGreaterThan(lock);
 });
 
 test("only one link can use a checkout until its server stops", () => {

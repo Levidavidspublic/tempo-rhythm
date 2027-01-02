@@ -71,6 +71,14 @@ test("daily second half includes the clock and Studio tasks", () => {
   expect(selected(daily, "2/2").slice(0, 2)).toEqual([daily[0].name, daily[1].name]);
 });
 
+test("the undo step alone brings the clock and Studio tasks", () => {
+  expect(selected(daily, "8/13")).toEqual([
+    "save ten thoughts before deciding",
+    "save a short plan with the remainder visible",
+    "undo and drop through tomorrow and the coach",
+  ]);
+});
+
 test("legacy Markdown brings the Garden page", () => {
   const part = pages.findIndex(step => step.name === "legacy Markdown") + 1;
   expect(selected(pages, part + "/" + pages.length)).toContain("blocks");
