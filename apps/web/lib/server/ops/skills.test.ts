@@ -151,3 +151,17 @@ for (const kind of ["ZIP64", "digital signature", "trailing bytes"]) {
     expect(await unzip(new Uint8Array(withRecord(kind)))).toEqual([{ name: "s0/SKILL.md", text: skill(80).toString() }]);
   });
 }
+
+test("four zero bytes after the directory leave notes and skills readable", async () => {
+  const zipFile = Buffer.from(zip([skill(80)]), "base64");
+  const padded = Buffer.concat([zipFile.subarray(0, -22), Buffer.alloc(4), zipFile.subarray(-22)]);
+  expect(await send([padded.toString("base64")])).toEqual({ done: true, saved: [1] });
+  expect(await unzip(new Uint8Array(padded))).toEqual([{ name: "s0/SKILL.md", text: skill(80).toString() }]);
+});
+
+test("notes use the total count while skills require matching counts", async () => {
+  const archive = Buffer.from(zip([skill(80)]), "base64");
+  archive.writeUInt16LE(0, archive.length - 14);
+  expect(await send([archive.toString("base64")])).toEqual({ done: false, saved: [] });
+  expect(await unzip(new Uint8Array(archive))).toEqual([{ name: "s0/SKILL.md", text: skill(80).toString() }]);
+});

@@ -10,7 +10,7 @@ export function zipDirectory(view: DataView, maxEntries = 65535) {
     let count = u16(end + 10);
     let start = u32(end + 16);
     let size = u32(end + 12);
-    if (count !== u16(end + 8)) continue;
+    if (maxEntries < 65535 && count !== u16(end + 8)) continue; // Only the capped skills reader requires matching counts.
     // A ZIP64 end record and its locator follow the directory, outside its size.
     let limit = end;
     if (end >= 76 && u32(end - 20) === 0x07064b50) {
@@ -34,7 +34,7 @@ export function zipDirectory(view: DataView, maxEntries = 65535) {
     // Some writers omit the size. Others count the optional digital signature in it.
     if (at + 6 <= limit && u32(at) === 0x05054b50) {
       if (at + 6 + u16(at + 4) !== limit) continue;
-    } else if (at !== limit) continue;
+    } else if (at !== limit && !(at + 4 === limit && u32(at) === 0)) continue;
     if (!size || start + size === at || start + size === limit) return { start, count, end };
   }
   return null;
