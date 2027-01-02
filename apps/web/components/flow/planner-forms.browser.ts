@@ -402,8 +402,8 @@ for (const end of ["500", "abort"])
       const adding = page.getByRole("button", { name: "Adding", exact: false });
       const warning = page.getByRole("alert").filter({ hasText: "That file didn" });
       const fail = async () => {
-        const over = page.waitForEvent(end === "abort" ? "requestfailed" : "requestfinished",
-          r => r.url().endsWith("/api/sources/upload"));
+        const upload = (r: { url: () => string }) => r.url().endsWith("/api/sources/upload");
+        const over = end === "abort" ? page.waitForEvent("requestfailed", upload) : page.waitForEvent("requestfinished", upload);
         uploads.shift()?.resolve();
         await over;
         await page.waitForTimeout(100);
