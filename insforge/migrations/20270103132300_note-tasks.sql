@@ -157,7 +157,7 @@ begin
   update public.room_agents set status='working',updated_at=clock_timestamp(),owners=owners||jsonb_build_object(tid,null),
     turns=coalesce(turns,'{}')||jsonb_build_object(tid,clock_timestamp()+interval '55 seconds')
     where user_id=u and room_id=rid and id=(a#>>'{turn,agent_id}')::uuid and deleted_at is null;
-  if not found then return '{"ok":false,"error":"not_saved"}'; end if;
+  if not found then return '{"ok":false,"error":"no_agent"}'; end if;
   update public.room_approvals set status='approved',decided_at=clock_timestamp(),turn_id=tid
     where id=card.id returning * into card;
   return jsonb_build_object('ok',true,'approval',to_jsonb(card)-'user_id');
@@ -182,14 +182,12 @@ begin
 end $$;
 revoke execute on function public.room_cards_back(uuid) from public, anon, authenticated;
 
--- After a rollback the retry worker is back. Everything that still waits for a living person is its work again.
-do $$ begin
-  if to_regclass('public.account_retries_undo') is not null then
-    insert into public.account_retries select r.id from public.executor_retired r join auth.users person on person.id=r.user_id
-      on conflict do nothing;
-    drop table public.account_retries_undo;
-  end if;
-end $$;
+-- A rollback gives every waiting sign-out an endless age (undo of account-reconnect), so that no worker on the way
+-- back or forward drops it. Now the retry worker is here again and takes what belongs to a living person.
+insert into public.account_retries select r.id from public.executor_retired r join auth.users person on person.id=r.user_id
+  where r.created_at='infinity' on conflict do nothing;
+update public.executor_retired set created_at=clock_timestamp() where created_at='infinity';
+alter table public.executor_retired alter column created_at set default clock_timestamp();
 
 do $$
 declare
@@ -235,6 +233,33 @@ $old$,
       owners=g.owners||jsonb_build_object(x.value,null)
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
+      $old$    return jsonb_build_object('message',to_jsonb(receipt)-'user_id');
+$old$,
+      $new$    -- What needs a yes first gets its card together with the message, so a retry never finds one without the other.
+    with made as (insert into public.room_approvals(user_id,room_id,message_id,reason,payload)
+      select u,rid,receipt.id,c->>'reason',c->'payload' from jsonb_array_elements(a->'cards') c returning *)
+      select coalesce(jsonb_agg(to_jsonb(made)-'user_id'),'[]') into result from made;
+    return jsonb_build_object('message',to_jsonb(receipt)-'user_id','cards',result);
+$new$),
+    ('public.pages_task_changed()'::regprocedure,
+      $old$  body_text text;
+$old$,
+      $new$  body_text text;
+  parts text[];
+$new$),
+    ('public.pages_task_changed()'::regprocedure,
+      $old$  payload := substring(link.source from '(?s)^[^\n]*\n(.*)\n```')::jsonb;
+$old$,
+      $new$  -- The lines of a block may end in LF, CRLF or CR. What is written back ends as it did.
+  parts := regexp_match(link.source,'^[^\r\n]*(\r\n|\r|\n)(.*)(\r\n|\r|\n)```[\t ]*(\r\n|\r|\n)?$');
+  payload := parts[2]::jsonb;
+$new$),
+    ('public.pages_task_changed()'::regprocedure,
+      $old$  replacement := E'```json tempo\n' || payload::text || E'\n```' || coalesce(substring(link.source from E'(\r?\n)$'),'');
+$old$,
+      $new$  replacement := '```json tempo' || parts[1] || payload::text || parts[1] || '```' || coalesce(parts[4],'');
+$new$),
+    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$          then clock_timestamp()+lease end)
       where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle'
 $old$,
@@ -261,7 +286,7 @@ $new$),
       $old$        and turns ? tid and (a->>'phase' is distinct from 'callback' or kind='webhook')
 $old$,
       $new$        and turns ? tid and (a->>'phase' is distinct from 'callback' or kind='webhook')
-        and (a->>'phase' is not distinct from 'callback' or owners->tid->>'by' is not distinct from a->>'worker')
+        and (a->>'phase' is not distinct from 'callback' or coalesce(owners->tid->>'by',a->>'worker') is not distinct from a->>'worker')
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$      return '{"ok":false,"error":"stopped"}';
@@ -290,20 +315,15 @@ $old$,
           and (owners->tid->>'by' is null or owners->tid->>'by' in (a->>'worker',a->>'from'));
       return jsonb_build_object('ok',found);
     elsif a ? 'release' then
-      -- The agent was not asked. A card waits again at once, and a reserved turn is free for a retry.
-      perform 1 from public.room_agents where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle'
-        and turns ? tid and owners->tid->>'asked' is null and coalesce(owners->tid->>'by',a->>'worker')=a->>'worker';
+      -- A yes whose agent was not asked: its turn ends and its card waits again.
+      update public.room_agents set turns=turns-tid,owners=owners-tid,updated_at=clock_timestamp(),
+        status=case when turns-tid='{}' then a->>'release' else 'working' end
+        where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle' and turns ? tid
+          and owners->tid->>'asked' is null and coalesce(owners->tid->>'by',a->>'worker')=a->>'worker'
+          and exists(select from public.room_approvals where user_id=u and room_id=rid and turn_id=tid::uuid);
       if not found then return '{"ok":false}'; end if;
       update public.room_approvals set status='pending',decided_at=null,turn_id=null
-        where user_id=u and room_id=rid and status='approved' and turn_id=tid::uuid;
-      if found then
-        update public.room_agents set turns=turns-tid,owners=owners-tid,updated_at=clock_timestamp(),
-          status=case when turns-tid='{}' then a->>'release' else 'working' end
-          where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle';
-      else
-        update public.room_agents set owners=owners||jsonb_build_object(tid,null)
-          where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle';
-      end if;
+        where user_id=u and room_id=rid and turn_id=tid::uuid;
       return '{"ok":true}';
     end if;
     update public.room_agents set turns=turns||jsonb_build_object(tid,clock_timestamp()+lease),

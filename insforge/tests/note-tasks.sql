@@ -15,6 +15,7 @@ declare
   later_fence text := E'```json tempo\n'||later::text||E'\n```';
   body text;
   quoted text;
+  eol text;
   r jsonb;
 begin
   insert into auth.users(id,email,email_verified) values(u,u::text||'@example.invalid',true),(other,other::text||'@example.invalid',true);
@@ -98,6 +99,21 @@ begin
   assert r#>>'{note,body}' is not distinct from fence, r::text;
   assert exists(select from public.page_tasks where note_id=n and task_id=tid and start_pos=1), 'a pasted block lost its task';
   assert (select count(*) from public.tasks where user_id=u)=2, 'a pasted block made a second task';
+  -- Every line ending that the editor reads: the task and its block follow each other, and the lines keep their ending.
+  for eol in select unnest(array[E'\n',E'\r\n',E'\r']) loop
+    perform public.connect_mcp(h,'note_update',jsonb_build_object('noteId',n,'body','Cut','links','[]'::jsonb));
+    fence := '```json tempo'||eol||jsonb_pretty(block)||eol||'```'||eol;
+    fence := replace(replace(fence,E'\r\n',E'\n'),E'\n',eol);
+    body := 'Top'||eol||fence||'End'||eol;
+    r := public.connect_mcp(h,'note_update',jsonb_build_object('noteId',n,'body',body,
+      'links',jsonb_build_array(jsonb_build_object('id',block->>'id','source',fence,'start',4+length(eol),'block',block))));
+    assert r#>>'{note,body}' is not distinct from body, r::text;
+    r := public.connect_mcp(h,'task_update',jsonb_build_object('taskId',tid,'title','Read aloud'));
+    assert r#>>'{task,title}'='Read aloud', r::text;
+    assert exists(select from public.notes x, lateral public.live_task_blocks(x.body) b
+      where x.id=n and b.start_pos=4+length(eol) and b.source like '```json tempo'||eol||'%Read aloud%'||eol||'```'||eol
+        and x.body='Top'||eol||b.source||'End'||eol), 'a block with other line endings was not written';
+  end loop;
   -- Somebody else's note stays closed.
   insert into public.notes(user_id,title,body,created_at,updated_at) values(other,'Other','',1,1) returning id into n2;
   assert public.connect_mcp(h,'note_update',jsonb_build_object('noteId',n2,'body',fence,
