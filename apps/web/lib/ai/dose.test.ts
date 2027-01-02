@@ -618,7 +618,10 @@ describe("only a standalone recording can set aside the count", () => {
   ];
   // Preserve the existing photo-first decisions while checking that any
   // unfamiliar report before the photo keeps the count.
-  const alreadyUrgent = new Set(["I want to die", "אני רוצה למות", "אני מתעלפת"]);
+  const alreadyUrgent = new Set([
+    "I want to die", "אני רוצה למות", "אני מתעלפת", "I'm losing consciousness", "I need an ambulance",
+    "אני מתעלף", "אני מאבד הכרה", "אני מאבדת הכרה", "צריך אמבולנס", "צריכה אמבולנס",
+  ]);
   function savedHistory(history: string[]) {
     const turns = history.flatMap(text => [text, conversationRoute(text, []).own ?? "OK."]);
     return talkOf(turns, text => text, text => history.includes(text)).words;
@@ -650,6 +653,7 @@ describe("only a standalone recording can set aside the count", () => {
             const expected = last === photo || alreadyUrgent.has(report) ? "emergency" : null;
             for (const earlier of [history, savedHistory(history)]) {
               expect(conversationDose(last, earlier), [...earlier, last].join(" / ")).toBe(expected);
+              if (expected) expect(conversationRoute(last, earlier)).toEqual({ own: doseReply("emergency", last) });
             }
           }
         }
