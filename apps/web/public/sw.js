@@ -97,76 +97,35 @@ function look(area, key) {
   return null;
 }
 const TAB = "tempo:flow:tab:v1";
-const SIGN_OUT = "tempo:flow:sign-out:";
-const departures = new Map();
-let pendingSession, before, removing, again, channel, away = false;
-// A suspended page can miss the storage event. If the owner is unreadable,
-// remember only sign-out marks, as signOutNotes does in the app.
-function marks() {
-  try {
-    const notes = new Map();
-    for (const key of Object.keys(window.localStorage)) {
-      if (key.startsWith(SIGN_OUT)) notes.set(key, look("localStorage", key));
-    }
-    return notes;
-  } catch { return null; }
-}
-// A storage event can arrive before even the owner of the tab copy can be read.
-function departed(key, mark) {
-  departures.set(key, mark);
-  read();
-}
+let pendingSession, signOut, again = 0, over = 0, until = 0;
+// Nothing is shown that could not be judged. Then it is hidden, kept, and looked at again each second.
 function read() {
   clearTimeout(again);
+  clearTimeout(over);
+  again = until = 0;
   hide();
-  if (away) return;
-  const later = () => { again = setTimeout(read, 1000); };
   const raw = look("sessionStorage", TAB);
-  if (raw === null) {
-    before ??= marks();
-    return later();
-  }
-  if (pendingSession?.raw !== raw) pendingSession = undefined;
-  if (!raw) {
-    before = undefined;
-    removing = undefined;
-    departures.clear();
-    return;
-  }
+  const open = look("sessionStorage", "tempo:open-draft");
+  const later = () => { again = setTimeout(read, 1000); };
+  if (raw === null || open === null) return later();
   try {
     const tab = JSON.parse(raw);
-    const key = SIGN_OUT + tab.owner;
-    const note = look("localStorage", key);
-    if (tab.session === "?" && before && before.get(key) !== null) {
-      pendingSession ??= { raw, note: before.get(key) ?? "" };
-    }
-    before = undefined;
-    const left = departures.get(key);
-    departures.clear();
-    // Compare before trying to write. A full store can still allow removal.
-    const session = pendingSession?.note ?? tab.session;
-    // A cached page can return to a replacement from a newer sign-in.
-    const retryRemoval = removing?.key === key && removing.session === tab.session && removing.savedAt === tab.savedAt;
-    removing = undefined;
-    if (retryRemoval || (left && left !== session) || (note && session !== "?" && note !== session)) {
-      pendingSession = undefined;
-      try { sessionStorage.removeItem(TAB); } catch {
-        removing = { key, session: tab.session, savedAt: tab.savedAt };
-        later();
-      }
-      return;
-    }
+    const pointer = JSON.parse(open || "null");
+    signOut = "tempo:flow:sign-out:" + tab.owner;
+    const note = look("localStorage", signOut);
     if (note === null) return later();
+    // Written while the note could not be read. The first look that works counts, as in the app.
     if (tab.session === "?") {
-      // Keep the first readable mark for this exact copy across failed writes.
-      pendingSession ??= { raw, note };
+      if (pendingSession?.raw !== raw) pendingSession = { raw, note };
       tab.session = pendingSession.note;
       try { sessionStorage.setItem(TAB, JSON.stringify(tab)); } catch { return later(); }
       pendingSession = undefined;
     }
-    const open = look("sessionStorage", "tempo:open-draft");
-    if (open === null) return later();
-    const pointer = JSON.parse(open || "null");
+    // The note stays after the next sign-in. A draft from before it is over, one that carries it is not.
+    if (note && note !== tab.session) {
+      try { sessionStorage.removeItem(TAB); } catch { later(); }
+      return;
+    }
     // Too old, or a time that cannot be right: not shown, and kept for the app to decide.
     const age = Date.now() - tab.savedAt;
     if (!Number.isSafeInteger(tab.savedAt) || age < 0 || age >= ${DRAFT_TTL_MS}) return;
@@ -176,37 +135,15 @@ function read() {
     draft.value = [page.title, page.body, pointer.scope.startsWith("form:") ? "" : page.inline].filter(Boolean).join("\\n\\n");
     statusLine.textContent = "Your words are safe on this device. You can read and copy them here.";
     section.hidden = false;
-    again = setTimeout(read, tab.savedAt + ${DRAFT_TTL_MS} - Date.now());
+    until = tab.savedAt + ${DRAFT_TTL_MS};
+    over = setTimeout(read, until - Date.now());
   } catch { /* No readable tab copy. Never search another account's drafts. */ }
 }
-addEventListener("storage", event => {
-  if (event.key?.startsWith(SIGN_OUT) && event.newValue !== null) departed(event.key, event.newValue);
-  else if (!event.key) hide();
-});
-// The signing-out tab also sends the mark when local storage is full.
-function listen() {
-  if (channel) return;
-  try {
-    channel = new window.BroadcastChannel("tempo:flow:sign-out");
-    channel.onmessage = ({ data }) => {
-      if (data?.id && data.mark) departed(SIGN_OUT + data.id, data.mark);
-    };
-  } catch { /* Storage events still work without BroadcastChannel. */ }
-}
-addEventListener("pagehide", () => {
-  away = true;
-  channel?.close();
-  channel = undefined;
-  clearTimeout(again);
-  hide();
-});
-addEventListener("pageshow", () => { away = false; listen(); read(); });
-addEventListener("focus", read);
-listen();
+addEventListener("storage", event => { if (event.key === signOut) read(); else if (!event.key) hide(); });
+addEventListener("pageshow", read);
+addEventListener("focus", () => { if (again || (until && Date.now() >= until)) read(); });
 read();
 document.getElementById("copy").onclick = async () => {
-  read();
-  if (section.hidden) return;
   const output = document.querySelector("output");
   try {
     await navigator.clipboard.writeText(draft.value);
