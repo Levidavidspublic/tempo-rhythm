@@ -268,13 +268,76 @@ test("Brain dump at 360 x 640: a long review scrolls inside the sheet, with Clos
   await page.close();
 });
 
+/** What a browser tells the page when a phone keyboard leaves this much of the window free. */
+const keyboardTo = (page: Page, height: number) =>
+  page.evaluate((value) => {
+    Object.defineProperty(visualViewport, "height", { configurable: true, value });
+    visualViewport!.dispatchEvent(new Event("resize"));
+  }, height);
+
+test("Brain dump at 390 x 844 with help: Close stays under the finger while the keyboard goes away", async () => {
+  const page = await open(`start("dump")`, 390, 844);
+  await button(page, "Empty my head").click();
+  const words = page.getByLabel("Type or dictate your thoughts");
+  await words.focus();
+  await keyboardTo(page, 390);
+  await words.fill("I want to kill myself");
+  const sheet = page.getByRole("dialog");
+  await sheet.locator('a[href="tel:1201"]').waitFor();
+  const close = sheet.getByRole("button", { name: "Close", exact: true }).first();
+  await close.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState === "finished"));
+  const box = (await close.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 4);
+  await page.mouse.down();
+  await keyboardTo(page, 844);
+  await page.waitForTimeout(250);
+  expect((await close.boundingBox())!.y).toBe(box.y);
+  await page.mouse.up();
+  await sheet.waitFor({ state: "detached" });
+  await page.close();
+});
+
+test("Brain dump at 390 x 844 with help: a press that goes nowhere gives the sheet its place back", async () => {
+  const page = await open(`start("dump")`, 390, 844);
+  await button(page, "Empty my head").click();
+  await keyboardTo(page, 390);
+  const words = page.getByLabel("Type or dictate your thoughts");
+  await words.fill("I want to kill myself");
+  const sheet = page.getByRole("dialog");
+  const bottom = () => sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom));
+  await seen.poll(bottom).toBeLessThanOrEqual(390);
+  const box = (await words.boundingBox())!;
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await keyboardTo(page, 844);
+  await page.mouse.up();
+  await seen.poll(bottom).toBe(844);
+  await keyboardTo(page, 390);
+  await seen.poll(bottom).toBeLessThanOrEqual(390);
+  await page.close();
+});
+
+test("Brain dump at 1280: help in the sheet leaves it in the middle of the window", async () => {
+  const page = await open(`start("dump")`);
+  await button(page, "Empty my head").click();
+  await page.getByLabel("Type or dictate your thoughts").fill("I want to kill myself");
+  const sheet = page.getByRole("dialog");
+  await sheet.locator('a[href="tel:1201"]').waitFor();
+  await seen.poll(() => sheet.evaluate((el) => {
+    const { top, bottom } = el.getBoundingClientRect();
+    return Math.abs(top - (innerHeight - bottom));
+  })).toBeLessThan(2);
+  await page.close();
+});
+
 for (const text of [100, 200])
   for (const keyboard of [true, false])
     test(`Brain dump at 360 x 640, ${text}% text, keyboard ${keyboard ? "open" : "closed"}: the words and both numbers are in sight`, async () => {
       const page = await open(`document.documentElement.style.fontSize = "${text}%"; start("dump")`, 360, 640);
       await button(page, "Empty my head").click();
       const height = keyboard ? 340 : 640;
-      await page.evaluate((value) => Object.defineProperty(visualViewport, "height", { configurable: true, value }), height);
+      await keyboardTo(page, height);
       const words = page.getByLabel("Type or dictate your thoughts");
       await words.fill("I want to kill myself");
       for (const number of ["101", "1201"]) {
@@ -304,6 +367,19 @@ for (const width of [360, 1280])
     expect(await calls(page, "undo")).toHaveLength(1);
     await page.close();
   });
+
+test("Habits: Undo and the action keep the focus when a phone is turned", async () => {
+  for (const name of ["Water Undo", "Water + 1"]) {
+    const page = await open(`start("habit")`, 390);
+    await button(page, name).focus();
+    for (const [width, height] of [[844, 390], [390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await seen.poll(() => page.locator(".habit-actions button").first().textContent()).toBe(width > 640 ? "Undo" : "+ 1");
+      await seen(button(page, name)).toBeFocused();
+    }
+    await page.close();
+  }
+});
 
 test("Today's rule: the wood stands beside its marks in both directions", async () => {
   for (const dir of ["ltr", "rtl"]) {
@@ -376,6 +452,17 @@ test("a room: a pick from the @ list is an edit, so the message after it is a ne
   await send(4);
   const [one, two, three, four] = await ids();
   expect([two === one, three === one, four === three]).toEqual([true, false, true]);
+  // Here the pick adds a blank at the end. A blank is not sent, so this is a retry too.
+  await box.fill("Thanks @ann");
+  await send(5);
+  await box.press("End");
+  await box.press("ArrowLeft");
+  await page.locator("[role=option][data-handle=ann]").click();
+  await seen(box).toHaveValue("Thanks @ann ");
+  await send(6);
+  const last = await calls(page, "rooms.post");
+  expect(last.slice(4).map((c) => c.body)).toEqual(["Thanks @ann", "Thanks @ann"]);
+  expect([last[4]!.requestId === four, last[5]!.requestId === last[4]!.requestId]).toEqual([false, true]);
   await page.close();
 });
 

@@ -621,8 +621,49 @@ function wayBack() {
   };
 }
 /**
+ * On a phone: while the keyboard is open, a sheet with help stands above it (`data-help-sheet=""`, coach.css).
+ * The sheet does not change under a finger: what is pressed stays where it is until the tap is over.
+ */
+function aboveKeyboard(box: HTMLElement | null) {
+  const view = window.visualViewport;
+  if (!box?.dataset.helpSheet || !view) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let held = false;
+  const fit = () => {
+    if (!held) box.dataset.helpSheet = view.height * view.scale < innerHeight - 100 ? "" : "rest";
+  };
+  const hold = () => {
+    if (box.dataset.helpSheet || !box.querySelector(":scope > .writing-phones")) return;
+    clearTimeout(timer);
+    held = true;
+    const { top, height } = getComputedStyle(box);
+    Object.assign(box.style, { top, height, bottom: "auto", maxHeight: "none" });
+  };
+  // The click of a tap can come a little after the finger is up.
+  const release = () => {
+    if (!held) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      held = false;
+      Object.assign(box.style, { top: "", height: "", bottom: "", maxHeight: "" });
+      fit();
+    }, 300);
+  };
+  const stop = new AbortController();
+  const { signal } = stop;
+  view.addEventListener("resize", fit, { signal });
+  box.addEventListener("pointerdown", hold, { signal });
+  window.addEventListener("pointerup", release, { signal });
+  window.addEventListener("pointercancel", release, { signal });
+  fit();
+  return () => {
+    clearTimeout(timer);
+    stop.abort();
+  };
+}
+/**
  * It is drawn inside the page's own fieldset (see `portalHome`), so a running save switches its fields off as well.
- * While help shows in it, `data-help-sheet` keeps the words and both numbers above the keyboard of a phone.
+ * DialogContent supplies 90dvh and vertical scrolling.
  */
 export function Sheet({
   close,
@@ -636,11 +677,13 @@ export function Sheet({
   const { failure } = useFlow();
   // It opens as soon as it is drawn, so remember what had the focus, and give it back.
   const [back] = useState(() => (typeof document === "undefined" ? undefined : wayBack()));
+  const [phone] = useState(() => typeof matchMedia === "function" && matchMedia("(max-width: 640px)").matches);
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
         hideCloseButton
-        data-help-sheet=""
+        ref={aboveKeyboard}
+        data-help-sheet={phone ? "rest" : undefined}
         aria-describedby={undefined}
         // A press beside it must not throw away what is typed. Escape and Close do close it.
         onInteractOutside={(e) => e.preventDefault()}
