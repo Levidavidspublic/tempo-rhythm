@@ -212,13 +212,10 @@ export function helpFirst(a: Record<string, unknown>) {
   return danger && { risk: danger.risk, reply: helpReply(a, danger.words) };
 }
 
-/** True when the chosen model or the old chat would be refused. It only reads, so a refused question is never stored. */
+/** A refused model choice must not cause a question with fixed help to be saved. */
 export async function refusesChoice(u: string, a: Record<string, unknown>, deps: ChatDeps): Promise<boolean> {
-  const [models, chat] = await Promise.all([
-    typeof a.model === "string" && a.model && a.model !== DEFAULT_MODEL_ID ? listModels(u, deps) : null,
-    isChatId(a.chatId) ? openChat(u, a.chatId, deps, false).catch(() => null) : undefined,
-  ]);
-  return chat === null || (!!models && !models.some((m) => m.id === a.model));
+  if (typeof a.model !== "string" || !a.model || a.model === DEFAULT_MODEL_ID) return false;
+  return !(await listModels(u, deps)).some((m) => m.id === a.model);
 }
 
 export function liveProvider(db: Rpc, env: ChatDeps["env"]): ProviderDeps {
@@ -273,7 +270,7 @@ async function addExtras(
 }
 
 /** One saved chat of this user, or null. */
-async function openChat(
+export async function openChat(
   u: string,
   id: string,
   deps: ChatDeps,
@@ -281,7 +278,7 @@ async function openChat(
 ): Promise<SavedChat | null> {
   const out = await deps.db("chat_thread", { u, op: "open", a: { id } });
   const chat = out.chat as Record<string, unknown> | null | undefined;
-  if (!chat || typeof chat !== "object") return null;
+  if (!chat || typeof chat !== "object" || Array.isArray(chat)) return null;
   const archived = chat.archived_at;
   const turns: SavedChatTurn[] = parseSavedTurns(chat.messages);
   const complete = !withExtras || await addExtras(u, id, turns, deps).catch(() => false);
@@ -378,7 +375,14 @@ export async function chatOp(
   // Help comes before every refusal: length, id, model, an old chat that is gone, a budget or a failure.
   // An answer has read the message itself, so only what would be refused is read here.
   try {
-    const out = await answerOp(u, a, deps);
+    let saved: SavedChat | null = null;
+    if (isChatId(a.chatId)) {
+      const opened = await openChat(u, a.chatId, deps, false).catch(() => undefined);
+      if (!opened) return helpFirst(a)?.reply ?? (opened === null ? GONE : UNAVAILABLE);
+      saved = opened;
+      a = { ...a, history: saved.turns };
+    }
+    const out = await answerOp(u, a, deps, saved);
     if (!("code" in out)) return out;
     const help = helpFirst(a);
     // A provider that fails is no refusal: the screen shows the way to help beside that message.
@@ -393,7 +397,8 @@ export async function chatOp(
 async function answerOp(
   u: string,
   a: Record<string, unknown>,
-  deps: ChatDeps
+  deps: ChatDeps,
+  savedChat: SavedChat | null = null
 ): Promise<ChatReply> {
   if (a.op === "models") return { models: await listModels(u, deps) };
   if (a.op === "threads" || a.op === "open" || a.op === "archive" || a.op === "unarchive")
@@ -417,24 +422,11 @@ async function answerOp(
     return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
 
   // A saved chat continues from what is stored, so the browser cannot rewrite its past.
-  let privateTalk = isPrivate(a);
-  let chatId: string | null = null;
-  let prior = a.history;
-  let ids: (string | null)[] = [];
-  if (a.chatId !== undefined && a.chatId !== null) {
-    if (!isChatId(a.chatId)) return GONE;
-    let saved: SavedChat | null;
-    try {
-      saved = await openChat(u, a.chatId, deps, false);
-    } catch {
-      return UNAVAILABLE;
-    }
-    if (!saved) return GONE;
-    privateTalk ||= !!saved.private;
-    chatId = saved.id;
-    prior = saved.turns;
-    ids = saved.turns.slice(-MAX_TURNS).map(({ id }) => (isChatId(id) ? id : null));
-  }
+  if (a.chatId != null && !savedChat) return GONE;
+  const privateTalk = isPrivate(a) || !!savedChat?.private;
+  let chatId = savedChat?.id ?? null;
+  const prior = a.history;
+  const ids = savedChat?.turns.slice(-MAX_TURNS).map(({ id }) => (isChatId(id) ? id : null)) ?? [];
   // Keep the full safety context even when a client supplies history from a private thread.
   const mixed = !chatId && !privateTalk && Array.isArray(prior) &&
     prior.some(turn => turn && typeof turn === "object" && isPrivate(turn));

@@ -7,7 +7,7 @@ import { LINES } from "../ai/dose-lines";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
-import { chatOp, chatRoute, helpFirst, helpReply, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
+import { chatOp, chatRoute, helpFirst, helpReply, liveProvider, MAX_CHARS, openChat, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
 import { readTurn } from "./help-scan";
 
@@ -152,6 +152,12 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   } catch {
     // Refused below.
   }
+  // Use the same owner-scoped snapshot for refusals and for the answer.
+  // Browser history is the fallback when the saved turns cannot be read.
+  const chat = a.op === "ask" && u && isChatId(a.chatId) ? a.chatId : null;
+  if (chat) deps = { ...deps, db: readOnce(deps.db) };
+  const opened = chat && u ? await openChat(u, chat, deps, false).catch(() => undefined) : null;
+  if (opened) a = { ...a, history: opened.turns };
   // Help comes before every refusal, and then nothing is saved.
   const found = a.op === "ask" ? helpFirst(a) : null;
   const help = found?.reply ?? (danger && helpReply(a, danger.words));
@@ -172,14 +178,13 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   const text = typeof a.text === "string" ? a.text.trim() : "";
   if (!text || text.length > MAX_CHARS || (a.chatId != null && !isChatId(a.chatId)))
     return refuse(400, "input", "bad_input", "Write a message of up to 8,000 characters in an open chat.");
-  if (help || a.chatId) deps = { ...deps, db: readOnce(deps.db) };
-  if (help && await refusesChoice(u, a, deps)) return reply(help);
+  if (help && !chat) deps = { ...deps, db: readOnce(deps.db) };
   // Never log a model string supplied in the body, even for an invalid selection.
   model = a.model && a.model !== DEFAULT_MODEL_ID && a.model !== deps.env.TEMPO_DEFAULT_MODEL
     ? "personal" : deps.env.TEMPO_DEFAULT_MODEL || "unset";
   const turn = isChatId(a.turn) ? a.turn : crypto.randomUUID();
   const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
-  // Use browser context only for fixed help when storage is unavailable.
+  // A failed save can still return a fixed answer from the same history.
   const unsavedReply = () => {
     if (help) return reply(help);
     const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
@@ -191,16 +196,13 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
       meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
     });
   };
-  let chatId = isChatId(a.chatId) ? a.chatId : null;
-  let privateTalk = isPrivate(a);
-  if (chatId && !privateTalk) {
-    // Reuse this owner-scoped read for history in chatOp.
-    const opened = await deps.db("chat_thread", { u, op: "open", a: { id: chatId } }).catch(() => null);
-    if (!opened) return unsavedReply() ?? fail(503, "history", "unavailable", "Could not load chats. Try again later.");
-    if (!opened.chat || typeof opened.chat !== "object" || Array.isArray(opened.chat))
-      return unsavedReply() ?? fail(400, "history", "bad_input", "This chat is unavailable. Start a new chat.");
-    privateTalk = isPrivate(opened.chat as Input);
+  let chatId = chat;
+  const privateTalk = isPrivate(a) || !!opened?.private;
+  if (chat && !opened) {
+    if (opened === undefined) return unsavedReply() ?? fail(503, "history", "unavailable", "Could not load chats. Try again later.");
+    return unsavedReply() ?? fail(400, "history", "bad_input", "This chat is unavailable. Start a new chat.");
   }
+  if (help && await refusesChoice(u, a, deps)) return reply(help);
   // Private retries run afresh. Only saved conversations have a replay record.
   let questionId: string | null = null;
   if (!privateTalk) {

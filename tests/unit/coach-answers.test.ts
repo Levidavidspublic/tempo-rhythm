@@ -3,7 +3,7 @@ import { runTick } from "../../apps/web/app/api/flow/tick/run";
 import { reachTick } from "../../apps/web/lib/server/ops/flow/reach";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import { coachStatus } from "../../apps/web/lib/server/coach-status";
-import type { ChatDeps } from "../../apps/web/lib/server/ops/chat";
+import { chatOp, type ChatDeps } from "../../apps/web/lib/server/ops/chat";
 import { VERSION } from "../../apps/web/lib/first-words";
 import { firstWordsStore } from "../../apps/web/lib/server/first-words";
 
@@ -436,3 +436,32 @@ test("a failed chat read still gives the fixed medicine reply", async () => {
   expect(await out.json()).toMatchObject({ saved: false, text: expect.stringContaining("101") });
   expect(calls).toEqual([]);
 });
+
+for (const failure of ["bad model", "failed save", "failed read", "direct bad model"]) {
+  test("help uses the saved overdose before refusal or browser history on " + failure, async () => {
+    const { deps, calls } = setup();
+    const history = [{ role: "user", content: "I took too many pills" }];
+    const db = deps.db;
+    deps.db = async (name, args) => {
+      if (name === "chat_thread") {
+        calls.push(String(args.op));
+        if (args.op === "open" && failure !== "failed read") return { chat: { id, messages: history } };
+        throw Error("offline");
+      }
+      return db(name, args);
+    };
+    const input = {
+      op: "ask", chatId: id, text: "What should I do now?",
+      ...(failure.includes("model") && { model: "not-listed" }),
+      ...(failure === "failed read" && { history }),
+    };
+    if (failure === "direct bad model") {
+      expect(await chatOp(id, input, deps)).toMatchObject({ text: expect.stringContaining("101"), saved: false });
+    } else {
+      const res = await coachRoute(request(input), deps, identity);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ text: expect.stringContaining("101"), saved: false });
+    }
+    expect(calls).toEqual(failure === "failed save" ? ["open", "begin"] : ["open"]);
+  });
+}
