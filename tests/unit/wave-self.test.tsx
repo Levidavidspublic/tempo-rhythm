@@ -1392,6 +1392,9 @@ const todayPage = `
     const u = String(url), b = JSON.parse(init?.body ?? "{}"), J = (x) => Response.json(x);
     if (b.op === "first_words") return J({ owner: b.owner, version: b.version, allowed: true });
     if (u.includes("area=self")) {
+      if (b.op === "mine" && s.cancelMine && init.signal) {
+        return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)));
+      }
       if (b.op === "mine" && s.delayMine) {
         s.delayMine = false;
         return new Promise((_, reject) => { window.failMine = () => reject(new TypeError("lost")); });
@@ -1515,6 +1518,18 @@ describe("Plan my day with me keeps the words", () => {
     await open.or(page.getByLabel("What is on your mind? (optional)")).first().waitFor();
     if (await open.isVisible()) await open.click();
   };
+  test("canceling an import review keeps the words without a load warning", async () => {
+    await on(async page => {
+      await page.evaluate(() => (window as Win).go("/settings/memory/import"));
+      const field = page.getByLabel("Paste your memories");
+      await field.fill("I grow herbs");
+      await press(page, "Show me the list");
+      await press(page, "Cancel");
+      await page.clock.runFor(100);
+      await screen(field).toHaveValue("I grow herbs");
+      expect(await page.getByText(/earlier imports didn’t load/).count()).toBe(0);
+    }, { cancelMine: true });
+  }, 30_000);
   test("a late import failure leaves the newer list visible", async () => {
     await on(async page => {
       await page.evaluate(() => (window as Win).go("/settings/memory/import"));

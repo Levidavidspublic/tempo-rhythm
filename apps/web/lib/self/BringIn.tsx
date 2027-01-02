@@ -109,19 +109,15 @@ function useMine() {
   /** Only the newest question counts, so an older answer that comes late changes nothing. */
   const refresh = useCallback(async (send?: typeof fetch) => {
     const n = ++asked.current;
-    try {
-      const out = await callSelf<Mine>("mine", {}, send);
-      if (n !== asked.current) return;
-      set(out);
-      setFailed(false);
-    } catch (error) {
-      if (n === asked.current) setFailed(true);
-      throw error;
-    }
+    const out = await callSelf<Mine>("mine", {}, send);
+    if (n !== asked.current) return;
+    set(out);
+    setFailed(false);
   }, []);
   useEffect(() => {
     if (!rows.memories) return;
-    refresh().catch(() => {});
+    const n = asked.current + 1;
+    refresh().catch(() => n === asked.current && setFailed(true));
     return () => {
       asked.current++;
     };
