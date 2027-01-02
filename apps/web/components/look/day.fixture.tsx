@@ -65,6 +65,8 @@ async function mount() {
     } as never);
     await at("Dinner with Dana", "18:00", "19:00");
     await at("Evening walk", "20:00", "20:40");
+    // ?crowd: more at one time than has room beside each other.
+    if (asked.has("crowd")) for (const title of ["Choir", "Chess club", "Call with Noa", "Cook for the week", "Clay class"]) await at(title, "20:00", "20:40");
   }
   const answers: Record<string, () => Promise<unknown>> = {
     "today:open_day": async () => ({
@@ -131,7 +133,8 @@ async function mount() {
     if (slow) await new Promise((done) => setTimeout(done, slow));
     return update(...args);
   };
-  return { open, ids, sent, slow: (ms: number) => { slow = ms; }, tasks: () => client.list(uid, "tasks") };
+  const meet = (title: string, from: string, to: string) => client.create(uid, "calendar_events", { id: uuid(), title, startsAtMs: cal.at(day, from), endsAtMs: cal.at(day, to) } as never);
+  return { open, ids, sent, meet, slow: (ms: number) => { slow = ms; }, tasks: () => client.list(uid, "tasks") };
 }
 declare global {
   interface Window { dayFixture: Awaited<ReturnType<typeof mount>> }

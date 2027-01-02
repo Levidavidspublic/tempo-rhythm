@@ -701,7 +701,7 @@ function RulePart({ part, cal, live, now, item, more }: {
   live: boolean;
   now: number;
   item: (placed: Part["placed"][number]) => ReactNode;
-  more: (row: Part["more"][number]) => ReactNode;
+  more: (row: Part["more"][number], place: number) => ReactNode;
 }) {
   const dates = words(cal.timeZone);
   const free = (start: number, end: number) => {
@@ -846,7 +846,9 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
               cal={cal}
               live={live}
               now={now}
-              more={(row) => <More key={row.items[0].id} row={row} {...shared} />}
+              // The same button as long as it stands in the same place, also when something else is behind it now. A new
+              // one would close the list that somebody has just opened.
+              more={(row, place) => <More key={place} row={row} {...shared} />}
               item={(p) => (
                 <Item
                   key={p.id}

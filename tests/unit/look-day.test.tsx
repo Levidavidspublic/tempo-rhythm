@@ -343,6 +343,29 @@ for (const [width, height] of [[390, 844], [360, 640]]) for (const tasks of ["fu
       expect(await free(".today-new .look-add textarea")).toEqual([true]);
     }, fresh), 25000);
 
+// The day is drawn anew while the list behind "+4 more" is open: something came in that now stands first behind it.
+test("the list behind more stays open when the day is drawn anew", () =>
+  on("/today?crowd", 1280, async (page) => {
+    const more = page.locator("[data-more]").first();
+    await more.click();
+    const list = page.getByRole("dialog", { name: "Also at this time" });
+    await list.waitFor();
+    const before = await more.innerText();
+    await page.evaluate(async () => {
+      await window.dayFixture.meet("Added later", "19:50", "20:30");
+      document.querySelector<HTMLElement>(".today-plan .look-tick")!.click();
+    });
+    await page.waitForFunction((was) => document.querySelector<HTMLElement>("[data-more]")!.innerText !== was, before);
+    await page.waitForTimeout(300);
+    expect(await list.isVisible()).toBe(true);
+    // What the button says is what the list holds now.
+    expect("+" + await list.locator(".rule-item").count()).toBe((await more.innerText()).split(" ")[0]);
+    // It still closes when it is asked to, and gives the focus back.
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    expect(await more.evaluate((button) => button === document.activeElement)).toBe(true);
+  }), 20000);
+
 // After Done the line of that task has Undo. The box that holds on to the lower edge must not lie on it.
 for (const [width, height] of [[390, 844], [360, 640]]) for (const still of [true, false])
   test(`after Done the line with Undo stands whole above the box, ${width}x${height}${still ? "" : ", with movement"}`, () =>

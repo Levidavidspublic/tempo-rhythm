@@ -68,6 +68,7 @@ export const steps: AreaStep[] = [
       await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
       const day = calendar(zone).date();
       await rows`update tasks set deleted_at=1 where user_id=${user.id} and deleted_at is null`;
+      // The steps before these had tasks with the same names and have removed them. Whoever looks by name has to leave those out.
       for (const [i, title] of ["Sketch", "Read", "Write", "Garden"].entries())
         await rows`insert into tasks(user_id,title,status,priority,do_on,created_at,updated_at)
           values(${user.id},${title + width},'todo','high',${day},${i + 1},${i + 1})`;
@@ -81,7 +82,7 @@ export const steps: AreaStep[] = [
       const title = await card.getByRole("heading").innerText();
       await card.getByRole("button", { name: "Done: " + title }).click();
       await expect(card.getByRole("heading")).not.toHaveText(title);
-      const status = async () => (await rows`select status from tasks where user_id=${user.id} and title=${title}`)[0].status;
+      const status = async () => (await rows`select status from tasks where user_id=${user.id} and title=${title} and deleted_at is null`)[0].status;
       await expect.poll(status).toBe("done");
       await page.getByRole("button", { name: "Undo, " + title }).click();
       await expect(card.getByRole("heading")).toHaveText(title);
@@ -99,7 +100,7 @@ export const steps: AreaStep[] = [
       await flow("today");
       const title = "Earlier" + width;
       const day = calendar(await zoneOf(page)).date();
-      const planned = async () => (await rows`select do_on::text as day from tasks where user_id=${user.id} and title=${title}`)[0].day;
+      const planned = async () => (await rows`select do_on::text as day from tasks where user_id=${user.id} and title=${title} and deleted_at is null`)[0].day;
       const before = await planned();
       await button("Left over from before").click();
       await more(page, title, "Tomorrow");

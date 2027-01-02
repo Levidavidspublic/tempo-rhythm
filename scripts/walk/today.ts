@@ -1140,8 +1140,13 @@ const before: AreaStep[] = [
         if (reload) await page.reload();
         const row = page.locator("[data-move-id='" + made.id + "']"), folded = page.locator("[data-more~='" + made.id + "']");
         await expect(row.or(folded).first()).toBeVisible();
-        if (!await row.isVisible() && await folded.isVisible()) await folded.click();
-        await expect(page.locator("[data-move-id='" + made.id + "']")).toContainText("today " + await displayedTime(page, target, preference));
+        const time = "today " + await displayedTime(page, target, preference);
+        // "Time moved." stands there before the day is drawn anew. Until then the block is in its old place, and then it can
+        // be behind "+1 more". So it is looked for again within the same five seconds.
+        await expect(async () => {
+          if (!await row.isVisible() && await folded.isVisible()) await folded.click({ timeout: 1000 });
+          await expect(row).toContainText(time, { timeout: 1000 });
+        }).toPass({ timeout: 5000 });
       }
       await page.keyboard.press("Escape");
       const [saved] = await rows`select starts_at_ms,ends_at_ms,start_minute,local_date::text as day from time_blocks where id=${made.id}`;
