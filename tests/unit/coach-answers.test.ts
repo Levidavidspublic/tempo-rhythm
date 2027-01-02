@@ -535,3 +535,56 @@ test("a successful answer in a saved chat uses only stored turns", async () => {
   expect(prompt).toContain(stored);
   expect(prompt).not.toContain(browser);
 });
+
+test("a successful probe reports a failed result write without verified checks", async () => {
+  const read = spyOn(firstWordsStore, "read").mockResolvedValue(receipt);
+  try {
+    const res = await coachStatus(request(), async (name, args) => {
+      if (name !== "coach_check") return { ok: true, hold: id };
+      if (args.op === "good") throw Error("offline");
+      return { admin: true, probe: turn };
+    }, identity, env, async () => Response.json({ choices: [{ message: { content: "4" } }], usage: {} }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "The coach answered, but the result could not be saved. Try later." });
+  } finally {
+    read.mockRestore();
+  }
+});
+
+for (const phase of ["begin", "finish"]) {
+  test("replay restores only the saved answer's extras at " + phase, async () => {
+    const { deps, calls } = setup();
+    const db = deps.db;
+    const message = "30000000-0000-4000-8000-000000000003";
+    const artifact = { kind: "openui", program: 'root = Card("Plan", "Bring tea")', fallback: "Plan\nBring tea" };
+    const sources = [{ kind: "file", ref: "S1", id: "tea", name: "List" }];
+    const extras: unknown[] = [];
+    deps.provider!.fetch = async () => {
+      calls.push("model");
+      return Response.json({ choices: [{ message: { content: '```openui\nroot = Card("Other", "Coffee")\n```' } }], usage: {} });
+    };
+    deps.db = async (name, args) => {
+      if (name === "chat_thread" && args.op === phase)
+        return { id, question: turn, answer: "Plan", message_id: message, replayed: true };
+      if (name === "chat_extras") {
+        extras.push(args);
+        return { extras: [{ id: message, artifact, sources }, { id: turn, artifact: { ...artifact, fallback: "Wrong" } }] };
+      }
+      return db(name, args);
+    };
+    const res = await coachRoute(request({ cards: true }), deps, identity);
+    expect(await res.json()).toMatchObject({ text: "Plan", saved: true, replayed: true, sources, artifact, proposals: [], forget: [] });
+    expect(extras).toEqual([{ u: id, op: "list", a: { id } }]);
+    expect(calls).toEqual(phase === "begin" ? [] : ["begin", "model"]);
+  });
+}
+
+test("failed replay lookup keeps the saved words and flags the incomplete answer", async () => {
+  const { deps } = setup();
+  deps.db = async name => {
+    if (name === "chat_extras") throw Error("offline");
+    return { id, question: turn, answer: "Plan", message_id: id };
+  };
+  const res = await coachRoute(request(), deps, identity);
+  expect(await res.json()).toMatchObject({ text: "Plan", saved: false, sources: [], artifact: null });
+});
