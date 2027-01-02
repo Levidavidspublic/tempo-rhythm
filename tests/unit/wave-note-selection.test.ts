@@ -49,3 +49,25 @@ test("a changed symbol in a task title keeps the original quote", () => {
     expect(result.items[0].payload.description).toBe(quote);
   }
 });
+
+for (const [quote, title] of [
+  ["Pay Alice $30 and Bob 40", "Pay Alice 30 and Bob $40"],
+  ["-5 then 3", "5 then -3"],
+  ["9–11", "9 11"],
+  ["Please pay $30 and 30", "Pay 30 and $30"],
+  ["Please -5", "5"],
+]) {
+  test("keep the sign with its amount in " + quote, () => {
+    expect(read([{ quote, title }], quote).items[0].payload.description).toBe(quote);
+  });
+}
+
+for (const detail of ["at 12:30", "on 2027-01-03", "for $30"]) {
+  test("list lunch once " + detail, () => {
+    const title = "Lunch with Dana";
+    const quote = title + " " + detail;
+    const result = read([{ quote, title, kind: "event", day: "tomorrow", start: "12:30" }], quote);
+    expect(result.items.map(item => item.kind)).toEqual(["event"]);
+    expect(result.later).toEqual([detail]);
+  });
+}

@@ -196,12 +196,22 @@ const widen = (text: string, { start, end }: Span): Span => {
 const whole = (text: string, spans: Span[]) =>
   spans.filter((s) => !inWord(text, s.start) && !inWord(text, s.end));
 
-const symbols = (v: string) => v.match(/[\p{S}%‰٪#@]|[-.,:/](?=\p{N})/gu)?.join("") ?? "";
+const significant = /[\p{S}%‰٪#@]|[\p{Pd}.,:/](?=\p{N})/u;
+const signedTokens = (v: string) => v.toLowerCase().match(/[\p{L}\p{N}]+|[\p{S}%‰٪#@]|[\p{Pd}.,:/](?=\p{N})/gu) ?? [];
 
 /** Where a card's title is in its own quote. A title often starts with a capital that the text does not have. */
 function titleIn(quote: string, title: string): Span | undefined {
-  if (symbols(title) !== symbols(quote)) return;
-  const found = quoteIndex(quote).foldedWords(title);
+  // The match already includes internal signs. Don't cut off a prefix or suffix at its edges.
+  const found = quoteIndex(quote).foldedWords(title).filter(({ start, end }) => {
+    let left = start;
+    let right = end;
+    if (/^\p{N}/u.test(title)) while (left && /\s/.test(quote[left - 1])) left--;
+    if (/\p{N}$/u.test(title)) while (right < quote.length && /\s/.test(quote[right])) right++;
+    const before = quote.slice(Math.max(0, left - 2), left);
+    return !/[\p{S}%‰٪#@]$/u.test(before) &&
+      !(/[\p{Pd}.,:/]$/u.test(before) && /^\p{N}/u.test(title)) &&
+      !/^[\p{S}%‰٪#@]|^[\p{Pd}.,:/]\p{N}/u.test(quote.slice(right, right + 3));
+  });
   return found.find((s) => quote.slice(s.start + 1, s.end) === title.slice(1)) ?? found[0];
 }
 
@@ -252,7 +262,8 @@ function unsaved(text: string, { start, end }: Span, saved: Uint8Array, loose: S
 
 /** Does the title have every word of the quote, as often as the quote? Keep symbols in order, including signs and units on amounts. */
 function holds(title: string, quote: string): boolean {
-  if (symbols(title) !== symbols(quote)) return false;
+  if (significant.test(title) || significant.test(quote))
+    return sameNumbers(title, quote) && signedTokens(title).join(" ") === signedTokens(quote).join(" ");
   const list = (v: string): string[] => v.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const has = list(title);
   return list(quote).every((word) => has.includes(word) && has.splice(has.indexOf(word), 1).length);
@@ -469,7 +480,8 @@ export function readSplit(answer: string, text: string, ctx: SplitContext, room 
   for (const { item, at } of placed) {
     // Small words are a lead-in only with another word behind them in the quote.
     const quote = text.slice(at.start, at.end);
-    const core = quote.replace(LEAD, "");
+    const lead = LEAD.exec(quote)?.[0] ?? "";
+    const core = significant.test(quote.slice(0, lead.length + 1)) ? quote : quote.slice(lead.length);
     if (holds(item.title, hasWord(core) ? core : quote)) keep(at);
     if (item.kind !== "task" || !unsaved(text, at, saved, loose).length) continue;
     if (unsure.some((s) => s.start < at.end && s.end > at.start && unsaved(text, { start: Math.max(s.start, at.start), end: Math.min(s.end, at.end) }, saved, loose).length)) continue;
