@@ -172,9 +172,10 @@ async function slowPage(path: string, operation: string) {
         path={location.pathname} mock={false} exit={exit} invalidate={exit}/>;
     const root=createRoot(document.body);
     window.savedName=async()=>(await client.account()).profile.name;
+    let openings=0;
     window.reopenSettings=async()=>{
       const fresh=await client.account();
-      root.render(<LocaleProvider><ThemeProvider><Workspace key="again"
+      root.render(<LocaleProvider><ThemeProvider><Workspace key={"again"+(++openings)}
         session={{client:{...client},account:fresh,status:"approved"}}
         path="/settings" mock={false} exit={exit} invalidate={exit}/></ThemeProvider></LocaleProvider>);
       return fresh.profile.name;
