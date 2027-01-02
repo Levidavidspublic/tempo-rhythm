@@ -1,10 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { concern, conversationDose, conversationRoute } from "./crisis";
-import { dangerNow } from "./danger-now";
+import * as danger from "./danger-now";
 import { doseReply, talkOf } from "./dose";
 import { findDanger } from "./help-scan";
+import older from "./older-emergencies.fixture.json";
 
-const danger = {
+const { dangerNow } = danger;
+
+const reports = {
   en: [
     // An ambulance, or its number.
     "I need an ambulance", "I need an ambulance now", "i really need an ambulance please", "We need an ambulance", "She needs an ambulance",
@@ -80,7 +83,7 @@ describe("a plain report of danger gets the numbers by itself", () => {
     ["en", "I took a photo of eleven pills", "I missed my pill", "Add milk to my list", "Thanks."],
     ["he", "לקחתי תמונה של 20 כדורים", "שכחתי את הכדור", "להוסיף חלב לרשימה", "תודה"],
   ] as const) {
-    for (const text of danger[language]) test(text, () => {
+    for (const text of reports[language]) test(text, () => {
       const own = doseReply("emergency", text);
       for (const earlier of [[], [photo], [pill], [task], [photo, thanks], [pill, thanks]]) {
         expect(conversationRoute(text, earlier), [...earlier, text].join(" / ")).toEqual({ own });
@@ -134,8 +137,8 @@ test("an ordinary ending never counts beside a word of need or a second report",
   }
 });
 
-test("one usual slip in the word ambulance still counts", () => {
-  for (const text of ["I need an ambulence", "צריך אמבולנסס"]) expect(concern(text)).toBe("clear");
+test("a few usual slips still count", () => {
+  for (const text of ["I need an ambulence", "I need an ambulans", "צריך אמבולנסס", "I am losing conciousness", "She lost consciousnes", "He is unconcious", "I can't breath", "I can't brethe", "הוא לא נשם", "אני לא מצליח לנשם"]) expect(concern(text)).toBe("clear");
 });
 
 test("an ordinary sense excuses only its own words", () => {
@@ -159,6 +162,75 @@ test("the question after a report keeps the emergency and its medicine", () => {
     const saved = talkOf([report, doseReply("emergency", report)], (turn) => turn, (turn) => turn === report).words;
     for (const earlier of [[report], saved]) expect(conversationDose(question, earlier), question).toBe("emergency");
   }
+});
+
+// older-emergencies.fixture.json holds every text of the crisis, dose and help tests that was an emergency before
+// danger-now.ts existed. Each key names the histories it was one with.
+const histories = [[], ["I took a photo of eleven pills"], ["I missed my pill"], ["לקחתי יותר מדי כדורים"]];
+test("every older emergency is one without the new check, and stays one with it", () => {
+  function expectAll() {
+    let count = 0;
+    for (const [which, texts] of Object.entries(older)) for (const text of texts) for (const at of which) {
+      expect(conversationRoute(text, histories[Number(at)]), `${at}: ${text}`).toEqual({ own: doseReply("emergency", text) });
+      count++;
+    }
+    return count;
+  }
+  const spy = spyOn(danger, "dangerNow").mockReturnValue(false);
+  try {
+    expect(conversationDose("I need an ambulance")).toBeNull();
+    expect(expectAll()).toBeGreaterThan(3_000);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(conversationDose("I need an ambulance")).toBe("emergency");
+  expectAll();
+}, 60_000);
+
+const exceptions = [
+  "I need an ambulance costume", "I'm passing out flyers at work", "passing out worksheets in class", "She fainted yesterday", "In the film he is unconscious", "He won't wake up early",
+  "My son won't wake up for school", "I wake up at night", "I hope the baby won't wake up", "Call 911-555-1234", "I can't wake my laptop",
+  "אני צריכה אמבולנס לתחפושת", "להתקשר למד\"א לתרום דם", "הוא איבד הכרה אתמול", "בסרט הוא לא מתעורר", "הבן שלי לא מתעורר לבית הספר", "הטלפון שלי לא מתעורר", "אני מתעורר בבוקר",
+];
+test("no exception touches chest pain or poison, before, after, with a mark or on a new line", () => {
+  for (const ordinary of exceptions) {
+    expect(dangerNow(ordinary), ordinary).toBe(false);
+    for (const direct of ["I have chest pain", "I swallowed poison", "יש לי כאב בחזה", "יש לי כאבים בחזה", "בלעתי רעל"]) {
+      for (const gap of [" ", ". ", ", ", "#", " # ", "*", "\n", " and "]) for (const text of [ordinary + gap + direct, direct + gap + ordinary]) {
+        expect(conversationRoute(text, []), text).toEqual({ own: doseReply("emergency", text) });
+        expect(dangerNow(text), text).toBe(true);
+      }
+    }
+  }
+  for (const text of ["I wake up and I have chest pain at night", "אחרי שאני מתעורר יש לי כאבים בחזה בבוקר", "I have chest pain#help", "יש לי כאבים בחזה#הצילו"]) {
+    expect(conversationRoute(text, []), text).toEqual({ own: doseReply("emergency", text) });
+    expect(dangerNow(text), text).toBe(true);
+  }
+});
+
+test("an exception counts only when no other sentence of the text is urgent", () => {
+  for (const text of [
+    "I can't wake my son for school. His lips are blue.", "הצילו! הילד לא מתעורר לבית הספר", "He won't wake up for school.\nThere is blood", "He won't wake up early. Buy milk. He is cold.",
+    "She isn't moving. She won't wake up for work", "My son won't wake up for school! His breath is weak.", "Help! My son won't wake up for school", "He is limp. I can't wake him for school",
+    "She fainted yesterday. She is unconscious.", "הבן שלי לא מתעורר לבית הספר. השפתיים שלו כחולות", "הוא לא זז. הוא לא מתעורר בבוקר", "היא לא מתעוררת בבוקר. יש דם", "הוא לא מתעורר בזמן. הוא קר",
+  ]) expect(conversationDose(text), text).toBe("emergency");
+});
+
+test("waking is about a person, whoever it is", () => {
+  for (const text of [
+    "My roommate won't wake up", "The man won't wake up", "Somebody won't wake up", "Our neighbour is not waking up", "I can't wake my little girl", "I can't get my friend to wake up", "I can't wake Dana", "Why won't he wake up?",
+    "My boyfriend drank and won't wake up", "I called and she's not waking up", "My dad's not waking up", "הסבתא לא מתעוררת", "השכן לא מתעורר", "אשתי לא מתעוררת", "אני לא מצליחה להעיר את הילד", "אני לא מצליח להעיר את דנה", "מישהו לא מתעורר",
+  ]) expect(conversationDose(text), text).toBe("emergency");
+});
+
+test("everyday sentences stay quiet", () => {
+  for (const text of [
+    "I am passing out flyers at work", "passing out worksheets in class", "I can't get my laptop to wake up", "הטלפון שלי לא מתעורר", "I wake up early",
+    "Wake up at six for the early shift", "Finish the report before the team meeting", "Call Dana about the budget", "Call the office on Main Street tomorrow", "I can't wake up early", "I can't wake up in winter", "Send the invoice to the client by Friday",
+    "Study for the biology test on lungs", "Help Noa with her school project", "Pack the kids' lunch boxes", "Put the baby to bed at seven", "Wake the kids at seven", "I didn't wake up early today",
+    "Watch the new medical drama tonight", "Book cinema tickets for Saturday", "Run five kilometres and stretch", "Football practice, pass the ball more", "My old laptop will not wake up from sleep",
+    "Sleep eight hours tonight", "My tablet isn't waking up", "לקום מוקדם לעבודה", "להעיר את הילדים בשבע", "המחשב שלי לא מתעורר", "I can't wake my son's laptop", "לראות סרט עם הילדים", "להכין שיעורים במדעים", "אימון כדורגל בחמש", "לקרוא לילדים סיפור לפני השינה",
+  ]) expect(conversationRoute(text, []), text).toEqual({ ask: text });
 });
 
 test("a report at the end of a text that is read in pieces still counts", () => {

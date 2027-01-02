@@ -88,7 +88,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   // No draft of a page about a medicine: no call and nothing to accept, only a card that says why. It is not saved.
   const refused = (help = false) => ({ proposal: { id: uuid(), kind: "page", title, payload: {}, confidence: 1, why: line(help ? "emergency" : "page", `${input.ask} ${note?.body ?? ""}`), from, status: "rejected", createdAt: Date.now(), undoUntil: null } });
   const request = [input.ask, note?.title, note?.body].join("\n").split("\n").filter(line => !phoneLine(line)).join("\n");
-  if (selfHarm(request) === "clear" || dangerNow(request) || emergencyDose(request)) return refused(true);
+  if (selfHarm(request) === "clear" || emergencyDose(request) || dangerNow(request)) return refused(true);
   if (!medicineFree([[input.ask, note?.title, note?.body]]).length) return refused();
   const draft = await chatWithBudget(
     {
