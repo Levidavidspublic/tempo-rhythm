@@ -8,7 +8,7 @@ import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
 import { concern, conversationDose, conversationRoute } from "../../ai/crisis";
-import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
+import { markedAnswer, leaveMedicine, MEDICINE_HISTORY, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
 import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
 import { userEndpointResolver } from "../../ai/byok";
 import { withSaveRule } from "../../ai/now";
@@ -349,8 +349,16 @@ const LOOKS = 10;
 const LOOK_EVERY_MS = 200;
 const pause = (ms = LOOK_EVERY_MS) =>
   new Promise<void>((resolve) => void setTimeout(resolve, ms).unref?.());
-/** For a write that changes nothing the second time. Its first reply may have got lost. */
+/** For a write that changes nothing the second time, and that cannot open again what a Stop has ended. */
 const twice = <T>(write: () => Promise<T>) => write().catch(write);
+/** For a write that opens something. When its reply got lost, it is read back and never written again: a Stop may have
+ *  ended it since. Null: nothing of it is open, so the error stays. */
+const once = (write: () => Promise<Input>, readBack: () => Promise<Input | null>) =>
+  write().catch(async (error) => {
+    const found = await readBack();
+    if (!found) throw error;
+    return found;
+  });
 
 /** Workers of this server that gave up before they asked an agent. A retry goes on in the name of one of them. */
 const gaveUp = new Set<string>();
@@ -461,12 +469,16 @@ async function beginTurn(ctx: RunCtx, agent: RoomAgent, turn: Turn, reserved = f
   const room = snap.room.id;
   const beat = (more: Input = {}) => deps.db("room", { u, op: "heartbeat", a: { room, ...turn, ...more } });
   const initial = { room, ...turn, agent_id: agent.id, status: "working" };
+  const stillOpen = async () => {
+    const now = (await snapshot(u, room, deps.db))?.agents.find((a) => a.id === agent.id);
+    return now?.turns && turn.turn_id in now.turns && now.owners?.[turn.turn_id]?.by === turn.worker ? { ok: true } : null;
+  };
   // Two answers have to be a clear yes before an agent is asked: the turn is ours, and it is saved that we ask now.
   // A lost answer is asked for again. A Stop that came in between has ended the turn, and then the answer is no.
   const ours = async () =>
     reserved
       ? (await twice(() => beat({ start: true }))).ok === true && (await twice(() => beat())).ok === true
-      : (await twice(() => roomCall(u, "set_status", initial, deps.db))).ok === true;
+      : (await once(() => roomCall(u, "set_status", initial, deps.db), stillOpen)).ok === true;
   // Stop has to find this turn while the answers are still on their way, so it is listed before the first question.
   const control = new AbortController();
   const untrack = track(room, { u, control, handle: agent.handle, turnId: turn.turn_id });
@@ -520,7 +532,7 @@ function safeReply(reply: Reply, talks: string[][]): Reply {
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
   if (LINES.emergency.some(line => line === reply.text)) return { kind: "final", text: reply.text };
-  const said = talk.slice(-4, -1).join("\n\n");
+  const said = talk.slice(0, -1).slice(-MEDICINE_HISTORY).join("\n\n");
   const safe = (text: string) => (text.trim() ? withoutMedicine(text, { asked: last, said }) || leaveMedicine(last) : "");
   return {
     ...reply,
@@ -840,15 +852,17 @@ async function passOn(
 }
 
 /** Stop: aborts every running agent call in the room and asks each adapter to stop.
- *  With `handle` (P14's Stop button per agent), only that agent's calls stop; the others keep going. */
+ *  With `handle` (P14's Stop button per agent), only that agent's calls stop; the others keep going.
+ *  With `shown`, only these turns stop: the ones on the screen when Stop was pressed, never one that began since. */
 export async function stopRoom(
   u: string,
   room: string,
   deps: Pick<EngineDeps, "db" | "adapters">,
-  handle?: string
+  handle?: string,
+  shown?: readonly string[]
 ): Promise<{ stopped: number }> {
   if (!isUuid(room) || !isUuid(u)) throw new RoomInputError("bad_room");
-  const out = await deps.db("room", { u, op: "stop", a: { room, handle } });
+  const out = await deps.db("room", { u, op: "stop", a: { room, handle, turns: shown } });
   const turns = out.turns as string[];
   for (const r of inFlight.get(room.toLowerCase()) ?? [])
     if (r.u === u && turns.includes(r.turnId))
@@ -926,7 +940,11 @@ async function beginYes(
   try {
     if (!card.turn_id) {
       const answer = { id: card.id, decision: "approved", ...(revision && { revision }), turn: { agent_id: agent.id, turn_id: turn.turn_id } };
-      const out = await twice(() => roomCall(u, "decide", answer, deps.db));
+      const out = await once(() => roomCall(u, "decide", answer, deps.db), async () => {
+        const now = (await roomCall(u, "approval", { id: card.id }, deps.db)).approval as RoomApproval | null;
+        if (now && isOpenYes(now) && now.turn_id === turn.turn_id) return { ok: true };
+        return now && now.status !== "pending" ? { ok: false, error: "already_decided" } : null;
+      });
       const refused = (["changed", "no_room", "no_agent", "already_decided"] as const).find((code) => code === out.error);
       if (refused) return refused;
       if (!wasSaved(out)) return "not_saved";
@@ -1027,6 +1045,10 @@ export async function decideApproval(
   const { clearWaiting, system } = roomTools(ctx);
   const asksAgent = decision === "approved" && handle && !pending.connect_job_id && !p.change && !p.briefSuggestion;
   let turn: ActiveTurn | null = null;
+  // Look at the job before the yes is saved. When the list cannot be read, nothing is decided and the card stays.
+  const jobId = decision === "approved" ? pending.connect_job_id : null;
+  const waiting = jobId && deps.jobs ? await deps.jobs.needsYou(u).catch(() => null) : null;
+  if (jobId && !waiting) return { ok: false, error: "no_jobs" };
   if (asksAgent) {
     const begun = agent ? await beginYes(ctx, pending, agent, revision) : "no_agent";
     // Nobody is there to ask, so nothing is decided and the card stays.
@@ -1056,10 +1078,7 @@ export async function decideApproval(
   // Approved. An Executor job: run it with the yes, and post what came back.
   if (pending.connect_job_id) {
     const jobs = deps.jobs;
-    const jobId = pending.connect_job_id;
-    const job = jobs
-      ? (await jobs.needsYou(u).catch(() => [])).find((j) => j.id === jobId)
-      : undefined;
+    const job = waiting?.find((j) => j.id === jobId);
     if (!jobs || !job) {
       await system("This Executor job is no longer waiting. Check Executor before trying again.");
       return done();
@@ -1410,7 +1429,10 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   if (op === "stop") {
     if (typeof a.room !== "string") throw new RoomInputError("bad_room");
     if (a.handle != null && !isRoomHandle(a.handle)) throw new RoomInputError("bad_handle");
-    return stopRoom(u, a.room, deps, (a.handle as string | undefined) ?? undefined);
+    const shown = a.turns as unknown[] | undefined;
+    if (shown !== undefined && !(Array.isArray(shown) && shown.length > 0 && shown.length <= 100 && shown.every(isUuid)))
+      throw new RoomInputError("bad_turns");
+    return stopRoom(u, a.room, deps, (a.handle as string | undefined) ?? undefined, shown as string[] | undefined);
   }
   if (op === "options") return roomOptions();
   if (op === "needs_you") return needsYouList(u, deps);

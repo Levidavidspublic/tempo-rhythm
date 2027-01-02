@@ -97,8 +97,14 @@ $new$),
       $old$    return jsonb_build_object('message',to_jsonb(receipt)-'user_id');
 $old$,
       $new$    -- What needs a yes first gets its card together with the message, so a retry never finds one without the other.
-    update public.room_messages set turns=(select jsonb_object_agg(x.value,null) from jsonb_each_text(a->'turns') x)
-      where id=receipt.id;
+    -- An agent that left in the meantime has no turn. That is said with the message, so the send is never left open.
+    insert into public.room_messages(user_id,room_id,sender_kind,verb,body)
+      select u,rid,'system','report','@'||g.handle||' was removed before it answered.'
+      from jsonb_each_text(a->'turns') x join public.room_agents g on g.id=x.key::uuid and g.user_id=u and g.room_id=rid
+      where g.deleted_at is not null;
+    update public.room_messages set turns=(select jsonb_object_agg(x.value,case when g.id is null then 'notice' end)
+      from jsonb_each_text(a->'turns') x left join public.room_agents g on g.id=x.key::uuid and g.user_id=u and g.room_id=rid
+        and g.deleted_at is null and g.turns ? x.value) where id=receipt.id;
     with made as (insert into public.room_approvals(user_id,room_id,message_id,reason,payload)
       select u,rid,receipt.id,c->>'reason',c->'payload' from jsonb_array_elements(a->'cards') c returning *)
       select coalesce(jsonb_agg(to_jsonb(made)-'user_id'),'[]') into result from made;
@@ -131,6 +137,12 @@ $new$),
 $old$,
       $new$    if t.expired or t.key=any(wanted) then
       perform public.room_turn_went(u,rid,t.key,case when t.expired then 'notice' else 'stopped' end);
+$new$),
+    ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
+      $old$        and (a->>'handle' is null or g.handle=a->>'handle') and (tid is null or k=tid);
+$old$,
+      $new$        and (a->>'handle' is null or g.handle=a->>'handle') and (tid is null or k=tid)
+        and (a->'turns' is null or a->'turns' ? k);
 $new$),
     ('public.room_before_brief(uuid,text,jsonb)'::regprocedure,
       $old$  if op not in ('get','post',$old$,

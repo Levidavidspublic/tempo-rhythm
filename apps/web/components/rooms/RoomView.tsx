@@ -298,6 +298,9 @@ type Visit = { id: string };
 type Stop = { visit: Visit; handle: string; agent: string; turns: readonly string[]; failed: boolean };
 /** The server names the turns an agent is working on. Without names, one stretch of "Working" is one turn. */
 const turnsOf = (agent?: RoomAgent) => Object.keys(agent?.turns ?? {});
+/** Stop means the turns on the screen. One that began since is not stopped. */
+export const stopRequest = (room: string, handle: string, turns: readonly string[]) =>
+  ({ op: "stop", room, handle, ...(turns.length && { turns }) });
 function stillFor(stop: Stop, agents: readonly RoomAgent[]) {
   const agent = agents.find((a) => a.handle === stop.handle && a.id === stop.agent);
   if (!agent || statusOf(agent.status) !== "working") return false;
@@ -497,7 +500,7 @@ export function RoomScreen({ id }: { id: string }) {
     const own: Stop = { visit, handle, agent: agent.id, turns: turnsOf(agent), failed: false };
     const others = live.current.filter((other) => other.handle !== handle);
     keepStops([...others, own]);
-    const failed = await roomsApi({ op: "stop", room: id, handle }).then(() => false, () => true);
+    const failed = await roomsApi(stopRequest(id, handle, own.turns)).then(() => false, () => true);
     // The room was left or that turn has ended: this answer is about nothing on the screen.
     if (!live.current.includes(own)) return;
     // A later check of the room can work and still show "Working", so the failure is said by itself.

@@ -421,6 +421,79 @@ if (socket) {
         assert.equal(runningIn(place), 0, label);
         console.log("OK", label + ", calls", calls);
       }
+    // The write that opens a turn is saved, its reply gets lost, and Stop ends the turn. It is not opened a second time.
+    for (const kind of ["yes", "send without an id"] as const) {
+      const place = ((await real("room", { op: "create", a: { title: "Once" } })).room as { id: string }).id;
+      await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } });
+      let calls = 0;
+      const adapters: EngineDeps["adapters"] = { builtin: { kind: "builtin", async send() { calls++; return { kind: "final", text: "Done." }; } } };
+      const said = async () => (await db`select body from room_messages where room_id=${place} and sender_kind<>'human' order by created_at`).map((m) => m.body);
+      const payload = { from: "human", to: "reed", verb: "instruct", text: "Water it" };
+      const id = ((await real("room", { op: "approval_add", a: { room: place, reason: "send", payload } })).approval as { id: string }).id;
+      for (const stop of [true, false]) {
+        let writes = 0;
+        calls = 0;
+        const lossy: Rpc = async (name, args) => {
+          const a = args.a as Record<string, unknown>;
+          const answer = await real(name, args);
+          if (!(args.op === "decide" || (args.op === "set_status" && a.status === "working"))) return answer;
+          writes++;
+          if (writes > 1) return answer;
+          if (stop) await stopRoom(person, place, { db: real, adapters: {} });
+          throw Error("reply lost");
+        };
+        const first = await (kind === "yes" ? decideApproval(person, { id, decision: "approved" }, { db: lossy, adapters })
+          : postMessage(person, { room: place, sender: { kind: "human", handle: "human" }, body: "@reed hello" }, { db: lossy, adapters }))
+          .then((out) => (out.ok ? "ok" : out.error), (error: Error) => error.message);
+        const label = `${kind}, its first write lost, ${stop ? "then Stop" : "no Stop"}: ${first}`;
+        assert.deepEqual([writes, calls, first], stop ? [1, 0, "reply lost"] : [1, 1, "ok"], label);
+        if (kind === "yes") assert.equal((await db`select status from room_approvals where id=${id}`)[0].status, stop ? "pending" : "approved", label);
+        console.log("OK", label);
+      }
+    }
+    // The agent leaves between the look at the room and the send. The send is saved with a word about it, and is done.
+    for (const left of ["one", "one of two"] as const) {
+      const place = ((await real("room", { op: "create", a: { title: "Left" } })).room as { id: string }).id;
+      await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } });
+      let calls = 0;
+      const adapters: EngineDeps["adapters"] = { builtin: { kind: "builtin", async send() { calls++; return { kind: "final", text: "Done." }; } } };
+      const said = async () => (await db`select body from room_messages where room_id=${place} and sender_kind<>'human' order by created_at`).map((m) => m.body);
+      if (left === "one of two") await real("room", { op: "add_agent", a: { room: place, handle: "fern", display_name: "Fern", kind: "builtin" } });
+      const requestId = crypto.randomUUID();
+      const send = (link: Rpc) => postMessage(person, { room: place, sender: { kind: "human", handle: "human" }, body: left === "one" ? "@reed hello" : "@reed @fern hello", requestId }, { db: link, adapters })
+        .then((out) => (out.ok ? "ok" : out.error), (error: Error) => error.message);
+      let gone = false;
+      const first = await send(async (name, args) => {
+        if (args.op === "post" && !gone) { gone = true; await real("room", { op: "remove_agent", a: { room: place, handle: "reed" } }); }
+        return real(name, args);
+      });
+      const label = `${left} left before the send: ${first}`;
+      assert.deepEqual([first, await send(real), calls], ["ok", "ok", left === "one" ? 0 : 1], label);
+      assert.deepEqual(await said(), ["@reed was removed before it answered.", ...(left === "one" ? [] : ["Done."])], label);
+      console.log("OK", label);
+    }
+    // Stop is pressed for a turn that has ended by now. The one that began since goes on.
+    {
+      const place = ((await real("room", { op: "create", a: { title: "Shown" } })).room as { id: string }).id;
+      await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } });
+      let calls = 0;
+      const adapters: EngineDeps["adapters"] = { builtin: { kind: "builtin", async send() { calls++; return { kind: "final", text: "Done." }; } } };
+      const said = async () => (await db`select body from room_messages where room_id=${place} and sender_kind<>'human' order by created_at`).map((m) => m.body);
+      void adapters;
+      const agent = ((await real("room", { op: "get", a: { room: place } })).agents as { id: string }[])[0].id;
+      const [seen, since] = [crypto.randomUUID(), crypto.randomUUID()];
+      const begin = (turn_id: string) => real("room", { op: "set_status", a: { room: place, handle: "reed", agent_id: agent, status: "working", turn_id } });
+      await begin(since);
+      const deps = { db: real, adapters: {} };
+      assert.deepEqual(await stopRoom(person, place, deps, "reed", [seen]), { stopped: 0 });
+      assert.deepEqual(await said(), []);
+      await begin(seen);
+      assert.deepEqual(await stopRoom(person, place, deps, "reed", [seen]), { stopped: 1 });
+      const [{ turns, status }] = await db`select turns,status from room_agents where id=${agent}`;
+      assert.deepEqual([Object.keys(turns), status, await said()], [[since], "working", ["Stopped @reed."]]);
+      assert.deepEqual(await stopRoom(person, place, deps, "reed"), { stopped: 1 });
+      console.log("OK Stop ends only the turn that was on the screen", calls);
+    }
     await db`reset role`;
     await db`delete from auth.users where id=${person}`;
     for (const who of people) await db`delete from auth.users where id=${who}`;
