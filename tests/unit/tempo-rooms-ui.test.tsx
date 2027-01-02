@@ -92,6 +92,12 @@ describe("P14 @ list", () => {
     }
   });
 
+  test("Shift+Enter is a new line, with the list open or closed", () => {
+    for (const open of [true, false])
+      expect(composerKey("Enter", { open, count: 2, active: 0, shift: true })).toEqual({ action: "none" });
+    expect(composerKey("Enter", { open: true, count: 2, active: 1 })).toEqual({ action: "pick", index: 1 });
+  });
+
   test("completion stays open through the last valid handle character", () => {
     const query = "a".repeat(31);
     expect(activeMention("@" + query, 32)).toEqual({ start: 0, query });
