@@ -115,10 +115,15 @@ export function NeedsYouScreen() {
   const words = useRef(new Set<string>());
   const alive = useRef(true);
 
+  // Answers can arrive out of order. Only the newest request may change the screen.
+  const newest = useRef({ items: 0, layouts: 0 });
+
   const load = useCallback(async () => {
+    const request = ++newest.current.items;
+    const current = () => alive.current && request === newest.current.items;
     try {
       const out = await roomsApi({ op: "needs_you" });
-      if (!alive.current) return;
+      if (!current()) return;
       const fresh = Array.isArray(out.items) ? (out.items as NeedsYouItem[]) : [];
       setItems((shown) => {
         const ids = new Set(fresh.map(keyOf));
@@ -134,7 +139,7 @@ export function NeedsYouScreen() {
       setJobsError(out.jobsError === true);
       setState("ready");
     } catch {
-      if (!alive.current) return;
+      if (!current()) return;
       setRefreshFailed(true);
       setState((s) => (s === "ready" ? s : "error"));
     }
@@ -143,13 +148,15 @@ export function NeedsYouScreen() {
   const { decide, busyOf, outcomeOf } = useDecisions(() => void load());
 
   const reload = useCallback(() => {
+    const request = ++newest.current.layouts;
+    const current = () => alive.current && request === newest.current.layouts;
     setLayoutState("loading");
     void callFlow<Pick<Library, "pending">>("dashboards", "pending").then(({ pending }) => {
-      if (!alive.current) return;
+      if (!current()) return;
       setLayouts(pending.filter(p => checked(p.definition)));
       setLayoutState("ready");
     }).catch(() => {
-      if (alive.current) setLayoutState("error");
+      if (current()) setLayoutState("error");
     });
     void load();
   }, [load]);

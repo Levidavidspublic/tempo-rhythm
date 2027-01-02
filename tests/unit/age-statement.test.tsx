@@ -32,6 +32,31 @@ test("deployment instructions require the server key for InsForge sign-in", () =
   }
 });
 
+test("a missing server key is named in the log once, so sign-in never stops without a reason", async () => {
+  // Its own process: the line is written once for each start of the server.
+  const ask = async (env: Record<string, string>) => {
+    const child = Bun.spawn([process.execPath, "-e", `
+      globalThis.fetch = async () => Response.json({ known: true });
+      const { hasAccount } = await import("./apps/web/lib/access/age");
+      for (let i = 0; i < 2; i++) console.log(await hasAccount("${email}").catch(() => "refused"));
+    `], {
+      cwd: join(import.meta.dir, "../.."),
+      env: { PATH: process.env.PATH, NEXT_PUBLIC_INSFORGE_URL: "https://insforge.example.invalid", ...env },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, log] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect(await child.exited, log).toBe(0);
+    return { out: out.trim().split("\n"), log: log.trim() };
+  };
+  for (const env of [{}, { INSFORGE_API_KEY: " " }])
+    expect(await ask(env)).toEqual({
+      out: ["refused", "refused"],
+      log: "InsForge sign-in cannot work: INSFORGE_API_KEY is not set. See DEPLOY.md.",
+    });
+  expect(await ask({ INSFORGE_API_KEY: crypto.randomUUID() })).toEqual({ out: ["true", "true"], log: "" });
+});
+
 describe("before and after a code", () => {
   test("only a clear yes from the database says that an email has an account", async () => {
     const yes = database({ known: true });

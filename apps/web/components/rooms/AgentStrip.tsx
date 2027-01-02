@@ -32,13 +32,16 @@ export type AgentStripProps = {
   agents: readonly RoomAgent[];
   /** Handles whose Stop request is on its way (the button waits). */
   stopping?: readonly string[];
+  /** Handles whose last Stop request did not go through. Their Stop button stays. */
+  stopFailed?: readonly string[];
   onStop: (handle: string) => void;
 };
 
-export function AgentStrip({ roomId, agents, stopping = [], onStop, onSaved }: AgentStripProps) {
+export function AgentStrip({ roomId, agents, stopping = [], stopFailed = [], onStop, onSaved }: AgentStripProps) {
   const { t } = useLocale();
   const id = useId();
-  const [editing, setEditing] = useState("");
+  // A new object for each opening. A save that ends late closes only the opening it came from.
+  const [editing, setEditing] = useState<{ handle: string } | null>(null);
   return (
     <section aria-labelledby={`${id}-agents`} data-component="AgentStrip" style={{ minWidth: 0 }}>
       <h2 id={`${id}-agents`} className="tp-small" style={{ margin: "0 0 var(--tp-space-2, 8px)" }}>
@@ -74,22 +77,27 @@ export function AgentStrip({ roomId, agents, stopping = [], onStop, onSaved }: A
                   {t("rooms.stop")}
                 </Button>
               ) : null}
+              {stopFailed.includes(a.handle) && statusOf(a.status) === "working" && (
+                <span role="alert" className="text-sm">
+                  {t("rooms.stopError").replace("{handle}", a.handle)}
+                </span>
+              )}
               {onSaved && (
                 <Button
                   className="text"
-                  aria-expanded={editing === a.handle}
+                  aria-expanded={editing?.handle === a.handle}
                   aria-label={`Set up @${a.handle}`}
-                  onClick={() => setEditing(editing === a.handle ? "" : a.handle)}
+                  onClick={() => setEditing(editing?.handle === a.handle ? null : { handle: a.handle })}
                 >
                   Set up
                 </Button>
               )}
-              {editing === a.handle && (
+              {editing?.handle === a.handle && (
                 <AgentEditor
                   roomId={a.room_id}
                   handle={a.handle}
                   onClose={(saved) => {
-                    setEditing("");
+                    setEditing((open) => (open === editing ? null : open));
                     if (saved) onSaved?.();
                   }}
                 />
@@ -103,7 +111,7 @@ export function AgentStrip({ roomId, agents, stopping = [], onStop, onSaved }: A
           roomId={roomId}
           handles={agents.map((a) => a.handle)}
           onAdded={(handle) => {
-            setEditing(handle);
+            setEditing((open) => open ?? { handle });
             onSaved();
           }}
         />

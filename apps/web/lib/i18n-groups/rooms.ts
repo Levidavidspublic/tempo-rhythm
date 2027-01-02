@@ -56,6 +56,7 @@ export const en = {
   "rooms.status.offline": "Not answering",
   "rooms.stop": "Stop",
   "rooms.stopAgent": "Stop @{handle}",
+  "rooms.stopError": "Couldn’t stop @{handle}. It may still be working. Press Stop to try again.",
   "rooms.messages": "Messages",
   "rooms.noMessages": "No messages yet. Say hi, or ask an agent with @.",
   "rooms.you": "You",

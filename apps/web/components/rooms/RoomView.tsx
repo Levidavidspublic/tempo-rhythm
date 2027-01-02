@@ -61,6 +61,7 @@ export type RoomViewBodyProps = {
   agents: readonly RoomAgent[];
   messages: readonly RoomMessage[];
   stopping?: readonly string[];
+  stopFailed?: readonly string[];
   busy?: boolean;
   error?: string | null;
   initialDraft?: string;
@@ -183,6 +184,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
           onSaved={room.archived_at ? undefined : props.onSaved}
           agents={agents}
           stopping={props.stopping}
+          stopFailed={props.stopFailed}
           onStop={props.onStop}
         />
       </aside>
@@ -290,20 +292,42 @@ type Loaded = {
   brief: Brief | null;
 };
 
+/** One Stop: for one agent in the open room, and for the turns it was working on at the tap. */
+type Stop = { handle: string; agent: string; turns: readonly string[]; failed: boolean };
+/** The server names the turns an agent is working on. Without names, one stretch of "Working" is one turn. */
+const turnsOf = (agent?: RoomAgent & { turns?: Record<string, string> | null }) => Object.keys(agent?.turns ?? {});
+function stillFor(stop: Stop, agents: readonly RoomAgent[]) {
+  const agent = agents.find((a) => a.handle === stop.handle && a.id === stop.agent);
+  if (!agent || statusOf(agent.status) !== "working") return false;
+  const turns = turnsOf(agent);
+  return !turns.length || !stop.turns.length || turns.some((turn) => stop.turns.includes(turn));
+}
+
 export function RoomScreen({ id }: { id: string }) {
   const { t } = useLocale();
   const [seen, setSeen] = useState(() => new Map<string, number>());
   const [data, setData] = useState<Loaded | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
-  const [busy, setBusy] = useState(false);
+  // The address can change without a new screen, so a send belongs to its room.
+  const [sending, setSending] = useState<readonly string[]>([]);
+  const busy = sending.includes(id);
   const [error, setError] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
-  const [stopping, setStopping] = useState<string[]>([]);
-  const alive = useRef(true);
+  const [stops, showStops] = useState<readonly Stop[]>([]);
+  // What is shown, at once. An answer for a Stop that is no longer in here changes nothing.
+  const live = useRef(stops);
+  const keepStops = useCallback((next: readonly Stop[]) => {
+    live.current = next;
+    showStops(next);
+  }, []);
+  /** The open room. An answer for another one comes too late. */
+  const here = useRef<string | null>(null);
   const generation = useRef(0);
   const loading = useRef(false);
 
   const load = useCallback(async () => {
+    // Late work of an earlier room must not push out the read of this one.
+    if (here.current !== id) return;
     const request = ++generation.current;
     loading.current = true;
     try {
@@ -311,7 +335,7 @@ export function RoomScreen({ id }: { id: string }) {
         roomsApi({ op: "get", room: id }),
         roomsApi({ op: "approvals", room: id }).catch(() => null),
       ]);
-      if (!alive.current || generation.current !== request) return;
+      if (here.current !== id || generation.current !== request) return;
       setReadFailed(!aps);
       if (!out.room) {
         setState("missing");
@@ -322,9 +346,12 @@ export function RoomScreen({ id }: { id: string }) {
       const messages = Array.isArray(out.messages) ? (out.messages as RoomMessage[]) : [];
       const at = performance.now();
       setSeen((prev) => new Map(messages.map((m) => [m.id, prev.get(m.id) ?? at])));
+      const agents = Array.isArray(out.agents) ? (out.agents as RoomAgent[]) : [];
+      // A Stop ends with its turn, so the next turn starts with a free button and without the old warning.
+      keepStops(live.current.filter((stop) => stillFor(stop, agents)));
       setData(old => ({
         room,
-        agents: Array.isArray(out.agents) ? (out.agents as RoomAgent[]) : [],
+        agents,
         messages,
         brief: normalizeBrief(out.brief),
         approvals: !aps && old?.room.id === room.id ? old.approvals :
@@ -334,7 +361,7 @@ export function RoomScreen({ id }: { id: string }) {
       }));
       setState("ready");
     } catch {
-      if (alive.current && generation.current === request) {
+      if (here.current === id && generation.current === request) {
         setReadFailed(true);
         // Keep mounted editors on a failed refresh.
         setState((s) => (s === "loading" ? "error" : s));
@@ -342,20 +369,22 @@ export function RoomScreen({ id }: { id: string }) {
     } finally {
       if (generation.current === request) loading.current = false;
     }
-  }, [id]);
+  }, [id, keepStops]);
 
   useEffect(() => {
-    alive.current = true;
+    here.current = id;
     const refresh = () => {
       if (!document.hidden) void load();
     };
     document.addEventListener("visibilitychange", refresh);
     void load();
     return () => {
-      alive.current = false;
+      here.current = null;
+      keepStops([]);
+      setError(null);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [load]);
+  }, [id, load, keepStops]);
 
   const { decide, anyBusy, busyOf, outcomeOf } = useDecisions(() => void load());
   // A brief card stays after it left the list: while it holds typed words, and to say why an answer was refused.
@@ -402,7 +431,7 @@ export function RoomScreen({ id }: { id: string }) {
   }, [data, error, id]);
 
   const send = async (text: string) => {
-    setBusy(true);
+    setSending((rooms) => [...rooms, id]);
     setError(null);
     try {
       const field = document.querySelector<HTMLTextAreaElement>(
@@ -427,13 +456,13 @@ export function RoomScreen({ id }: { id: string }) {
       const out = await pending;
       if (out.ok !== true) throw new Error(String(out.error ?? "not_sent"));
       if (pendingSend.current === sending) pendingSend.current = null;
-      if (out.suggestionError) setError(t("brief.suggestionError"));
+      if (out.suggestionError && here.current === id) setError(t("brief.suggestionError"));
       return !sending.edited && field?.value.trim() === text;
     } catch {
-      setError(t("rooms.sendError"));
+      if (here.current === id) setError(t("rooms.sendError"));
       return false;
     } finally {
-      setBusy(false);
+      setSending((rooms) => rooms.filter((room) => room !== id));
       void load();
     }
   };
@@ -454,15 +483,17 @@ export function RoomScreen({ id }: { id: string }) {
   };
 
   const stop = async (handle: string) => {
-    setStopping((s) => [...s, handle]);
-    try {
-      await roomsApi({ op: "stop", room: id, handle });
-    } catch {
-      // The next check shows the real status.
-    } finally {
-      setStopping((s) => s.filter((h) => h !== handle));
-      void load();
-    }
+    const agent = data?.agents.find((a) => a.handle === handle);
+    if (!agent) return;
+    const own: Stop = { handle, agent: agent.id, turns: turnsOf(agent), failed: false };
+    const others = live.current.filter((other) => other.handle !== handle);
+    keepStops([...others, own]);
+    const failed = await roomsApi({ op: "stop", room: id, handle }).then(() => false, () => true);
+    // The room was left or that turn has ended: this answer is about nothing on the screen.
+    if (!live.current.includes(own)) return;
+    // A later check of the room can work and still show "Working", so the failure is said by itself.
+    keepStops(live.current.flatMap((one) => one !== own ? one : failed ? { ...own, failed } : []));
+    void load();
   };
 
   if (state === "loading" || (state === "ready" && data?.room.id !== id))
@@ -501,7 +532,8 @@ export function RoomScreen({ id }: { id: string }) {
       room={data.room}
       agents={data.agents}
       messages={messages}
-      stopping={stopping}
+      stopping={stops.filter((s) => !s.failed).map((s) => s.handle)}
+      stopFailed={stops.filter((s) => s.failed).map((s) => s.handle)}
       busy={busy}
       error={error}
       onStop={(h) => void stop(h)}
