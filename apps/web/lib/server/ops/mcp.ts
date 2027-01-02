@@ -56,7 +56,8 @@ function helpReply(value: Record<string, unknown>, text: string) {
 
 function prepare(name: string, a: Input): Input | null {
   if (typeof a.title === "string" && !a.title.trim()) return null;
-  if (name === "note_update" && typeof a.body === "string") {
+  // Each task block goes to the database with its place, so connect_mcp can link it to a task as the editor does.
+  if ((name === "note_create" || name === "note_update") && typeof a.body === "string") {
     const body = a.body;
     let cursor = 0;
     let start = 1;
@@ -64,7 +65,7 @@ function prepare(name: string, a: Input): Input | null {
       if (part.kind !== "valid" || part.block.type !== "task") return [];
       start += Array.from(body.slice(cursor, part.start)).length;
       cursor = part.start;
-      return [{ id: part.block.id, source: part.source, start }];
+      return [{ id: part.block.id, source: part.source, start, block: part.block }];
     });
     return { ...a, links };
   }

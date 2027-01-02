@@ -58,8 +58,11 @@ describe.serial("self-host entry", () => {
     try {
       async function landing(host: string, forwarded: string) {
         headers.mockResolvedValue(new Headers({ host, "x-forwarded-host": forwarded }));
+        headers.mockClear();
         const page = createElement(ComingSoon, { trialHref: "/checkout" });
-        return new Response(await renderToReadableStream(page)).text();
+        const html = await new Response(await renderToReadableStream(page)).text();
+        expect(headers).toHaveBeenCalled();
+        return html;
       }
 
       const own = await landing(local, local);

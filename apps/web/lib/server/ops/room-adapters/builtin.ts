@@ -21,10 +21,11 @@ export const PERSONAS: Readonly<Record<string, string>> = {
 };
 
 export function personaFor(agent: Pick<RoomAgent, "handle" | "display_name">): string {
+  // A handle such as "constructor" is a name here, never a property that every object has.
+  if (Object.hasOwn(PERSONAS, agent.handle)) return PERSONAS[agent.handle];
   return (
-    PERSONAS[agent.handle] ??
     `You are ${agent.display_name} (@${agent.handle}), an agent in a Tempo room. Answer in short plain sentences. ` +
-      "Kind words only. Do only what the message asks."
+    "Kind words only. Do only what the message asks."
   );
 }
 
