@@ -10,7 +10,7 @@ let script: string;
 
 beforeAll(async () => {
   // Keep the virtual entry out of the other browser builds in this Bun process.
-  const bundle = spawnSync([process.execPath, "-e", `
+  const bundle = spawnSync([process.execPath, "--no-env-file", "-e", `
     const source = await Bun.stdin.text();
     const result = await Bun.build({
       entrypoints: ["./flow-repairs.test.tsx"], target: "browser", format: "iife", loader: { ".css": "text" },
