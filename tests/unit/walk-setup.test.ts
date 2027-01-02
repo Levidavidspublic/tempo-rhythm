@@ -1,8 +1,9 @@
-import { InjectedFailures } from "../../scripts/walk/injected-failures";
+import { InjectedFailures, pageRecorder } from "../../scripts/walk/injected-failures";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { BrowserContext, Page } from "@playwright/test";
 import type { AreaStep } from "../../scripts/tempo-walk";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import { when } from "../../apps/web/lib/updates/words";
@@ -14,7 +15,6 @@ import { steps as today } from "../../scripts/walk/today";
 const source = (file: string) => readFileSync(join(import.meta.dir, "../../scripts", file), "utf8");
 const runner = source("tempo-walk.ts");
 const js = (text: string) => new Bun.Transpiler({ loader: "ts" }).transformSync(text);
-const recorder = runner.slice(runner.indexOf("const path = (url:"), runner.indexOf("return p;", runner.indexOf("const path = (url:")));
 const sliceBlock = runner.match(/if \(process.env.TEMPO_WALK_SLICE\) \{[\s\S]*?^}/m)![0];
 
 test("a slice brings along earlier dependencies of the same area, in order", () => {
@@ -37,16 +37,24 @@ test("only the pending page's expected 404 and corresponding resource error are 
   const seen: string[] = [];
   const page = { on: (name: string, handler: () => void) => { handlers[name] = handler; }, url: () => url };
   const url = "https://example.invalid/chat";
-  new Function("p", "record", "expectedRefusal", "faults", js(recorder))(page, (s: string) => seen.push(s), { page, url }, undefined);
-  const response = (status: number, path = url) => ({ status: () => status, url: () => path, request: () => ({ isNavigationRequest: () => true }) });
-  handlers.response(response(404));
+  const faults = new InjectedFailures();
+  const tab = page as unknown as Page;
+  pageRecorder(s => seen.push(s), () => faults).watch(tab);
+  faults.expectNavigation(tab, url, 404);
+  const response = (status: number, path = url) => {
+    const request = { method: () => "GET", url: () => path, isNavigationRequest: () => true, frame: () => ({ page: () => page }) };
+    handlers.request(request);
+    handlers.response({ status: () => status, url: () => path, request: () => request });
+  };
+  response(404);
   handlers.console({ type: () => "error", text: () => "Failed to load resource: the server responded with a status of 404", location: () => ({ url }) });
   expect(seen).toEqual([]);
-  handlers.response(response(500));
-  handlers.response(response(404, url + "/unexpected"));
+  response(500);
+  response(404, url + "/unexpected");
+  response(404);
   handlers.pageerror({});
   handlers.requestfailed({ url: () => url, failure: () => null });
-  expect(seen).toHaveLength(4);
+  expect(seen).toHaveLength(5);
 });
 
 test("standalone sign-in checks age between email and requesting a code", () => {
@@ -153,7 +161,9 @@ test("only injected failures and their resource errors are quiet during their st
   const url = "https://example.invalid/tasks?id=1";
   const page = { on: (name: string, handler: () => void) => { handlers[name] = handler; }, url: () => url };
   const faults = new InjectedFailures();
-  const endStep = new Function("p", "record", "expectedRefusal", "faults", js(recorder) + "return () => { faults = undefined; }")(page, (s: string) => seen.push(s), undefined, faults);
+  let active: InjectedFailures | undefined = faults;
+  pageRecorder(s => seen.push(s), () => active)
+    .watch(page as unknown as Page);
   const request = { url: () => url, failure: () => ({ errorText: "net::ERR_FAILED" }), frame: () => ({ page: () => page }) };
   const route = { request: () => request, fulfill() {}, abort() {} } as unknown as import("@playwright/test").Route;
   const response = (status: number, req = request) => ({ status: () => status, url: () => url, request: () => req });
@@ -174,7 +184,7 @@ test("only injected failures and their resource errors are quiet during their st
   resource("net::ERR_FAILED");
   expect(seen).toHaveLength(6);
   await faults.failRoute(route, "failed");
-  endStep();
+  active = undefined;
   handlers.requestfailed(request);
   expect(seen).toHaveLength(7);
   expect(seen.join(" ")).not.toContain("?id=");
@@ -189,4 +199,65 @@ test("area-only walks report diagnostics before returning", async () => {
   const reports = new Map<string,string>();
   await run(["tasks"], { context: () => ({ close() {} }) }, () => events.push("page error"), events, reports.set.bind(reports), "390 ", 0);
   expect(reports.get("390 diagnostics")).toMatch(/^FAIL/);
+});
+
+test("new tabs record faults and consume only one matching failure per step", async () => {
+  const { EventEmitter } = await import("node:events");
+  const seen: string[] = [];
+  let faults = new InjectedFailures();
+  const recorder = pageRecorder(event => seen.push(event), () => faults);
+  class TestContext extends EventEmitter {
+    async newPage() {
+      const tab = Object.assign(new EventEmitter(), { url: () => "https://example.invalid/coach" });
+      this.emit("page", tab);
+      return tab;
+    }
+  }
+  const context = new TestContext();
+  const ctx = context as unknown as BrowserContext;
+  await recorder.newPage(ctx);
+  const tab = await recorder.newPage(ctx) as Page & InstanceType<typeof EventEmitter>;
+  const path = "/api/auth/insforge/refresh";
+  const send = (method: string, urlPath: string, status: number, target = tab, op?: string) => {
+    const url = () => "https://example.invalid" + urlPath + "?private=1";
+    const request = { method: () => method, url, postDataJSON: () => ({ op }), frame: () => ({ page: () => target }) };
+    target.emit("request", request);
+    target.emit("response", { status: () => status, url, request: () => request });
+    target.emit("console", { type: () => "error", location: () => ({ url: url() }),
+      text: () => "Failed to load resource: the server responded with a status of " + status });
+  };
+  faults.expectFailure(tab, "POST", path, 403);
+  send("GET", path, 403);
+  send("POST", "/other", 403);
+  send("POST", path, 403, await context.newPage() as unknown as typeof tab);
+  expect(seen).toHaveLength(6);
+  send("POST", path, 403);
+  expect(seen).toHaveLength(6);
+  send("POST", path, 403);
+  expect(seen.slice(6)).toEqual(["403 " + path, "console " + path + " status of 403"]);
+  faults.expectFailure(tab, "POST", path, 403);
+  send("POST", path, 500);
+  tab.emit("requestfailed", { url: tab.url, failure: () => ({ errorText: "net::ERR_FAILED" }) });
+  tab.emit("console", { type: () => "error", location: () => ({ url: tab.url() }), text: () => "ordinary error" });
+  tab.emit("pageerror", new Error("broken"));
+  expect(seen.slice(8)).toEqual([
+    "500 " + path, "console " + path + " status of 500",
+    "failed /coach net::ERR_FAILED", "console /coach error", "page error /coach",
+  ]);
+  send("POST", path, 403);
+  expect(seen).toHaveLength(13);
+  faults.expectFailure(tab, "POST", path, 403);
+  faults = new InjectedFailures();
+  send("POST", path, 403);
+  expect(seen).toHaveLength(15);
+  const cancel = faults.expectFailure(tab, "POST", "/api/flow/today", 409, "move");
+  send("POST", "/api/flow/today", 409, tab, "other");
+  expect(seen).toHaveLength(17);
+  send("POST", "/api/flow/today", 409, tab, "move");
+  expect(seen).toHaveLength(17);
+  cancel();
+  faults.expectFailure(tab, "POST", path, 403)();
+  send("POST", path, 403);
+  expect(seen).toHaveLength(19);
+  expect(seen.join(" ")).not.toContain("private");
 });
