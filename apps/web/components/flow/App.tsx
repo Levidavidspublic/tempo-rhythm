@@ -27,7 +27,7 @@ import { applyTextSize } from "@/lib/settings/textSize";
 import { plannedTasks } from "@/lib/projects/store";
 import { calendar } from "@/lib/insforge/flow/dates";
 import { watchTyped } from "@/lib/self/draft";
-import { holdDrafts, letGo } from "@/lib/self/morning";
+import { heldDrafts, holdDrafts, letGo } from "@/lib/self/morning";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
 import { Drafts, openDrafts } from "./Pages";
@@ -103,7 +103,13 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const [saved, setSaved] = useState<string>();
   const [focus, showFocus] = useState<View["focus"]>(drafts.focus);
   const setFocus: View["setFocus"] = (next) => {
-    const timer = typeof next === "function" ? next(drafts.focus) : next;
+    let timer: View["focus"];
+    if (typeof next === "function") {
+      // Late work of an earlier workspace, or about another timer, writes nothing.
+      if (heldDrafts() !== drafts) return;
+      timer = next(drafts.focus);
+      if (timer === drafts.focus) return;
+    } else timer = next;
     drafts.focus = timer;
     drafts.flush();
     showFocus(timer);

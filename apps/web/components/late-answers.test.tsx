@@ -1,5 +1,5 @@
 // Late, failed and out-of-order answers on the screens, in a real browser. Every server answer is held by the test.
-import { sleep, spawnSync } from "bun";
+import { file, sleep, spawnSync } from "bun";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page, Route } from "@playwright/test";
 import { launchChrome } from "../../../tests/unit/launch-chrome";
@@ -10,6 +10,9 @@ let browser: Browser;
 let script: string;
 
 beforeAll(async () => {
+  // The setter of the real workspace, so that a change there is tested here.
+  const setter = (await file(`${import.meta.dir}/flow/App.tsx`).text()).match(/^  const setFocus: [\s\S]*?^  };$/m)?.[0];
+  if (!setter) throw new Error("No setFocus in flow/App.tsx");
   // Keep the virtual entry out of the other browser builds in this Bun process.
   const bundle = spawnSync([process.execPath, "-e", `
     const source = await Bun.stdin.text();
@@ -31,6 +34,7 @@ beforeAll(async () => {
       import { createRoot } from "react-dom/client";
       import { Context } from "./flow/ui";
       import { Drafts, openDrafts } from "./flow/Pages";
+      import { heldDrafts, holdDrafts } from "../lib/self/morning";
       import { LocaleProvider } from "./providers/LocaleProvider";
       import { HelpDoor } from "./coach-crisis/HelpDoor";
       import { HabitAction } from "./habits/HabitAction";
@@ -76,10 +80,24 @@ beforeAll(async () => {
             record={(op, h, args, after) => { if (op === "add") window.saved = after; }} />}
         </Drafts.Provider></Context.Provider>;
       }
+      function Kept({ who }) {
+        const [drafts] = useState(() => holdDrafts(who, () => openDrafts(who)));
+        const [focus, showFocus] = useState(drafts.focus);
+${setter}
+        window.owner = who;
+        window.focusNow = focus;
+        window.start = receipt => setFocus({ startedAt: Date.now() - 120000, pausedAt: null, pausedMs: 0,
+          taskId: null, label: "Read", habitId: "h", receipt });
+        window.reopened = () => openDrafts(who).focus?.receipt;
+        return <Context.Provider value={{ ...view, uid: who, focus, setFocus }}><Drafts.Provider value={drafts}>
+          <HabitAction habit={habit} day={day} record={(op, h, args, after) => { if (op === "add") window.saved = after; }} />
+        </Drafts.Provider></Context.Provider>;
+      }
       const agent = (handle, status = "idle") => ({ room_id: "r", handle, display_name: handle, role: "", status });
       window.show = async (name, arg) => {
         if (name === "help") draw(<HelpDoor />);
         if (name === "habit") draw(<Habit stored={arg} />);
+        if (name === "kept") draw(<Kept key={arg} who={arg} />);
         if (name === "keys") draw(<AiKeys />);
         if (name === "needs") draw(<NeedsYouScreen />);
         if (name === "room") draw(<Activity mode={arg?.covered ? "hidden" : "visible"}><RoomScreen id={arg?.id ?? arg ?? "r"} /></Activity>);
@@ -247,6 +265,44 @@ for (const stored of [true, false])
     expect(await receipt()).toBe("c");
     await page.close();
   });
+
+for (const cancelled of [true, false])
+  test(`a saved timer never touches newer work (${cancelled ? "cancelled" : "still running"} when the workspace changed)`, async () => {
+    const { page, show } = await screen("kept", no, "fern");
+    const receipt = () => page.evaluate<string | undefined>("window.focusNow?.receipt");
+    const reopened = () => page.evaluate<string | undefined>("window.reopened()");
+    await page.evaluate("window.start('a')");
+    await page.getByRole("button", { name: "Save minutes" }).click();
+    expect(await reopened()).toBe("a");
+    if (cancelled) await page.getByRole("button", { name: "Cancel" }).click();
+    await show("lily");
+    await page.waitForFunction("window.owner === 'lily'");
+    await page.evaluate("window.start('b')");
+    await page.getByRole("timer").waitFor();
+    expect(await reopened()).toBe("b");
+    await page.evaluate("window.saved()");
+    await settle(page);
+    expect(await receipt()).toBe("b");
+    expect(await reopened()).toBe("b");
+    await page.close();
+  });
+
+test("a saved timer ends in the stored work too, and one that is gone already writes nothing", async () => {
+  const { page } = await screen("kept", no, "fern");
+  const reopened = () => page.evaluate<string | undefined>("window.reopened()");
+  const stored = () => page.evaluate<string | null>("sessionStorage.getItem('tempo:flow:tab:v1')");
+  await page.evaluate("window.start('a')");
+  const words = await stored();
+  await page.getByRole("button", { name: "Save minutes" }).click();
+  await page.evaluate("window.saved()");
+  await settle(page);
+  expect(await reopened()).toBeUndefined();
+  // Newer stored work that this screen has not read.
+  await page.evaluate((raw) => sessionStorage.setItem("tempo:flow:tab:v1", String(raw)), words);
+  await page.evaluate("window.saved()");
+  expect(await stored()).toBe(words);
+  await page.close();
+});
 
 test("the Enter that ends an IME word neither sends nor picks", async () => {
   const { page } = await screen("composer", no);
