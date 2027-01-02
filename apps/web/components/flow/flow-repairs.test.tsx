@@ -213,3 +213,14 @@ test("Brain dump: when the sorter did not answer it says so, and trying again sa
     await page.close();
   }
 }, 20000);
+
+test("A sheet has one Close button", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`show("sheet")`);
+    await page.getByText("Words").waitFor();
+    expect(await page.getByRole("button", { name: "Close" }).count()).toBe(1);
+  } finally {
+    await page.close();
+  }
+}, 20000);
