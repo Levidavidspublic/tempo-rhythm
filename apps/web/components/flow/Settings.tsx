@@ -15,6 +15,7 @@ import { Area, Button, Empty, Field, Form, Missing, Select, To, useFlow, value }
 
 const ways = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1";
 export const hasSettingsParts = ways ||
+  process.env.NEXT_PUBLIC_TEMPO_PART_GUIDE === "1" ||
   process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" ||
   process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1" ||
   process.env.NEXT_PUBLIC_TEMPO_PART_START === "1" ||

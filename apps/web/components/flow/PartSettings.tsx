@@ -10,6 +10,7 @@ const Local = process.env.NEXT_PUBLIC_TEMPO_PART_LOCAL === "1" ? lazy(() => impo
 const Looks = process.env.NEXT_PUBLIC_TEMPO_PART_LOOKS === "1" ? lazy(() => import("../parts/looks/Controls")) : null;
 const Controls = process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS === "1" ? lazy(() => import("../parts/controls/Controls")) : null;
 const Medicine = process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1" ? lazy(() => import("../parts/medtimes/Medicine")) : null;
+const Guide = process.env.NEXT_PUBLIC_TEMPO_PART_GUIDE === "1" ? lazy(() => import("../parts/guide/Call")) : null;
 const Ways = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1" ? lazy(() => import("../parts/ways/Ways")) : null;
 
 const Play = process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1" ? lazy(async () => {
@@ -105,7 +106,7 @@ function Entry({ name, note, children, initial = false }: {
 }
 
 export default function PartSettings({ local = false }: { local?: boolean }) {
-  const { screen, mock, account, id, reload } = useFlow();
+  const { screen, mock, account, id, reload, prefs } = useFlow();
   const [resume, start] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const personal = !mock && !account.access?.isAgent;
@@ -136,6 +137,7 @@ export default function PartSettings({ local = false }: { local?: boolean }) {
       name="Plans" note="Check your current plan without making a purchase.">
       <p>{account.premium ? "Premium active" : "Basic plan"}. Purchases are unavailable.</p>
     </Entry>}
+    {!account.access?.isAgent && Guide && <Guide lang={prefs.locale === "he" ? "he" : "en"} />}
     {!account.access?.isAgent && Looks && <Entry name="Looks" note="Adjust reading, colours and sound for your account or this device."><Looks /></Entry>}
     {personal && Controls && <Entry key={id.startsWith("controls") ? id : "controls"} name="Controls" initial={id.startsWith("controls")}
       note="Choose how much detail to see and how your coach responds."><Controls setting={id.split(":")[1]} /></Entry>}

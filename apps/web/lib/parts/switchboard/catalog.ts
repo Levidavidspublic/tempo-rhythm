@@ -76,6 +76,8 @@ export const parts: readonly Part[] = [
   row(null, "Start something new", "NEXT_PUBLIC_TEMPO_PART_HOBBY", account, false, "Make a path, say yes and undo it.", pending),
   row(null, "New look", "NEXT_PUBLIC_TEMPO_PART_NEWLOOK", account, false, "Open Today by day and by night, then the menu behind your name.", pending),
   row(null, "Speaking", "NEXT_PUBLIC_TEMPO_PART_DICTATION", account, false, "Press a microphone, say one sentence and read it before you send.", pending),
+  row(null, "The guide", "NEXT_PUBLIC_TEMPO_PART_GUIDE", account, false, "Open Tavi, take one tour and send him away.", pending),
+  row(null, "Live voice", "NEXT_PUBLIC_TEMPO_PART_LIVEVOICE", account, false, "Download the voice, read one answer and delete the voice.", pending),
   row(null, "Roadmap", "NEXT_PUBLIC_TEMPO_PART_ROADMAP", account, false, "Save a path and reopen it.", pending),
 ];
 

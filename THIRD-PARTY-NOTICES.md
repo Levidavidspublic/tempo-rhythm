@@ -163,6 +163,50 @@ section here. Add the entry in the same PR that adds the dependency.
 - Used by: apps/web/package.json
 - Notes: Markdown grammar with the GFM extensions (tables, task lists, strikethrough).
 
+### pocket-tts
+
+- Version: 4.0.1, model english_2026-10
+- License: CC-BY-4.0 (model), MIT (tool)
+- Source: https://github.com/kyutai-labs/pocket-tts
+- Used by: apps/web/public/guide/voice (fixed recordings)
+- Notes: Pocket TTS by Kyutai. Voice "marius": voice-donations/Selfie.wav of https://huggingface.co/kyutai/tts-voices, Unmute Voice Donation Project, CC0. Changed: cut, same loudness, saved as MP3.
+
+The optional English reader uses [Kyutai Pocket TTS without voice cloning](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/tree/0fc18535ef60b43603130f82832a2b6dbbe6b04b/languages/english_2m_refl_2026-10) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The build converts the 2M REFL model to streaming ONNX graphs and extracts the tokenizer vocabulary. The only preset is Marius from Kyutai’s [Unmute voice donations](https://huggingface.co/kyutai/tts-voices#voice-donations), CC0. The output is synthetic speech.
+
+### onnxruntime-web
+
+The optional voice worker includes [ONNX Runtime Web 1.24.3](https://github.com/microsoft/onnxruntime/tree/v1.24.3/js/web) and its WebAssembly runtime. See also the [third-party notices](https://github.com/microsoft/onnxruntime/blob/v1.24.3/ThirdPartyNotices.txt).
+
+MIT License
+
+Copyright (c) Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+### @pixiv/three-vrm
+
+- Version: 3.7.0
+- License: MIT
+- Source: https://github.com/pixiv/three-vrm
+- Used by: apps/web/package.json
+- Notes: Copyright (c) 2019-2026 pixiv Inc. Loads the figure of the guide, only while it is shown.
+
 ### @polar-sh/nextjs
 
 - Version: 0.9.4
@@ -641,6 +685,14 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+### three
+
+- Version: 0.188.0
+- License: MIT
+- Source: https://github.com/mrdoob/three.js
+- Used by: apps/web/package.json
+- Notes: Copyright © 2010-2026 three.js authors. Draws the figure of the guide, only while it is shown.
 
 ### OpenMan
 

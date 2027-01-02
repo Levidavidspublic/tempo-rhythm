@@ -153,7 +153,7 @@ test("every admission has an exact switch, method, path and audience", async () 
       delete process.env[flag];
       if (row.switchboard) delete process.env.NEXT_PUBLIC_TEMPO_PART_OWNER;
     }
-    expect(seen.size).toBe(51);
+    expect(seen.size).toBe(53);
   });
 }, 20000);
 

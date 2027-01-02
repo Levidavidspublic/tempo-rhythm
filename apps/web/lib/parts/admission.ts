@@ -14,6 +14,8 @@ type Admission = {
   redirect?: string;
   shared?: boolean;
   switchboard?: boolean;
+  /** Files that come with the part. Their names are made by a tool. */
+  files?: RegExp;
 };
 
 function route(
@@ -21,7 +23,7 @@ function route(
   path: string,
   method: Admission["method"],
   access: Access,
-  options?: Partial<Pick<Admission, "via" | "redirect" | "shared" | "switchboard">>
+  options?: Partial<Pick<Admission, "via" | "redirect" | "shared" | "switchboard" | "files">>
 ): Admission {
   return { flag: switchName(name), path, method, access, ...options };
 }
@@ -73,6 +75,8 @@ export const admissions: readonly Admission[] = [
   route("ROADMAP", "/roadmap", "GET", "public"),
   route("ROADMAP", "/api/roadmap", "POST", "personal"),
   route("HOBBY", "/api/flow/hobby", "POST", "personal"),
+  route("GUIDE", "/guide/tavi.vrm", "GET", "approved"),
+  route("GUIDE", "/guide/voice/*.mp3", "GET", "approved", { files: /^\/guide\/voice\/[0-9a-f]{12}\.mp3$/ }),
   route("ADDONS", "/addons", "GET", "approved"),
   route("AGENTROOM", "/api/flow/agentroom", "POST", "approved"),
   route("AGENTTALK", "/api/flow/agenttalk", "POST", "personal"),
@@ -91,7 +95,7 @@ function enabled(flag: string) {
 
 export function partAdmission(path: string, method: string, query: URLSearchParams) {
   return admissions.find(row =>
-    !row.shared && row.path === path && row.method === method &&
+    !row.shared && (row.path === path || row.files?.test(path)) && row.method === method &&
     (row.via === undefined || (query.get("via") === row.via && query.getAll("via").length <= 1)) &&
     enabled(row.flag) && (!row.switchboard || enabled(switchName("OWNER")))
   );

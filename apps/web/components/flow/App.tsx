@@ -55,6 +55,7 @@ const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project",
 const Find = lazy(() => import("./shell/Find"));
 const Feedback = process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1" ? lazy(() => import("../parts/feedback/Launcher")) : null;
 
+const Tavi = process.env.NEXT_PUBLIC_TEMPO_PART_GUIDE === "1" ? lazy(() => import("../parts/guide/Door").catch(() => ({ default: () => null }))) : null;
 const Style = process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1" ? lazy(() => import("../parts/style/Style")) : null;
 const Modes = process.env.NEXT_PUBLIC_TEMPO_PART_MODES === "1" ? lazy(() => import("../parts/modes/Modes")) : null;
 const Appearance = process.env.NEXT_PUBLIC_TEMPO_PART_LOOKS === "1" ? lazy(() => import("../parts/looks/Provider")) : null;
@@ -864,6 +865,7 @@ function AccountWorkspace({ appearance, session, path: pathname, mock, exit, inv
           </ResizablePanel>
         )}
       </ResizablePanelGroup>
+      {Tavi && !mock && !needsIntro && !account.access?.isAgent && <Suspense fallback={null}><Tavi key={uid} uid={uid} lang={hebrew ? "he" : "en"} still={device.reducedMotion} go={go} /></Suspense>}
       {!needsIntro && <Dock {...nav} />}
       {dialog && (
         <Suspense fallback={<output>Loading…</output>}>

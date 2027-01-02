@@ -14,7 +14,7 @@ export function dictationWanted(env: Readonly<Record<string, string | undefined>
   return env[dictationFlag] === "1" || (testSite && env[dictationFlag] === undefined);
 }
 
-/** Not here: ACCOUNTS CONTROLS ROUTER PLANS WAYS MESSAGES. Nor AGENT_CONNECT and AGENT_KNOWS, which do nothing without
+/** Not here: ACCOUNTS CONTROLS ROUTER PLANS WAYS MESSAGES, nor GUIDE, the drawn guide, which nobody has ordered yet. Nor AGENT_CONNECT and AGENT_KNOWS, which do nothing without
     WAYS, nor AGENTTALK until a real agent has been seen answering. */
 export const testSiteParts = [
   "NEXT_PUBLIC_TEMPO_PART_ADDONS",
@@ -65,4 +65,5 @@ export const testSiteParts = [
   "NEXT_PUBLIC_TEMPO_PART_AGENT_BOX",
   "NEXT_PUBLIC_TEMPO_PART_NEWLOOK",
   "NEXT_PUBLIC_TEMPO_PART_DICTATION",
+  "NEXT_PUBLIC_TEMPO_PART_LIVEVOICE",
 ] as const;

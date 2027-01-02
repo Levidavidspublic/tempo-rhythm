@@ -8,7 +8,7 @@ import { ChevronDown } from "lucide-react";
 import { restoredItems } from "../chat/checklist";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
-import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
 import { shift } from "@/lib/insforge/flow/dates";
@@ -28,6 +28,8 @@ import { SkillCoach } from "./Skills";
 import { TooLong } from "./TooLong";
 import { Button, Field, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
+
+const TaviBack = process.env.NEXT_PUBLIC_TEMPO_PART_GUIDE === "1" ? lazy(() => import("../parts/guide/Call")) : null;
 
 export { crisis };
 
@@ -660,6 +662,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
             <To screen="tracking" />
           </div>
           {!mock && <ReadAloudSetting />}
+          {!mock && TaviBack && <Suspense fallback={null}><TaviBack /></Suspense>}
           <h2>Coach intensity</h2>
           {loadError ? (
             <p role="alert">Coach intensity didn’t load. Reopen Settings to try again.</p>

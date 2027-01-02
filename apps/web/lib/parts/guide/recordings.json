@@ -1,0 +1,107 @@
+{
+  "voice": "marius · pocket-tts 4.0.1 english_2026-10 · 8 steps",
+  "files": {
+    "Hello, I’m Tavi. I can show you how something works, or read you an answer.": {
+      "sum": "de90e80971c5",
+      "take": 6,
+      "file": "da101e6f01aa1b872004e784e10f881fd0efea6ea16d9ce0b571f38885884fb0",
+      "mouth": "001afong863223tugba2000000007614356pjg9cc43951457dzuj335410016e95ei82698689b72433000"
+    },
+    "No. I’m a drawn figure of Tempo and a computer program. I’m not a person and I have no feelings. I can show you how things work here.": {
+      "sum": "254bbea8e627",
+      "take": 7,
+      "file": "4898926e4fb1768c6af455862c9373ed46826e57b9f3e2fac73149810b2456c6",
+      "mouth": "00135521000000001nnuza3pwsc11ib7lb104ff80eqjd66676022123a7602ej73764100437gnoo12etf3356445695568126a911186432111000ce16745dkfa556600664226c7011321000"
+    },
+    "That’s it. You did it yourself.": {
+      "sum": "82d599807c91",
+      "take": 3,
+      "file": "dc12b9dbe89f3b3b468811ae465ef55155927934ed55e2cd00d1026a7a7e0c36",
+      "mouth": "001fs76cd300005fb2lzfm98haaaj5311"
+    },
+    "I can’t find that button here. That’s all right, nothing is lost. We can stop, or look again.": {
+      "sum": "4bee098d630b",
+      "take": 1,
+      "file": "92f0160cb13b476dd18d8735e88a5ccfa85e7b890a13a0848aa3b47a37592fe4",
+      "mouth": "00041044aec21apgcgg31apd23325532000541cnqszwg66ae41867424bnmb321000000000005132331jttooa1001444a512116532100"
+    },
+    "That didn’t work just now. Your words are still here. Try again when you like.": {
+      "sum": "c9ebd159f811",
+      "take": 1,
+      "file": "f1f20cdec374b4e3e2b26ef0315b75193e224f5bc59272825cde41b80530f7a0",
+      "mouth": "0007a1068675bfb104721577520000000000002endnzrn3795409kc41574210000000000000000000000000000003cmli74pukdb97657kjf6011"
+    },
+    "First, the Coach shows you how AI works here. Then I can ask for you.": {
+      "sum": "f707614d7ea4",
+      "take": 3,
+      "file": "6370776123e3d0186881076d7f5374a9ee4787a862b769f33802579ab6a29969",
+      "mouth": "001xxmc22000008137zl7243ssm5al86cng47dcgdega5ikc1336a8520000000000000000aigpp2fdcfhi8310066544100"
+    },
+    "This is long. 4000 characters fit.": {
+      "sum": "480f1954676f",
+      "take": 1,
+      "file": "531ea2211dfc2dc0bd1e45c4e700230aef78c0b96316f7a343513fb6e4d90d5b",
+      "mouth": "00063232136bd9752110000000000000000000000000019zyh1myzl7h633sua12b4411gd5000"
+    },
+    "Tap here. This is the place for whatever is in your head.": {
+      "sum": "9beee077ddbb",
+      "take": 3,
+      "file": "d7beb275e87e0278ede47a15a8a086cf97f6333db1de5426954c3af8acd5c640",
+      "mouth": "0003gge12175100000000000000007546529125nb3437aiplzi3dg63554433883000"
+    },
+    "Write one thought, any way you like. Then tap Review tasks.": {
+      "sum": "08f00d5afe10",
+      "take": 3,
+      "file": "d5daa70f020ec918f11e621056c996f4152104bf0759d17fcab317752221f2ca",
+      "mouth": "0018mm4278307zre1004cdplpqh9a9iof611100000000000000000000000000000000002mf835ahmd04ge4378249e63232122100"
+    },
+    "Tap here, and your thought is a task.": {
+      "sum": "c4a9986251e6",
+      "take": 1,
+      "file": "1c36d3da4f11a30dbfd5dba9c4196eb81fa1e0011c2370d76414099a0766da57",
+      "mouth": "0005wzg13gpsp81000000000000000000000379bd31uysca3831bna6243111"
+    },
+    "Tap here to get to Habits.": {
+      "sum": "869f81ebf712",
+      "take": 2,
+      "file": "68ea56505415337cff28e9af76afcaa99818c606cad2ebe70db0803e3c43804f",
+      "mouth": "0015mne13cki8d45d23957kuzk6i21542000"
+    },
+    "Tap here to start a new one.": {
+      "sum": "dd09b8837f0e",
+      "take": 3,
+      "file": "1e6d7ca31a3f24aca5dfe8f80609f69e1dad6976a5a93737becc2b0c3b3be4e9",
+      "mouth": "0004yrm138jg986937zl7acdqxkg964000"
+    },
+    "Name the small version, one that works on a tired day. Like: one glass of water. Then tap Add habit.": {
+      "sum": "e7cbfb1a5a17",
+      "take": 2,
+      "file": "76cf96ed02f0ac1ae70e9a02ba158888e1869765580d3dc97b5ea5ef66c381b6",
+      "mouth": "0017aiqpki534mvzo5ktq8algb3000007ccee58c333a87137dfc8238531000000000000000362010000000005deeasuf54a58ig96410000000000000000000000000001d9414dc90bdcd58dda363000"
+    },
+    "Do the small version now, if you like. Then tap here.": {
+      "sum": "7690ddde79d7",
+      "take": 2,
+      "file": "acb298ee95870109dd465d45f2677d55cb4655fda6917a029f42b63c53c23868",
+      "mouth": "0002223315owz9aplb997eghga1187ff8200000000000000000000000000000000000000001642228a601133231000"
+    },
+    "Tap here to open the Coach.": {
+      "sum": "5cc1c92d22ca",
+      "take": 3,
+      "file": "6cb4cca8bae14e5e0ec407cefab06d4308f3dde6d9cd6707659d90a63d5f4618",
+      "mouth": "0014zun14anldek1cm137971dnm71364100"
+    },
+    "Write a question. Then tap Send and wait for the answer.": {
+      "sum": "5c4fe1b03666",
+      "take": 1,
+      "file": "83641e0e1bca031c356fe20715d67761a1e0abe145a2b8bf8609a9cc3725035b",
+      "mouth": "0018kka803us841331100000000000000000000000000fma63apnh157lzwpm92103888jm612b998872443100"
+    },
+    "Tap here to hear it. Tap again to stop.": {
+      "sum": "33a160798c85",
+      "take": 3,
+      "file": "8e9b1d8b33792e211d39997c155d836c66b3269f42580dff24f51a00e6ee3ec9",
+      "mouth": "0016rtg137gd5752aigb20000000000000000000000000000000000000009uw2lf4hga46a71zgb5100"
+    }
+  }
+}

@@ -32,6 +32,7 @@ if (process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1") walkAreas.push("part-r
 if (process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1") walkAreas.push("part-tutor" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1") walkAreas.push("part-games" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_HOBBY === "1") walkAreas.push("part-hobby" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_GUIDE === "1") walkAreas.push("part-guide" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1") walkAreas.push("part-calm" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_MEDTIMES === "1") walkAreas.push("part-medtimes" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_AGENTROOM === "1") walkAreas.push("part-agents" as FlowArea);
@@ -139,6 +140,7 @@ const env = {
 	NEXT_PUBLIC_TEMPO_PART_SCREEN: process.env.NEXT_PUBLIC_TEMPO_PART_SCREEN ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_LECTURE: process.env.NEXT_PUBLIC_TEMPO_PART_LECTURE ?? "0",
 	PATH: process.env.PATH,
+	NEXT_PUBLIC_TEMPO_PART_GUIDE: process.env.NEXT_PUBLIC_TEMPO_PART_GUIDE ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_HOBBY: process.env.NEXT_PUBLIC_TEMPO_PART_HOBBY ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_CALM: process.env.NEXT_PUBLIC_TEMPO_PART_CALM,
 	NEXT_PUBLIC_TEMPO_PART_FOCUS: process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS,
@@ -1530,6 +1532,8 @@ try {
 	stage = "browser";
 	browser = await chromium.launch({
 		executablePath: Bun.which("chromium") ?? undefined,
+		// The guide is drawn in 3D and speaks. A machine without a graphics or sound card does both in software.
+		...(process.env.NEXT_PUBLIC_TEMPO_PART_GUIDE === "1" && { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-audio-output"] }),
 	});
 	report(stage, "PASS");
 	for (const [width, name] of [
