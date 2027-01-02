@@ -546,7 +546,8 @@ async function answerOp(
     if (help) fallback = help;
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
-    found = { ...sources, ...(incomplete && { unavailable: true as const }), items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
+    found = { ...sources, items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
+    if (incomplete) found.unavailable = true;
     // A guide of Tempo's own is not the person's text, so it only loses the sentence with a medicine.
     found.items = found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: sentencesIn(item.text).map((s) => s.text).filter((s) => !namesMedicine(s)).join(" ") } : item));
     const { zone, known: zoneKnown } = await zoned;
