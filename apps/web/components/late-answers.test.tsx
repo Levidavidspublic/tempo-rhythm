@@ -27,7 +27,7 @@ beforeAll(async () => {
   `], {
     cwd: import.meta.dir,
     stdin: Buffer.from(`
-      import { useState } from "react";
+      import { Activity, useState } from "react";
       import { createRoot } from "react-dom/client";
       import { Context } from "./flow/ui";
       import { Drafts, openDrafts } from "./flow/Pages";
@@ -63,7 +63,12 @@ beforeAll(async () => {
         const [row, open] = useState(1);
         window.row = open;
         window.focusNow = focus;
-        const setFocus = timer => { if (drafts) drafts.focus = timer; show(timer); };
+        // As in flow/App.tsx with drafts, plain state without.
+        const setFocus = next => {
+          if (!drafts) return show(next);
+          drafts.focus = typeof next === "function" ? next(drafts.focus) : next;
+          show(drafts.focus);
+        };
         window.start = receipt => setFocus({ startedAt: Date.now() - 120000, pausedAt: null, pausedMs: 0,
           taskId: null, label: "Read", habitId: "h", receipt });
         return <Context.Provider value={{ ...view, focus, setFocus }}><Drafts.Provider value={drafts}>
@@ -77,7 +82,7 @@ beforeAll(async () => {
         if (name === "habit") draw(<Habit stored={arg} />);
         if (name === "keys") draw(<AiKeys />);
         if (name === "needs") draw(<NeedsYouScreen />);
-        if (name === "room") draw(<RoomScreen id={arg ?? "r"} />);
+        if (name === "room") draw(<Activity mode={arg?.covered ? "hidden" : "visible"}><RoomScreen id={arg?.id ?? arg ?? "r"} /></Activity>);
         if (name === "strip") draw(<AgentStrip roomId="r" agents={[agent("ann"), agent("bob")]}
           onStop={noop} onSaved={() => { window.saves = (window.saves ?? 0) + 1; }} />);
         if (name === "composer") {
@@ -213,6 +218,33 @@ for (const stored of [true, false])
     await page.evaluate("window.saved()");
     await settle(page);
     expect(await receipt()).toBeUndefined();
+    await page.close();
+  });
+
+for (const stored of [true, false])
+  test(`a habit save that ends while every row is closed ends its own timer only (${stored ? "with" : "without"} stored drafts)`, async () => {
+    const { page } = await screen("habit", no, stored);
+    const receipt = () => page.evaluate<string | undefined>("window.focusNow?.receipt");
+    const timer = page.getByRole("timer");
+    const saveAndClose = async (name: string) => {
+      await page.evaluate(`window.start('${name}')`);
+      await page.getByRole("button", { name: "Save minutes" }).click();
+      await page.evaluate("window.row(0)");
+      await timer.waitFor({ state: "detached" });
+    };
+    await saveAndClose("a");
+    await page.evaluate("window.saved()");
+    await page.evaluate("window.row(2)");
+    await page.locator(".habit-actions").waitFor();
+    await settle(page);
+    expect(await receipt()).toBeUndefined();
+    expect(await timer.count()).toBe(0);
+    await saveAndClose("b");
+    await page.evaluate("window.start('c')");
+    await page.evaluate("window.saved()");
+    await page.evaluate("window.row(3)");
+    await timer.waitFor();
+    expect(await receipt()).toBe("c");
     await page.close();
   });
 
@@ -469,6 +501,108 @@ test("a turn that follows at once is a new one for Stop, and a turn beside it is
   expect(await error.count()).toBe(0);
   await page.close();
 });
+
+const covered = { id: "r", covered: true };
+const stopParts = (page: Page) => ({
+  stop: page.getByRole("button", { name: "Stop @ann" }),
+  error: page.getByRole("alert").filter({ hasText: "stop @ann" }),
+});
+
+test("a Stop on its way still waits after the screen was covered, and then says it failed", async () => {
+  const { page, show, take, reply } = await screen("room", (b) =>
+    b.op === "stop" ? undefined : b.op === "get" ? room("working") : { json: { approvals: [] } });
+  const { stop, error } = stopParts(page);
+  await stop.click();
+  const late = await take("stop");
+  await show(covered);
+  await stop.waitFor({ state: "hidden" });
+  await show("r");
+  await stop.waitFor();
+  await settle(page);
+  expect(await stop.isDisabled()).toBe(true);
+  await reply(late, failed);
+  expect(await error.count()).toBe(1);
+  expect(await stop.isEnabled()).toBe(true);
+  await page.close();
+});
+
+test("a Stop that failed while the screen was covered says so on return, until its turn ends", async () => {
+  let status = "working";
+  const { page, show, take, reply, asked } = await screen("room", (b) =>
+    b.op === "stop" ? undefined : b.op === "get" ? room(status) : { json: { approvals: [] } });
+  const { stop, error } = stopParts(page);
+  const fail = async () => {
+    await stop.click();
+    const late = await take("stop");
+    await show(covered);
+    await stop.waitFor({ state: "hidden" });
+    await settle(page);
+    const before = asked.length;
+    await reply(late, failed);
+    expect(asked.slice(before)).toEqual([]);
+  };
+  await fail();
+  await show("r");
+  await error.waitFor();
+  await settle(page);
+  expect(await error.count()).toBe(1);
+  expect(await stop.isEnabled()).toBe(true);
+  // The turn ends under the cover: nothing is left of its Stop.
+  await fail();
+  status = "idle";
+  await show("r");
+  await stop.waitFor({ state: "detached" });
+  status = "working";
+  await look(page);
+  await stop.waitFor();
+  expect(await error.count()).toBe(0);
+  await page.close();
+});
+
+test("another room under the cover ends a Stop and a send warning", async () => {
+  const { page, show, take, reply } = await screen("room", (b) =>
+    b.op === "stop" ? undefined : b.op === "post" ? failed : b.op === "get" ? room("working", b.room) : { json: { approvals: [] } });
+  const { stop, error } = stopParts(page);
+  await page.locator('[data-component="RoomComposer"] textarea').fill("My words");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const unsent = page.getByText("That didn't send", { exact: false });
+  await unsent.waitFor();
+  await stop.click();
+  const late = await take("stop");
+  await show(covered);
+  await show({ id: "s", covered: true });
+  await settle(page);
+  await show(covered);
+  await show("r");
+  await stop.waitFor();
+  await settle(page);
+  expect(await stop.isEnabled()).toBe(true);
+  await reply(late, failed);
+  expect(await error.count()).toBe(0);
+  expect(await unsent.count()).toBe(0);
+  await page.close();
+});
+
+for (const meanwhile of [false, true])
+  test(`a message that was not sent keeps its words and its warning under a cover (${meanwhile ? "failed meanwhile" : "failed before"})`, async () => {
+    const { page, show, take, reply } = await screen("room", (b) =>
+      b.op === "post" ? undefined : b.op === "get" ? room() : { json: { approvals: [] } });
+    const box = page.locator('[data-component="RoomComposer"] textarea');
+    const warning = page.getByText("That didn't send", { exact: false });
+    await box.fill("My words");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const late = await take("post");
+    if (!meanwhile) await reply(late, failed);
+    await show(covered);
+    await box.waitFor({ state: "hidden" });
+    if (meanwhile) await reply(late, failed);
+    await show("r");
+    await box.waitFor();
+    await settle(page);
+    expect(await warning.count()).toBe(1);
+    expect(await box.inputValue()).toBe("My words");
+    await page.close();
+  });
 
 test("a message that ends late in one room leaves the next room as it is", async () => {
   const { page, show, take, reply, asked } = await screen("room", (b) =>
