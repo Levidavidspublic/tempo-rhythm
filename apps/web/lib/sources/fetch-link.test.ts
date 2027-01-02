@@ -191,3 +191,21 @@ test("unmatched closing tags do not scan a deep container stack", () => {
   expect(htmlToText(page).text).toBe("Keep");
   expect(performance.now() - start).toBeLessThan(1500);
 }, 2000);
+
+for (const opener of ['<p class="a"">', "<a title=Don't href=x>", '<a href=x">', '<a href="x>', "<![CDATA[it's]]>"]) {
+  test("a stray quote leaves clean paragraphs after " + opener, () => {
+    const page = opener + "Intro</p><p>One</p><p>Two</p><p>Three</p><p>Four</p><p>Five</p><script>hidden()</script>";
+    const clean = htmlToText(page + "<p>End</p>").text;
+    expect(clean.replace(/\s+/g, " ")).toBe("Intro One Two Three Four Five End");
+    expect(htmlToText(page + '<p title="last">End</p>').text).toBe(clean);
+  });
+}
+
+test("an apostrophe in unfinished markup stays visible", () => {
+  expect(htmlToText("a <b it's fine<p>Keep</p><script>hidden()</script>").text).toBe("a <b it's fine\n\nKeep");
+});
+
+test("each quoted value has its own recovery point", () => {
+  expect(htmlToText('<p title="2 > 1" id="x>Intro</p><p>Keep</p>').text).toBe("Intro\n\nKeep");
+  expect(htmlToText('<p title="2 > 1 < 3">Keep</p>').text).toBe("Keep");
+});

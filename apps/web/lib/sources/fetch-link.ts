@@ -406,31 +406,50 @@ function separator(tag: string) {
 
 /** Read each tag once. An unfinished tag stops at the next "<" and stays visible. */
 export function htmlToText(html: string, xhtml = false): { title: string; text: string } {
-  // Quoted values can contain both angle brackets and comment markers.
-  // Consume even an unfinished tag in one pass so quotes never cause a rescan.
-  const tags = /<!--|<\/?[a-z!?](?:[^<>"']|"[^"]*(?:"|$)|'[^']*(?:'|$))*(>)?/gi;
+  const tags = /<!--|<\/?[a-z!?]/gi;
   const containers: string[] = [];
   const open = new Map<string, number>();
   let title: string | undefined;
   let visible = "";
   let at = 0;
   for (let match = tags.exec(html); match; match = tags.exec(html)) {
-    const tag = match[0];
-    const name = /^<\/?([^\s/>]+)/.exec(tag)?.[1]?.toLowerCase() ?? "";
-    // Keep an unfinished ordinary tag as text. An unfinished hidden tag hides the rest.
-    if (tag !== "<!--" && !match[1] && !DROP_TAGS.has(name)) continue;
-    if (!containers.length) visible += html.slice(at, match.index);
-    at = tags.lastIndex;
-    if (tag === "<!--") {
-      const end = html.indexOf("-->", at);
-      at = tags.lastIndex = end < 0 ? html.length : end + 3;
-      if (!containers.length) visible += " ";
+    if (match[0] === "<!--") {
+      if (!containers.length) visible += html.slice(at, match.index) + " ";
+      const close = html.indexOf("-->", tags.lastIndex);
+      at = tags.lastIndex = close < 0 ? html.length : close + 3;
       continue;
     }
-    if (!match[1]) {
+
+    // Only an attribute value can open a quote. Remember the first possible
+    // end so a missing quote cannot swallow a later tag or force a rescan.
+    let quote = "";
+    let tagEnd = 0;
+    let cursor = tags.lastIndex;
+    for (; cursor < html.length; cursor++) {
+      const c = html[cursor];
+      if (quote) {
+        if (c === quote) quote = "";
+        else if (c === ">" && !tagEnd) tagEnd = cursor + 1;
+        else if (c === "<" && tagEnd && /[a-z/!?]/i.test(html[cursor + 1]) && !html.startsWith("<!--", cursor)) break;
+      } else if (c === "<") break;
+      else if (c === ">") {
+        tagEnd = ++cursor;
+        break;
+      } else if ((c === '"' || c === "'") && html[cursor - 1] === "=") {
+        quote = c;
+        tagEnd = 0;
+      }
+    }
+    tags.lastIndex = cursor;
+    const tag = html.slice(match.index, tagEnd || cursor);
+    const name = /^<\/?([^\s/>]+)/.exec(tag)?.[1]?.toLowerCase() ?? "";
+    if (!tagEnd && !DROP_TAGS.has(name)) continue;
+    if (!containers.length) visible += html.slice(at, match.index);
+    if (!tagEnd) {
       at = html.length;
       break;
     }
+    at = tagEnd;
     if (!DROP_TAGS.has(name) && name !== "textarea") {
       if (!containers.length) visible += separator(tag);
       continue;
