@@ -217,3 +217,18 @@ test("spaces around an attribute equals sign keep quoted angle brackets out of v
     }
   }
 });
+
+test("a link too long after serialization stops before lookup", async () => {
+  let lookups = 0;
+  const result = await fetchLink("https://example.com/" + "א".repeat(400), {
+    resolve: async () => { lookups++; return []; },
+  });
+  expect(result).toMatchObject({ ok: false, code: "bad_url" });
+  expect(lookups).toBe(0);
+});
+
+test("a tag inside a quoted value stays in the attribute", () => {
+  for (const quote of ['"', "'"]) {
+    expect(htmlToText(`<p title=${quote}> <script>${quote}>Keep</p>`).text).toBe("Keep");
+  }
+});
