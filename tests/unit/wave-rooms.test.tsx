@@ -237,6 +237,7 @@ test("both old decisions refuse a change without running a job", async () => {
             return null;
           },
           decline: async () => false,
+          declined: async () => false,
         },
       },
     );

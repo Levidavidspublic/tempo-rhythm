@@ -71,6 +71,10 @@ export type RoomAgent = {
   instructions?: string;
   version?: number;
   apps?: import("../../rooms/apps").AppGrant[];
+  /** Open turns by id, each with the time it runs out. */
+  turns?: Record<string, string | null> | null;
+  /** The turns among them that a send reserved and no worker has started yet. */
+  unstarted?: Record<string, true>;
 };
 export type RoomMessage = {
   id: string;

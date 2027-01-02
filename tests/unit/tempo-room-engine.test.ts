@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { fakeChat } from "../../apps/web/lib/ai/fake-provider";
 import type { Input } from "../../apps/web/lib/server/ops/connect";
-import { builtinAdapter, roomPrompt } from "../../apps/web/lib/server/ops/room-adapters/builtin";
+import { builtinAdapter, PERSONAS, personaFor, roomPrompt } from "../../apps/web/lib/server/ops/room-adapters/builtin";
 import { executorAdapter } from "../../apps/web/lib/server/ops/room-adapters/executor";
 import { fakeAdapter } from "../../apps/web/lib/server/ops/room-adapters/fake";
 import {
@@ -42,7 +42,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
   const timestamp = () => new Date(++last).toISOString();
   const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   const room = { id: ROOM, title: "Test", answer_rule: opts.answer_rule ?? "conductor", max_hops: opts.max_hops ?? 6, archived_at: null };
-  const agents: (RoomAgent & {turns?: Set<string>; deadline?: number})[] = (opts.handles ?? ["conductor", "coach", "writer"]).map((h) => ({
+  const agents: (Omit<RoomAgent, "turns"> & {turns?: Set<string>; deadline?: number})[] = (opts.handles ?? ["conductor", "coach", "writer"]).map((h) => ({
     id: id(),
     room_id: ROOM,
     handle: h,
@@ -64,7 +64,12 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
     const current = agents.find((g) => g.handle === a.handle);
     const tid = a.turn_id as string;
     const open = current?.turns?.has(tid);
-    if (args.op === "heartbeat") return { ok: open && current?.status === "working" };
+    if (args.op === "heartbeat") {
+      // As in SQL: a reserved turn starts once.
+      if (a.start && !current?.unstarted?.[tid]) return { ok: false };
+      if (a.start) delete current?.unstarted?.[tid];
+      return { ok: open && current?.status === "working" };
+    }
     if (args.op === "stop") {
       const stopped = agents.filter((g) => g.status === "working" && (!a.handle || g.handle === a.handle));
       const turns = stopped.flatMap((g) => [...(g.turns ?? [g.id])]);
@@ -92,7 +97,8 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
             messages.push({ sender_kind: "system", body: `@${g.handle} did not answer. You can ask again.` });
           }
         }
-        return { room, agents, rules: opts.rules ?? [], brief: { room_id: ROOM, purpose: "Ship", roles: [], decisions: [], open_questions: [], version: 1 }, messages: [...messages] };
+        return { room, agents: agents.map((g) => ({ ...g, unstarted: { ...g.unstarted },
+          turns: g.turns && Object.fromEntries([...g.turns].map((id) => [id, null])) })), rules: opts.rules ?? [], brief: { room_id: ROOM, purpose: "Ship", roles: [], decisions: [], open_questions: [], version: 1 }, messages: [...messages] };
       case "post": {
         if (a.request_id) {
           const prior = messages.find((m) => m.request_id === a.request_id);
@@ -101,6 +107,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
             const turn = (a.turns as Row)[g.id];
             if (turn) {
               (g.turns ??= new Set()).add(turn as string);
+              (g.unstarted ??= {})[turn as string] = true;
               g.status = "working";
             }
           }
@@ -326,6 +333,12 @@ describe("P13 engine", () => {
 });
 
 describe("P13 adapters", () => {
+  test("a handle that every object has as a property is only a name", () => {
+    for (const handle of ["constructor", "valueof", "writer"])
+      expect(personaFor({ handle, display_name: "Dana" })).toStartWith(`You are Dana (@${handle}), an agent in a Tempo room.`);
+    expect(personaFor({ handle: "conductor", display_name: "Dana" })).toBe(PERSONAS.conductor);
+  });
+
   test("builtin: fake provider answers; room text goes in as data", async () => {
     const w = world();
     const adapter = builtinAdapter({ userId: U, chat: async (input) => fakeChat(input) });
@@ -526,6 +539,45 @@ describe("room recovery", () => {
     const again = await roomsOp(U, { ...input, requestId: crypto.randomUUID() }, { db: w.db, adapters: { builtin: fake } });
     expect(again.message).not.toEqual(first.message);
     expect(fake.calls).toHaveLength(2);
+  });
+
+  test("a retry asks the agents whose turn never started, each once, with the words of that send", async () => {
+    const w = world({ answer_rule: "all", handles: ["coach", "writer"] });
+    const fake = fakeAdapter({ delayMs: 10 });
+    const input = { op: "post", room: ROOM, body: "Hello", requestId: crypto.randomUUID() };
+    const send = (db: typeof w.db) => roomsOp(U, input, { db, adapters: { builtin: fake } });
+    // The database goes away for one agent before its first heartbeat. Its failure note cannot be saved either.
+    await expect(send(async (name, args) => {
+      if ((args.a as Row).handle === "writer") throw new Error("down");
+      return w.db(name, args);
+    })).rejects.toThrow("down");
+    await Bun.sleep(30);
+    expect(fake.calls.map((c) => c.env.to)).toEqual(["coach"]);
+    const [one, two] = await Promise.all([send(w.db), send(w.db)]);
+    expect([one.ok, two.ok]).toEqual([true, true]);
+    expect(fake.calls.map((c) => c.env.to)).toEqual(["coach", "writer"]);
+    expect(fake.calls[1].env.text).toBe("Hello");
+    expect(fake.calls[1].env.history.at(-1)).toEqual({ from: "human", text: "Hello" });
+    expect(w.messages.filter((m) => m.sender_kind === "human")).toHaveLength(1);
+    expect(w.messages.filter((m) => m.sender_handle === "writer")).toHaveLength(1);
+    expect(w.agents.map((a) => a.status)).toEqual(["idle", "idle"]);
+    await send(w.db);
+    expect(fake.calls).toHaveLength(2);
+  });
+
+  test("a turn that cannot start says so in the room at once", async () => {
+    const w = world({ handles: ["coach"] });
+    const fake = fakeAdapter();
+    const input = { op: "post", room: ROOM, body: "@coach hello", requestId: crypto.randomUUID() };
+    const out = await roomsOp(U, input, { adapters: { builtin: fake }, db: async (name, args) => {
+      if (args.op === "heartbeat") throw new Error("down");
+      return w.db(name, args);
+    } });
+    expect(out.ok).toBe(true);
+    expect(w.messages.at(-1)).toMatchObject({ sender_kind: "system", body: "@coach could not start. You can ask again." });
+    expect(w.agents[0].status).toBe("failed");
+    expect(w.agents[0].turns?.size).toBe(0);
+    expect(fake.calls).toHaveLength(0);
   });
 });
 

@@ -3,6 +3,7 @@
 // the fake jobs follow PR #2331 connect_jobs (claim needs the stored version).
 // AI: the fake adapter only. No model, no network.
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
 import { ApprovalCard, cardTitle, cardWhere } from "../../apps/web/components/rooms/ApprovalCard";
@@ -175,6 +176,7 @@ function fakeJobs(
       rows.splice(rows.indexOf(row), 1);
       return true;
     },
+    declined: async (_u, task, id) => task === TASK && declines.includes(id),
   };
   return { port, runs, declines, rows };
 }
@@ -402,6 +404,7 @@ describe("P15 Needs-you list", () => {
       },
       run: async () => null,
       decline: async () => false,
+      declined: async () => false,
     };
     const out = await needsYouList(U, { db: w.db, jobs });
     expect(out).toEqual({ items: [], jobsError: true });
@@ -697,6 +700,95 @@ test("decline failures leave the card waiting", async () => {
     { db: w.db, adapters: {}, jobs: { ...jobs.port, decline: async () => false } });
   expect(result.ok).toBe(false);
   expect(w.approvals[0].status).toBe("pending");
+});
+
+test("a job that was declined before its card was saved settles the card on the next try", async () => {
+  // The task is known from the message, or from the card itself when the message is out of reach.
+  for (const payload of [{ from: "coach" }, { from: "coach", task_id: TASK }]) {
+    const w = world();
+    const jobs = fakeJobs([job(JOB)]);
+    const asked = await w.db("room", { u: U, op: "post", a: { room: ROOM, sender_kind: "human", body: "@coach file it", task_id: TASK } });
+    await w.db("room", { u: U, op: "approval_add", a: {
+      room: ROOM, reason: "send", payload, connect_job_id: JOB,
+      message_id: payload.task_id ? null : (asked.message as Row).id,
+    } });
+    const input = { id: w.approvals[0].id as string, decision: "declined" as const };
+    const down: EngineDeps = { db: async (name, args) => {
+      if (args.op === "decide") throw new Error("down");
+      return w.db(name, args);
+    }, adapters: {}, jobs: jobs.port };
+    await expect(decideApproval(U, input, down)).rejects.toThrow("down");
+    expect(w.approvals[0].status).toBe("pending");
+    expect(await decideApproval(U, input, { ...down, db: w.db })).toMatchObject({ ok: true, decision: "declined" });
+    expect(w.approvals[0].status).toBe("declined");
+    expect(jobs.declines).toEqual([JOB]);
+    expect(w.messages.at(-1)?.body).toBe("@coach: declined by you.");
+  }
+});
+
+test("a job list that cannot be read, or a job that ended in another way, never counts as declined", async () => {
+  for (const broken of [
+    { needsYou: async () => { throw new Error("down"); } },
+    { needsYou: async () => [], declined: async () => { throw new Error("down"); } },
+    { needsYou: async () => [], declined: async () => false },
+    { declined: async () => false, decline: async () => { throw new Error("down"); } },
+  ] satisfies Partial<JobsPort>[]) {
+    const w = world();
+    const jobs = fakeJobs([job(JOB)]);
+    await w.db("room", { u: U, op: "approval_add", a: { room: ROOM, reason: "send", payload: { from: "coach", task_id: TASK }, connect_job_id: JOB } });
+    w.agents[1].status = "waiting";
+    const input = { id: w.approvals[0].id as string, decision: "declined" as const };
+    expect(await decideApproval(U, input, { db: w.db, adapters: {}, jobs: { ...jobs.port, ...broken } }))
+      .toEqual({ ok: false, error: "no_jobs" });
+    expect([w.approvals[0].status, w.agents[1].status, w.messages.length]).toEqual(["pending", "waiting", 0]);
+  }
+  const run = async (_u: string, a: Input) => a.op === "list" && a.task === TASK
+    ? { jobs: [{ id: JOB, state: "declined" }, { id: JOB2, state: "done" }] } : {};
+  const live = liveJobs(async () => ({}), run);
+  expect([await live.declined(U, TASK, JOB), await live.declined(U, TASK, JOB2)]).toEqual([true, false]);
+});
+
+test("a yes whose agent cannot start leaves the card waiting, and a second yes asks once", async () => {
+  const w = world();
+  const fake = fakeAdapter();
+  const deps: EngineDeps = { db: w.db, adapters: {}, adapterFor: () => fake };
+  const id = await cardFor(w, deps);
+  const input = { id, decision: "approved" as const };
+  for (const failing of ["set_status", "decide"]) {
+    await expect(decideApproval(U, input, { ...deps, db: async (name, args) => {
+      if (args.op === failing && (args.a as Row).status !== "idle") throw new Error("down");
+      return w.db(name, args);
+    } })).rejects.toThrow("down");
+    expect([w.approvals[0].status, fake.calls.length, w.agents[1].status]).toEqual(["pending", 0, "idle"]);
+  }
+  expect(await decideApproval(U, input, deps)).toMatchObject({ ok: true, results: [{ outcome: "reply" }] });
+  expect((await decideApproval(U, input, deps)).ok).toBe(false);
+  expect(fake.calls).toHaveLength(1);
+});
+
+test("a yes that was saved although its reply got lost still asks the agent", async () => {
+  for (const rival of [false, true]) {
+    const w = world();
+    const fake = fakeAdapter();
+    const deps: EngineDeps = { db: w.db, adapters: {}, adapterFor: () => fake };
+    const id = await cardFor(w, deps);
+    let turn = "";
+    const answer = decideApproval(U, { id, decision: "approved" }, { ...deps, db: async (name, args) => {
+      const out = await w.db(name, args);
+      if (args.op === "set_status") turn ||= (args.a as Row).turn_id as string;
+      if (args.op === "decide") throw new Error("lost");
+      // Another press has its own turn for the same message. Then that one asks.
+      if (args.op === "get" && turn && rival) {
+        const start = "00000000-0000-4000-8000-";
+        const mark = createHash("sha256").update(start + w.messages[0].id).digest("hex").slice(0, 12);
+        return { ...out, agents: w.agents.map((a) => ({ ...a, turns: { [turn]: null, [start + mark]: null } })) };
+      }
+      return out;
+    } });
+    if (rival) await expect(answer).rejects.toThrow("lost");
+    else expect((await answer).ok).toBe(true);
+    expect(fake.calls).toHaveLength(rival ? 0 : 1);
+  }
 });
 
 test("a failed refresh or dashboard read offers retry instead of an empty inbox", () => {

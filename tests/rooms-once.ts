@@ -139,7 +139,7 @@ if (socket) {
       let question: Promise<unknown> | undefined;
       const approve = () => decideApproval(u, { id, decision: "approved" }, {
         db: rpc, adapters: {}, jobs: {
-          needsYou: async () => [job], decline: async () => false,
+          needsYou: async () => [job], decline: async () => false, declined: async () => false,
           async run() {
             if (stop) assert.equal((await left.room({ op: "stop", ...coach })).stopped, 1);
             question = right.room(ask("hold another"));
