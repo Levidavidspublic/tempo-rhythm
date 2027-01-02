@@ -196,7 +196,9 @@ export function splitWords(raw: string): Word[] {
     const pair = /^(.+?)\s*(=|→|->|:\s|\s[-–—]\s|\s(?:means|stands for)\s)\s*(\S.*)$/i.exec(text);
     const word = pair && bare(pair[1]);
     const sure = pair && /^(?:=|→|->)/.test(pair[2].trim());
-    if (pair && word && (sure || (!rules && word.split(" ").length <= 4 && !TELLS.test(word)))) out.push({ word, meaning: bare(pair[3]) });
+    const short = word && word.split(" ").length <= 4;
+    if (pair && word && (short || [...word].length <= MAX_WORD) && (sure || (!rules && short && !TELLS.test(word))))
+      out.push({ word, meaning: bare(pair[3]) });
     else out.push({ word: null, meaning: text });
   }
   return out;

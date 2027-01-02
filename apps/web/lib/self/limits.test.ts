@@ -37,3 +37,10 @@ test("skill bodies allow exactly 60,000 whole characters", () => {
   expect(typeof readSkill(body, "garden.md")).toBe("object");
   expect(readSkill(body + "x", "garden.md")).toContain("too long");
 });
+
+test("long rules with arrows or equals signs stay selected as rules", () => {
+  const start = "When you write steps for me in the morning, please put them in one line";
+  const rules = [start + " with arrows like wake up → tea → desk", start + " and explain what a == b means in plain words"];
+  expect(reviewWords(rules.join("\n"), "other").map(({ selected, word }) => ({ selected, word })))
+    .toEqual(rules.map(meaning => ({ selected: true, word: { word: null, meaning } })));
+});
