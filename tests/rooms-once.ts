@@ -97,12 +97,16 @@ if (socket) {
   // Every write of a send and of a yes, one after another: it does not arrive, or only its reply gets lost, once, twice
   // or until the request ends. Then the same send or the same yes comes again. One agent is asked, exactly once.
   const replies = async () => {
+    // A person of their own, so that the later counts of answering agents stay as they were.
+    const person = crypto.randomUUID();
+    await db`insert into auth.users(id,email,email_verified) values (${person},'brook@example.invalid',true)`;
+    await db`update account_gate set approval_status='approved' where user_id=${person}`;
     const real: Rpc = async (_, { op, a }) =>
-      (await db`select room(${u},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result;
+      (await db`select room(${person},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result;
     let tried = 0;
+    const room = (await real("room", { op: "create", a: { title: "Losses" } })).room as { id: string };
+    await real("room", { op: "add_agent", a: { room: room.id, handle: "reed", display_name: "Reed", kind: "builtin" } });
     const one = async (kind: "send" | "yes", at: number, arrives: boolean, burst: number) => {
-      const room = (await real("room", { op: "create", a: { title: "Losses" } })).room as { id: string };
-      await real("room", { op: "add_agent", a: { room: room.id, handle: "reed", display_name: "Reed", kind: "builtin" } });
       const requestId = crypto.randomUUID();
       const asked: string[] = [];
       const deps = (link: Rpc): EngineDeps => ({ db: link, adapters: { builtin: { kind: "builtin", async send(env) {
@@ -114,8 +118,8 @@ if (socket) {
         const a = { room: room.id, reason: "send", payload: { from: "human", to: "reed", verb: "instruct", text: "Water it" } };
         card = ((await real("room", { op: "approval_add", a })).approval as { id: string }).id;
       }
-      const go = (link: Rpc) => kind === "yes" ? decideApproval(u, { id: card, decision: "approved" }, deps(link))
-        : postMessage(u, { room: room.id, sender: { kind: "human", handle: "human" }, body: "@reed hello", requestId }, deps(link));
+      const go = (link: Rpc) => kind === "yes" ? decideApproval(person, { id: card, decision: "approved" }, deps(link))
+        : postMessage(person, { room: room.id, sender: { kind: "human", handle: "human" }, body: "@reed hello", requestId }, deps(link));
       let n = 0, over = false, hit = "";
       const first = await go(async (name, args) => {
         const mine = over ? 0 : ++n;
@@ -137,7 +141,7 @@ if (socket) {
       assert(last === "ok" || last === "already_decided", label + ", then " + last);
       assert.equal(asked.length, 1, label + ", asked " + asked.length);
       if (kind === "send") {
-        const rows = await db`select 1 from room_messages where room_id=${room.id} and sender_kind='human'`;
+        const rows = await db`select 1 from room_messages where room_id=${room.id} and request_id=${requestId}`;
         assert.equal(rows.length, 1, label + ", messages " + rows.length);
       } else {
         await until(async () => (await db`select 1 from room_approvals where id=${card} and status='approved' and turn_id is null`).length === 1);
@@ -150,6 +154,10 @@ if (socket) {
         for (const burst of [1, 2, Infinity])
           for (let at = 1; await one(kind, at, arrives, burst); at++);
     assert(tried > 50);
+    await db`reset role`;
+    await db`delete from auth.users where id=${person}`;
+    await db`set role project_admin`;
+    assert.equal((await db`select 1 from room_agents where user_id=${person}`).length, 0);
   };
   // The database reads the task blocks of a page exactly as the editor does.
   const pages = async () => {
