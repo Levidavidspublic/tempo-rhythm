@@ -50,12 +50,20 @@ test("saved words are unavailable when old wordings cannot be read", async () =>
   await expect(ownWords(async () => ({ words: [] }), u, guard)).rejects.toEqual(unavailable);
 });
 
-test("coach reports unavailable old wordings before asking for a step", async () => {
-  await expect(coach({ u, op: "stuck", input: { text: "I'm stuck on the report" },
-    db: async (_, { op }) => {
+test("coach reports unavailable old wordings and keeps the step free of saved words", async () => {
+  const calls: unknown[] = [];
+  const step = await coach({ u, op: "stuck", input: { text: "I'm stuck on the report" },
+    db: async (name, { op }) => {
+      if (name === "ai_budget") throw Error("offline");
+      calls.push(op);
       if (op === "retired") throw Error("offline");
-      if (op === "words") return { words: [] };
+      if (op === "words") return { words: [{ word: "report", meaning: "private project" }] };
       return {};
     },
-  })).rejects.toEqual(unavailable);
+  });
+  expect(calls).not.toContain("words");
+  expect(step).toMatchObject({
+    words: "unavailable",
+    firstStep: expect.stringMatching(/^.+\n\nI couldn't read your saved words right now\.$/),
+  });
 });

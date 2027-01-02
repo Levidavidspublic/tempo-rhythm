@@ -82,7 +82,7 @@ import { findDanger } from "../../ai/help-scan";
 import { readBodyLimited } from "../read-body";
 import { owner, type Rpc, reply, rpc } from "./connect";
 import { flowRoute, flowSql, propose } from "./flow/proposals";
-import { askWithWords, ownWords, self } from "./flow/self";
+import { askWithWords, ownWords, self, wordsUnavailable } from "./flow/self";
 
 export const MAX_TURNS = 20;
 export const MAX_CHARS = 8000;
@@ -487,9 +487,7 @@ async function answerOp(
   // Chat can still answer without personal rules. Keep this failure distinct from an empty list.
   let wordsNotice = "";
   const chatWords = () => ownWords(deps.db, u, guard).catch(() => {
-    wordsNotice = /\p{Script=Hebrew}/u.test(text)
-      ? "לא הצלחתי לקרוא את המילים השמורות שלך כרגע."
-      : "I couldn't read your saved words right now.";
+    wordsNotice = wordsUnavailable(text);
     return null;
   });
   const helpIfUnavailable = () => {
