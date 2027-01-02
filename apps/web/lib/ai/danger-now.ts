@@ -17,6 +17,9 @@ const ASKED = "(?:won'?t|isn'?t|doesn'?t|can'?t|didn'?t|aren'?t|wasn'?t|don'?t(?
 const SOON = "(?:(?:just|still|really) )?";
 const SOON_HE = "(?:(?:עדיין|פשוט|כבר|בכלל) )?";
 const MY = "(?:my|our|the|a|an|this|his|her|their|your)";
+// "Do not wake up the baby", at the start of a sentence, a line or a list item, asks to let somebody sleep. It is no report.
+const REQUEST = "(?<=(?:^|[^\\p{L}\\p{N}\\x20,']) ?(?:please,? )?(?:do not|don'?t) \\w+ up)";
+const ASLEEP = "(?:him|her|them|me|us|everyone|everybody|anyone|anybody|baby|kids|mom|mum|dad|grandma|grandpa|(?:my|our|the|his|her|their|your) (?!(?:whole|entire|next|first|lips|face|skin|eyes|head|hands|pulse|breath\\w*)\\b)[\\w']+)";
 const NUMBER = "(?:911|999|101|112|9[-.]1[-.]1|9 1 1|nine(?:-| )one(?:-| )one)(?!\\d)";
 
 const english = [
@@ -28,7 +31,7 @@ const english = [
   "(?:passing|passed|blacking|blacked) out", "faint(?:ing|ed)",
   "(?:(?:about|going) to|gonna|might|may|could|will|i'll|feel like i) (?:pass out|black out|faint)",
   // Not the writer's own sleep: "I can't wake up early".
-  `(?:wake|waking) up(?<=${NOT} \\w+ up)(?<!\\b(?:i|i'm|we|you|^do) ${SOON}${NOT} \\w+ up)`,
+  `(?:wake|waking) up(?<=${NOT} \\w+ up)(?<!\\b(?:i|i'm|we|you) ${SOON}${NOT} \\w+ up)(?!${REQUEST} ${ASLEEP}\\b)`,
   `(?:can'?t|cannot|can not|unable to|not able to) (?:wake up (?:him|them|${MY}(?: [\\w']+)?)|wake (?!(?:up|myself|early|late|before|at|for|in|on|from|without)\\b)(?:${MY} )?[\\w']+|get (?!myself )(?:[\\w']+ ){1,5}to wake up)`,
   `${ASKED} (?:(?!(?:i|we|you|to|and|when)\\b)[\\w']+ ){1,4}(?:wake|waking) up`,
   "(?:can'?t|cannot|can not|not|isn'?t|aren'?t|doesn'?t|barely|hardly|(?:not able|unable|struggling|hard(?: for \\w+)?) to|trouble|difficulty|stopped)(?: (?:really|even|properly|seem to))? brea?th(?:e|ing)?",
@@ -55,8 +58,7 @@ const OLD_THING = `(?:${MY} )?(?:[\\w']+'s |old |new |work )?${THING}`;
 const wakesThing = new RegExp(`(?:can'?t|cannot|can not|unable to|able to) (?:wake(?: up)? ${OLD_THING}\\b(?! (?:and|or) )|get ${OLD_THING} to wake)|להעיר את ${THING_HE}(?!\\p{L})`, "u");
 // A whole sentence with the report between « and ». It counts only when nothing else in the whole text is urgent.
 const ordinary = [
-  // "Do not wake up the baby" is a request, and "הוא לא קם" mostly says that somebody is still in bed.
-  /^(?:do not|don'?t) «wake up» \w/,
+  // "הוא לא קם" mostly says that somebody is still in bed.
   /«לא ק[^»]*»/,
   // One of the things as the subject, right beside the words of waking. "The man with the phone" is not one.
   new RegExp(`(?:^|[,:] ?|\\b(?:but|because|that|why|so) )(?:${MY} )?(?:[\\w']+'s |old |new |work )?${THING} ${SOON}${NOT} «wak`),

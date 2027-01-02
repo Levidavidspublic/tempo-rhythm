@@ -264,6 +264,17 @@ test("every form of not counts before waking", () => {
   ]) expect(dangerNow(text), text).toBe(false);
 });
 
+test("a request to let somebody sleep is no report, however often it stands in a note", () => {
+  const requests = ["Do not wake up the baby", "Don't wake up your sister", "Please don't wake up dad", "Please do not wake up the kids", "Dont wake up them"];
+  for (const request of requests) for (const text of [
+    request, `${request}. ${request}.`, `${request}\n${request}`, `Go to bed early\n${request}\n\n`.repeat(3), `Buy milk. ${request}`, `- ${request}\n- ${request}`, `* ${request}\n* ${request}`, `1. ${request}\n2. ${request}`, `- [ ] ${request}\n- [x] ${request}`, `• ${request}\n• ${request}`,
+  ]) expect([text, conversationDose(text), findDanger(text)]).toEqual([text, null, null]);
+  for (const text of [
+    "They do not wake up", "My kids don't wake up when I shake them", "Don't wake up when I shake them", "Do not wake up", "They took something. Don't wake up the whole day",
+    ...requests.flatMap((request) => [`${request}. My son won't wake up.`, `My son won't wake up.\n- ${request}`, `${request}\n${request}\nI can't breathe`]),
+  ]) expect(conversationRoute(text, []), text).toEqual({ own: doseReply("emergency", text) });
+});
+
 test("a grey face and no pulse are signs of need", () => {
   for (const text of [
     "I can't wake my son for school. His face is turning gray.", "He won't wake up for school. He is turning grey", "She won't wake up early. Her face is grey", "He won't wake up for work. No pulse", "He won't wake up for work. He has no pulse", "She won't wake up early. She is pulseless",
