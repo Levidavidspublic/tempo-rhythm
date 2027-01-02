@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { fakeChat } from "../../apps/web/lib/ai/fake-provider";
 import type { Input } from "../../apps/web/lib/server/ops/connect";
-import { builtinAdapter, roomPrompt } from "../../apps/web/lib/server/ops/room-adapters/builtin";
+import { builtinAdapter, PERSONAS, personaFor, roomPrompt } from "../../apps/web/lib/server/ops/room-adapters/builtin";
 import { executorAdapter } from "../../apps/web/lib/server/ops/room-adapters/executor";
 import { fakeAdapter } from "../../apps/web/lib/server/ops/room-adapters/fake";
 import {
@@ -28,7 +28,7 @@ import {
   runningIn,
   stopRoom,
 } from "../../apps/web/lib/server/ops/rooms";
-import type { RoomAgent } from "../../apps/web/lib/server/ops/rooms-db";
+import type { RoomAgent, TurnOwner } from "../../apps/web/lib/server/ops/rooms-db";
 
 const U = "00000000-0000-4000-8000-0000000000aa";
 const ROOM = "00000000-0000-4000-8000-000000000001";
@@ -42,7 +42,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
   const timestamp = () => new Date(++last).toISOString();
   const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   const room = { id: ROOM, title: "Test", answer_rule: opts.answer_rule ?? "conductor", max_hops: opts.max_hops ?? 6, archived_at: null };
-  const agents: (RoomAgent & {turns?: Set<string>; deadline?: number})[] = (opts.handles ?? ["conductor", "coach", "writer"]).map((h) => ({
+  const agents: (Omit<RoomAgent, "turns"> & {turns?: Set<string>; deadline?: number})[] = (opts.handles ?? ["conductor", "coach", "writer"]).map((h) => ({
     id: id(),
     room_id: ROOM,
     handle: h,
@@ -64,7 +64,23 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
     const current = agents.find((g) => g.handle === a.handle);
     const tid = a.turn_id as string;
     const open = current?.turns?.has(tid);
-    if (args.op === "heartbeat") return { ok: open && current?.status === "working" };
+    if (args.op === "heartbeat") {
+      // As in SQL: one worker starts a reserved turn, and only its owner renews it or gives it back.
+      const owners = (current?.owners ?? {}) as Record<string, TurnOwner | null>;
+      const owner = owners[tid];
+      if (!open || current?.status !== "working") return { ok: false };
+      if (a.start) {
+        if (owner?.asked || (owner?.by && owner.by !== a.worker && owner.by !== a.from)) return { ok: false };
+        owners[tid] = { by: a.worker as string };
+      } else if (a.release) {
+        if (owner?.asked || (owner?.by && owner.by !== a.worker)) return { ok: false };
+        owners[tid] = null;
+      } else {
+        if (owner?.by !== a.worker) return { ok: false };
+        owners[tid] = { by: a.worker as string, asked: true };
+      }
+      return { ok: true };
+    }
     if (args.op === "stop") {
       const stopped = agents.filter((g) => g.status === "working" && (!a.handle || g.handle === a.handle));
       const turns = stopped.flatMap((g) => [...(g.turns ?? [g.id])]);
@@ -77,6 +93,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
     }
     if (args.op === "post" || args.op === "approval_add") {
       if (tid && !open) return { error: current ? "stopped" : "unknown_sender" };
+      if (tid && a.phase !== "callback" && (current?.owners?.[tid]?.by ?? a.worker) !== a.worker) return { error: "stopped" };
       if (a.phase === "callback" && !tid && current?.turns) return { error: "stopped" };
       if (tid && current) {
         current.turns?.delete(tid);
@@ -92,7 +109,8 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
             messages.push({ sender_kind: "system", body: `@${g.handle} did not answer. You can ask again.` });
           }
         }
-        return { room, agents, rules: opts.rules ?? [], brief: { room_id: ROOM, purpose: "Ship", roles: [], decisions: [], open_questions: [], version: 1 }, messages: [...messages] };
+        return { room, agents: agents.map((g) => ({ ...g, owners: { ...g.owners },
+          turns: g.turns && Object.fromEntries([...g.turns].map((id) => [id, null])) })), rules: opts.rules ?? [], brief: { room_id: ROOM, purpose: "Ship", roles: [], decisions: [], open_questions: [], version: 1 }, messages: [...messages] };
       case "post": {
         if (a.request_id) {
           const prior = messages.find((m) => m.request_id === a.request_id);
@@ -101,6 +119,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
             const turn = (a.turns as Row)[g.id];
             if (turn) {
               (g.turns ??= new Set()).add(turn as string);
+              (g.owners ??= {})[turn as string] = null;
               g.status = "working";
             }
           }
@@ -109,13 +128,17 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
           return { message: null, error: "unknown_sender" };
         const m = { request_id: a.request_id, id: id(), room_id: ROOM, sender_kind: a.sender_kind, sender_handle: a.sender_handle ?? null, verb: a.verb ?? "chat", body: a.body, mentions: a.mentions ?? [], hop: a.hop ?? 0, task_id: a.task_id ?? null, artifact: a.artifact ?? null, created_at: new Date().toISOString() };
         messages.push(m);
-        return { message: m };
+        if (!a.request_id) return { message: m };
+        const cards = ((a.cards as Row[]) ?? []).map((c) => ({ id: id(), room_id: ROOM, message_id: m.id, connect_job_id: null, ...c, status: "pending" }));
+        approvals.push(...cards);
+        return { message: m, cards };
       }
       case "set_status": {
         statuses.push({ handle: a.handle as string, status: a.status as string });
         const g = agents.find((x) => x.handle === a.handle);
         if (g) {
           (g.turns ??= new Set()).add(tid ?? id());
+          if (tid) (g.owners ??= {})[tid] = { by: a.worker as string, asked: true };
           Object.assign(g, { status: a.status, updated_at: timestamp(), deadline: Date.now() + 55000 });
         }
         return { ok: !!g, agent: g ?? null };
@@ -326,6 +349,12 @@ describe("P13 engine", () => {
 });
 
 describe("P13 adapters", () => {
+  test("a handle that every object has as a property is only a name", () => {
+    for (const handle of ["constructor", "valueof", "writer"])
+      expect(personaFor({ handle, display_name: "Dana" })).toStartWith(`You are Dana (@${handle}), an agent in a Tempo room.`);
+    expect(personaFor({ handle: "conductor", display_name: "Dana" })).toBe(PERSONAS.conductor);
+  });
+
   test("builtin: fake provider answers; room text goes in as data", async () => {
     const w = world();
     const adapter = builtinAdapter({ userId: U, chat: async (input) => fakeChat(input) });
@@ -425,7 +454,8 @@ describe("P13 adapters", () => {
     expect(w.messages.at(-1)).toMatchObject({ sender_kind: "agent", sender_handle: "hook", body: "late answer" });
     await w.db("room", { u: U, op: "set_status", a: { handle: "hook", status: "working" } });
     expect(await stopRoom(U, ROOM, { db: w.db, adapters: {} }, "hook")).toEqual({ stopped: 1 });
-    await agentReplyRoute(req(await signBody(secret, body)) as never, w.db, lookup);
+    const late = await agentReplyRoute(req(await signBody(secret, body)) as never, w.db, lookup);
+    expect([late.status, await late.json()]).toEqual([409, { error: "stopped" }]);
     expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "agent", "system"]);
   });
 
@@ -526,6 +556,119 @@ describe("room recovery", () => {
     const again = await roomsOp(U, { ...input, requestId: crypto.randomUUID() }, { db: w.db, adapters: { builtin: fake } });
     expect(again.message).not.toEqual(first.message);
     expect(fake.calls).toHaveLength(2);
+  });
+
+  test("a retry asks the agents whose turn never started, each once, with the words of that send", async () => {
+    const w = world({ answer_rule: "all", handles: ["coach", "writer"] });
+    const fake = fakeAdapter({ delayMs: 10 });
+    const input = { op: "post", room: ROOM, body: "Hello", requestId: crypto.randomUUID() };
+    const send = (db: typeof w.db) => roomsOp(U, input, { db, adapters: { builtin: fake } });
+    // The database goes away for one agent before its first heartbeat. Its failure note cannot be saved either.
+    await expect(send(async (name, args) => {
+      if ((args.a as Row).handle === "writer") throw new Error("down");
+      return w.db(name, args);
+    })).rejects.toThrow("down");
+    await Bun.sleep(30);
+    expect(fake.calls.map((c) => c.env.to)).toEqual(["coach"]);
+    const [one, two] = await Promise.all([send(w.db), send(w.db)]);
+    expect([one.ok, two.ok]).toEqual([true, true]);
+    expect(fake.calls.map((c) => c.env.to)).toEqual(["coach", "writer"]);
+    expect(fake.calls[1].env.text).toBe("Hello");
+    expect(fake.calls[1].env.history.at(-1)).toEqual({ from: "human", text: "Hello" });
+    expect(w.messages.filter((m) => m.sender_kind === "human")).toHaveLength(1);
+    expect(w.messages.filter((m) => m.sender_handle === "writer")).toHaveLength(1);
+    expect(w.agents.map((a) => a.status)).toEqual(["idle", "idle"]);
+    await send(w.db);
+    expect(fake.calls).toHaveLength(2);
+  });
+
+  test("a send that needs a yes is saved with its card, and a retry finds that one", async () => {
+    const w = world({ handles: ["coach"] });
+    const fake = fakeAdapter();
+    const input = { op: "post", room: ROOM, verb: "instruct", body: "@coach send it", requestId: crypto.randomUUID() };
+    const send = (db: typeof w.db) => roomsOp(U, input, { adapters: { builtin: fake }, db });
+    await expect(send(async (name, args) => {
+      const out = await w.db(name, args);
+      if (args.op === "post") throw new Error("lost");
+      return out;
+    })).rejects.toThrow("lost");
+    for (let again = 0; again < 2; again++) expect((await send(w.db)).ok).toBe(true);
+    expect(w.approvals).toHaveLength(1);
+    expect(w.approvals[0]).toMatchObject({ message_id: w.messages[0].id, reason: "instruct",
+      payload: { from: "human", to: "coach", verb: "instruct", text: "@coach send it", complete: true } });
+    expect([w.messages.length, fake.calls.length]).toEqual([1, 0]);
+  });
+
+  test("a turn that cannot start says so in the room at once", async () => {
+    const w = world({ handles: ["coach"] });
+    const fake = fakeAdapter();
+    const input = { op: "post", room: ROOM, body: "@coach hello", requestId: crypto.randomUUID() };
+    const out = await roomsOp(U, input, { adapters: { builtin: fake }, db: async (name, args) => {
+      if (args.op === "heartbeat") throw new Error("down");
+      return w.db(name, args);
+    } });
+    expect(out.ok).toBe(true);
+    expect(w.messages.at(-1)).toMatchObject({ sender_kind: "system", body: "@coach could not start. You can ask again." });
+    expect(w.agents[0].status).toBe("failed");
+    expect(w.agents[0].turns?.size).toBe(0);
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  test("a start whose reply and failure note got lost is no success before its agent is asked", async () => {
+    const w = world({ handles: ["coach"] });
+    const fake = fakeAdapter({ delayMs: 5 });
+    const input = { op: "post", room: ROOM, body: "@coach hello", requestId: crypto.randomUUID() };
+    const lossy: typeof w.db = async (name, args) => {
+      const a = args.a as Row;
+      if (a.status === "failed") throw new Error("down");
+      const out = await w.db(name, args);
+      if (a.start) throw new Error("lost");
+      return out;
+    };
+    await expect(roomsOp(U, input, { adapters: { builtin: fake }, db: lossy })).rejects.toThrow("down");
+    expect([fake.calls.length, w.agents[0].status]).toEqual([0, "working"]);
+    // Another server cannot know whether that worker still asks. It says neither yes nor no, and asks nobody.
+    const other = await freshEngine();
+    await expect(other.roomsOp(U, input, { adapters: { builtin: fake }, db: w.db })).rejects.toThrow("not asked yet");
+    expect(fake.calls).toHaveLength(0);
+    // The server that gave up knows, and goes on with exactly that turn.
+    const [turn] = [...(w.agents[0].turns ?? [])];
+    expect((await roomsOp(U, input, { adapters: { builtin: fake }, db: w.db })).ok).toBe(true);
+    expect(fake.calls.map((c) => c.env.turnId)).toEqual([turn]);
+    expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "agent"]);
+  });
+
+  test("a question whose card cannot be saved ends with a word in the room", async () => {
+    const w = world({ handles: ["coach"] });
+    const asks: RoomAdapter = { kind: "builtin", send: async () => ({ kind: "needs_you", text: "Go on?", approval: { reason: "send", message: "Go on?" } }) };
+    const input = { op: "post", room: ROOM, body: "@coach hello", requestId: crypto.randomUUID() };
+    const out = await roomsOp(U, input, { adapters: { builtin: asks }, db: async (name, args) => {
+      const saved = await w.db(name, args);
+      if (args.op !== "approval_add") return saved;
+      w.approvals.length = 0;
+      return { approval: null, error: "unknown_job" };
+    } });
+    expect(out.ok).toBe(true);
+    expect(w.messages.at(-1)).toMatchObject({ sender_kind: "system", body: "@coach hit a problem and stopped. Try again." });
+  });
+
+  test("a worker that could not start cannot end the turn that another one runs", async () => {
+    const w = world({ handles: ["coach"] });
+    const fake = fakeAdapter({ delayMs: 20 });
+    const input = { op: "post", room: ROOM, body: "@coach hello", requestId: crypto.randomUUID() };
+    let rival: Promise<Input> | undefined;
+    const first = roomsOp(U, input, { adapters: { builtin: fake }, db: async (name, args) => {
+      if ((args.a as Row).start) {
+        // The retry starts first. Then this start comes through to nobody.
+        await (rival ??= roomsOp(U, input, { adapters: { builtin: fake }, db: w.db }), Bun.sleep(5));
+        throw new Error("down");
+      }
+      return w.db(name, args);
+    } });
+    expect((await first).ok).toBe(true);
+    expect((await rival)?.ok).toBe(true);
+    expect(fake.calls).toHaveLength(1);
+    expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "agent"]);
   });
 });
 

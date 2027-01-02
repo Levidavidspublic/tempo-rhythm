@@ -57,6 +57,8 @@ export type SenderKind = (typeof SENDER_KINDS)[number];
 export type ApprovalReason = (typeof APPROVAL_REASONS)[number];
 export type RoomOp = (typeof ROOM_OPS)[number];
 
+/** `asked`: this worker went on to ask the agent. */
+export type TurnOwner = { by: string; asked?: true };
 export type RoomAgent = {
   id: string;
   room_id: string;
@@ -71,6 +73,10 @@ export type RoomAgent = {
   instructions?: string;
   version?: number;
   apps?: import("../../rooms/apps").AppGrant[];
+  /** Open turns by id, each with the time it runs out. */
+  turns?: Record<string, string | null> | null;
+  /** Who has each of these turns. Null: a send or a yes reserved it, and nobody has started it. */
+  owners?: Record<string, TurnOwner | null>;
 };
 export type RoomMessage = {
   id: string;
@@ -106,6 +112,8 @@ export type RoomApproval = {
   status: "pending" | "approved" | "declined";
   created_at?: string;
   decided_at?: string | null;
+  /** The turn that a yes opened, until its agent is known to be asked. */
+  turn_id?: string | null;
 };
 
 /** A refused input. `code` is a short machine word; the screens map it to plain words. */
