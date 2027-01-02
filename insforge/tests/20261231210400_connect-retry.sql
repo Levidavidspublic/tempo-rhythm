@@ -34,7 +34,7 @@ end $$;
 savepoint waiting;
 \ir ../undo/20261231210400_connect_retry.sql
 \ir ../undo/20261231210500_account_retry.sql
--- A provider that has not answered for two days gets new attempts. The older worker would drop it at once.
+-- A provider that has not answered for days gets new attempts for as long as the person is there.
 update public.executor_retired set created_at=clock_timestamp()-interval '2 days',next_try=clock_timestamp()+interval '1 hour'
   where sealed='orchard';
 insert into public.account_retries(retired) select id from public.executor_retired where sealed='orchard'
@@ -43,9 +43,29 @@ insert into public.account_retries(retired) select id from public.executor_retir
 do $$
 declare job uuid := (select id from public.executor_retired where sealed='orchard');
 begin
-  assert public.executor_cleanup('claim',jsonb_build_object('first',job))#>>'{rows,0,id}'=job::text, 'dropped without an attempt';
-  assert exists(select from public.executor_retired where id=job), 'a failed attempt ended the work';
+  for i in 1..3 loop
+    update public.executor_retired set created_at=created_at-interval '25 hours',next_try=clock_timestamp() where id=job;
+    assert public.executor_cleanup('claim',jsonb_build_object('first',job))#>>'{rows,0,id}'=job::text, 'dropped without an attempt';
+    assert exists(select from public.executor_retired where id=job), 'a failed attempt ended the work';
+  end loop;
+  -- A person who is gone keeps the limit of one day.
+  insert into public.executor_retired(user_id,sealed,created_at) values(gen_random_uuid(),'left',clock_timestamp()-interval '25 hours');
+  perform public.executor_cleanup('claim','{}');
+  assert not exists(select from public.executor_retired where sealed='left');
 end $$;
+-- Forward again: the retry worker has this work back.
+savepoint forward;
+\ir ../migrations/20261231210300_account-reconnect.sql
+\ir ../migrations/20261231210500_account-retry.sql
+\ir ../undo/note_tasks.sql
+\ir ../migrations/20270103132300_note-tasks.sql
+do $$ begin
+  assert exists(select from public.account_retries t join public.executor_retired r on r.id=t.retired where r.sealed='orchard');
+  assert to_regclass('public.account_retries_undo') is null;
+  perform public.executor_cleanup('claim','{}');
+  assert exists(select from public.executor_retired where sealed='orchard'), 'the way forward dropped it';
+end $$;
+rollback to forward;
 create function pg_temp.refused(file text) returns boolean language plpgsql as $$
 begin
   execute file;
