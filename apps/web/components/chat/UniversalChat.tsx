@@ -750,8 +750,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           setOpened(id);
           setMade([]);
           conversation.current++;
-          // An upload that still runs belongs to the chat that was left.
+          // An upload that still runs, or failed during the opening, belongs to the chat that was left.
           setUploading(false);
+          setError(null);
           setUploads([]);
           setNotice(chat.extrasUnavailable === true
             ? "Some cards or sources didn’t load. Reopen this chat to try again." : null);

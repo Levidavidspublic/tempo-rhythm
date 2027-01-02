@@ -384,6 +384,49 @@ test("an upload belongs to its conversation, and its late end changes nothing in
   await page.close();
 }, 30000);
 
+for (const end of ["500", "abort"])
+  for (const when of ["while the next chat opens", "after the next chat opened"])
+    test(`an upload that fails ${when} says nothing there (${end})`, async () => {
+      const { page, waiting, release } = await slowPage("/chat", "open");
+      const uploads: PromiseWithResolvers<void>[] = [];
+      await page.route("**/api/sources/upload", async route => {
+        const mine = Promise.withResolvers<void>();
+        uploads.push(mine);
+        await mine.promise;
+        if (end === "abort") await route.abort();
+        else await route.fulfill({ status: 500, json: {} });
+      });
+      const pick = () => page.locator("input[type=file]").setInputFiles({
+        name: "garden.txt", mimeType: "text/plain", buffer: Buffer.from("Seeds"),
+      });
+      const adding = page.getByRole("button", { name: "Adding", exact: false });
+      const warning = page.getByRole("alert").filter({ hasText: "That file didn" });
+      const fail = async () => {
+        const over = page.waitForEvent(end === "abort" ? "requestfailed" : "requestfinished",
+          r => r.url().endsWith("/api/sources/upload"));
+        uploads.shift()?.resolve();
+        await over;
+        await page.waitForTimeout(100);
+      };
+      const opened = page.getByText("Other message", { exact: true });
+      await pick();
+      await adding.waitFor();
+      await page.getByText("Other thread", { exact: true }).click();
+      await waiting();
+      if (when.startsWith("while")) await fail();
+      release();
+      await opened.waitFor();
+      if (when.startsWith("after")) await fail();
+      expect(await warning.count()).toBe(0);
+      // A failure of this chat's own upload is said, and stays.
+      await pick();
+      await adding.waitFor();
+      await fail();
+      await warning.waitFor();
+      expect(await warning.count()).toBe(1);
+      await page.close();
+    }, 30000);
+
 test("a chat without its cards says so until they load", async () => {
   const { page } = await slowPage("/chat", "partial chat");
   const notice = page.getByText("Some cards or sources didn’t load. Reopen this chat to try again.");
