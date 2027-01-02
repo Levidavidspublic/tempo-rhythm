@@ -377,7 +377,7 @@ export const steps: AreaStep[] = [
   ...["reopen", "leave page", "find", "closed", "away", "two moves", "stop", "stop hidden", "save", "save closed", "save find", "save two moves"].map(
     (way): AreaStep => ({
       name: "held Coach reply " + way,
-      async run({ newPage, page, width, beta, rows, user }) {
+      async run({ newPage, page, width, beta, rows, user, expectFailure }) {
         const tab = await newPage(page.context());
         const button = (name: string) => tab.getByRole("button", { name, exact: true }).first();
         const press = (name: string) => button(name).click();
@@ -395,7 +395,10 @@ export const steps: AreaStep[] = [
             await press("Draft an action");
             await press("Plan tasks");
             await press("Accept and save");
-          } else await press("Send");
+          } else {
+            if (way.startsWith("stop")) expectFailure(tab, "POST", "/api/chat", "net::ERR_ABORTED", "ask");
+            await press("Send");
+          }
           await expect.poll(held.writes).toBe(1);
           if (full) {
             await press("Tasks");

@@ -372,6 +372,7 @@ function quickSteps(project: boolean): AreaStep[] {
       };
       await page.route(match, handler);
       try {
+        walk.expectFailure(page, "POST", "/api/database/records/tasks", "net::ERR_ABORTED");
         await f.submit(words);
         await expect.poll(() => posts.length).toBe(1);
         await f.locked(words);
@@ -399,6 +400,7 @@ function quickSteps(project: boolean): AreaStep[] {
       };
       await page.route(match, handler);
       try {
+        walk.expectFailure(page, "POST", "/api/database/records/tasks", "net::ERR_ABORTED");
         await f.submit(words);
         await expect.poll(() => !!first).toBe(true);
         await f.locked(words);
@@ -427,6 +429,7 @@ function quickSteps(project: boolean): AreaStep[] {
       };
       await page.route(match, handler);
       try {
+        walk.expectFailure(page, "POST", "/api/database/records/tasks", "net::ERR_ABORTED");
         await f.submit(words);
         await expect.poll(() => !!first).toBe(true);
         await f.locked(words);
