@@ -206,7 +206,7 @@ export async function daySnapshot(read: Read, zone: { browser: string | null; ow
     wordings && holder(wordings, tasks), () => null);
   const factsFor = (zone: string, day: Promise<Day>) => !includeFacts ? undefined :
     dayFacts(read, zone, Date.now(), Promise.all([rows, day, checked]).then(([tasks, day, check]) => ({
-      tasks, today: day.current, held: check?.held ?? (() => true),
+      tasks, today: { date: day.date, tasks: day.current }, held: check?.held ?? (() => true),
     }))).catch(() => undefined);
   const initial = early && zone.browser ? factsFor(zone.browser, early) : undefined;
   const account = await zone.own.catch(() => null);

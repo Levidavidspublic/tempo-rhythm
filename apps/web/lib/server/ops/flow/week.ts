@@ -169,6 +169,7 @@ export async function saveWeek(call: AreaCall, connect: (call: AreaCall) => Prom
 
   const existing = check(before, plan);
   const missing = plan.filter(s => !existing[s.id]);
+  // SQL applies the batch in one transaction. Only an explicit undo may remove committed rows.
   if (missing.length) await planner.apply(weekStart, missing, before);
   const versions = check(await read(), plan);
   if (Object.keys(versions).length !== plan.length) fail("unconfirmed");

@@ -32,7 +32,7 @@ function answer(value: unknown, limit: number) {
 export const saidOf = ({ goal, doneWhen }: Work) => [goal, doneWhen].filter(Boolean).join("\n");
 /** A result or a page without what speaks of a medicine (lib/ai/dose.ts). It is never empty. */
 export const checked = (text: string, work: Work) =>
-  emergencyAnswer(text) ? text : withoutMedicine(text, { said: saidOf(work) }) || leaveMedicine(saidOf(work));
+  emergencyAnswer(text) || withoutMedicine(text, { said: saidOf(work) }) === text ? text : leaveMedicine(saidOf(work));
 
 export function parsePlan({ steps }: Input) {
   if (!Array.isArray(steps) || steps.length < 1 || steps.length > 5) return fail("unavailable");

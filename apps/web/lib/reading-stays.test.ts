@@ -78,7 +78,7 @@ test("the pending sign-in screen uses the entry display styles", async () => {
     h(BetaEntry, { access: "pending", children: h(SignIn) })));
   expect(page).toContain("Waiting for approval");
   expect(page).toContain("Check approval");
-  expect(page).toContain("tp-auth ");
+  expect(page).toMatch(/class="tp-auth(?:\s|")/);
 });
 
 test("device preference failures are visible to callers", () => {

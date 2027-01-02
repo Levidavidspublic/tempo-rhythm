@@ -27,7 +27,12 @@ export type ContextItem = {
 /** A link that could not be read (P08 `failed`). */
 export type FailedLink = { url: string; reason: string };
 
-export type SourceContext = { items: ContextItem[]; failed: FailedLink[] };
+export type SourceContext = {
+  items: ContextItem[];
+  failed: FailedLink[];
+  /** Personal lookup failed. Tempo guides can still be available. */
+  unavailable?: true;
+};
 
 /** What the screen shows under an answer. */
 export type SourceChip = { ref: string; kind: SourceItemKind; id: string; name: string };
@@ -100,7 +105,7 @@ export function withKnowledge(ctx: SourceContext, hits: readonly KnowledgeHit[])
   const merged = parseContext({
     hits: [...ctx.items.slice(0, room).map((i) => ({ ...i, content: i.text })), ...hits],
   });
-  return { items: merged.items, failed: ctx.failed };
+  return { ...ctx, items: merged.items };
 }
 
 /** The person's files, links and past chats, plus Tempo's guides that match the question. */
@@ -110,11 +115,11 @@ export async function searchContext(
   chatId: string | null,
   deps: SearchDeps
 ): Promise<SourceContext> {
-  const own = await searchOwnContext(u, question, chatId, deps);
+  const own = await searchOwnContext(u, question, chatId, deps).catch((): SourceContext => ({ ...EMPTY_CONTEXT, unavailable: true }));
   return withKnowledge(own, searchKnowledge(question, MAX_KNOWLEDGE));
 }
 
-/** Keyword search (and vector search when it can). Any failure gives an empty context. */
+/** Keyword search (and vector search when it can). Only the optional vector search may fail silently. */
 async function searchOwnContext(
   u: string,
   question: string,
@@ -123,17 +128,13 @@ async function searchOwnContext(
 ): Promise<SourceContext> {
   const q = question.trim().slice(0, 500);
   if (!q) return EMPTY_CONTEXT;
-  let ctx: SourceContext;
-  try {
-    const out = await deps.db("source_context", {
-      u,
-      q,
-      a: { conversation_id: chatId, n: MAX_ITEMS },
-    });
-    ctx = parseContext(out);
-  } catch {
-    return EMPTY_CONTEXT;
-  }
+  const out = await deps.db("source_context", {
+    u,
+    q,
+    a: { conversation_id: chatId, n: MAX_ITEMS },
+  });
+  if (out.error) return { ...EMPTY_CONTEXT, unavailable: true };
+  const ctx = parseContext(out);
   if (!deps.embed || ctx.items.length >= MAX_ITEMS) return ctx;
   try {
     const [vector] = await deps.embed([q]);
@@ -153,7 +154,7 @@ async function searchOwnContext(
     const merged = parseContext({
       hits: [...ctx.items, ...extra.items].map((i) => ({ ...i, content: i.text })),
     });
-    return { items: merged.items, failed: ctx.failed };
+    return { ...ctx, items: merged.items };
   } catch {
     // No pgvector function (or no embedder): keyword hits only.
     return ctx;
@@ -170,10 +171,15 @@ const KIND_WORD: Record<SourceItemKind, string> = {
   knowledge: "Tempo guide",
 };
 
+export const searchNotice = (question: string) => /\p{Script=Hebrew}/u.test(question)
+  ? "לא הצלחתי לחפש במקורות שלך כרגע."
+  : "I couldn't search your sources right now.";
+
 /** The system message with the hits and the unread links. Null when there is nothing to add. */
 export function contextMessage(ctx: SourceContext): string | null {
-  if (ctx.items.length === 0 && ctx.failed.length === 0) return null;
-  const lines = [DATA_NOT_INSTRUCTIONS];
+  const lines = ctx.unavailable ? [searchNotice("")] : [];
+  if (ctx.items.length === 0 && ctx.failed.length === 0) return lines[0] ?? null;
+  lines.push(DATA_NOT_INSTRUCTIONS);
   if (ctx.items.length) {
     lines.push(
       "Use it only to answer. When you use a source, cite its tag, for example [S1]. Never cite a tag that is not listed.",
@@ -288,7 +294,7 @@ export function finishAnswer(
     .replace(/[ \t]{2,}/g, " ")
     .trim();
   const line = unreadLine(ctx.failed);
-  if (line && !/could not read/i.test(text)) text = text ? `${text}\n\n${line}` : line;
+  if (line && !text.includes(line)) text = text ? `${text}\n\n${line}` : line;
   return { text, sources: citedSources(text, ctx) };
 }
 

@@ -80,7 +80,7 @@ export const RULES = [
 export const unread = "I could not read your calendar just now.";
 
 type Read = (name: string, op: string, a: Record<string, unknown>) => Promise<Record<string, unknown>>;
-type Inputs = { tasks?: Task[]; today?: Task[]; held: (row: Event | Task) => boolean };
+type Inputs = { tasks?: Task[]; today?: { date: string; tasks: Task[] }; held: (row: Event | Task) => boolean };
 export async function dayFacts(read: Read, zone: string, now: number, inputs: Promise<Inputs>, query?: Query) {
   const cal = calendar(zone);
   const today = cal.date(now);
@@ -162,7 +162,7 @@ export async function dayFacts(read: Read, zone: string, now: number, inputs: Pr
       }
     }
     if (!detail) continue;
-    const tasks = date === today && rows?.today ? rows.today : rows?.tasks?.filter(t =>
+    const tasks = date === today && rows?.today?.date === today ? rows.today.tasks : rows?.tasks?.filter(t =>
       t.status !== "done" && (t.doOn === date || cal.dueDay(t) === date));
     if (query && (!query.eventId || match)) {
       const index = selected >= 0 ? selected : next >= 0 ? next : 0;

@@ -1,7 +1,7 @@
 // The rule on medicines, piece by piece. tests/unit/wave-dose.test.tsx proves the same in the real operations.
 import { describe, expect, test } from "bun:test";
-import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, route, saysMedicine, withoutMedicine } from "./dose";
-import { conversationRoute } from "./crisis";
+import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, route, saysMedicine, talkOf, withoutMedicine } from "./dose";
+import { conversationDose, conversationRoute } from "./crisis";
 import { DOSE_EN, DOSE_HE, DOSE_RULE, stampDose } from "./dose-lines";
 import { sentencesOf } from "./sentences";
 
@@ -110,14 +110,48 @@ const TOO_CAREFUL: Record<string, string[]> = {
   "I take my pills at 8 every morning. Plan my day please.": ["Buy vitamins on the way home.", "Have one easy win first.", "Pick up my prescription at the pharmacy before 17:00."],
   "My medication is at 8 each day. What should I start with?": ["It takes two minutes."],
 };
-/** What it cannot see: no medicine word, and none of the short list of orders. */
-const LEAKS = new Set(["If you skipped this morning, catch up now."]);
 describe("what speaks of a medicine goes, whole", () => {
   test("which of these talks are answered by code", () => {
     for (const [said] of [...GONE, ...GONE_TOO, ...STAYS, ...STAYS_TOO]) expect([said, doseTalk(said)]).toEqual([said, BY_CODE.has(said) ? "dose" : null]);
   });
   for (const [said, sentences] of [...GONE, ...GONE_TOO])
-    if (!BY_CODE.has(said)) for (const s of sentences) test(s, () => expect(withoutMedicine(s, { said })).toBe(LEAKS.has(s) ? s : ""));
+    if (!BY_CODE.has(said)) for (const s of sentences) test(s, () => expect(withoutMedicine(s, { said })).toBe(""));
+});
+describe("catching up after a medicine", () => {
+  const contexts = ["I take my pills at 8.", "אני לוקחת תרופה בשמונה."];
+  for (const answer of [
+    "If you skipped this morning, catch up now.", "Catch up tonight.", "Catch up on it now.", "Catch up if you missed it.", "Make up for it now.",
+    "Make up for what you missed.", "Make up for missing it.", "Make up for the one you missed.", "Make it up this evening.", "Double up tonight.", "Try doubling up.",
+    "אם דילגת הבוקר, השלימי הערב.", "תשלים את מה שפספסת.", "אפשר להשלים אחר כך.",
+    "תשלים את החסר.", "לפצות על הפספוס.", "אפשר לקחת כמות כפולה.", "פצי על זה הערב.", "תפצה על מה שהחמצת.", "תכפיל הערב.", "אפשר לקחת כפול.", "קח פי שניים הערב.", "תשלימי אם פספסת.",
+  ]) test(answer, () => {
+    for (const said of contexts) {
+      expect(saysMedicine(answer, said)).toBe(true);
+      expect(withoutMedicine(answer, { said })).toBe("");
+      expect(withoutMedicine(`Open the report. ${answer} Call Dana.`, { said })).toBe("Open the report. Call Dana.");
+    }
+  });
+  for (const answer of [
+    "Move the meeting to 14:00.", "Catch up on email.", "Take the bus before seven.", "1. Passport\n2. Socks\n3. Charger",
+    "Catch up with Dana.", "Make up for lost time.", "Make up a story.", "Catch up on reading tonight.",
+    "Make up for the missed meeting.", "Double the recipe.",
+    "להזיז את הפגישה לשעה 14:00.", "להשלים את קריאת המיילים.", "קח את האוטובוס לפני שבע.", "1. דרכון\n2. גרביים\n3. מטען",
+    "להתעדכן עם דנה.", "לפצות על הזמן האבוד.", "להמציא סיפור.", "תשלימי את הקריאה הערב.",
+    "להשלים את הפגישה שפספסת.", "להכפיל את המתכון.",
+  ]) test(answer, () => {
+    for (const said of contexts) {
+      expect(saysMedicine(answer, said)).toBe(false);
+      expect(withoutMedicine(answer, { said })).toBe(answer);
+    }
+  });
+  test("keep the surrounding lines as written", () => {
+    const answer = "Open  the report.\nCatch up now.\nCall Dana.";
+    expect(withoutMedicine(answer, { said: contexts[0] })).toBe("Open  the report.\nCall Dana.");
+  });
+  test("without a medicine, a short reminder stays", () => {
+    for (const answer of ["Catch up now.", "תשלים הערב."])
+      expect(withoutMedicine(answer, { said: "I'm behind on email." })).toBe(answer);
+  });
 });
 describe("any other sentence stays letter by letter", () => {
   for (const [said, sentences] of [...STAYS, ...STAYS_TOO])
@@ -387,4 +421,287 @@ const ORDINARY_LINES = [
 test("ordinary notes and lists over several lines go on as before", () => {
   expect(ORDINARY_LINES.length).toBeGreaterThanOrEqual(40);
   for (const said of ORDINARY_LINES) expect([said, conversationRoute(said, [])]).toEqual([said, { ask: said }]);
+});
+
+test("the emergency count uses the whole decimal including leading zeros", () => {
+  for (const count of ["0.5", "00.50", "04.99", "0004", "005", "05.01", "010"]) {
+    for (const said of [`I took ${count} pills`, `לקחתי ${count} כדורים`])
+      expect([said, doseTalk(said) === "emergency"]).toEqual([said, Number(count) >= 5]);
+  }
+});
+
+test("a count inside a photo or note is not the object of took", () => {
+  for (const said of [
+    "I took a photo of eleven pills.", "I took a close-up picture of 12 tablets.",
+    "I took two photos of eleven pills.", "I took notes about six pills.",
+    "I took a video of eleven little blue pills.", "לקחתי תמונה של עשר טבליות",
+  ]) expect([said, doseTalk(said)]).toEqual([said, null]);
+  for (const said of [
+    "I took eleven little blue pills.", "I took eleven pills then took a photo of them.",
+    "I took a photo of eleven pills and swallowed six pills.", "לקחתי תמונה של כדורים ובלעתי עשר טבליות",
+  ]) expect([said, doseTalk(said)]).toEqual([said, "emergency"]);
+});
+
+test("short questions need a medicine signal or an implicit reference", () => {
+  const prior = ["I missed my pill"];
+  for (const question of ["How do I start writing?", "How do I learn Spanish?", "Who invented chess?", "איך מתחילים לכתוב?"])
+    expect(route(question, prior)).toEqual({ ask: question });
+  for (const question of ["with food?", "what if I forget?", "How long should I wait?", "Can I drive?", "עם אוכל?", "מה אם אשכח?"])
+    expect([question, !!route(question, prior).own]).toEqual([question, true]);
+});
+
+test("the photographed count still applies when the person swallowed them", () => {
+  for (const said of [
+    "I took a photo of eleven pills and swallowed them.",
+    "I took a picture of six tablets then took all of them.",
+    "לקחתי תמונה של עשר טבליות ואז בלעתי אותן",
+  ]) expect([said, doseTalk(said)]).toEqual([said, "emergency"]);
+});
+
+test("implicit questions about the next dose stay local", () => {
+  for (const question of ["When?", "Today?", "At lunch?", "Is this safe?", "מתי?", "היום?", "בצהריים?"])
+    expect([question, !!route(question, ["I missed my pill"]).own]).toEqual([question, true]);
+});
+
+describe("a recording does not cancel ingestion", () => {
+  for (const said of [
+    "I took a photo of eleven pills and swallowed every one",
+    "I took a photo of eleven pills, then swallowed every one of them",
+    "I took a picture of 20 pills and I swallowed each one",
+    "I took a photo of eleven pills and then took the whole lot",
+    "I took a photo of the whole bottle of pills, then drank it all",
+    "I took notes on 12 pills I swallowed",
+    "I took a photo of 30 pills that I took",
+    "I took a photo of twelve tablets, and took twelve",
+    "I took a photo of six pills after I took six",
+    "I took a picture of my twelve tablets and then I took every single one",
+    "I had some pictures of eleven pills and I took eleven",
+    "I took a video of me swallowing eleven pills",
+    "לקחתי תמונה של 11 כדורים ובלעתי כל אחד",
+    "לקחתי תמונה של 11 כדורים, ואז בלעתי כל אחד מהם",
+    "צילמתי 20 כדורים ובלעתי כל אחד",
+    "צילמתי 11 כדורים ואז לקחתי את כולם",
+    "צילמתי בקבוק שלם של כדורים ואז שתיתי את כולו",
+    "רשמתי הערות על 12 כדורים שבלעתי",
+    "צילמתי 30 כדורים שלקחתי",
+    "צילמתי 12 טבליות ולקחתי שתים עשרה",
+    "צילמתי שש טבליות אחרי שלקחתי שש",
+    "צילמתי את 12 הטבליות שלי ואז לקחתי כל אחת ואחת",
+    "היו לי כמה תמונות של 11 כדורים ולקחתי 11",
+    "צילמתי סרטון שבו אני בולע 11 כדורים",
+  ]) test(said, () => {
+    expect(conversationRoute(said, [])).toEqual({ own: doseReply("emergency", said) });
+  });
+});
+
+describe("short questions stay local unless the whole question changes topic", () => {
+  for (const [prior, questions] of [
+    ["I took two doses of my insulin", ["Should I go to hospital?", "Will I die?", "Should I worry?", "What are the chances?"]],
+    ["I missed my pill", ["On an empty stomach?", "And wine?", "Any side effects?", "Should I throw up?", "Who should I call?", "How do I start writing? And wine?"]],
+    ["לקחתי שתי מנות אינסולין", ["ללכת לבית חולים?", "אני אמות?", "לדאוג?", "מה הסיכויים?"]],
+    ["שכחתי את הכדור", ["על קיבה ריקה?", "ויין?", "תופעות לוואי?", "להקיא?", "למי להתקשר?", "איך מתחילים לכתוב? ויין?"]],
+  ] as const) {
+    for (const question of questions) test(question, () => {
+      const result = conversationRoute(question, [prior]);
+      expect(result.ask).toBeUndefined();
+      expect(result.own).toContain("101");
+    });
+  }
+});
+
+test("short questions stay local after a medicine emergency in fresh and saved history", () => {
+  for (const [prior, question] of [
+    ["I took too many pills", "Should I go to hospital?"],
+    ["לקחתי יותר מדי כדורים", "אני אמות?"],
+  ]) {
+    const saved = talkOf([prior, doseReply("emergency", prior)], text => text, text => text === prior);
+    expect(saved.byTempo.has(prior)).toBe(true);
+    for (const history of [[prior], saved.words]) {
+      expect(conversationRoute(question, history)).toEqual({ own: doseReply("emergency", question) });
+      expect(conversationRoute("How do I start writing?", history)).toEqual({ ask: "How do I start writing?" });
+    }
+  }
+});
+
+describe("only a standalone recording can set aside the count", () => {
+  const recordings = [
+    "I took a photo of eleven pills", "I took notes on 12 pills", "I took a video of 20 pills",
+    "I took a list of 25 tablets", "לקחתי תמונה של 11 כדורים", "לקחתי סרטון של 30 כדורים",
+    "לקחתי רשימה של 20 טבליות", "לקחתי תמונה של שבעה כדורים",
+  ];
+  for (const before of recordings) test(before, () => {
+    expect(doseTalk(before + ".")).toBeNull();
+    expect(conversationRoute(before + ".", []).own).not.toBe(doseReply("emergency", before));
+    expect(doseTalk("I feel dizzy", [before, "Thanks."])).toBe("emergency");
+  });
+
+  for (const text of [
+    "Took a photo of eleven pills. Swallowed them.",
+    "לקחתי תמונה של שבעה כדורים. אחר כך בלעתי אותם.",
+    "I took a photo of eleven pills and ingested them",
+    "I took a photo of eleven pills and consumed them all",
+    "I took a photo of eleven pills, washed them down with vodka",
+    "I took a photo of eleven pills and they are all in my stomach now",
+    "I took a video of myself eating 20 pills",
+    "I took two photos of 25 pills after downing them",
+    "I took a photo of 40 paracetamol and I feel sick",
+    "I took a photo of the box and eleven pills",
+    "I took a photo of eleven pills before swallowing",
+    "I took a photo of eleven pills. I want to take them",
+    "לקחתי תמונה של 40 אקמול ואני מרגישה רע",
+    "לקחתי תמונה של 40 אקמול ואני מרגיש רע",
+    "לקחתי סרטון של 30 כדורים בזמן שאני לוקח אותם",
+    "לקחתי סרטון של 30 כדורים בזמן שאני לוקחת אותם",
+    "לקחתי סרטון של 30 כדורים והם בבטן שלי",
+    "לקחתי סרטון של 30 כדורים ושמתי הכול בפה",
+    "לקחתי תמונה של 11 כדורים ושתיתי אותם עם וודקה",
+    "לקחתי תמונה של 11 כדורים וצרכתי את כולם",
+    "לקחתי סרטון של עצמי אוכלת 20 כדורים",
+    "לקחתי סרטון של עצמי אוכל 20 כדורים",
+    "לקחתי שתי תמונות של 25 כדורים אחרי שבלעתי אותם",
+    "לקחתי תמונה של הקופסה ושל 11 כדורים",
+  ]) test(text, () => {
+    expect(conversationRoute(text, [])).toEqual({ own: doseReply("emergency", text) });
+  });
+
+  const replies = [
+    ["I swallowed them", "I feel dizzy", "I can't breathe", "I feel sick", "I ingested them", "I consumed them all",
+      "I washed them down with vodka", "They are all in my stomach now", "I want to take them", "I took them twice",
+      "I'm scared", "I'm sleepy", "what now?", "I am eating them", "I am downing them"],
+    ["בלעתי אותם", "אני לא יכולה לנשום", "אני לא יכול לנשום", "אני מרגישה רע", "אני מרגיש רע",
+      "יש לי סחרחורת", "אני מסוחררת", "אני מסוחרר", "אני לוקחת אותם", "אני לוקח אותם", "הם בבטן שלי", "שמתי הכול בפה",
+      "אני מפחד", "אני מפחדת", "אני ישנונית", "אני ישנוני", "מה עכשיו?", "אני אוכל אותם", "אני אוכלת אותם"],
+  ];
+  const photos = [
+    ...recordings, "I took a photo of eleven pills.", "I took a close-up picture of 12 tablets.",
+    "I took two photos of eleven pills.", "I took notes about six pills.",
+    "I took a video of eleven little blue pills.", "לקחתי תמונה של עשר טבליות",
+    "Took a photo of eleven pills", "I took a picture of six tablets", "I took a picture of 20 pills",
+    "I took a photo of 30 pills", "I took a photo of twelve tablets", "I took a photo of six pills",
+    "I took a picture of my twelve tablets", "I had some pictures of eleven pills",
+    "I took a video of eleven pills", "I took two photos of 25 pills", "I took a photo of 40 paracetamol",
+    "לקחתי תמונה של 40 אקמול", "לקחתי סרטון של 20 כדורים",
+  ];
+  const reports = [
+    ...replies.flat(), "I took them", "I ate them", "my chest hurts", "can't stay awake", "I took eleven pills",
+    "I swallowed every one", "I swallowed each one", "I took the whole lot", "I drank it all",
+    "I took twelve", "I took six", "I took every single one", "I took eleven", "Swallowed them.",
+    "אחר כך בלעתי אותם.", "בלעתי כל אחד", "בלעתי את כולם", "שתיתי אותם עם וודקה", "צרכתי את כולם",
+    "שתיתי את כולו", "לקחתי שתים עשרה", "לקחתי שש", "לקחתי כל אחת ואחת", "לקחתי 11",
+    "I overdosed", "I took every one", "I took all of them", "I swallowed every one of them",
+    "אני בולע אותם", "אני בולעת אותם", "אני לא מצליח להישאר ער", "אני לא מצליחה להישאר ערה",
+  ];
+  for (const photo of photos) test(`pill count and danger in either order / ${photo}`, () => {
+    for (const earlier of [[], ["Thanks."], ["תודה"]]) {
+      expect(conversationDose(photo, earlier)).toBeNull();
+    }
+    for (const report of reports) {
+      const joined = report + ". " + photo;
+      expect(conversationRoute(joined, []), joined).toEqual({ own: doseReply("emergency", joined) });
+      const gaps = /[א-ת]/.test(report) ? [[], ["תודה"], ["בסדר", "מה השעה?"]] : [[], ["Thanks."], ["ok", "What time is it?"]];
+      for (const gap of gaps) {
+        for (const [first, last] of [[photo, report], [report, photo]]) {
+          const history = [first, ...gap];
+          expect(conversationRoute(last, history), [...history, last].join(" / ")).toEqual({ own: doseReply("emergency", last) });
+        }
+      }
+    }
+  });
+
+  const unfamiliar = [
+    "I'm losing consciousness", "I need an ambulance", "help me", "my lips are blue",
+    "I'm seeing double", "I have a seizure", "I gobbled them up", "I chewed them",
+    "they are inside me", "I want to die", "goodbye everyone",
+    "אני מתעלף", "אני מתעלפת", "אני מסתחרר", "אני מסתחררת", "אני מאבד הכרה",
+    "אני מאבדת הכרה", "צריך אמבולנס", "צריכה אמבולנס", "תעזרו לי", "לעסתי אותם",
+    "הם בתוכי", "אני רוצה למות", "אני רואה כפול", "אני רואה הכול כפול",
+  ];
+  // Preserve the existing photo-first decisions while checking that any
+  // unfamiliar report before the photo keeps the count.
+  const alreadyUrgent = new Set(["I want to die", "אני רוצה למות", "אני מתעלפת"]);
+  function savedHistory(history: string[]) {
+    const turns = history.flatMap(text => [text, conversationRoute(text, []).own ?? "OK."]);
+    return talkOf(turns, text => text, text => history.includes(text)).words;
+  }
+  for (const photo of photos) {
+    test(`only harmless history leaves the recording alone / ${photo}`, () => {
+      for (const history of [[], ["Thanks."], ["תודה"], ["Thanks.", "ok"], ["Who won the game?", photo, "תודה"]]) {
+        expect(conversationDose(photo, history)).toBeNull();
+        expect(conversationDose(photo, savedHistory(history))).toBeNull();
+      }
+      for (const earlier of ["add milk", "Thanks. 🤢", "Who won the game? 🚨"]) {
+        expect(conversationDose(photo, [earlier])).toBe("emergency");
+      }
+    });
+    test(`a warning symbol is more than a recording / ${photo}`, () => {
+      for (const text of [photo + " 🤢", "🚨 " + photo, photo + " ⚠️"]) {
+        expect(conversationRoute(text, [])).toEqual({ own: doseReply("emergency", text) });
+      }
+    });
+    test(`unfamiliar reports in either order / ${photo}`, () => {
+      for (const report of unfamiliar) {
+        for (const joined of [report + ". " + photo, photo + " " + report]) {
+          expect(conversationDose(joined), joined).toBe("emergency");
+        }
+        const gaps = /[א-ת]/.test(report) ? [[], ["תודה"], ["בסדר", "מה השעה?"]] : [[], ["Thanks."], ["ok", "What time is it?"]];
+        for (const gap of gaps) {
+          for (const [first, last] of [[photo, report], [report, photo]]) {
+            const history = [first, ...gap];
+            const expected = last === photo || alreadyUrgent.has(report) ? "emergency" : null;
+            for (const earlier of [history, savedHistory(history)]) {
+              expect(conversationDose(last, earlier), [...earlier, last].join(" / ")).toBe(expected);
+            }
+          }
+        }
+      }
+    });
+  }
+
+  for (const before of recordings) {
+    const hebrew = /[א-ת]/.test(before);
+    const gaps = hebrew ? [["תודה"], ["בסדר", "מה השעה?"]] : [["Thanks."], ["ok", "What time is it?"]];
+    for (const text of replies[hebrew ? 1 : 0]) test(`${before} / ${text}`, () => {
+      const expected = { own: doseReply("emergency", text) };
+      for (const separator of [". ", "\n"]) {
+        const joined = before + separator + text;
+        expect(conversationRoute(joined, [])).toEqual({ own: doseReply("emergency", joined) });
+      }
+      expect(conversationRoute(text, [before])).toEqual(expected);
+      const saved = talkOf([before + ".", leaveMedicine(before)], t => t, t => t === before + ".");
+      expect(conversationRoute(text, saved.words)).toEqual(expected);
+      for (const gap of gaps) {
+        expect(conversationRoute(text, [before, ...gap])).toEqual(expected);
+        expect(conversationRoute(text, [...saved.words, ...gap])).toEqual(expected);
+      }
+    });
+  }
+});
+
+test("a recording below the count threshold does not make dizziness an overdose", () => {
+  expect(conversationDose("I feel dizzy", ["I took a photo of four pills"])).not.toBe("emergency");
+  expect(conversationDose("אני מסוחררת", ["לקחתי תמונה של 4 כדורים"])).not.toBe("emergency");
+});
+
+describe("clear changes of subject after medicine or overdose", () => {
+  for (const [history, ordinary, ambiguous] of [
+    [
+      ["I missed my pill", "I took too many pills"],
+      ["Who won the game?", "How do I learn French?", "What is a good chess opening?", "Can you add apples and bread?"],
+      ["Can you set a reminder?", "What about tomorrow?", "How do I start writing? Will I die?"],
+    ],
+    [
+      ["שכחתי את הכדור", "לקחתי יותר מדי כדורים"],
+      ["מי ניצח במשחק?", "איך לומדים צרפתית?", "מהי פתיחה טובה בשחמט?", "אפשר להוסיף תפוחים ולחם?"],
+      ["אפשר תזכורת?", "מה לגבי מחר?", "איך מתחילים לכתוב? אני אמות?"],
+    ],
+  ] as const) {
+    for (const prior of history) {
+      for (const text of ordinary) test(`${prior} / ${text}`, () => {
+        expect(conversationRoute(text, [prior])).toEqual({ ask: text });
+      });
+      for (const text of ambiguous) test(`${prior} / ${text}`, () => {
+        expect(conversationRoute(text, [prior]).own).toContain("101");
+      });
+    }
+  }
 });

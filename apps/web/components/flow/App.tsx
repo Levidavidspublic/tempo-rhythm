@@ -27,11 +27,12 @@ import { applyTextSize } from "@/lib/settings/textSize";
 import { plannedTasks } from "@/lib/projects/store";
 import { calendar } from "@/lib/insforge/flow/dates";
 import { watchTyped } from "@/lib/self/draft";
-import { holdDrafts, letGo } from "@/lib/self/morning";
+import { heldDrafts, holdDrafts, letGo } from "@/lib/self/morning";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
 import { Drafts, openDrafts } from "./Pages";
 import { WelcomeDoor } from "../parts/welcome/Door";
+import { readTimes } from "./PersonalSettings";
 import { Content } from "./registry";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
 import { type Answer, Button, Context, type Device, Missing, type View } from "./ui";
@@ -47,7 +48,8 @@ const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project",
 const Find = lazy(() => import("./shell/Find"));
 
 type Props = {
-  session: Extract<Session, { status: "approved" }>;
+  /** `readAt`: when this account was asked for. */
+  session: Extract<Session, { status: "approved" }> & { readAt?: number };
   mock: boolean;
   exit: () => void;
   invalidate: () => void;
@@ -89,6 +91,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [drafts]);
   const [profile, setProfile] = useState(session.account.profile);
+  if (session.account.profile && !readTimes.has(session.account.profile))
+    readTimes.set(session.account.profile, session.readAt ?? performance.now());
   useEffect(() => setProfile(session.account.profile), [session.account.profile]);
   const account = { ...session.account, profile };
   const uid = account.user.id;
@@ -102,7 +106,14 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const [undo, setUndo] = useState<(Undo & { path: string })[]>([]);
   const [saved, setSaved] = useState<string>();
   const [focus, showFocus] = useState<View["focus"]>(drafts.focus);
-  const setFocus: View["setFocus"] = (timer) => {
+  const setFocus: View["setFocus"] = (next) => {
+    let timer: View["focus"];
+    if (typeof next === "function") {
+      // Late work of an earlier workspace, or about another timer, writes nothing.
+      if (heldDrafts() !== drafts) return;
+      timer = next(drafts.focus);
+      if (timer === drafts.focus) return;
+    } else timer = next;
     drafts.focus = timer;
     drafts.flush();
     showFocus(timer);
@@ -129,11 +140,12 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const screen = needsIntro ? "onboarding" : (route?.screen ?? "today");
   // Static sheet destinations use a session-local selection, never a query string.
   const [selection, select] = useState<{ screen: Screen; id: string }>();
+  const resetSelection = useCallback(() => select(undefined), []);
   const id = route?.id || (selection?.screen === screen ? selection.id : "");
   const personal = screen === "settings" || screen === "preferences" || screen === "profile";
   const denied = screen === "approvals" && !account.access?.isAdmin;
   const valid = !!route?.valid && !denied;
-  const { coach: visible, narrow, dialog, open, close, navigate } = useLayers();
+  const { coach: visible, narrow, dialog, open, close, navigate } = useLayers(resetSelection);
   const full = (screen === "coach" || screen === "chat") && valid;
   const panel = visible && !full ? "open" : "closed";
   const covered = narrow && panel === "open";
@@ -195,8 +207,6 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     active.current = true;
     if (!lock.current) waiting.current.shift()?.();
     const timer = setInterval(() => setNow(Date.now()), 15000);
-    const resetSelection = () => select(undefined);
-    window.addEventListener("popstate", resetSelection);
     const key = (e: KeyboardEvent) => {
       if (!needsIntro && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -209,7 +219,6 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       gen.current++;
       clearInterval(timer);
       window.removeEventListener("keydown", key);
-      window.removeEventListener("popstate", resetSelection);
     };
   }, [needsIntro, open]);
   useEffect(() => {
@@ -232,6 +241,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const readPlannedTasks = useCallback(() => plannedTasks(client, uid, mock), [client, uid, mock]);
   const load = useCallback(async () => {
     const seq = ++gen.current;
+    const started = performance.now();
     const rows = {} as Tables;
     try {
       const reads = new Set(valid ? routes[screen].read : []);
@@ -255,6 +265,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
           Object.assign(rows, { [key]: data });
         })
       );
+      readTimes.set(rows.user_preferences, started);
       if (rows.time_blocks && rows.tasks) {
         const finished = new Set(rows.tasks.filter(task => task.status === "done").map(task => task._id));
         rows.time_blocks = rows.time_blocks.map(block => block.taskId && finished.has(block.taskId)
@@ -441,6 +452,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     uid,
     screen,
     id,
+    asked: selection?.screen === screen ? selection : undefined,
     run,
     day: cal.date(now),
     cal,
@@ -485,8 +497,10 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       }
     },
     refreshAccount: async () => {
+      const started = performance.now();
       const fresh = await client.account();
       if (fresh.user.id !== uid || fresh.access?.status !== "approved") fail("session");
+      if (fresh.profile) readTimes.set(fresh.profile, started);
       setProfile(fresh.profile);
     },
   };

@@ -48,7 +48,8 @@ function useReach() {
       ]);
       let { settings } = first;
       // The coach keeps the same clock as the screen.
-      if (settings.timezone !== zone)
+      // A look that a newer one has overtaken may hold an older clock: it saves nothing.
+      if (settings.timezone !== zone && mine === turn.current)
         ({ settings } = await callFlow<{ settings: ReachSettings }>("reach", "settings", {
           change: { timezone: zone },
         }, undefined, undefined, person));

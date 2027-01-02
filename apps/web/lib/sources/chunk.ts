@@ -19,8 +19,11 @@ function splitLong(block: string): string[] {
     if (sentence.length > CHUNK_MAX_CHARS) {
       if (current) out.push(current);
       current = "";
-      for (let i = 0; i < sentence.length; i += CHUNK_MAX_CHARS) {
-        out.push(sentence.slice(i, i + CHUNK_MAX_CHARS));
+      for (let i = 0; i < sentence.length; ) {
+        let end = Math.min(sentence.length, i + CHUNK_MAX_CHARS);
+        if ((sentence.codePointAt(end - 1) ?? 0) > 0xffff) end--;
+        out.push(sentence.slice(i, end));
+        i = end;
       }
       continue;
     }
