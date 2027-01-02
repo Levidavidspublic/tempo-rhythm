@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { SQL } from "bun";
 import type { Rpc } from "../apps/web/lib/server/ops/connect";
 import { autoPatchBrief } from "../apps/web/lib/server/ops/room-brief";
-import { decideApproval, roomsRoute } from "../apps/web/lib/server/ops/rooms";
+import { decideApproval, type EngineDeps, postMessage, roomsRoute } from "../apps/web/lib/server/ops/rooms";
+import { parseTempoBlocks } from "../packages/utils/src/blocks";
 
 const [, , socket, owner] = Bun.argv;
 const connect = (path: string) => new SQL({ adapter: "postgres", path, username: "postgres", database: "postgres", max: 1 });
@@ -93,6 +94,105 @@ if (socket) {
     }
   };
   const sql = async (file: string) => db.unsafe(await Bun.file(file).text()).simple();
+  // Every write of a send and of a yes, one after another: it does not arrive, or only its reply gets lost, once, twice
+  // or until the request ends. Then the same send or the same yes comes again. One agent is asked, exactly once.
+  const replies = async () => {
+    const real: Rpc = async (_, { op, a }) =>
+      (await db`select room(${u},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result;
+    let tried = 0;
+    const one = async (kind: "send" | "yes", at: number, arrives: boolean, burst: number) => {
+      const room = (await real("room", { op: "create", a: { title: "Losses" } })).room as { id: string };
+      await real("room", { op: "add_agent", a: { room: room.id, handle: "reed", display_name: "Reed", kind: "builtin" } });
+      const requestId = crypto.randomUUID();
+      const asked: string[] = [];
+      const deps = (link: Rpc): EngineDeps => ({ db: link, adapters: { builtin: { kind: "builtin", async send(env) {
+        asked.push(env.turnId as string);
+        return { kind: "final", text: "Done." };
+      } } } });
+      let card = "";
+      if (kind === "yes") {
+        const a = { room: room.id, reason: "send", payload: { from: "human", to: "reed", verb: "instruct", text: "Water it" } };
+        card = ((await real("room", { op: "approval_add", a })).approval as { id: string }).id;
+      }
+      const go = (link: Rpc) => kind === "yes" ? decideApproval(u, { id: card, decision: "approved" }, deps(link))
+        : postMessage(u, { room: room.id, sender: { kind: "human", handle: "human" }, body: "@reed hello", requestId }, deps(link));
+      let n = 0, over = false, hit = "";
+      const first = await go(async (name, args) => {
+        const mine = over ? 0 : ++n;
+        const lose = mine >= at && mine < at + burst;
+        if (lose) hit ||= String(args.op) + ((args.a as object) && "start" in (args.a as object) ? " start" : "");
+        if (lose && !arrives) throw Error("not arrived");
+        const out = await real(name, args);
+        if (lose) throw Error("reply lost");
+        return out;
+      }).then((out) => (out.ok ? "ok" : out.error), (error: Error) => error.message);
+      over = true;
+      if (!hit) return false;
+      tried++;
+      const label = `${kind}, write ${at} (${hit}), ${arrives ? "reply lost" : "not arrived"} x${burst}: first ${first}`;
+      // The same again until it is settled, as a person or the screen does.
+      let last = "";
+      for (let again = 0; again < 4 && last !== "ok" && last !== "already_decided"; again++)
+        last = await go(real).then((out) => (out.ok ? "ok" : out.error), (error: Error) => error.message);
+      assert(last === "ok" || last === "already_decided", label + ", then " + last);
+      assert.equal(asked.length, 1, label + ", asked " + asked.length);
+      if (kind === "send") {
+        const rows = await db`select 1 from room_messages where room_id=${room.id} and sender_kind='human'`;
+        assert.equal(rows.length, 1, label + ", messages " + rows.length);
+      } else {
+        await until(async () => (await db`select 1 from room_approvals where id=${card} and status='approved' and turn_id is null`).length === 1);
+      }
+      console.log("OK", label + ", then " + last);
+      return true;
+    };
+    for (const kind of ["send", "yes"] as const)
+      for (const arrives of [true, false])
+        for (const burst of [1, 2, Infinity])
+          for (let at = 1; await one(kind, at, arrives, burst); at++);
+    assert(tried > 50);
+  };
+  // The database reads the task blocks of a page exactly as the editor does.
+  const pages = async () => {
+    let seed = 88;
+    const pick = <T>(from: readonly T[]): T => {
+      seed = (seed * 48271) % 2147483647;
+      return from[seed % from.length];
+    };
+    const ids = ["blk_01K5F3Z8Q2C9P4Q6R8T0V2X4Z6", "blk_01K5F3Z8Q2C9P4Q6R8T0V2X4Z7", "blk_91K5F3Z8Q2C9P4Q6R8T0V2X4Z7"];
+    const block = () => {
+      const data: Record<string, unknown> = { status: "later", title: "Read", order: 1, inelastic: false };
+      const change = pick<[string, unknown] | null>([...Array(25).fill(null), ["title", "📚 ספר"], ["title", ""], ["title", "😀".repeat(250)],
+        ["title", "😀".repeat(251)], ["title", 1], ["durationMin", 1440], ["durationMin", 0], ["durationMin", 1.5], ["order", -1], ["order", 1e20],
+        ["order", "1"], ["status", "next"], ["inelastic", null], ["reason", null], ["reason", "Why"], ["extra", 1], ["doneAt", null],
+        ["scheduledAt", "2027-01-02T10:00:00Z"], ["scheduledAt", "2027-02-29T10:00:00Z"], ["scheduledAt", "2028-02-29T10:00:00.5+02:00"],
+        ["scheduledAt", "2027-01-02T10:00Z"], ["scheduledAt", "2027-01-02"]]);
+      if (change) data[change[0]] = change[1];
+      const whole = { type: pick(["task", "task", "task", "template"]), id: pick(ids), v: pick([1, 1, 1, 1, 1, 1, 1, 2]), data, ...pick([{}, {}, {}, {}, {}, {}, {}, { more: 1 }]) };
+      return pick([...Array(8).fill(JSON.stringify(whole)), ...Array(8).fill(JSON.stringify(whole, null, 1)), "{", "null", "[1]"]);
+    };
+    const line = ["Text 📚", "", "~~~~", "~~~", "~~~ note", "````", "```", "```js", "``` a`b", "  ```json tempo", "```json tempo x", "<!--", "-->", "<pre>",
+      "</pre>", "<?a", "?>", "<!A", ">", "<![CDATA[", "]]>", "<script>x</script>", "<STYLE", "</style>", "    ~~~", "See " + ids[0]] as const;
+    let found = 0;
+    for (let round = 0; round < 1500; round++) {
+      const end = pick(["\n", "\n", "\n", "\r\n", "\r"]);
+      let body = "";
+      for (let part = 0; part < 5; part++)
+        body += pick([0, 0, 0, 0, 1]) ? pick(line) + end
+          : "```json tempo" + pick(["", "", " "]) + end + block() + pick([end, end, end + end]) + pick(["```", "```", "```", "```", "```", "``` ", "````"]) + pick([end, end, end, end, end, end, ""]);
+      let at = 0, place = 1;
+      const wanted = parseTempoBlocks(body).flatMap((part) => {
+        if (part.kind !== "valid" || part.block.type !== "task") return [];
+        place += Array.from(body.slice(at, part.start)).length;
+        at = part.start;
+        return [{ block_id: part.block.id, start_pos: place, source: part.source }];
+      });
+      const read = await db`select block_id,start_pos,source from live_task_blocks(${body})`;
+      assert.deepEqual([...read].map((row) => ({ ...row })), wanted, JSON.stringify(body));
+      found += wanted.length;
+    }
+    console.log("Database and editor agree on 1500 pages with", found, "live task blocks");
+    assert(found > 500);
+  };
   const migration = "insforge/migrations/20261227130000_rooms-once.sql";
   const briefMigration = "insforge/migrations/20261231211600_room-brief.sql";
   try {
@@ -102,6 +202,8 @@ if (socket) {
       await sql("insforge/migrations/" + file);
     await db`insert into auth.users(id,email,email_verified) values (${u},'river@example.invalid',true)`;
     await db`update account_gate set approval_status='approved' where user_id=${u}`;
+    await replies();
+    await pages();
     const [left, right] = await Promise.all([start(), start()]);
     const room = (await left.room({ op: "create", title: "Two servers", answer_rule: "all" })).room.id;
     const add = (handle: string) => left.room({ op: "add_agent", room, handle, display_name: handle, kind: "builtin" });

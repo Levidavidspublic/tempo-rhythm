@@ -28,7 +28,7 @@ import {
   runningIn,
   stopRoom,
 } from "../../apps/web/lib/server/ops/rooms";
-import type { RoomAgent } from "../../apps/web/lib/server/ops/rooms-db";
+import type { RoomAgent, TurnOwner } from "../../apps/web/lib/server/ops/rooms-db";
 
 const U = "00000000-0000-4000-8000-0000000000aa";
 const ROOM = "00000000-0000-4000-8000-000000000001";
@@ -65,10 +65,21 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
     const tid = a.turn_id as string;
     const open = current?.turns?.has(tid);
     if (args.op === "heartbeat") {
-      // As in SQL: a reserved turn starts once.
-      if (a.start && !current?.unstarted?.[tid]) return { ok: false };
-      if (a.start) delete current?.unstarted?.[tid];
-      return { ok: open && current?.status === "working" };
+      // As in SQL: one worker starts a reserved turn, and only its owner renews it or gives it back.
+      const owners = (current?.owners ?? {}) as Record<string, TurnOwner | null>;
+      const owner = owners[tid];
+      if (!open || current?.status !== "working") return { ok: false };
+      if (a.start) {
+        if (owner?.asked || (owner?.by && owner.by !== a.worker && owner.by !== a.from)) return { ok: false };
+        owners[tid] = { by: a.worker as string };
+      } else if (a.release) {
+        if (owner?.asked || (owner?.by && owner.by !== a.worker)) return { ok: false };
+        owners[tid] = null;
+      } else {
+        if (owner?.by !== a.worker) return { ok: false };
+        owners[tid] = { by: a.worker as string, asked: true };
+      }
+      return { ok: true };
     }
     if (args.op === "stop") {
       const stopped = agents.filter((g) => g.status === "working" && (!a.handle || g.handle === a.handle));
@@ -82,6 +93,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
     }
     if (args.op === "post" || args.op === "approval_add") {
       if (tid && !open) return { error: current ? "stopped" : "unknown_sender" };
+      if (tid && a.phase !== "callback" && (current?.owners?.[tid]?.by ?? undefined) !== a.worker) return { error: "stopped" };
       if (a.phase === "callback" && !tid && current?.turns) return { error: "stopped" };
       if (tid && current) {
         current.turns?.delete(tid);
@@ -97,7 +109,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
             messages.push({ sender_kind: "system", body: `@${g.handle} did not answer. You can ask again.` });
           }
         }
-        return { room, agents: agents.map((g) => ({ ...g, unstarted: { ...g.unstarted },
+        return { room, agents: agents.map((g) => ({ ...g, owners: { ...g.owners },
           turns: g.turns && Object.fromEntries([...g.turns].map((id) => [id, null])) })), rules: opts.rules ?? [], brief: { room_id: ROOM, purpose: "Ship", roles: [], decisions: [], open_questions: [], version: 1 }, messages: [...messages] };
       case "post": {
         if (a.request_id) {
@@ -107,7 +119,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
             const turn = (a.turns as Row)[g.id];
             if (turn) {
               (g.turns ??= new Set()).add(turn as string);
-              (g.unstarted ??= {})[turn as string] = true;
+              (g.owners ??= {})[turn as string] = null;
               g.status = "working";
             }
           }
@@ -123,6 +135,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
         const g = agents.find((x) => x.handle === a.handle);
         if (g) {
           (g.turns ??= new Set()).add(tid ?? id());
+          if (tid) (g.owners ??= {})[tid] = { by: a.worker as string, asked: true };
           Object.assign(g, { status: a.status, updated_at: timestamp(), deadline: Date.now() + 55000 });
         }
         return { ok: !!g, agent: g ?? null };
@@ -565,19 +578,47 @@ describe("room recovery", () => {
     expect(fake.calls).toHaveLength(2);
   });
 
-  test("a turn that cannot start says so in the room at once", async () => {
+  test("a start whose reply and release got lost is no success before its agent is asked", async () => {
     const w = world({ handles: ["coach"] });
-    const fake = fakeAdapter();
+    const fake = fakeAdapter({ delayMs: 5 });
     const input = { op: "post", room: ROOM, body: "@coach hello", requestId: crypto.randomUUID() };
-    const out = await roomsOp(U, input, { adapters: { builtin: fake }, db: async (name, args) => {
-      if (args.op === "heartbeat") throw new Error("down");
+    const lossy: typeof w.db = async (name, args) => {
+      const a = args.a as Row;
+      if (a.release) throw new Error("down");
+      const out = await w.db(name, args);
+      if (a.start) throw new Error("lost");
+      return out;
+    };
+    await expect(roomsOp(U, input, { adapters: { builtin: fake }, db: lossy })).rejects.toThrow("lost");
+    expect([fake.calls.length, w.agents[0].status]).toEqual([0, "working"]);
+    // Another server cannot know whether that worker still asks. It says neither yes nor no, and asks nobody.
+    const other = await freshEngine();
+    await expect(other.roomsOp(U, input, { adapters: { builtin: fake }, db: w.db })).rejects.toThrow("not asked yet");
+    expect(fake.calls).toHaveLength(0);
+    // The server that gave up knows, and goes on with exactly that turn.
+    const [turn] = [...(w.agents[0].turns ?? [])];
+    expect((await roomsOp(U, input, { adapters: { builtin: fake }, db: w.db })).ok).toBe(true);
+    expect(fake.calls.map((c) => c.env.turnId)).toEqual([turn]);
+    expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "agent"]);
+  });
+
+  test("a worker that could not start cannot end the turn that another one runs", async () => {
+    const w = world({ handles: ["coach"] });
+    const fake = fakeAdapter({ delayMs: 20 });
+    const input = { op: "post", room: ROOM, body: "@coach hello", requestId: crypto.randomUUID() };
+    let rival: Promise<Input> | undefined;
+    const first = roomsOp(U, input, { adapters: { builtin: fake }, db: async (name, args) => {
+      if ((args.a as Row).start) {
+        // The retry starts first. Then this start comes through to nobody.
+        await (rival ??= roomsOp(U, input, { adapters: { builtin: fake }, db: w.db }), Bun.sleep(5));
+        throw new Error("down");
+      }
       return w.db(name, args);
     } });
-    expect(out.ok).toBe(true);
-    expect(w.messages.at(-1)).toMatchObject({ sender_kind: "system", body: "@coach could not start. You can ask again." });
-    expect(w.agents[0].status).toBe("failed");
-    expect(w.agents[0].turns?.size).toBe(0);
-    expect(fake.calls).toHaveLength(0);
+    await expect(first).rejects.toThrow("down");
+    expect((await rival)?.ok).toBe(true);
+    expect(fake.calls).toHaveLength(1);
+    expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "agent"]);
   });
 });
 

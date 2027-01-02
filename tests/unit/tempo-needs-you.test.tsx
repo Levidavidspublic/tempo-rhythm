@@ -3,7 +3,6 @@
 // the fake jobs follow PR #2331 connect_jobs (claim needs the stored version).
 // AI: the fake adapter only. No model, no network.
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
 import { ApprovalCard, cardTitle, cardWhere } from "../../apps/web/components/rooms/ApprovalCard";
@@ -78,6 +77,9 @@ function world(opts: { handles?: string[]; max_hops?: number; rules?: RoomRule[]
     if (a.turn_id && (args.op === "post" || args.op === "approval_add")) {
       const agent = agents.find((g) => g.handle === a.handle);
       if (agent) agent.status = (a.status ?? "idle") as RoomAgent["status"];
+      if (agent?.owners) delete agent.owners[a.turn_id as string];
+      if (agent?.turns) delete agent.turns[a.turn_id as string];
+      for (const ap of approvals) if (ap.turn_id === a.turn_id) ap.turn_id = null;
     }
     switch (args.op) {
       case "get":
@@ -129,7 +131,29 @@ function world(opts: { handles?: string[]; max_hops?: number; rules?: RoomRule[]
         approvals.push(ap);
         return { approval: ap };
       }
-      case "approval": return { approval: approvals.find(x => x.id === a.id) ?? null };
+      case "heartbeat": {
+        const agent = agents.find((g) => g.handle === a.handle);
+        const id = a.turn_id as string;
+        if (!agent?.owners || !agent.turns || !(id in agent.turns)) return { ok: !a.start && !a.release };
+        const owner = agent.owners[id];
+        const card = approvals.find((x) => x.turn_id === id);
+        if (a.start) {
+          if (owner?.asked || (owner?.by && owner.by !== a.worker && owner.by !== a.from)) return { ok: false };
+          agent.owners[id] = { by: a.worker as string };
+        } else if (a.release) {
+          if (owner?.asked || (owner?.by && owner.by !== a.worker)) return { ok: false };
+          delete agent.owners[id];
+          delete agent.turns[id];
+          agent.status = a.release as RoomAgent["status"];
+          if (card) Object.assign(card, { status: "pending", turn_id: null });
+        } else {
+          if (owner?.by !== a.worker) return { ok: false };
+          agent.owners[id] = { by: a.worker as string, asked: true };
+          if (card) card.turn_id = null;
+        }
+        return { ok: true };
+      }
+      case "approval": return { approval: structuredClone(approvals.find(x => x.id === a.id) ?? null) };
       case "approvals":
         return {
           approvals: approvals.filter(
@@ -139,8 +163,19 @@ function world(opts: { handles?: string[]; max_hops?: number; rules?: RoomRule[]
       case "decide": {
         decides.push(a.id as string);
         // Like the SQL: only a pending card changes, once.
+        // With a turn, the yes and the agent's turn are one step, and the same turn may ask again.
+        const turn = a.turn as Row | undefined;
+        const mine = turn && approvals.find((x) => x.id === a.id && x.status === "approved" && x.turn_id === turn.turn_id);
+        if (mine) return { ok: true, approval: { ...mine } };
         const ap = approvals.find((x) => x.id === a.id && x.status === "pending");
         if (!ap) return { ok: false, approval: null };
+        if (turn) {
+          const agent = agents.find((g) => g.id === turn.agent_id);
+          if (!agent) return { ok: false, error: "not_saved" };
+          const id = turn.turn_id as string;
+          Object.assign(agent, { status: "working", turns: { ...agent.turns, [id]: null }, owners: { ...agent.owners, [id]: null } });
+          ap.turn_id = id;
+        }
         ap.status = a.decision;
         return { ok: true, approval: { ...ap } };
       }
@@ -176,7 +211,7 @@ function fakeJobs(
       rows.splice(rows.indexOf(row), 1);
       return true;
     },
-    declined: async (_u, task, id) => task === TASK && declines.includes(id),
+    declined: async (_u, id) => declines.includes(id),
   };
   return { port, runs, declines, rows };
 }
@@ -703,14 +738,13 @@ test("decline failures leave the card waiting", async () => {
 });
 
 test("a job that was declined before its card was saved settles the card on the next try", async () => {
-  // The task is known from the message, or from the card itself when the message is out of reach.
-  for (const payload of [{ from: "coach" }, { from: "coach", task_id: TASK }]) {
+  for (const far of [false, true]) {
     const w = world();
     const jobs = fakeJobs([job(JOB)]);
     const asked = await w.db("room", { u: U, op: "post", a: { room: ROOM, sender_kind: "human", body: "@coach file it", task_id: TASK } });
     await w.db("room", { u: U, op: "approval_add", a: {
-      room: ROOM, reason: "send", payload, connect_job_id: JOB,
-      message_id: payload.task_id ? null : (asked.message as Row).id,
+      room: ROOM, reason: "send", payload: { from: "coach" }, connect_job_id: JOB,
+      message_id: far ? null : (asked.message as Row).id,
     } });
     const input = { id: w.approvals[0].id as string, decision: "declined" as const };
     const down: EngineDeps = { db: async (name, args) => {
@@ -735,60 +769,87 @@ test("a job list that cannot be read, or a job that ended in another way, never 
   ] satisfies Partial<JobsPort>[]) {
     const w = world();
     const jobs = fakeJobs([job(JOB)]);
-    await w.db("room", { u: U, op: "approval_add", a: { room: ROOM, reason: "send", payload: { from: "coach", task_id: TASK }, connect_job_id: JOB } });
+    await w.db("room", { u: U, op: "approval_add", a: { room: ROOM, reason: "send", payload: { from: "coach" }, connect_job_id: JOB } });
     w.agents[1].status = "waiting";
     const input = { id: w.approvals[0].id as string, decision: "declined" as const };
     expect(await decideApproval(U, input, { db: w.db, adapters: {}, jobs: { ...jobs.port, ...broken } }))
       .toEqual({ ok: false, error: "no_jobs" });
     expect([w.approvals[0].status, w.agents[1].status, w.messages.length]).toEqual(["pending", "waiting", 0]);
   }
-  const run = async (_u: string, a: Input) => a.op === "list" && a.task === TASK
-    ? { jobs: [{ id: JOB, state: "declined" }, { id: JOB2, state: "done" }] } : {};
-  const live = liveJobs(async () => ({}), run);
-  expect([await live.declined(U, TASK, JOB), await live.declined(U, TASK, JOB2)]).toEqual([true, false]);
+  // The job itself is read, by its id. A list of the newest ones can be too short.
+  const asked: Input[] = [];
+  const live = liveJobs(async (name, args) => {
+    asked.push({ name, ...args });
+    return { job: (args.a as Row).id === JOB ? { id: JOB, state: "declined" } : { id: JOB2, state: "done" } };
+  });
+  expect([await live.declined(U, JOB), await live.declined(U, JOB2)]).toEqual([true, false]);
+  expect(asked[0]).toEqual({ name: "connect_needs_you", u: U, a: { id: JOB } });
 });
 
-test("a yes whose agent cannot start leaves the card waiting, and a second yes asks once", async () => {
+test("a yes whose agent cannot start leaves the card waiting, and the next yes asks once", async () => {
+  // Not arrived: the write never reached the database. Lost: it did, and only the answer is missing.
+  for (const lost of [false, true])
+    for (const failing of ["decide", "start"]) {
+      const w = world();
+      const fake = fakeAdapter();
+      const deps: EngineDeps = { db: w.db, adapters: {}, adapterFor: () => fake };
+      const input = { id: await cardFor(w, deps), decision: "approved" as const };
+      await expect(decideApproval(U, input, { ...deps, db: async (name, args) => {
+        const hit = args.op === failing || (args.a as Row)[failing];
+        const out = hit && !lost ? {} : await w.db(name, args);
+        if (hit) throw new Error("down");
+        return out;
+      } })).rejects.toThrow("down");
+      expect([w.approvals[0].status, fake.calls.length, w.agents[1].status]).toEqual(["pending", 0, "idle"]);
+      expect(await decideApproval(U, input, deps)).toMatchObject({ ok: true, results: [{ outcome: "reply" }] });
+      expect((await decideApproval(U, input, deps)).ok).toBe(false);
+      expect(fake.calls).toHaveLength(1);
+    }
+});
+
+test("a yes that nobody could take back goes on with its own turn", async () => {
   const w = world();
   const fake = fakeAdapter();
   const deps: EngineDeps = { db: w.db, adapters: {}, adapterFor: () => fake };
-  const id = await cardFor(w, deps);
-  const input = { id, decision: "approved" as const };
-  for (const failing of ["set_status", "decide"]) {
-    await expect(decideApproval(U, input, { ...deps, db: async (name, args) => {
-      if (args.op === failing && (args.a as Row).status !== "idle") throw new Error("down");
-      return w.db(name, args);
-    } })).rejects.toThrow("down");
-    expect([w.approvals[0].status, fake.calls.length, w.agents[1].status]).toEqual(["pending", 0, "idle"]);
-  }
-  expect(await decideApproval(U, input, deps)).toMatchObject({ ok: true, results: [{ outcome: "reply" }] });
-  expect((await decideApproval(U, input, deps)).ok).toBe(false);
-  expect(fake.calls).toHaveLength(1);
+  const input = { id: await cardFor(w, deps), decision: "approved" as const };
+  await expect(decideApproval(U, input, { ...deps, db: async (name, args) => {
+    if (args.op === "heartbeat") throw new Error("down");
+    return w.db(name, args);
+  } })).rejects.toThrow("down");
+  expect([w.approvals[0].status, fake.calls.length]).toEqual(["approved", 0]);
+  const turn = w.approvals[0].turn_id;
+  expect(turn).toBeString();
+  const both = await Promise.all([decideApproval(U, input, deps), decideApproval(U, input, deps)]);
+  expect(both.map((out) => out.ok).sort()).toEqual([false, true]);
+  expect(fake.calls.map((c) => c.env.turnId)).toEqual([turn as string]);
 });
 
-test("a yes that was saved although its reply got lost still asks the agent", async () => {
-  for (const rival of [false, true]) {
-    const w = world();
-    const fake = fakeAdapter();
-    const deps: EngineDeps = { db: w.db, adapters: {}, adapterFor: () => fake };
-    const id = await cardFor(w, deps);
-    let turn = "";
-    const answer = decideApproval(U, { id, decision: "approved" }, { ...deps, db: async (name, args) => {
-      const out = await w.db(name, args);
-      if (args.op === "set_status") turn ||= (args.a as Row).turn_id as string;
-      if (args.op === "decide") throw new Error("lost");
-      // Another press has its own turn for the same message. Then that one asks.
-      if (args.op === "get" && turn && rival) {
-        const start = "00000000-0000-4000-8000-";
-        const mark = createHash("sha256").update(start + w.messages[0].id).digest("hex").slice(0, 12);
-        return { ...out, agents: w.agents.map((a) => ({ ...a, turns: { [turn]: null, [start + mark]: null } })) };
-      }
-      return out;
-    } });
-    if (rival) await expect(answer).rejects.toThrow("lost");
-    else expect((await answer).ok).toBe(true);
-    expect(fake.calls).toHaveLength(rival ? 0 : 1);
-  }
+test("a yes counts only when its agent can be asked, and a lost reply does not ask twice", async () => {
+  const w = world();
+  const fake = fakeAdapter();
+  const deps: EngineDeps = { db: w.db, adapters: {}, adapterFor: () => fake };
+  const input = { id: await cardFor(w, deps), decision: "approved" as const };
+  // The agent leaves between the look at the room and the yes.
+  const gone: EngineDeps = { ...deps, db: async (name, args) => {
+    if (args.op === "decide") return { ok: false, error: "not_saved" };
+    return w.db(name, args);
+  } };
+  for (let i = 0; i < 2; i++) expect(await decideApproval(U, input, gone)).toEqual({ ok: false, error: "not_saved" });
+  expect([w.approvals[0].status, fake.calls.length]).toEqual(["pending", 0]);
+  // Two presses. The first is done before the answer to the second gets lost.
+  let first: Promise<unknown> | undefined;
+  const late = await decideApproval(U, input, { ...deps, db: async (name, args) => {
+    if (args.op !== "decide") return w.db(name, args);
+    await (first ??= decideApproval(U, input, deps));
+    const out = await w.db(name, args);
+    if (!w.decides.includes("lost")) {
+      w.decides.push("lost");
+      throw new Error("lost");
+    }
+    return out;
+  } });
+  expect(late).toEqual({ ok: false, error: "already_decided" });
+  expect(fake.calls).toHaveLength(1);
 });
 
 test("a failed refresh or dashboard read offers retry instead of an empty inbox", () => {
