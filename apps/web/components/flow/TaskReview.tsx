@@ -92,8 +92,12 @@ export function useReviewHelp(rows: ReviewRow[], checkedSource?: string) {
       const key = current?.warning?.key;
       if (current && key) dismiss(old => ({ ...old, [current.row.id]: key }));
     },
+    /** These rows got other words. What was closed for their old words is void, also if those words come back. */
+    changed(...ids: string[]) {
+      dismiss(old => Object.fromEntries(Object.entries(old).filter(([id]) => !ids.includes(id))));
+    },
     typing(id: string) {
-      dismiss(({ [id]: _, ...rest }) => rest);
+      this.changed(id);
       typed(id);
     },
   };
@@ -187,9 +191,15 @@ export function TaskReview({ rows, help, change, capture = false }: {
               if (next === rows) {
                 edit(r.id);
                 explain(r.id);
-              } else replace(next);
+              } else {
+                help.changed(r.id);
+                replace(next);
+              }
             }}>Split</Button>
-            {i + 1 < rows.length && !rows[i + 1].earlier && <Button onClick={() => replace(joinRow(rows, i))}>Join next</Button>}
+            {i + 1 < rows.length && !rows[i + 1].earlier && <Button onClick={() => {
+              help.changed(r.id, rows[i + 1].id);
+              replace(joinRow(rows, i));
+            }}>Join next</Button>}
           </div>
           {hint === r.id && <small>Place the cursor between words, then choose Split.</small>}
           {!help.blocked && r.title.length > 500 && <small>This is too long for one task ({r.title.length} of 500 characters).</small>}

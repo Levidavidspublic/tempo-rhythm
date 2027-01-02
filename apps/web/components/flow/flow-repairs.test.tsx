@@ -692,6 +692,34 @@ test("Task review: two closed hints stay closed, and new words open their own ro
   }
 }, 20000);
 
+test("Task review: a row that was joined and split again shows its help again", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`show("review", { texts: ["I want to disappear", "Call the bank"] })`);
+    const close = page.getByRole("button", { name: /^Close/ });
+    const blocked = (value: boolean) => page.waitForFunction(`document.querySelector("#blocked").textContent === "${value}"`);
+    await close.click();
+    await blocked(false);
+    await page.getByRole("button", { name: "Join next" }).click();
+    const first = page.getByLabel("1", { exact: true });
+    expect(await first.inputValue()).toBe("I want to disappear Call the bank");
+    await first.press("Control+Home");
+    for (let n = 0; n < "I want to disappear".length; n++) await first.press("ArrowRight");
+    await button(page, "Split").first().click();
+    expect(await first.inputValue()).toBe("I want to disappear");
+    await blocked(true);
+    await close.first().click();
+    await blocked(false);
+    // A Split that finds no place to cut changes nothing, so the closed hint stays closed.
+    await first.press("Control+Home");
+    await button(page, "Split").first().click();
+    await page.getByText("Place the cursor between words").waitFor();
+    expect(await page.locator("#blocked").textContent()).toBe("false");
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
 test("Task review: clear words of danger hold the review back, closed or not", async () => {
   const page = await open();
   try {
