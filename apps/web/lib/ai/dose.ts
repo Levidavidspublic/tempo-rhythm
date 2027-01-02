@@ -332,12 +332,15 @@ function keeps(all: string[]): boolean {
 const OF_IT = words("tak(?:e|en|ing)|took|skip|double|that|had|too (?:much|many)|it(?!'s| is)|them|another|now what", "לקחתי?|לקחנו|יותר מדי|אות(?:ו|ה|ם|ן)|ממנ(?:ו|ה)|עוד אח(?:ד|ת)|ומה עכשיו|מה עכשיו");
 // A short question may rely entirely on the previous turn. Only a clear
 // change of topic in the whole message overrides that context.
+export function shortMedicineQuestion(t: string) {
+  if (!t.endsWith("?") || unrelatedQuestion.test(t)) return false;
+  const lastQuestion = t.slice(t.lastIndexOf("?", t.length - 2) + 1).trim();
+  return length(lastQuestion) <= 6;
+}
 function medicineFollowUp(t: string, earlier: readonly string[]) {
   if (unrelatedQuestion.test(t)) return false;
   if (OF_IT.test(t) || ILL.test(t)) return earlier.slice(-2).some(turn => namesMedicine(turn));
-  if (!t.endsWith("?")) return false;
-  const lastQuestion = t.slice(t.lastIndexOf("?", t.length - 2) + 1).trim();
-  return length(lastQuestion) <= 6 && namesMedicine(earlier.at(-1) ?? "");
+  return shortMedicineQuestion(t) && namesMedicine(earlier.at(-1) ?? "");
 }
 export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: string };
 export const MEDICINE_LINES = [
@@ -476,7 +479,14 @@ export function talkOf<T>(turns: readonly T[], textOf: (turn: T) => string, isPe
       byTempo.add(last);
     } else if (last && LINES.any.some((line) => textOf(turn).startsWith(line))) byTempo.add(last);
   }
-  return { byTempo, words: turns.filter(isPerson).map((turn) => (help.has(turn) ? LINES.emergency[0] : byTempo.has(turn) ? `${textOf(turn)}\n\n(medicine)` : textOf(turn))) };
+  const words = turns.filter(isPerson).map((turn) => {
+    const text = textOf(turn);
+    // Keep an explicit overdose available to the follow-up check. The turn
+    // remains in byTempo, so it is still withheld from the model.
+    if (help.has(turn)) return doseTalk(text) === "emergency" && namesMedicine(text) ? text : LINES.emergency[0];
+    return byTempo.has(turn) ? `${text}\n\n(medicine)` : text;
+  });
+  return { byTempo, words };
 }
 /** With `said` about one, in a job, "take it" and "400 mg" count too. */
 export const saysMedicine = (text: string, said = "") => onTextLimit(() => holdsMark(text) || namesMedicine(text) || (namesMedicine(said) && inOne(text, orders)), true);

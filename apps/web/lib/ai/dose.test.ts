@@ -1,6 +1,6 @@
 // The rule on medicines, piece by piece. tests/unit/wave-dose.test.tsx proves the same in the real operations.
 import { describe, expect, test } from "bun:test";
-import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, route, saysMedicine, withoutMedicine } from "./dose";
+import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, route, saysMedicine, talkOf, withoutMedicine } from "./dose";
 import { conversationRoute } from "./crisis";
 import { DOSE_EN, DOSE_HE, DOSE_RULE, stampDose } from "./dose-lines";
 import { sentencesOf } from "./sentences";
@@ -506,5 +506,19 @@ describe("short questions stay local unless the whole question changes topic", (
       expect(result.ask).toBeUndefined();
       expect(result.own).toContain("101");
     });
+  }
+});
+
+test("short questions stay local after a medicine emergency in fresh and saved history", () => {
+  for (const [prior, question] of [
+    ["I took too many pills", "Should I go to hospital?"],
+    ["לקחתי יותר מדי כדורים", "אני אמות?"],
+  ]) {
+    const saved = talkOf([prior, doseReply("emergency", prior)], text => text, text => text === prior);
+    expect(saved.byTempo.has(prior)).toBe(true);
+    for (const history of [[prior], saved.words]) {
+      expect(conversationRoute(question, history)).toEqual({ own: doseReply("emergency", question) });
+      expect(conversationRoute("How do I start writing?", history)).toEqual({ ask: "How do I start writing?" });
+    }
   }
 });
