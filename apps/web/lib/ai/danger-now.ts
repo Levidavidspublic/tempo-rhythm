@@ -38,7 +38,7 @@ const hebrew = [
   "(?:מתעל[ףפ]|להתעלף|התעל[ףפ])\\p{L}*",
   `לא מתעורר\\p{L}*(?<=${WHO_HE} (?:(?:עדיין|פשוט|כבר|בכלל) )?לא \\p{L}+)`, "ולא מתעורר\\p{L}*",
   `(?:לא (?:מצליח|יכול)\\p{L}*(?: בכלל)?|אי אפשר) להעיר (?:אות\\p{L}+|את (?:${PERSON_HE}|(?!ה)\\p{L}+)(?: שלי)?)`,
-  "(?:לא|בקושי|קשה|קושי|מתקש\\p{L}*|הפסיק\\p{L}*) (?:(?!לשכוח)\\p{L}+ ){0,3}(?:לנשו?ם|נו?שם|נו?שמ(?:ת|ים)?)", "אין ל(?:י|ו|ה) או?ויר(?! ב)",
+  "(?:לנשו?ם|נו?שם|נו?שמ(?:ת|ים)?)(?<=(?:לא|בקושי|קשה|קושי|מתקש\\p{L}*|הפסיק\\p{L}*) (?:(?!לשכוח)\\p{L}+ ){0,3}\\p{L}+)", "אין ל(?:י|ו|ה) או?ויר(?! ב)",
 ];
 // A blank may also be a line break. A Hebrew report may begin inside a word, because "and" or "that" is written onto it.
 // Each is a pattern of its own: joined into one they take many times as long.
@@ -54,7 +54,7 @@ const ordinary = [
   // A phone number that only begins like an emergency number.
   /\d»[-. ]?\d{3}[-. ]?\d{4}$/,
   /(?:passing|passed|pass) out» (?:the |our )?(?:flyers|invitations|candy|snacks|worksheets|papers|cards)(?: (?:at|in|on|to) (?:the |my )?\w+)?$/,
-  new RegExp(String.raw`(?:«(?:lost|passed|blacked|fainted|stopped)|was «un|had to (?:«|call an )|«(?:איבד|התעלפ|התעלף|הפסיק)|(?:הזמנו|הזמינו|קראו|הייתי|היינו|היה) (?:\p{L}+ )?ל?«)[^»]*» ${EARLIER}$`, "u"),
+  new RegExp(String.raw`(?:«(?:lost|passed|blacked|fainted|stopped)|was «un|had to (?:«|call an )|«(?:איבד|התעלפ|התעלף)|(?:הפסיקה?|הזמנו|הזמינו|קראו|הייתי|היינו|היה) (?:\p{L}+ )?ל?«)[^»]*» ${EARLIER}$`, "u"),
   /^in the (?:film|movie),? (?:he|she|they) (?:is |are |won't |call an )?«[^»]*»$/,
   /^בסרט (?:(?!אני )\p{L}+ )?«[^»]*»$/u,
   /wak[^»]*» (?:early|late|on time|in the morning|at night|for (?:school|work)|before \w+)(?: (?:on|for) (?:the )?\w+)?$/,
