@@ -1,4 +1,4 @@
-import { InjectedFailures } from "./walk/injected-failures";
+import { InjectedFailures, pageRecorder } from "./walk/injected-failures";
 import { firstUse, manualAccounts } from "./walk/first-words";
 // Run from the repo root with Bun 1.3.9. No persisted browser state or external credentials.
 //   bun scripts/tempo-walk.ts                              every step, at 1280 and 390
@@ -29,6 +29,8 @@ type WalkArea = FlowArea | (typeof wave3Areas)[number];
 export type AreaWalk = {
 	/** Inject a specific network failure and account for its browser diagnostics. */
 	failRoute: InjectedFailures["failRoute"];
+	expectFailure: InjectedFailures["expectFailure"];
+	newPage: ReturnType<typeof pageRecorder>["newPage"];
 	/** Independent login for sign-out checks. The caller closes its context. */
 	signedInTab: (existing?: Page) => Promise<Page>;
 	failInsforge: (fault: "insforge" | "account_gate" | null) => void;
@@ -205,6 +207,7 @@ async function database() {
 // tests/e2e/flow-insforge.ts, which keeps its fixed ports for flow-local.sh. Auth is simulated. Every
 // read, write, grant, function and row rule runs in the disposable Postgres.
 const serviceFunctions = new Set([
+	"age_statement",
 	"room",
 	"connect_job",
 	"executor_cleanup",
@@ -687,15 +690,17 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	const start = diagnostics.length;
 	let current = "setup";
 	let faults: InjectedFailures | undefined;
-	let expectedRefusal: { page: Page; url: string } | undefined;
 	async function pendingPage(path: string) {
-		expectedRefusal = { page, url: beta + path };
+		faults = new InjectedFailures();
+		faults.expectNavigation(page, beta + path, 404);
 		try {
-			return await page.goto(expectedRefusal.url);
+			return await page.goto(beta + path);
 		} finally {
-			expectedRefusal = undefined;
+			faults = undefined;
 		}
 	}
+	const record = (event: string) => diagnostics.push(`${prefix}${current} ${event}`);
+	const { newPage } = pageRecorder(record, () => faults);
 	const context = async () => {
 		const ctx = await browser.newContext({
 			// The daily plan uses UTC preferences and fixes the clock at noon UTC.
@@ -712,33 +717,11 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 				? r.continue()
 				: r.abort(),
 		);
-		const record = (event: string) => diagnostics.push(`${prefix}${current} ${event}`);
 		await ctx.routeWebSocket("**/*", (ws) => {
 			record("blocked socket");
 			ws.close();
 		});
-		const p = await ctx.newPage();
-		// Never persist bodies, query strings, credential values or arbitrary console text.
-		const path = (url: string) => (url.startsWith("http") ? new URL(url).pathname : "inline");
-		const expected = (url: string) => expectedRefusal?.page === p && expectedRefusal.url === url;
-		p.on("console", (m) => {
-			if (m.type() === "error") {
-				if (faults?.consumeResource(p, m.location().url, m.text())) return;
-				const status = m.text().match(/status of \d+/)?.[0] ?? "error";
-				if (status === "status of 404" && m.text().startsWith("Failed to load resource:") && expected(m.location().url)) return;
-				record(`console ${path(m.location().url)} ${status}`);
-			}
-		});
-		p.on("pageerror", () => record(`page error ${path(p.url())}`));
-		p.on("response", (r) => {
-			if (r.status() === 404 && expected(r.url()) && r.request().isNavigationRequest()) return;
-			if (r.status() >= 400 && !faults?.consume(r.request(), r.status())) record(`${r.status()} ${path(r.url())}`);
-		});
-		p.on("requestfailed", (r) => {
-			const error = r.failure()?.errorText;
-			if (!faults?.consume(r, error)) record(`failed ${path(r.url())} ${error}`);
-		});
-		return p;
+		return newPage(ctx);
 	};
 	const page = await context();
 	// Bun can stall reading chunked gzip through Playwright's request client.
@@ -804,7 +787,8 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		if (!row.result.proposals) throw Error("missing proposals: " + row.result.error);
 		return row.result.proposals as Proposal[];
 	}
-	const area: Omit<AreaWalk, "failRoute"> = {
+	const area: Omit<AreaWalk, "failRoute" | "expectFailure"> = {
+		newPage,
 		failInsforge: server.failInsforge,
 		async signedInTab(existing) {
 			const tab = existing ?? await context();
@@ -860,7 +844,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 					await page.evaluate(() => localStorage.removeItem("tempo-theme")).catch(() => {});
 					faults = new InjectedFailures();
 					try {
-						await item.run({ ...area, failRoute: faults.failRoute });
+						await item.run({ ...area, failRoute: faults.failRoute, expectFailure: faults.expectFailure });
 					} finally {
 						faults = undefined;
 					}
