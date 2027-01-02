@@ -131,9 +131,12 @@ declare
   aid uuid;
   first_id uuid := gen_random_uuid();
   second_id uuid := gen_random_uuid();
+  third_id uuid := gen_random_uuid();
+  fourth_id uuid := gen_random_uuid();
   beat jsonb;
   card uuid;
   sent jsonb;
+  who text;
   r jsonb;
 begin
   insert into auth.users(id,email,email_verified) values(u,u::text||'@example.invalid',true);
@@ -147,6 +150,7 @@ begin
   sent := r->'message';
   beat := jsonb_build_object('room',rid,'handle','reed','turn_id',first_id);
   assert public.room(u,'get',jsonb_build_object('id',rid))#>'{agents,0,owners}'=jsonb_build_object(first_id,null);
+  assert public.room(u,'heartbeat',beat||'{"start":true}')->>'ok'='false', 'a start without a name';
   -- One worker starts it, also when it asks twice. Nobody else renews, gives back or ends it.
   assert public.room(u,'heartbeat',beat||'{"start":true,"worker":"one"}')->>'ok'='true';
   assert public.room(u,'heartbeat',beat||'{"start":true,"worker":"one"}')->>'ok'='true', 'a lost reply cost the turn';
@@ -157,22 +161,42 @@ begin
   assert public.room(u,'post',r)->>'error'='stopped', 'a stranger ended the turn';
   assert public.room(u,'post',r-'worker')->>'error'='stopped', 'nobody ended the turn';
   assert (select turns=jsonb_build_object(first_id,null) from public.room_messages where id=(sent->>'id')::uuid);
-  -- It does not know whether it could save that it asks. It asked nobody, so it may go on, and only it.
   assert public.room(u,'heartbeat',beat||'{"worker":"one"}')->>'ok'='true';
   assert (select turns=jsonb_build_object(first_id,'asked') from public.room_messages where id=(sent->>'id')::uuid);
-  assert public.room(u,'heartbeat',beat||'{"start":true,"worker":"one"}')->>'ok'='true';
+  -- A start that comes late, after the agent was asked, changes nothing. Neither does one that names nobody it may follow.
+  assert public.room(u,'heartbeat',beat||'{"start":true,"worker":"one"}')->>'ok'='false', 'a late start took the asking back';
+  assert public.room(u,'heartbeat',beat||'{"start":true,"worker":"two","from":"three"}')->>'ok'='false';
+  assert (select turns=jsonb_build_object(first_id,'asked') from public.room_messages where id=(sent->>'id')::uuid);
+  -- The server knows that this worker gave up and asked nobody, and names it. The same message once more is late again.
+  assert public.room(u,'heartbeat',beat||'{"start":true,"worker":"next","from":"one"}')->>'ok'='true';
   assert (select turns=jsonb_build_object(first_id,null) from public.room_messages where id=(sent->>'id')::uuid);
-  assert public.room(u,'heartbeat',beat||'{"worker":"one"}')->>'ok'='true';
+  assert public.room(u,'heartbeat',beat||'{"worker":"one"}')->>'ok'='false', 'the one before still holds the turn';
+  assert public.room(u,'heartbeat',beat||'{"worker":"next"}')->>'ok'='true';
+  assert public.room(u,'heartbeat',beat||'{"start":true,"worker":"next","from":"one"}')->>'ok'='false', 'a late takeover took the asking back';
   assert public.room(u,'heartbeat',beat||'{"start":true,"worker":"three"}')->>'ok'='false', 'an asked agent was asked again';
-  assert public.room(u,'heartbeat',beat||'{"release":"idle","worker":"one"}')->>'ok'='false', 'a send was given back';
+  assert public.room(u,'heartbeat',beat||'{"release":"idle","worker":"next"}')->>'ok'='false', 'a send was given back';
   -- An end that saves nothing is no end.
   begin
-    perform public.room(u,'approval_add',beat||jsonb_build_object('worker','one','reason','send','connect_job_id',gen_random_uuid()));
+    perform public.room(u,'approval_add',beat||jsonb_build_object('worker','next','reason','send','connect_job_id',gen_random_uuid()));
     assert false, 'a turn ended without a word';
   exception when no_data_found then null; end;
-  assert public.room(u,'post',r||'{"worker":"one"}')->>'message' is not null;
+  assert public.room(u,'post',r||'{"worker":"next"}')->>'message' is not null;
   assert (select turns=jsonb_build_object(first_id,'notice') from public.room_messages where id=(sent->>'id')::uuid);
   assert (select status='failed' and turns='{}' and owners='{}' from public.room_agents where id=aid);
+  -- A turn that nobody has started: a failed start can say so, but nobody can answer in it or ask around it.
+  perform public.room(u,'post',jsonb_build_object('room',rid,'sender_kind','human','body','Hello again','request_id',gen_random_uuid(),
+    'turns',jsonb_build_object(aid,third_id)));
+  beat := beat||jsonb_build_object('turn_id',third_id);
+  assert public.room(u,'set_status',beat||'{"status":"working","worker":"two"}')->>'ok'='false', 'a reserved turn was asked without a start';
+  r := beat||'{"worker":"two","sender_kind":"agent","sender_handle":"reed","verb":"report","body":"Done."}';
+  assert public.room(u,'post',r)->>'error'='stopped', 'an answer came in a turn that nobody started';
+  assert public.room(u,'approval_add',beat||'{"worker":"two","reason":"send"}')->>'error'='stopped';
+  assert public.room(u,'post',r||'{"sender_kind":"system","sender_handle":null,"body":"Could not start","status":"failed"}')->>'message' is not null;
+  assert (select count(*)=1 from public.room_messages where room_id=rid and turns=jsonb_build_object(third_id,'notice'));
+  -- An agent that is not of this room is no reason to call a send done.
+  perform public.room(u,'post',jsonb_build_object('room',rid,'sender_kind','human','body','To nobody','request_id',gen_random_uuid(),
+    'turns',jsonb_build_object(gen_random_uuid(),fourth_id)));
+  assert (select count(*)=1 from public.room_messages where room_id=rid and turns=jsonb_build_object(fourth_id,null));
   -- Stop ends a turn that nobody has started.
   perform public.room(u,'post',jsonb_build_object('room',rid,'sender_kind','human','body','Again','request_id',gen_random_uuid(),
     'turns',jsonb_build_object(aid,second_id)));
@@ -202,7 +226,15 @@ begin
       perform public.room(u,'get',jsonb_build_object('id',rid));
     else
       perform public.room(u,'heartbeat',beat||'{"start":true}');
-      perform public.room(u,'heartbeat',beat);
+      perform public.room(u,'heartbeat',beat||'{"start":true,"worker":"two","from":"one"}');
+      assert public.room(u,'heartbeat',beat||'{"release":"waiting"}')->>'ok'='false', 'the one before gave the yes back';
+      assert public.room(u,'heartbeat',beat||'{"worker":"two"}')->>'ok'='true';
+      -- The agent is asked. No release puts the card back, neither by this worker nor by the one before it.
+      for who in select unnest(array['two','one','three']) loop
+        assert public.room(u,'heartbeat',beat||jsonb_build_object('release','waiting','worker',who))->>'ok'='false', who||' gave an asked yes back';
+      end loop;
+      assert (select status='approved' and turn_id=second_id and turn_asked from public.room_approvals where id=card);
+      assert (select status='working' and turns ? second_id::text from public.room_agents where id=aid);
       update public.room_agents set turns=jsonb_build_object(second_id,clock_timestamp()-interval '1 second') where id=aid;
       perform public.room(u,'get',jsonb_build_object('id',rid));
       assert (select status='approved' and turn_id is null from public.room_approvals where id=card), 'one yes could ask twice';

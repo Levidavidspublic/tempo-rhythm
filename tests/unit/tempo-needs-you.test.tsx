@@ -138,11 +138,11 @@ function world(opts: { handles?: string[]; max_hops?: number; rules?: RoomRule[]
         const owner = agent.owners[id];
         const card = approvals.find((x) => x.turn_id === id);
         if (a.start) {
-          if (owner?.by && owner.by !== a.worker) return { ok: false };
+          if (owner?.by && owner.by !== a.from && (owner.by !== a.worker || owner.asked)) return { ok: false };
           agent.owners[id] = { by: a.worker as string };
           if (card) card.turn_asked = false;
         } else if (a.release) {
-          if (owner?.by && owner.by !== a.worker) return { ok: false };
+          if (owner?.asked || (owner?.by && owner.by !== a.worker)) return { ok: false };
           delete agent.owners[id];
           delete agent.turns[id];
           agent.status = a.release as RoomAgent["status"];

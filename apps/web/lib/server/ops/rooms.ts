@@ -360,7 +360,7 @@ const once = (write: () => Promise<Input>, readBack: () => Promise<Input | null>
     return found;
   });
 
-/** Workers of this server that gave up before they asked an agent. A retry goes on in the name of one of them. */
+/** Workers of this server that gave up before they asked an agent. A retry names the one that it follows. */
 const gaveUp = new Set<string>();
 const canStart = (owner: TurnOwner | null | undefined) => !owner?.by || gaveUp.has(owner.by);
 
@@ -452,11 +452,11 @@ function roomTools(ctx: RunCtx) {
   };
 }
 
-type Turn = { handle: string; turn_id: string; worker: string };
-/** A turn under the name of a new worker, or of one that gave up. That name is taken at once, so only one goes on. */
+type Turn = { handle: string; turn_id: string; worker: string; /** The worker that gave up, and whose turn this one takes over. */ from?: string };
+/** A turn for a new worker. It may follow one that gave up. That name is taken at once, so only one goes on. */
 function turnFor(agent: RoomAgent, id: string): Turn {
   const before = agent.owners?.[id]?.by;
-  return { handle: agent.handle, turn_id: id, worker: before && gaveUp.delete(before) ? before : crypto.randomUUID() };
+  return { handle: agent.handle, turn_id: id, worker: crypto.randomUUID(), ...(before && gaveUp.delete(before) && { from: before }) };
 }
 /** A send and a yes about the same message never share a turn: each has its own key. */
 const sendKey = (m: RoomMessage) => m.request_id ?? m.id;
@@ -488,9 +488,13 @@ async function beginTurn(ctx: RunCtx, agent: RoomAgent, turn: Turn, reserved = f
   } finally {
     if (!mine) {
       untrack();
-      // This worker never asks the agent now. If it has the turn all the same, a retry may go on in its name.
-      gaveUp.add(turn.worker);
-      setTimeout(() => gaveUp.delete(turn.worker), 120_000).unref?.();
+      // This worker never asks the agent now. If it has the turn all the same, a retry may follow it. Nobody knows
+      // whether it took over from the one before, so both names stay open for the next one.
+      for (const worker of [turn.worker, turn.from])
+        if (worker) {
+          gaveUp.add(worker);
+          setTimeout(() => gaveUp.delete(worker), 120_000).unref?.();
+        }
     }
   }
   if (!mine) return null;
