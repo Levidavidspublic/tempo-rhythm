@@ -1216,7 +1216,7 @@ for (const screen of ["quick", "coach"]) {
       }`);
       const recovery = page.getByLabel("Earlier task edits");
       await page.getByText(/couldn’t restore some task edits/i).waitFor();
-      expect(await recovery.inputValue()).toBe(raw);
+      expect(await recovery.inputValue()).toBe("Buy wide tape");
       await page.getByLabel(screen === "coach" ? "Message" : "Quick add", { exact: true }).fill("Buy tape\nPack");
       if (screen === "coach") {
         await button(page, "Draft an action").click();
@@ -1225,7 +1225,7 @@ for (const screen of ["quick", "coach"]) {
         await button(page, "Review tasks").click();
       }
       await button(page, "Accept and save").waitFor();
-      expect(await recovery.inputValue()).toBe(raw);
+      expect(await recovery.inputValue()).toBe("Buy wide tape");
       expect(await page.evaluate<boolean>(`JSON.parse(JSON.parse(sessionStorage["tempo:flow:tab:v1"]).data).pages
         .some(([, page]) => page.body === ${JSON.stringify(raw)})`)).toBe(true);
     } finally {
@@ -1249,3 +1249,28 @@ test("Clearing only the suggested end time accepts an open-ended event", async (
     await page.close();
   }
 }, 20000);
+
+for (const screen of ["quick", "coach"]) {
+  test("Help reads recovered titles across a line break in " + screen, async () => {
+    const page = await open();
+    try {
+      const title = "אני רוצה\nלמות";
+      await page.evaluate(`{
+        const raw = JSON.stringify([{ title: ${JSON.stringify(title)}, minutes: 25 }]);
+        const coach = "${screen}" === "coach";
+        drafts.pages.set(coach ? "tempo:coach:practice:person" : "form:add:inbox", {
+          title: "", body: "", inline: "", base: { title: "", body: "" },
+          fields: coach ? { one: raw } : { plan: raw }
+        });
+        show("${screen}", { mock: true });
+      }`);
+      const recovery = page.getByLabel("Earlier task edits");
+      await recovery.waitFor();
+      for (const number of ["101", "1201"])
+        expect(await page.locator(`a[href="tel:${number}"]`).first().isVisible()).toBe(true);
+      expect(await recovery.inputValue()).toBe(title);
+    } finally {
+      await page.close();
+    }
+  }, 20000);
+}

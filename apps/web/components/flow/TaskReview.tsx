@@ -16,9 +16,17 @@ export function useReviewRecovery(scope: string, unread?: string) {
       copy.write("", kept ? kept + "\n" + unread : unread);
   }, [copy, kept, unread]);
   if (!kept) return null;
-  return <HelpFirst goal={kept}>
+  // The surrounding review may be broken even when individual titles are intact.
+  const titles: string[] = [];
+  for (const match of kept.matchAll(/"title"\s*:\s*("(?:[^"\\]|\\.)*")/g)) {
+    try {
+      titles.push(JSON.parse(match[1]));
+    } catch { /* Keep looking for readable titles. */ }
+  }
+  const words = titles.join("\n") || kept;
+  return <HelpFirst goal={words}>
     <p role="alert">We couldn’t restore some task edits. You can copy them here.</p>
-    <Area label="Earlier task edits" readOnly value={kept} onFocus={event => event.currentTarget.select()} />
+    <Area label="Earlier task edits" readOnly value={words} onFocus={event => event.currentTarget.select()} />
     {!unread && <Button onClick={copy.clear}>Discard earlier edits</Button>}
   </HelpFirst>;
 }
