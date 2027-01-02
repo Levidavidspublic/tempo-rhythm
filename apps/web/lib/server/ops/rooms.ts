@@ -883,7 +883,7 @@ export async function stopRoom(
 /** Executor jobs (PR #2331 `connect_jobs`) that wait for a yes, and the two answers. */
 export type JobsPort = {
   needsYou(u: string): Promise<NeedsYouJob[]>;
-  /** Runs the job with the person's yes. Null when it could not run (for example, already decided). */
+  /** Runs the job with the person's yes. Null: no confirmed result. That never means that it was decided before. */
   run(u: string, job: NeedsYouJob): Promise<{ state: string; result: string | null } | null>;
   decline(u: string, job: NeedsYouJob): Promise<boolean>;
   /** True only when this job itself, read by its id, is declined. */
@@ -1197,13 +1197,14 @@ export async function decideJob(
   const job = (await deps.jobs.needsYou(u)).find((j) => j.id === input.id);
   if (!job) return { ok: false, error: "already_decided" };
   if (input.decision === "declined") {
-    const ok = await deps.jobs.decline(u, job).catch(() => false);
+    // A failed attempt says nothing about the job. It counts as declined only when the job itself says so.
+    const ok = (await deps.jobs.decline(u, job).catch(() => false)) || (await deps.jobs.declined(u, job.id).catch(() => false));
     return ok
       ? { ok: true, decision: "declined", results: [], followUps: [] }
-      : { ok: false, error: "already_decided" };
+      : { ok: false, error: "not_saved" };
   }
   const after = await deps.jobs.run(u, job).catch(() => null);
-  if (!after) return { ok: false, error: "already_decided" };
+  if (!after) return { ok: false, error: "not_saved" };
   return { ok: true, decision: "approved", results: [], followUps: [], job: after };
 }
 
