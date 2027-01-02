@@ -469,16 +469,17 @@ export function SmallSteps({ titles, firstSteps, taskIds, doneKeys, saving, onSt
 type Block = Row<"time_blocks">;
 /**
  * Where a block is now. `time` is its clock time there: as long as the form shows that, the block keeps its instant.
- * `typed` is a start the person typed after the move was asked for. It stays in the form.
+ * `typed` is what the person typed after the move was asked for. It stays in the form.
  */
-type Place = { date: string; time: string; startsAtMs: number; endsAtMs: number; version: number; typed?: string };
+type Place = { date: string; time: string; startsAtMs: number; endsAtMs: number; version: number; typed?: Typed };
+type Typed = { time?: string; minutes?: string };
 /**
  * Moves that were saved while the change after them was not. The screen can still hold the old row then, also after the
  * editor was closed, so the next try goes on from here. A newly read row has another version, and with it another key.
  */
 const placed = new Map<string, Place>();
-/** The start typed since the last save was asked for, by the same key. It outlives a closed editor as the draft does. */
-const typedStart = new Map<string, string>();
+/** Typed since the last save was asked for, by the same key. It outlives a closed editor and goes with its draft. */
+const typedSince = new Map<string, Typed>();
 export function Plan({ day }: { day: string }) {
   const { rows, cal, create, update } = useFlow();
   const plan = rows.day_plans.find((p) => p.localDate === day);
@@ -558,20 +559,26 @@ export function BlockEditor({
     minutes: String(b ? (b.endsAtMs - b.startsAtMs) / 60000 : 25),
     kind: b?.kind ?? "focus",
     link: b?.taskId ?? b?.habitId ?? "",
+  }, () => {
+    typedSince.delete(key);
+    const moved = placed.get(key);
+    if (moved) placed.set(key, { ...moved, typed: undefined });
   });
   const key = b ? [uid, b._id, b.updatedAt].join() : "";
   const waiting = placed.get(key);
   const place: Place | undefined = b ? waiting ?? {
     date, time: calendar(zone).time(b.startsAtMs), startsAtMs: b.startsAtMs, endsAtMs: b.endsAtMs, version: b.updatedAt,
   } : undefined;
-  // The draft of the form is older than a saved move, so the form shows the saved time until the person types another.
-  const draftTime = text.fields.time;
-  const time = waiting && waiting.typed !== draftTime ? waiting.time : draftTime;
-  function typeTime(value: string) {
-    typedStart.set(key, value);
+  // The draft of the form is older than a saved move, so the form shows the saved place until the person types another.
+  const shown = (name: keyof Typed, there: string) =>
+    waiting && waiting.typed?.[name] !== text.fields[name] ? there : text.fields[name];
+  const time = shown("time", place?.time ?? "");
+  const length = shown("minutes", place ? String((place.endsAtMs - place.startsAtMs) / 60000) : "");
+  function type(patch: Typed) {
+    typedSince.set(key, { ...typedSince.get(key), ...patch });
     const moved = placed.get(key);
-    if (moved) placed.set(key, { ...moved, typed: value });
-    text.change({ time: value });
+    if (moved) placed.set(key, { ...moved, typed: { ...moved.typed, ...patch } });
+    text.change(patch);
   }
   async function move(from: Place, startsAtMs: number, endsAtMs: number) {
     const { item } = await callToday<{ item: { version: number; startsAtMs?: number; endsAtMs?: number } }>("move", {
@@ -580,7 +587,7 @@ export function BlockEditor({
     const start = item.startsAtMs ?? startsAtMs;
     const next = {
       date: calendar(zone).date(start), time: calendar(zone).time(start), startsAtMs: start,
-      endsAtMs: item.endsAtMs ?? endsAtMs, version: item.version, typed: typedStart.get(key),
+      endsAtMs: item.endsAtMs ?? endsAtMs, version: item.version, typed: typedSince.get(key),
     };
     placed.set(key, next);
     return next;
@@ -604,7 +611,7 @@ export function BlockEditor({
       <Form
         after={finish}
         submit={async (d) => {
-          typedStart.delete(key);
+          typedSince.delete(key);
           const time = value(d, "time"),
             durationMinutes = Number(value(d, "minutes")),
             // The same clock time can come twice in one night. An unchanged one keeps its instant.
@@ -643,7 +650,7 @@ export function BlockEditor({
         {text.notice}
         {waiting && <output>This block is on {words(zone).day(waiting.date)} now.</output>}
         <Field label="Title" required name="title" {...text.title} />
-        <Field name="time" type="time" label={`Start (${zone})`} required value={time} onChange={(e) => typeTime(e.target.value)} />
+        <Field name="time" type="time" label={`Start (${zone})`} required value={time} onChange={(e) => type({ time: e.target.value })} />
         <Field
           name="minutes"
           type="number"
@@ -651,7 +658,8 @@ export function BlockEditor({
           max={720}
           required
           label="Minutes"
-          {...text.field("minutes")}
+          value={length}
+          onChange={(e) => type({ minutes: e.target.value })}
         />
         <Select
           label="Kind"
@@ -690,9 +698,11 @@ export function BlockEditor({
               onClick={() =>
                 run(
                   async () => {
-                    // A start that was typed and not saved yet is not part of this, and stays.
-                    if (time === place.time) typedStart.delete(key);
-                    else typedStart.set(key, time);
+                    // What was typed and not saved yet is not part of this, and stays.
+                    typedSince.set(key, {
+                      ...(time !== place.time && { time }),
+                      ...(Number(length) !== (place.endsAtMs - place.startsAtMs) / 60000 && { minutes: length }),
+                    });
                     let version = place.version;
                     if (status === "planned" && !mock) {
                       const at = await checkTime("block:" + b._id, place.startsAtMs, place.endsAtMs);

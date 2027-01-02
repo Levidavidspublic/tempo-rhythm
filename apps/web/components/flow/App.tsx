@@ -440,6 +440,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     uid,
     screen,
     id,
+    asked: selection?.screen === screen ? selection : undefined,
     run,
     day: cal.date(now),
     cal,
