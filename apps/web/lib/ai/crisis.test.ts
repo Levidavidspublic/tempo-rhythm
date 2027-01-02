@@ -723,3 +723,15 @@ test("a long reference stays intact and later lines still get help", () => {
   expect(conversationDose(note + "I missed my pill.", [])).toBe("dose");
   expect(namesMedicine(note + "Ask about\neye drops.")).toBe(true);
 }, 2000);
+
+test("whitespace within urgent phrases cannot hide help behind a missed dose", () => {
+  for (const phrase of ["I have chest pain", "I swallowed poison", "יש לי כאב בחזה", "יש לי כאבים בחזה", "בלעתי רעל"]) {
+    const hebrew = /[א-ת]/.test(phrase);
+    const history = [hebrew ? "שכחתי את הכדור" : "I missed my pill"];
+    for (const gap of ["  ", "\t", "\r\n", "\u00a0", "\u2003", "\u0085", " \n\t ".repeat(100)]) {
+      const spaced = phrase.replaceAll(" ", gap);
+      expect(concern(spaced), spaced).toBe("clear");
+      expect(conversationDose((hebrew ? "שכחתי לקחת. " : "I missed it. ") + spaced, history)).toBe("emergency");
+    }
+  }
+});
