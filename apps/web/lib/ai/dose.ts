@@ -158,6 +158,8 @@ const MODIFIER_EN = String.raw`(?!${RECORD_EN})[\w-]+`;
 // In "took a photo of eleven pills", took belongs to the photo. Leave
 // any later ingestion verb in place so its own count still triggers help.
 const RECORDING = new RegExp(String.raw`\b(?:took|taken|had) (?:(?:a|the|my|some|${NUMBER_EN}) )?(?:[\w-]+ )?${RECORD_EN}(?: (?:${NUMBER_EN}|dozen))?|(?<!\p{L})ו?לקח(?:תי|נו|ת|ה|ו)? (?:תמונ(?:ה|ות)|סרטו(?:ן|נים)) של `, "gu");
+// A later "swallowed them" refers back to the counted group in the photo.
+const tookGroup = words(`(?:${TOOK_EN}) (?:them|those|these|all|both|the lot)`, `(?:${TOOK_HE}) (?:אות[םן]|את כול[םן])`);
 const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
 const TOOK_WORD = new RegExp(String.raw`\b(?:${TOOK_EN})\b`);
 // Both languages compare the integer part from the start of the token.
@@ -257,7 +259,8 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   const spoken = [...new Set(partsOfText().flatMap(loud))];
   for (const part of spoken) {
     const p = pills(part);
-    const act = actOf(p.replace(NO_TRIGGER, "then")).replace(RECORDING, " ");
+    const spokenAction = actOf(p.replace(NO_TRIGGER, "then"));
+    const act = tookGroup.test(spokenAction) ? spokenAction : spokenAction.replace(RECORDING, " ");
     if ((much(act) || (TOOK.test(act) && MUCH_HE.test(act))) && named(p)) return "emergency";
   }
   if (emergencyOnly) return null;
@@ -326,14 +329,14 @@ const OF_IT = words("tak(?:e|en|ing)|took|skip|double|that|had|too (?:much|many)
 // Fragments can imply a dose through timing, quantity, safety or interactions.
 // A complete question on a new topic needs none of these signals.
 const implicitDoseQuestion = words(
-  String.raw`with|without|before|after|food|eat|drink|milk|alcohol|sleep|drive|doctor|pharmacist|danger\w*|risk\w*|okay|ok|again|already|forget|forgot|wait|soon|late|tonight|tomorrow|morning|evening|first|second|one|both|twice|\d+|what (?:about|if)|what (?:do|should) i do`,
-  String.raw`עם|בלי|לפני|אחרי|אוכל|לאכול|לשתות|אלכוהול|לישון|לנהוג|רופא|רוקח|מסוכן|בטוח|בסדר|שוב|כבר|אשכח|שכחתי|לחכות|מתי|מאוחר|הערב|מחר|בבוקר|קודם|פעמיים|מה אם|מה לעשות`,
+  String.raw`with|without|before|after|food|eat|drink|milk|alcohol|sleep|drive|doctor|pharmacist|danger\w*|risk\w*|okay|ok|again|already|forget|forgot|wait|soon|late|today|tonight|tomorrow|morning|evening|breakfast|lunch|dinner|first|second|one|both|twice|\d+|what (?:about|if)|what (?:do|should) i do`,
+  String.raw`עם|בלי|לפני|אחרי|אוכל|לאכול|לשתות|אלכוהול|לישון|לנהוג|רופא|רוקח|מסוכן|בטוח|בסדר|שוב|כבר|אשכח|שכחתי|לחכות|מתי|מאוחר|היום|הערב|מחר|בבוקר|בצהריים|בלילה|קודם|פעמיים|מה אם|מה לעשות`,
 );
 function medicineFollowUp(t: string, earlier: readonly string[]) {
   if (unrelatedQuestion.test(t)) return false;
   if (OF_IT.test(t) || ILL.test(t)) return earlier.slice(-2).some(turn => namesMedicine(turn));
   return t.endsWith("?") && length(t) <= 6 &&
-    (implicitDoseQuestion.test(t) || OTHERWISE.test(t) || HOW_MUCH.test(t) || VERB.test(t)) &&
+    (/^(?:(?:and|so) )?(?:when|how|why|can i|should i)\?$/.test(t) || implicitDoseQuestion.test(t) || OTHERWISE.test(t) || HOW_MUCH.test(t) || VERB.test(t)) &&
     namesMedicine(earlier.at(-1) ?? "");
 }
 export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: string };

@@ -449,3 +449,16 @@ test("short questions need a medicine signal or an implicit reference", () => {
   for (const question of ["with food?", "what if I forget?", "How long should I wait?", "Can I drive?", "עם אוכל?", "מה אם אשכח?"])
     expect([question, !!route(question, prior).own]).toEqual([question, true]);
 });
+
+test("the photographed count still applies when the person swallowed them", () => {
+  for (const said of [
+    "I took a photo of eleven pills and swallowed them.",
+    "I took a picture of six tablets then took all of them.",
+    "לקחתי תמונה של עשר טבליות ואז בלעתי אותן",
+  ]) expect([said, doseTalk(said)]).toEqual([said, "emergency"]);
+});
+
+test("implicit questions about the next dose stay local", () => {
+  for (const question of ["When?", "Today?", "At lunch?", "Is this safe?", "מתי?", "היום?", "בצהריים?"])
+    expect([question, !!route(question, ["I missed my pill"]).own]).toEqual([question, true]);
+});
