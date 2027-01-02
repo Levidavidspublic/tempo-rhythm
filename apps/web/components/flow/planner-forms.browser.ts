@@ -1,7 +1,7 @@
 import { build } from "bun";
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chromium } from "@playwright/test";
+import { chromium, type Browser } from "@playwright/test";
 
 const forms = [
   ["/notes/new", "Start blank", { title: "Light" }],
@@ -11,10 +11,11 @@ const forms = [
   ["/goals", "Add goal", { title: "Exhibit" }],
 ] as const;
 
-test("new planner forms survive reload and rejected saves and stay with their owner", async () => {
+async function bundleScript(view: string) {
   const bundle = await build({
     entrypoints: [import.meta.dir + "/planner-forms-fixture.tsx"],
     target: "browser",
+    minify: true,
     define: { "process.env": '{"NODE_ENV":"production"}' },
     loader: { ".css": "text" },
     plugins: [{
@@ -31,6 +32,18 @@ test("new planner forms survive reload and rejected saves and stay with their ow
             import {Workspace} from "./App";
             import {practice} from "../../lib/insforge/flow/practice";
             import {fail} from "../../lib/insforge/flow/contract";
+            ${view}
+          `,
+        }));
+      },
+    }],
+  });
+  if (!bundle.success) throw new AggregateError(bundle.logs);
+  return bundle.outputs[0].text();
+}
+
+test("new planner forms survive reload and rejected saves and stay with their owner", async () => {
+  const js = await bundleScript(`
             const {client,account}=practice();
             account.user.id=window.owner;
             account.profile={...account.profile,onboardedAt:1};
@@ -47,13 +60,7 @@ test("new planner forms survive reload and rejected saves and stay with their ow
               <Workspace session={{client,account,status:"approved"}} path={location.pathname}
                 mock={false} exit={exit} invalidate={exit} />
             </ThemeProvider></LocaleProvider>);
-          `,
-        }));
-      },
-    }],
-  });
-  if (!bundle.success) throw new AggregateError(bundle.logs);
-  const js = await bundle.outputs[0].text();
+  `);
   const browser = await chromium.launch({
     executablePath: [chromium.executablePath(), "/usr/bin/chromium"].find(existsSync),
   });
@@ -103,3 +110,166 @@ test("new planner forms survive reload and rejected saves and stay with their ow
     await browser.close();
   }
 }, 120000);
+
+let browser: Browser;
+beforeAll(async () => {
+  browser = await chromium.launch({
+    executablePath: [chromium.executablePath(), "/usr/bin/chromium"].find(existsSync),
+  });
+});
+afterAll(async () => { await browser?.close(); });
+
+// Hold the actual practice write (or its HTTP reply) until the next edit is visible.
+const noteId = "11111111-1111-4111-8111-111111111111";
+const proposal = {
+  id: crypto.randomUUID(), kind: "page", title: "Garden", why: "Requested",
+  payload: { noteId, before: "Seeds", after: "Plants" }, status: "pending",
+  confidence: 1, from: { area: "coach", id: noteId }, createdAt: 1, undoUntil: null,
+};
+let slowScript: Promise<string>;
+async function slowPage(path: string, operation: string) {
+  slowScript ??= bundleScript(`
+    import { UniversalChat } from "../chat/UniversalChat";
+    import { memoryStore } from "../../lib/projects/store";
+    const {client,account}=practice();
+    const uid=account.user.id;
+    await client.updateProfile(uid, {onboardedAt:1, name:"Alex"});
+    await client.create(uid,"notes",{id:"${noteId}",title:"Garden",body:"Seeds",pageType:"plain"});
+    const create=client.create;
+    // The practice client sends quick adds to memoryStore. A plain copy
+    // exercises the other screens with their intercepted HTTP operations.
+    const ids=[];
+    window.savedTasks=()=>ids.map(id=>{
+      const task=memoryStore.task(id);
+      return task && {title:task.title,doOn:task.doOn};
+    });
+    client.create=async(...args)=>{
+      if(args[1]==="tasks") await window.pause("task");
+      const id=await create(...args);
+      if(args[1]==="tasks") ids.push(id);
+      return id;
+    };
+    window.changeNote=body=>client.update(uid,"notes","${noteId}",{body});
+    const exit=()=>{};
+    const view=location.pathname==="/chat" ? <UniversalChat/> :
+      <Workspace session={{client:location.search === "?practice" ? client : {...client},account:await client.account(),status:"approved"}}
+        path={location.pathname} mock={false} exit={exit} invalidate={exit}/>;
+    createRoot(document.body).render(<LocaleProvider><ThemeProvider>{view}</ThemeProvider></LocaleProvider>);
+  `);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(12000);
+  page.on("pageerror", e => console.error(e.message));
+  const held = Promise.withResolvers<void>();
+  const pause = async (op: string) => {
+    if (op !== operation) return;
+    await page.evaluate(() => { document.body.dataset.waiting = "yes"; });
+    await held.promise;
+  };
+  await page.exposeFunction("pause", pause);
+  const script = await slowScript;
+  await page.route("**/*", async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin !== "http://127.0.0.1") return route.abort();
+    if (req.resourceType() === "document")
+      return route.fulfill({ contentType: "text/html", body: '<!doctype html><body><script type="module" src="/app.js"></script>' });
+    if (url.pathname === "/app.js") return route.fulfill({ contentType: "text/javascript", body: script });
+    if (url.pathname === "/api/sources/upload") {
+      await pause("upload");
+      return route.fulfill({ json: { source: { id: crypto.randomUUID(), name: "garden.txt", status: "ready" } } });
+    }
+    const input = req.method() === "POST" ? req.postDataJSON() : {};
+    const { op } = input;
+    if (op === "work_hours" && !input.start) return route.fulfill({ json: { start: "09:00", end: "17:00" } });
+    await pause(op);
+    if (op === "proposals.accept" || op === "proposals.undo") {
+      const undo = op === "proposals.undo";
+      await page.evaluate(body => Reflect.get(window, "changeNote")(body), undo ? "Seeds" : "Plants");
+      return route.fulfill({ json: { proposal: { ...proposal, status: undo ? "undone" : "accepted", undoUntil: Date.now()+60000 } } });
+    }
+    const replies: Record<string, unknown> = {
+      "proposals.list": { proposals: [proposal] },
+      settings: { settings: { quietFrom: "23:00", quietTo: "06:00" } },
+      work_hours: { ...input, blocks: [] },
+      threads: { chats: input.archived ? [] : [{ id: noteId, title: "Other thread", updatedAt: Date.now() }] },
+      open: { chat: { id: noteId, turns: [{ role: "user", content: "Other message" }] } },
+    };
+    return route.fulfill({ json: replies[op] ?? {} });
+  });
+  await page.goto("http://127.0.0.1" + path);
+  return {
+    page, waiting: () => page.locator("body[data-waiting]").waitFor(),
+    release: () => held.resolve(),
+    done: () => page.locator('.content>fieldset[aria-busy="false"]').waitFor(),
+  };
+}
+
+for (const action of ["accept", "undo"]) {
+  test(`page keeps typing during Coach ${action}`, async () => {
+    const { page, waiting, release, done } = await slowPage("/notes/" + noteId, "proposals." + action);
+    const card = page.locator("[data-component=ProposalCard]");
+    const editor = page.locator(".page-paper [contenteditable=true]").first();
+    await editor.waitFor();
+    await card.getByText("Accept", { exact: true }).click();
+    if (action === "undo") {
+      await done();
+      await card.getByText("Undo", { exact: true }).click();
+    }
+    await waiting();
+    await editor.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" for spring");
+    expect(await editor.innerText()).toContain("for spring");
+    release();
+    await done();
+    const draft = page.locator("article").filter({ hasText: "Your draft" });
+    expect(await draft.innerText()).toContain("for spring");
+    await draft.getByText("Keep my draft").waitFor();
+    await page.close();
+  }, 30000);
+}
+
+test("queued tasks keep the picked day and literal title", async () => {
+  const { page, waiting, release } = await slowPage("/tasks?practice", "task");
+  const doOn = "2032-05-04";
+  await page.locator("input[name=do]").fill(doOn);
+  await page.locator("input[name=task]").fill("Seeds");
+  await page.locator("input[name=task]").press("Enter");
+  await waiting();
+  await page.locator("input[name=nextTask]").fill("Plants tomorrow");
+  await page.locator("input[name=nextTask]").press("Enter");
+  await page.getByText("Waiting to save: Plants tomorrow").waitFor();
+  release();
+  await page.locator("input[name=task]").waitFor();
+  await page.waitForFunction(() => Reflect.get(window, "savedTasks")().filter(Boolean).length >= 2);
+  const tasks = await page.evaluate(() => Reflect.get(window, "savedTasks")());
+  expect(tasks).toEqual([{ title: "Seeds", doOn }, { title: "Plants tomorrow", doOn }]);
+  await page.close();
+}, 30000);
+
+test("working hours keep the newer time during save", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "work_hours");
+  const field = page.getByLabel("Work starts");
+  await field.fill("08:00");
+  await page.getByText("Save working hours", { exact: true }).click();
+  await waiting();
+  await field.fill("07:00");
+  release();
+  await done();
+  expect(await field.inputValue()).toBe("07:00");
+  await page.close();
+}, 30000);
+
+test("a delayed upload stays out of the next conversation", async () => {
+  const { page, waiting, release } = await slowPage("/chat", "upload");
+  await page.locator('input[type=file]').setInputFiles({
+    name: "garden.txt", mimeType: "text/plain", buffer: Buffer.from("Seeds"),
+  });
+  await waiting();
+  await page.getByText("Other thread", { exact: true }).click();
+  await page.getByText("Other message", { exact: true }).waitFor();
+  release();
+  await page.getByText("Add a file", { exact: true }).waitFor();
+  expect(await page.getByText("garden.txt", { exact: false }).count()).toBe(0);
+  await page.close();
+}, 30000);
