@@ -53,6 +53,12 @@ export async function askForStep(taskId: string, send = fetch): Promise<Step> {
   return { firstStep, minutes };
 }
 
+// Timer restoration allows 120 UTF-16 units. Keep the last character whole.
+export function timerLabel(text: string) {
+  if (text.length <= 120) return text;
+  return text.slice(0, new Intl.Segmenter().segment(text).containing(120)?.index ?? 120);
+}
+
 /** The one open thing: its small step, Start and "I'm stuck". */
 function FirstStep({ taskId, title, saved, remember }: {
   title: string;
@@ -119,7 +125,7 @@ function FirstStep({ taskId, title, saved, remember }: {
       </div>
       <div className="line">
         <Button className="primary" onClick={() => {
-          if (!focus) setFocus({ taskId, label: firstStep, startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
+          if (!focus) setFocus({ taskId, label: timerLabel(firstStep), startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
           go("tracking");
         }}>
           {!focus && <Play aria-hidden="true" size={18} fill="currentColor" />}

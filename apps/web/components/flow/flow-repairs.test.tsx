@@ -38,6 +38,11 @@ beforeAll(async () => {
       import { Agenda } from "./Calendar";
       import { Coach } from "./Coach";
       import { ProposalCard } from "./ProposalCard";
+      import { Today } from "./Today";
+      import { Life } from "./Life";
+      import Focus from "../parts/focus/Focus";
+      import { begin, entry } from "../../lib/parts/focus/session";
+      import { liveStore } from "../../lib/projects/store";
       import { ProjectsArea } from "../projects/Projects";
       import { DumpReview } from "./DumpReview";
       import { Drafts, MarkdownEditor, openDrafts } from "./Pages";
@@ -58,6 +63,11 @@ beforeAll(async () => {
         return answer(String(url).replace("/api/flow/", "").replace("/api/", "") + "." + input.op, input);
       };
       const drafts = openDrafts("person");
+      window.drafts = drafts;
+      window.restoredTimer = () => openDrafts("person").focus;
+      window.live = liveStore("person", true);
+      window.journal = start => ({ _id: "j", pageType: "journal", title: "Work beside me · Tuesday",
+        body: entry(begin("Read", "Open the book", 25, 10, true, start)) });
       const day = "2026-10-25";
       const base = {
         day, uid: "person", id: "", screen: "today", mock: false, prefs: {}, answers: {}, cal: calendar("UTC"),
@@ -93,6 +103,9 @@ beforeAll(async () => {
         coach: () => <Coach />,
         proposal: ({ proposal }) => <ProposalCard proposal={proposal} area="coach" />,
         project: ({ rows }) => <ProjectsArea tasks={rows.tasks} />,
+        today: () => <Today />,
+        tracking: () => <Life />,
+        beside: () => <Focus />,
         page: ({ rows }) => <MarkdownEditor note={rows.notes[0]} />,
         day: () => <DayScreen />,
         block: ({ block }) => <BlockEditor day={day} block={block} close={() => window.show("nothing")} />,
@@ -105,6 +118,12 @@ beforeAll(async () => {
       function App() {
         const [{ name, patch }, set] = useState({ name: "nothing", patch: {} });
         const [failure, fail] = useState();
+        const [focus, display] = useState();
+        const setFocus = next => {
+          drafts.focus = typeof next === "function" ? next(drafts.focus) : next;
+          drafts.flush();
+          display(drafts.focus);
+        };
         window.show = (name, patch = {}) => set({ name, patch });
         const lock = useRef(false);
         const run = async (write, after) => {
@@ -114,7 +133,7 @@ beforeAll(async () => {
           try { await write(); after?.(); } catch (error) { fail(error.code ?? "unavailable"); } finally { lock.current = false; }
         };
         const { zone, rows, ...rest } = patch;
-        const view = { ...base, ...rest, asked: patch, run, failure, rows: { ...base.rows, ...rows },
+        const view = { ...base, device: { reducedMotion: true }, focus, setFocus, ...rest, asked: patch, run, failure, rows: { ...base.rows, ...rows },
           cal: zone ? calendar(zone) : base.cal, reload: () => window.calls.push({ name: "reload" }) };
         const Screen = screens[name];
         return <Context.Provider value={view}><Drafts.Provider value={drafts}><div className="tf"><Screen {...patch} /></div>
@@ -1118,3 +1137,62 @@ test("A missing page keeps the latest text after a refresh", async () => {
     await page.close();
   }
 }, 20000);
+
+for (const screen of ["today", "project"]) {
+  test("Long timer labels restore from " + screen, async () => {
+    const page = await open();
+    try {
+      const prefix = "א".repeat(119);
+      const words = prefix + "🌿 read more";
+      await page.evaluate(`(async () => {
+        const title = ${JSON.stringify(words)};
+        const task = { id: "00000000-0000-4000-8000-000000000001", projectId: "p", title };
+        await live.createTask(task);
+        show("${screen}", { screen: "${screen}", mock: true, id: "p", rows: {
+          notes: [{ _id: "p", title: "Trip", body: "", pageType: "project" }],
+          tasks: [{ ...task, _id: task.id, doOn: "2026-10-25", updatedAt: 1, status: "todo",
+            title: "${screen}" === "today" ? "Read" : title, checklist: [{ id: "s", text: title, completed: false }] }]
+        } });
+      })()`);
+      await button(page, "Start").click();
+      expect(await page.locator("main").textContent()).toContain(words);
+      expect(await page.evaluate("drafts.focus.label")).toBe(prefix);
+      expect(await page.evaluate("restoredTimer()")).toEqual(await page.evaluate("drafts.focus"));
+    } finally {
+      await page.close();
+    }
+  }, 20000);
+}
+
+for (const action of ["discard", "save", "discard with a draft"]) {
+  test("Tracking keeps a journal timer closed after " + action, async () => {
+    const page = await open();
+    try {
+      await page.evaluate(`window.session = { screen: "beside", rows: { notes: [journal(Date.now() - 60000)] } };
+        show("beside", session)`);
+      await page.waitForFunction("drafts.focus?.label === 'Read'");
+      if (action === "discard with a draft") {
+        await button(page, "Leave a note").click();
+        await page.getByLabel("Remember this").fill("Read chapter two");
+      }
+      await page.evaluate(`show("tracking", { screen: "tracking", rows: { focus_blocks: [] } })`);
+      if (action.startsWith("discard")) {
+        await button(page, "Discard").click();
+        await button(page, "Discard session").click();
+      } else {
+        await button(page, "Stop").click();
+        await button(page, "Save elapsed time").click();
+      }
+      await button(page, "Start focus").waitFor();
+      await page.evaluate('show("beside", session)');
+      await page.locator(".beside").waitFor();
+      if (action === "discard with a draft")
+        expect(await page.getByLabel("Remember this").inputValue()).toBe("Read chapter two");
+      expect(await page.locator(".beside-clock").count()).toBe(0);
+      expect(await page.evaluate("drafts.focus")).toBeUndefined();
+      expect(await calls(page, "create.focus_blocks")).toHaveLength(action === "save" ? 1 : 0);
+    } finally {
+      await page.close();
+    }
+  }, 20000);
+}

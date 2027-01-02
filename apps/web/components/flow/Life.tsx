@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import type { Fields } from "@/lib/insforge/flow/contract";
 import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, elapsed, useFlow, value } from "./ui";
 
-import { RemovedDrafts, usePlannerText } from "./Pages";
+import { look, put } from "@/lib/self/look";
+import { Drafts, RemovedDrafts, usePlannerText } from "./Pages";
 import { Item, ItemGroup } from "@/components/ui/item";
 import { Card } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -254,7 +255,26 @@ function Goals() {
     </div>
   );
 }
+// Tracking closes the timer without rewriting the person's journal.
+const endedKey = (uid: string, start: number) => "tempo:focus-ended:" + uid + ":" + start;
+
+export function useEndedSessions() {
+  const { uid, mock } = useFlow();
+  const drafts = useContext(Drafts);
+  return {
+    has: (start: number) => drafts?.endedSessions?.has(start) ||
+      (!mock && (look("localStorage", endedKey(uid, start)) === "1" ||
+        look("sessionStorage", endedKey(uid, start)) === "1")),
+    add(start: number) {
+      if (drafts) (drafts.endedSessions ??= new Set()).add(start);
+      if (!mock && !put("localStorage", endedKey(uid, start), "1"))
+        put("sessionStorage", endedKey(uid, start), "1");
+    },
+  };
+}
+
 export type Timer = {
+  beside?: true;
   stopped?: boolean;
   startedAt: number;
   pausedAt: number | null;
@@ -277,6 +297,7 @@ const display = (ms: number) =>
   `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 function Tracking() {
   const { rows, cal, run, create, id, focus: timer, setFocus: set } = useFlow();
+  const ended = useEndedSessions();
   const now = useClock(!!timer && !timer.pausedAt);
   const [discarding, confirmDiscard] = useState(false);
   const duration = timer ? elapsed(timer, now) : 0;
@@ -287,7 +308,8 @@ function Tracking() {
   const fields = { label: draft.title.value.trim() || null, taskId: linked ? taskId : null };
   const history = rows.focus_blocks.slice().sort((a, b) => b.startedAtMs - a.startedAtMs);
   const reset = () => {
-    set(undefined);
+    if (timer?.beside) ended.add(timer.startedAt);
+    set(current => current?.startedAt === timer?.startedAt ? undefined : current);
     // Logging minutes and timing a session are independent ways to record time.
     if (!timer || !draft.fields.minutes) draft.clear();
   };

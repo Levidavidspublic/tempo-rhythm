@@ -60,6 +60,7 @@ export type SessionDrafts = {
   clear(): void;
   capture?: CaptureDraft;
   focus?: Timer;
+  endedSessions?: Set<number>;
   pages: Map<string, PageDraft>;
 };
 const draftKey = "tempo:flow:tab:v1";
@@ -149,6 +150,7 @@ export function openDrafts(owner: string | null): SessionDrafts {
     },
     clear() {
       drafts.focus = undefined;
+      drafts.endedSessions?.clear();
       drafts.capture = undefined;
       drafts.pages.clear();
       drafts.flush();
