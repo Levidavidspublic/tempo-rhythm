@@ -1297,6 +1297,7 @@ export const steps: AreaStep[] = [
 	},
 	{
 		name: "mixed Markdown",
+		needs: ["blocks"],
 		async run(area) {
 			const { flow, page, button, width, rows, user } = area;
 			await flow("notes/new");

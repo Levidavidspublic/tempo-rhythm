@@ -51,3 +51,45 @@ test("project screenshots default to the local report directory", () => {
   expect(pictures({ env: {} }, join)).toBe(join("playwright-report", "projects"));
   expect(pictures({ env: { TEMPO_PROJECT_PICTURES: "out" } }, join)).toBe("out");
 });
+
+import type { AreaStep } from "../../scripts/tempo-walk";
+import { daily } from "../../scripts/walk/daily-driver";
+import { steps as pages } from "../../scripts/walk/pages";
+import { steps as reach } from "../../scripts/walk/reach";
+import { steps as today } from "../../scripts/walk/today";
+
+function selected(steps: AreaStep[], part: string) {
+  const block = runner.match(/if \(process.env.TEMPO_WALK_SLICE\) \{[\s\S]*?^}/m)![0];
+  const items = steps.map(step => ({ area: "area", label: "area: " + step.name, step }));
+  new Function("areaSteps", "process", "wanted", js(block))(items, { env: { TEMPO_WALK_SLICE: part } }, ["area"]);
+  return items.map(({ step }) => step.name);
+}
+
+test("daily second half includes the clock and Studio tasks", () => {
+  expect(selected(daily, "2/2").slice(0, 2)).toEqual([daily[0].name, daily[1].name]);
+});
+
+test("legacy Markdown brings the Garden page", () => {
+  const part = pages.findIndex(step => step.name === "legacy Markdown") + 1;
+  expect(selected(pages, part + "/" + pages.length)).toContain("blocks");
+});
+
+test("start opens the morning plan before snoozing", () => {
+  expect(selected(reach, "4/21")).toContain("open the plan");
+});
+
+test("three small things has an accepted Sketch block", () => {
+  expect(selected(today, "2/3")).toContain("drag and reload");
+});
+
+test("the Today details step adds an open task before visiting Today", () => {
+  const step = source("walk/screens.ts").split('name:"words open task on Today"')[1].split('await w.flow("today")')[0];
+  expect(step).toContain("await task(w,");
+});
+
+test("daily browser time matches the UTC plan clock", () => {
+  const options = runner.split("const ctx = await browser.newContext(")[1].split(");")[0];
+  const context = new Function("process", "width", "return " + options);
+  expect(context({env:{TEMPO_DAILY_WALK:"1"}}, 390).timezoneId).toBe("UTC");
+  expect(context({env:{}}, 390).timezoneId).toBeUndefined();
+});

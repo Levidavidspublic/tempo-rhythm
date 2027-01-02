@@ -183,6 +183,7 @@ export const steps: AreaStep[] = [
     await expect(w.page.locator(".undo")).toHaveCount(0);
   }},
   {name:"words open task on Today",async run(w) {
+    await task(w, "Read garden notes");
     await w.flow("today");
     const name=w.page.locator(".today-name:visible").first();
     await name.click({timeout:4000});

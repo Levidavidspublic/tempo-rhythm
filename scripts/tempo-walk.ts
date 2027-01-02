@@ -693,6 +693,8 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	}
 	const context = async () => {
 		const ctx = await browser.newContext({
+			// The daily plan uses UTC preferences and fixes the clock at noon UTC.
+			timezoneId: process.env.TEMPO_DAILY_WALK === "1" ? "UTC" : undefined,
 			ignoreHTTPSErrors: true,
 			viewport: { width, height: width === 390 ? 844 : 900 },
 			serviceWorkers: "block",
