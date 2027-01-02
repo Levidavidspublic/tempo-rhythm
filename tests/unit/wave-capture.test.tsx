@@ -433,6 +433,39 @@ describe("break_down", () => {
     expect(steps.every((s) => s.completed === false)).toBe(true);
     expect(calls.some(({ args }) => args.op === "accept")).toBe(false);
   });
+  /** The same database, with something in the way of a call. */
+  const meets = (way: (op: string, a: Input) => Promise<Input | undefined> | Input | undefined) =>
+    capture({ u: "owner", op: "break_down", input: { taskId: TASK, level: 3 }, db: async (name, args) =>
+      (name === "flow_proposal" && (await way(args.op as string, args.a as Input))) || db(name, args) });
+  const states = () => rows.map((p) => p.status);
+  test("a new answer that cannot be saved leaves the old card waiting, and the next try takes its place", async () => {
+    await call("break_down", { taskId: TASK, level: 1 });
+    await expect(meets((op) => (op === "propose" ? { error: "unavailable" } : undefined))).rejects.toMatchObject({ code: "unavailable" });
+    expect(states()).toEqual(["pending"]);
+    // The new card is saved, and the old one cannot be taken away. Nothing is lost, and the next try leaves one.
+    await expect(meets((op) => (op === "reject" ? { error: "unavailable" } : undefined))).rejects.toMatchObject({ code: "unavailable" });
+    expect(states()).toEqual(["pending", "pending"]);
+    await call("break_down", { taskId: TASK, level: 1 });
+    expect(states()).toEqual(["rejected", "rejected", "pending"]);
+  });
+  test("two new answers at the same time leave one card, and an old card accepted meanwhile is no failure", async () => {
+    await call("break_down", { taskId: TASK, level: 1 });
+    let inner = false;
+    await meets(async (op) => {
+      if (op === "list" && !inner) {
+        inner = true;
+        await call("break_down", { taskId: TASK, level: 5 });
+      }
+      return undefined;
+    });
+    expect(states()).toEqual(["rejected", "rejected", "pending"]);
+    await meets((op, a) => {
+      if (op !== "reject") return undefined;
+      Object.assign(rows.find((p) => p.id === a.id) as Proposal, { status: "accepted" });
+      return { error: "stale" };
+    });
+    expect(states()).toEqual(["rejected", "rejected", "accepted", "pending"]);
+  });
   test("refuses a wrong level or task before it asks the AI", async () => {
     for (const input of [{ taskId: TASK, level: 0 }, { taskId: TASK, level: 6 }, { taskId: TASK, level: 1.5 }, { taskId: TASK, level: "3" }, { level: 3 }])
       await expect(call("break_down", input)).rejects.toMatchObject({ code: "validation" });

@@ -797,10 +797,8 @@ async function breakDown(db: Rpc, u: string, input: Input) {
   );
   if (answer instanceof MarkError) return { firstStep: markedAnswer(answer.code, title), steps: [] };
   const out = safeSteps(readSteps(answer)) ?? fail("unavailable");
-  // One waiting card per task: a new answer takes the place of the one before it.
   const from: ProposalSource = { area: "capture", id: input.taskId };
-  for (const { id } of await waiting(db, u, from)) await flowSql(db, "flow_proposal", u, "reject", { id });
-  await propose(db, u, {
+  const { proposals: made } = await propose(db, u, {
     items: [
       {
         kind: "task",
@@ -816,6 +814,14 @@ async function breakDown(db: Rpc, u: string, input: Input) {
     ],
     from,
   });
+  // One waiting card per task: the new one is saved, and only now it takes the place of those before it. A failure leaves
+  // the old card. The list has the oldest first, so of two answers at the same time the later one stays.
+  const cards = await waiting(db, u, from);
+  for (const { id } of cards.slice(0, Math.max(0, cards.findIndex((card) => card.id === made[0].id))))
+    await flowSql(db, "flow_proposal", u, "reject", { id }).catch((error) => {
+      // The person decided on the old card in the meantime. Then it does not wait any more.
+      if (error?.code !== "stale") throw error;
+    });
   return out;
 }
 
