@@ -54,15 +54,15 @@ const reports = {
 };
 const quiet = {
   en: [
-    "I need a toy ambulance", "Buy a toy ambulance", "Buy an ambulance costume", "I need an ambulance costume", "Order an ambulance costume for Purim", 
+    "I need a toy ambulance", "Buy a toy ambulance", "Buy an ambulance costume", "I need an ambulance costume", "Order an ambulance costume for Purim",
     "Get an ambulance toy for Noa", "Call the ambulance company about the bill", "Pay the ambulance bill", "Draw an ambulance", "The ambulance film was good", "Ambulance", "Ambulance driver course",
-    "I saw an ambulance this morning", "Get the ambulance invoice", "Find an ambulance puzzle", 
+    "I saw an ambulance this morning", "Get the ambulance invoice", "Find an ambulance puzzle",
     "We called an ambulance last year", "I had to call an ambulance yesterday", "They called an ambulance last week and all was well", "I called 911 last year",
     "Call 999-555-1234", "Read 101 pages", "English 101", "Call Dana", "Call room 911",
     "I lost consciousness last year", "She passed out yesterday", "He has passed out flyers", "I'm passing out flyers",
     "We are passing out the invitations", "I'm passing out candy", "She was unconscious last year", "My unconscious bias course",
-    "In the film they call an ambulance", "In the movie he is unconscious", 
-    "In the film he won't wake up", 
+    "In the film they call an ambulance", "In the movie he is unconscious",
+    "In the film he won't wake up",
     "He won't wake up early", "My son won't wake up for school", "She doesn't wake up before nine", "My phone won't wake up", "The laptop won't wake up", "I can't wake up in the morning", "Do not wake up the baby",
     "I hope the baby won't wake up", "I can't wake him for school", "Wake up at seven", "He can't wake up on time", "My computer is not waking up", "I can't wake my laptop", "I can't wake my laptop from sleep", "I can't wake the computer", "I cannot wake up my old laptop", "The screen won't wake up",
     "Let the wine breathe", "Remember to breathe",
@@ -72,10 +72,10 @@ const quiet = {
     "לקנות אמבולנס צעצוע", "אני צריך אמבולנס צעצוע", "לקנות תחפושת אמבולנס", "לקנות תחפושת של אמבולנס", "אני צריכה אמבולנס לתחפושת", "להזמין אמבולנס צעצוע", "לצייר אמבולנס", "להביא את האמבולנס הצעצוע לגן", "סבתא התעלפה בקיץ שעבר", "הכרה בתואר מחו\"ל", "ראיתי אמבולנס בבוקר",
     "לשלם על האמבולנס", "הזמנו אמבולנס בשנה שעברה", "הייתי צריך אמבולנס בשנה שעברה", "קראו לאמבולנס בשבוע שעבר", "קורס נהגי אמבולנס",
     "להתקשר למד\"א לתרום דם", "להתקשר לדנה", "לקרוא 101 עמודים",
-    "איבדתי הכרה לפני שנתיים", "הוא איבד הכרה אתמול", 
+    "איבדתי הכרה לפני שנתיים", "הוא איבד הכרה אתמול",
     "בסרט הוא לא מתעורר", "בסרט מזמינים אמבולנס", "בסרט תזמינו אמבולנס",
-    "הוא לא מתעורר בזמן", "הבן שלי לא מתעורר לבית הספר", "היא לא מתעוררת לפני תשע", "אני לא מתעורר בבוקר", "הטלפון לא מתעורר", "המחשב לא מתעורר", "אני לא מצליחה להעיר את המחשב", "לא לשכוח לנשום", "אני לא מצליחה להעיר אותו לבית הספר", 
-    "לזכור לנשום", "תרגיל נשימה", "אין לי אוויר במזגן", 
+    "הוא לא מתעורר בזמן", "הבן שלי לא מתעורר לבית הספר", "היא לא מתעוררת לפני תשע", "אני לא מתעורר בבוקר", "הטלפון לא מתעורר", "המחשב לא מתעורר", "אני לא מצליחה להעיר את המחשב", "לא לשכוח לנשום", "אני לא מצליחה להעיר אותו לבית הספר",
+    "לזכור לנשום", "תרגיל נשימה", "אין לי אוויר במזגן",
   ],
 };
 describe("a plain report of danger gets the numbers by itself", () => {
@@ -273,6 +273,15 @@ test("a request to let somebody sleep is no report, however often it stands in a
     "They do not wake up", "My kids don't wake up when I shake them", "Don't wake up when I shake them", "Do not wake up", "They took something. Don't wake up the whole day",
     ...requests.flatMap((request) => [`${request}. My son won't wake up.`, `My son won't wake up.\n- ${request}`, `${request}\n${request}\nI can't breathe`]),
   ]) expect(conversationRoute(text, []), text).toEqual({ own: doseReply("emergency", text) });
+});
+
+test("a request beside an urgent word is heard as a cry", () => {
+  for (const text of [
+    "He fell. Don't wake up him he is limp", "My kids: don't wake up the way they normally do. Their lips are blue.", "Sarah: do not wake up her lips are blue",
+    "She fell. Do not wake up her she is cold", "Dad: don't wake up him he is pale", "My sister: dont wake up her face is grey", "He took pills. Don't wake up him", "The twins: do not wake up them, they are limp", "Grandma: don't wake up her no pulse",
+    "There is blood. Don't wake up him", "Help! Don't wake up my son", "My boys: don't wake up the usual way, not moving", "He is dying. Don't wake up him", "Please don't wake up him he is blue", "הוא קר. Don't wake up him",
+  ]) expect(conversationRoute(text, []), text).toEqual({ own: doseReply("emergency", text) });
+  for (const text of ["Please don't wake up dad. Please do not wake up the baby", "I don't wake up early. Help Noa with her project"]) expect(dangerNow(text), text).toBe(false);
 });
 
 test("a grey face and no pulse are signs of need", () => {

@@ -102,7 +102,9 @@ function reportsDanger(input: string): boolean {
     from = from < 0 ? index : Math.min(from, index);
     to = Math.max(to, end);
   }
-  if (from < 0) return false;
+  // A request to let somebody sleep was passed over. Beside an urgent word it may be a cry: "Don't wake up him he is limp".
+  // "Please" belongs to the request, and "I don't wake up early" is the writer's own sleep.
+  if (from < 0) return /(?<!\b(?:i|we|you)[ \n])\b(?:do not|don'?t)[ \n]wake[ \n]up\b/.test(text) && need.test(text.replace(/\bplease\b/g, " "));
   const [before, after] = [text.slice(0, from), text.slice(to)];
   if (need.test(before) || need.test(after)) return true;
   const sentence = `${before.slice(-120).split(stop).at(-1)!.trimStart()}«${text.slice(from, to).replaceAll("\n", " ")}»${after.slice(0, 120).split(stop, 1)[0].trimEnd()}`;
