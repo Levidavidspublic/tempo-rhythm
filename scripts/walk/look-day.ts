@@ -157,7 +157,7 @@ export const steps: AreaStep[] = [
     name: "new look: add for tomorrow, with words that survive a reload",
     async run({ page, flow, rows, user, width, button }) {
       await flow("tasks");
-      const title = "Plant beans " + width;
+      const title = "Plant peas " + width;
       const day = calendar(await zoneOf(page)).date();
       const field = page.getByLabel("Quick add", { exact: true });
       await field.fill(title);
@@ -180,7 +180,7 @@ export const steps: AreaStep[] = [
     name: "new look: Remove, another screen, and Undo",
     needs: ["new look: add for tomorrow, with words that survive a reload"],
     async run({ page, rows, user, width }) {
-      const title = "Plant beans " + width;
+      const title = "Plant peas " + width;
       const gone = async () => (await rows`select deleted_at from tasks where user_id=${user.id} and title=${title}`)[0].deleted_at !== null;
       await more(page, title, "Remove");
       const line = page.locator(".look-gone");
@@ -199,7 +199,7 @@ export const steps: AreaStep[] = [
     name: "new look: a date chosen in the task is saved as that day",
     needs: ["new look: Remove, another screen, and Undo"],
     async run({ page, rows, user, width }) {
-      const title = "Plant beans " + width;
+      const title = "Plant peas " + width;
       await page.getByRole("button", { name: title, exact: true }).click();
       const sheet = page.getByRole("dialog", { name: "Task details" });
       await expect(page.locator('input[type="date"], input[type="time"]')).toHaveCount(0);
