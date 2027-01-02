@@ -138,10 +138,11 @@ function world(opts: { handles?: string[]; max_hops?: number; rules?: RoomRule[]
         const owner = agent.owners[id];
         const card = approvals.find((x) => x.turn_id === id);
         if (a.start) {
-          if (owner?.asked || (owner?.by && owner.by !== a.worker && owner.by !== a.from)) return { ok: false };
+          if (owner?.by && owner.by !== a.worker) return { ok: false };
           agent.owners[id] = { by: a.worker as string };
+          if (card) card.turn_asked = false;
         } else if (a.release) {
-          if (owner?.asked || (owner?.by && owner.by !== a.worker)) return { ok: false };
+          if (owner?.by && owner.by !== a.worker) return { ok: false };
           delete agent.owners[id];
           delete agent.turns[id];
           agent.status = a.release as RoomAgent["status"];
@@ -149,7 +150,7 @@ function world(opts: { handles?: string[]; max_hops?: number; rules?: RoomRule[]
         } else {
           if (owner?.by !== a.worker) return { ok: false };
           agent.owners[id] = { by: a.worker as string, asked: true };
-          if (card) card.turn_id = null;
+          if (card) card.turn_asked = true;
         }
         return { ok: true };
       }
@@ -168,7 +169,7 @@ function world(opts: { handles?: string[]; max_hops?: number; rules?: RoomRule[]
         const mine = turn && approvals.find((x) => x.id === a.id && x.status === "approved" && x.turn_id === turn.turn_id);
         if (mine) return { ok: true, approval: { ...mine } };
         const ap = approvals.find((x) => x.id === a.id && x.status === "pending");
-        if (!ap) return { ok: false, approval: null };
+        if (!ap) return turn ? { ok: false, error: "already_decided" } : { ok: false, approval: null };
         if (turn) {
           const agent = agents.find((g) => g.id === turn.agent_id);
           if (!agent) return { ok: false, error: "no_agent" };

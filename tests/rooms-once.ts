@@ -152,7 +152,7 @@ if (socket) {
         const rows = await db`select 1 from room_messages where room_id=${room.id} and request_id=${requestId}`;
         assert.equal(rows.length, 1, label + ", messages " + rows.length);
       } else {
-        await until(async () => (await db`select 1 from room_approvals where id=${card} and status='approved' and turn_id is null`).length === 1);
+        await until(async () => (await db`select 1 from room_approvals where id=${card} and status='approved' and (turn_id is null or turn_asked)`).length === 1);
       }
       console.log("OK", label + ", then " + last);
       return true;
@@ -261,6 +261,120 @@ if (socket) {
       }
       console.log("OK", label);
     }
+    // Everything the database can answer instead of a yes, read from its own functions, so that a new one is noticed here.
+    const source = (await db`select string_agg(prosrc,'') as all from pg_proc where pronamespace='public'::regnamespace
+      and proname in ('room','room_before_brief','room_before_once','room_yes')`)[0].all as string;
+    const codes = [...new Set([...source.matchAll(/"error":"(\w+)"|'error','(\w+)'/g)].map((m) => m[1] ?? m[2]))].sort();
+    const flags = [...new Set([...source.matchAll(/'ok',false,'(\w+)'/g)].map((m) => m[1]))].sort();
+    assert.deepEqual(codes, ["again", "already_decided", "changed", "handle_taken", "no_agent", "no_room", "request_conflict", "stopped", "unknown_job", "unknown_message", "unknown_sender"]);
+    assert.deepEqual(flags, ["approval", "archived", "conflict", "room"]);
+    const refusals: (Record<string, unknown> | null)[] = [
+      null, // an exception: no right, a bad value, or nothing found
+      { ok: false }, {}, { ok: false, archived: true }, { ok: false, conflict: true, brief: null }, { ok: false, approval: null },
+      { ok: false, room: null, agent: null, message: null, brief: null, approval: null }, { error: "not known yet" },
+      ...codes.map((error) => ({ ok: false, error })),
+    ];
+    // One send or one yes in a room of its own, with something in the way of its writes, and then again without.
+    const settled = ["asked", "answered", "notice", "stopped"];
+    // Each has a person of its own, so that all of them can run side by side.
+    const people: string[] = [];
+    // One connection takes one question at a time.
+    let line: Promise<unknown> = Promise.resolve();
+    const ask = (text: TemplateStringsArray, ...values: unknown[]) => {
+      const answer = line.then(() => db(text, ...values));
+      line = answer.catch(() => undefined);
+      return answer;
+    };
+    const meet = async (kind: "send" | "yes", label: string, way: (real: Rpc, room: string, who: string) => Rpc, after?: (real: Rpc, room: string, who: string) => Promise<void>) => {
+      const who = crypto.randomUUID();
+      people.push(who);
+      await ask`insert into auth.users(id,email,email_verified) values (${who},${who + "@example.invalid"},true)`;
+      await ask`update account_gate set approval_status='approved' where user_id=${who}`;
+      const real: Rpc = async (_, { op, a }) =>
+        (await ask`select room(${who},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result;
+      const place = ((await real("room", { op: "create", a: { title: "Refusals" } })).room as { id: string }).id;
+      await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } });
+      const requestId = crypto.randomUUID();
+      let calls = 0;
+      const deps = (link: Rpc): EngineDeps => ({ db: link, adapters: { builtin: { kind: "builtin", async send() {
+        calls++;
+        return { kind: "final", text: "Done." };
+      } } } });
+      const payload = { from: "human", to: "reed", verb: "instruct", text: "Water it" };
+      const id = kind === "yes" ? ((await real("room", { op: "approval_add", a: { room: place, reason: "send", payload } })).approval as { id: string }).id : "";
+      const go = (link: Rpc) => (kind === "yes" ? decideApproval(who, { id, decision: "approved" }, deps(link))
+        : postMessage(who, { room: place, sender: { kind: "human", handle: "human" }, body: "@reed hello", requestId }, deps(link)))
+        .then((out) => (out.ok ? "ok" : out.error), (error: Error) => error.message);
+      const ways = async () => Object.values(((await ask`select turns from room_messages where room_id=${place} and request_id=${requestId}`)[0]?.turns ?? {}) as object);
+      const card = async () => (await ask`select status from room_approvals where id=${id}`)[0].status as string;
+      const first = await go(way(real, place, who));
+      const early = calls;
+      // Ok is only said when the database itself says that this is done.
+      if (first === "ok" && kind === "send") assert((await ways()).every((w) => settled.includes(w as string)), `${label}: false ok, ${await ways()}`);
+      if (first === "ok" && kind === "yes") assert.equal(calls, 1, `${label}: a yes without a call`);
+      if (first !== "ok" && kind === "yes" && !early) assert.notEqual(await card(), "declined", label);
+      const before = kind === "yes" ? await card() : "";
+      await after?.(real, place, who);
+      let last = "";
+      for (let again = 0; again < 4 && !["ok", "already_decided", "no_agent"].includes(last); again++) last = await go(real);
+      assert(calls <= 1, `${label}: ${calls} calls`);
+      return { first, last, early, calls, before, ways: kind === "send" ? await ways() : [], card: kind === "yes" ? await card() : "" };
+    };
+    const cases: Promise<void>[] = [];
+    for (const kind of ["send", "yes"] as const)
+      for (const refusal of refusals)
+        // Instead of the first, second, … write, and of all after it until the request ends.
+        for (let at = 1; at <= (kind === "send" ? 4 : 5); at++) {
+          const label = `${kind}, write ${at} and all after it answer ${JSON.stringify(refusal)}`;
+          cases.push(meet(kind, label, (link) => {
+            let n = 0;
+            return async (name, args) => {
+              if (["get", "approval"].includes(args.op as string) || ++n < at) return link(name, args);
+              if (!refusal) throw Error("refused");
+              return refusal;
+            };
+          }).then((out) => assert(out.calls === 1 || (kind === "send" && (out.ways[0] === "notice" || out.ways[0] === "stopped")), label + JSON.stringify(out))));
+        }
+    await Promise.all(cases);
+    console.log("OK", cases.length, "refused writes: no false ok, and never a second call");
+    // The same from real events, at each moment of a start: also when the refusal that follows gets lost once.
+    const events: Record<string, [(real: Rpc, room: string, who: string) => Promise<unknown>, ((real: Rpc, room: string, who: string) => Promise<void>)?]> = {
+      archive: [(real, r) => real("room", { op: "archive", a: { id: r } }), async (real, r) => void await real("room", { op: "unarchive", a: { id: r } })],
+      stop: [(real, r) => real("room", { op: "stop", a: { room: r } })],
+      remove: [(real, r) => real("room", { op: "remove_agent", a: { room: r, handle: "reed" } })],
+      expire: [(_, r) => ask`update room_agents set turns=(select jsonb_object_agg(k,clock_timestamp()-interval '1 second') from jsonb_object_keys(turns) k) where room_id=${r} and turns<>'{}'`],
+      revoke: [(_, _r, who) => ask`update account_gate set approval_status='pending' where user_id=${who}`, async (_, _r, who) => void await ask`update account_gate set approval_status='approved' where user_id=${who}`],
+    };
+    const moments: Promise<string>[] = [];
+    for (const kind of ["send", "yes"] as const)
+      for (const [event, [happens, undo]] of Object.entries(events))
+        for (const moment of ["before the start", "after the start"] as const)
+          for (const lost of ["nothing", "one refusal", "every start"] as const) {
+            const label = `${kind}, ${event} ${moment}, ${lost} lost`;
+            // A start that never arrives has no moment after it.
+            if (moment === "after the start" && lost === "every start") continue;
+            let done = false, losses = 0;
+            moments.push(meet(kind, label, (link, room, who) => async (name, args) => {
+              const a = args.a as Record<string, unknown>;
+              const beat = args.op === "heartbeat" && !a.release;
+              if (beat && !done && moment === "before the start") { done = true; await happens(link, room, who); }
+              if (beat && lost === "every start") throw Error("not arrived");
+              const answer = await link(name, args);
+              if (beat && !done) { done = true; await happens(link, room, who); return answer; }
+              if (beat && done && lost === "one refusal" && !losses++) throw Error("reply lost");
+              return answer;
+            }, undo).then((out) => {
+            assert.equal(out.early, 0, label + ": an agent was asked although its turn had ended");
+            if (kind === "yes") {
+              assert.notEqual(out.first, "ok", label);
+              // Without the right, and in an archived room, the card comes back with the next look at the room.
+              if (event !== "archive" && event !== "revoke") assert.equal(out.before, "pending", label + ": the card is gone");
+              assert.equal(out.calls, event === "remove" ? 0 : 1, label + JSON.stringify(out));
+            } else if (out.calls === 0) assert(["notice", "stopped"].includes(out.ways[0] as string), label + JSON.stringify(out));
+            return `OK ${label}: first ${out.first}, then ${out.last}, calls ${out.calls}`;
+            }));
+          }
+    for (const text of await Promise.all(moments)) console.log(text);
     // Stop comes after a yes is saved and before its agent is asked. Nobody is asked, the card waits, and that is the answer.
     {
       const payload = { from: "human", to: "reed", verb: "instruct", text: "Water it" };
@@ -280,6 +394,7 @@ if (socket) {
     }
     await db`reset role`;
     await db`delete from auth.users where id=${person}`;
+    for (const who of people) await db`delete from auth.users where id=${who}`;
     await db`set role project_admin`;
     assert.equal((await db`select 1 from room_agents where user_id=${person}`).length, 0);
   };
