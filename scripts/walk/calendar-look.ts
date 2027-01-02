@@ -517,19 +517,23 @@ steps.push(
 			const { page, width, flow, rows } = walk;
 			const cal = calendar(await zoneOf(walk));
 			const title = "Taken away " + width;
-			const id = await put(walk, title, cal.at(cal.date(), "21:00"), cal.at(cal.date(), "21:30"));
+			// A day of its own: the words of another event that was taken away would come back first.
+			const day = shift(cal.date(), 11);
+			const id = await put(walk, title, cal.at(day, "15:00"), cal.at(day, "15:30"));
 			const asked: string[] = [];
 			// The browser's own question before a reload is not one of Tempo's.
 			const question = (dialog: import("@playwright/test").Dialog) => { if (dialog.type() !== "beforeunload") asked.push(dialog.message()); void dialog.accept(); };
 			page.on("dialog", question);
 			try {
 				await flow("calendar");
+				await goTo(page, cal.date(), day);
 				await event(page, title).click();
 				await button(page, "Change").click();
 				await name(page).fill(title + " changed");
 				await rows`update calendar_events set deleted_at=${Date.now()}, updated_at=updated_at+5 where id=${id}`;
 				await flow("calendar");
 				await seen(page.getByText(/An event was removed/).first()).toBeVisible();
+				await goTo(page, cal.date(), day);
 				await button(page, "New event").first().click();
 				await expect(name(page)).toHaveValue(title + " changed");
 				await name(page).fill("New words " + width);

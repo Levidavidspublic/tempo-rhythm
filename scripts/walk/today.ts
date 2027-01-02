@@ -1806,7 +1806,8 @@ const before: AreaStep[] = [
           await zoned(zone);
           await flow("tasks");
           if (look) {
-            await expect(row).toContainText(/\bby\b/i);
+            // The line is short for the eye and whole for a screen reader.
+            await expect(row.locator(".look-row-note .sr-only")).toHaveText("by " + words(zone).day(day));
             await expect(row).not.toContainText(hour);
             await flow("calendar");
             if (width === 390) { await button("More for the calendar").click(); await page.getByRole("menuitem", { name: /^Not planned yet/ }).click(); }
@@ -1833,7 +1834,7 @@ const before: AreaStep[] = [
           await rows`update tasks set due_at=${at} where id=${task.id}`;
           assert.deepEqual({ ...(await read()) }, { day: null, due_at: String(at) });
           await flow("tasks");
-          await expect(row.locator("small")).toHaveText(hour);
+          await expect(row.locator(look ? ".look-row-note" : "small")).toHaveText(hour);
         }
         // Due today in Los Angeles is on Today there, without an hour.
         await zoned("America/Los_Angeles");
