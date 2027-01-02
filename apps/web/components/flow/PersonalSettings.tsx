@@ -1,5 +1,5 @@
 import { WorkHours } from "./WorkHours";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { deviceZone, presentZone, type SavedZone } from "@/lib/ai/now";
 import { reason } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -39,25 +39,37 @@ type Change = {
 function useSettingText(key: string, initial: string) {
   const drafts = useContext(Drafts);
   const [text, show] = useState(() => drafts?.pages.get(key)?.title ?? initial);
+  const saving = useRef(false);
+  // A successful write can precede the refreshed settings rows.
+  const server = useRef(initial);
+  useLayoutEffect(() => { server.current = initial; }, [initial]);
   function edit(value: string) {
     show(value);
-    if (value === initial) drafts?.pages.delete(key);
+    if (!saving.current && value === server.current) drafts?.pages.delete(key);
     else drafts?.pages.set(key, {
       title: value,
       body: "",
       inline: "",
-      base: { title: initial, body: "" },
+      base: { title: server.current, body: "" },
     });
     drafts?.flush();
   }
-  function saved(value: string, expected = text) {
+  async function commit(value: string, write: () => Promise<unknown>, expected = text) {
+    // Returning to the old value is still an edit until this write settles.
+    saving.current = true;
+    try {
+      await write();
+      server.current = value;
+    } finally {
+      saving.current = false;
+    }
     if (drafts?.pages.get(key)?.title === expected) {
       drafts.pages.delete(key);
       drafts.flush();
     }
     show((current) => current === expected ? value : current);
   }
-  return { text, edit, saved };
+  return { text, edit, commit };
 }
 
 export function PersonalSettings() {
@@ -171,9 +183,10 @@ export function PersonalSettings() {
     setReach(result.settings);
   }
   async function rename(value: string | null) {
-    await client.updateProfile(uid, { name: value });
-    nameDraft.saved(value ?? "");
-    await refreshAccount();
+    await nameDraft.commit(value ?? "", async () => {
+      await client.updateProfile(uid, { name: value });
+      await refreshAccount();
+    });
   }
   function intensity(value: number) {
     return coach
@@ -287,14 +300,8 @@ export function PersonalSettings() {
                   const before = shownZone;
                   save({
                     label: "Time zone",
-                    apply: async () => {
-                      await patch({ timeZone: next });
-                      zoneDraft.saved(next);
-                    },
-                    reverse: async (current) => {
-                      await current.patch({ timeZone: before });
-                      zoneDraft.saved(before, next);
-                    },
+                    apply: () => zoneDraft.commit(next, () => patch({ timeZone: next })),
+                    reverse: (current) => zoneDraft.commit(before, () => current.patch({ timeZone: before }), next),
                   });
                 }
               }}

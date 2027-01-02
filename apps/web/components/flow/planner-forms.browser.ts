@@ -1,7 +1,7 @@
 import { build } from "bun";
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chromium } from "@playwright/test";
+import { chromium, type Browser } from "@playwright/test";
 
 const forms = [
   ["/notes/new", "Start blank", { title: "Light" }],
@@ -11,10 +11,11 @@ const forms = [
   ["/goals", "Add goal", { title: "Exhibit" }],
 ] as const;
 
-test("new planner forms survive reload and rejected saves and stay with their owner", async () => {
+async function bundleScript(view: string) {
   const bundle = await build({
     entrypoints: [import.meta.dir + "/planner-forms-fixture.tsx"],
     target: "browser",
+    minify: true,
     define: { "process.env": '{"NODE_ENV":"production"}' },
     loader: { ".css": "text" },
     plugins: [{
@@ -31,6 +32,18 @@ test("new planner forms survive reload and rejected saves and stay with their ow
             import {Workspace} from "./App";
             import {practice} from "../../lib/insforge/flow/practice";
             import {fail} from "../../lib/insforge/flow/contract";
+            ${view}
+          `,
+        }));
+      },
+    }],
+  });
+  if (!bundle.success) throw new AggregateError(bundle.logs);
+  return bundle.outputs[0].text();
+}
+
+test("new planner forms survive reload and rejected saves and stay with their owner", async () => {
+  const js = await bundleScript(`
             const {client,account}=practice();
             account.user.id=window.owner;
             account.profile={...account.profile,onboardedAt:1};
@@ -47,13 +60,7 @@ test("new planner forms survive reload and rejected saves and stay with their ow
               <Workspace session={{client,account,status:"approved"}} path={location.pathname}
                 mock={false} exit={exit} invalidate={exit} />
             </ThemeProvider></LocaleProvider>);
-          `,
-        }));
-      },
-    }],
-  });
-  if (!bundle.success) throw new AggregateError(bundle.logs);
-  const js = await bundle.outputs[0].text();
+  `);
   const browser = await chromium.launch({
     executablePath: [chromium.executablePath(), "/usr/bin/chromium"].find(existsSync),
   });
@@ -103,3 +110,350 @@ test("new planner forms survive reload and rejected saves and stay with their ow
     await browser.close();
   }
 }, 120000);
+
+let browser: Browser;
+beforeAll(async () => {
+  browser = await chromium.launch({
+    executablePath: [chromium.executablePath(), "/usr/bin/chromium"].find(existsSync),
+  });
+});
+afterAll(async () => { await browser?.close(); });
+
+// Hold the actual practice write (or its HTTP reply) until the next edit is visible.
+const noteId = "11111111-1111-4111-8111-111111111111";
+const proposal = {
+  id: crypto.randomUUID(), kind: "page", title: "Garden", why: "Requested",
+  payload: { noteId, before: "Seeds", after: "Plants" }, status: "pending",
+  confidence: 1, from: { area: "coach", id: noteId }, createdAt: 1, undoUntil: null,
+};
+let slowScript: Promise<string>;
+async function slowPage(path: string, operation: string) {
+  slowScript ??= bundleScript(`
+    import { UniversalChat } from "../chat/UniversalChat";
+    import { memoryStore } from "../../lib/projects/store";
+    // Reopen the expired tab as the same practice user.
+    const random=crypto.randomUUID.bind(crypto);
+    if(window.practiceOwner) crypto.randomUUID=()=>window.practiceOwner;
+    const {client,account}=practice();
+    if(window.practiceOwner) crypto.randomUUID=random;
+    const uid=account.user.id;
+    await client.updateProfile(uid, {onboardedAt:1, name:"Alice"});
+    await client.create(uid,"notes",{id:"${noteId}",title:"Garden",body:location.search==="?retry" ? "Seeds\\n\\nSoil" : "Seeds",pageType:"plain"});
+    const updateProfile=client.updateProfile;
+    client.updateProfile=async(...args)=>{
+      if(args[1].name) await window.pause("name");
+      return updateProfile(...args);
+    };
+    const create=client.create;
+    // The practice client sends quick adds to memoryStore. A plain copy
+    // exercises the other screens with their intercepted HTTP operations.
+    const ids=[];
+    window.savedTasks=()=>ids.map(id=>{
+      const task=memoryStore.task(id);
+      return task && {title:task.title,doOn:task.doOn};
+    });
+    client.create=async(...args)=>{
+      if(args[1]==="tasks") await window.pause("task");
+      const id=await create(...args);
+      if(args[1]==="tasks") ids.push(id);
+      return id;
+    };
+    const list=client.list;
+    client.list=async(...args)=>{
+      if(args[1]==="user_preferences" && (await list(...args))[0]?.timeZone==="Europe/Paris")
+        await window.pause("zone reload");
+      if(args[1]==="notes" && document.body.dataset.failNotes) fail("unavailable");
+      return list(...args);
+    };
+    window.changeNote=body=>client.update(uid,"notes","${noteId}",{body});
+    const exit=()=>{};
+    const view=location.pathname==="/chat" ? <UniversalChat/> :
+      <Workspace session={{client:location.search === "?practice" ? client : {...client},account:await client.account(),status:"approved"}}
+        path={location.pathname} mock={false} exit={exit} invalidate={exit}/>;
+    const root=createRoot(document.body);
+    window.reopenSettings=async()=>{
+      const fresh=await client.account();
+      root.render(<LocaleProvider><ThemeProvider><Workspace key="again"
+        session={{client:{...client},account:fresh,status:"approved"}}
+        path="/settings" mock={false} exit={exit} invalidate={exit}/></ThemeProvider></LocaleProvider>);
+      return fresh.profile.name;
+    };
+    root.render(<LocaleProvider><ThemeProvider>{view}</ThemeProvider></LocaleProvider>);
+  `);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(12000);
+  page.on("pageerror", e => console.error(e.message));
+  const held = Promise.withResolvers<void>();
+  const pause = async (op: string) => {
+    if (op !== (operation === "expired task" ? "task" : operation)) return;
+    await page.evaluate(() => { document.body.dataset.waiting = "yes"; });
+    await held.promise;
+  };
+  await page.exposeFunction("pause", pause);
+  const script = await slowScript;
+  let hours = { start: "09:00", end: "17:00" };
+  await page.route("**/*", async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin !== "http://127.0.0.1") return route.abort();
+    if (req.resourceType() === "document")
+      return route.fulfill({ contentType: "text/html", body: '<!doctype html><body><script type="module" src="/app.js"></script>' });
+    if (url.pathname === "/app.js") return route.fulfill({ contentType: "text/javascript", body: script });
+    if (url.pathname === "/api/sources/upload") {
+      await pause("upload");
+      return route.fulfill({ json: { source: { id: crypto.randomUUID(), name: "garden.txt", status: "ready" } } });
+    }
+    const input = req.method() === "POST" ? req.postDataJSON() : {};
+    const { op } = input;
+    if (op === "work_hours" && !input.start) return route.fulfill({ json: hours });
+    if (op === "save_tasks" && operation === "retry") {
+      if (input.before === "Seeds\n\nSoil") {
+        await page.evaluate(() => Reflect.get(window, "changeNote")("Plants\n\nSoil"));
+        return route.fulfill({ status: 409, json: { error: "stale" } });
+      }
+      await pause("retry");
+      await page.evaluate(async body => {
+        await Reflect.get(window, "changeNote")(body);
+        document.body.dataset.saved = body;
+      }, input.body);
+      return route.fulfill({ json: { saved: true, noteId } });
+    }
+    await pause(op);
+    if (op === "work_hours") hours = { start: input.start, end: input.end };
+    if (op === "proposals.accept" || op === "proposals.undo") {
+      const undo = op === "proposals.undo";
+      await page.evaluate(body => Reflect.get(window, "changeNote")(body), undo ? "Seeds" : "Plants");
+      return route.fulfill({ json: { proposal: { ...proposal, status: undo ? "undone" : "accepted", undoUntil: Date.now()+60000 } } });
+    }
+    const replies: Record<string, unknown> = {
+      "proposals.list": { proposals: [proposal] },
+      settings: { settings: { quietFrom: "23:00", quietTo: "06:00" } },
+      work_hours: { ...input, blocks: [] },
+      threads: { chats: input.archived ? [] : [{ id: noteId, title: "Other thread", updatedAt: Date.now() }] },
+      open: { chat: { id: noteId, turns: [{ role: "user", content: "Other message" }] } },
+    };
+    return route.fulfill({ json: replies[op] ?? {} });
+  });
+  if (operation === "expired task") {
+    await page.addInitScript(() => {
+      const owner = crypto.randomUUID();
+      Object.assign(window, { practiceOwner: owner });
+      const draft = { title: "Seeds", fields: {
+        id: crypto.randomUUID(), sentTitle: "Seeds", doOn: "2032-05-04", picked: "yes",
+      } };
+      sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify({
+        owner, savedAt: Date.now() - 3 * 3600000,
+        data: JSON.stringify({ pages: [["form:add:inbox", draft]] }),
+      }));
+    });
+  }
+  await page.goto("http://127.0.0.1" + path);
+  return {
+    page, waiting: () => page.locator("body[data-waiting]").waitFor(),
+    release: () => held.resolve(),
+    done: () => page.locator('.content>fieldset[aria-busy="false"]').waitFor(),
+  };
+}
+
+for (const action of ["accept", "undo"]) {
+  test(`page keeps typing during Coach ${action}`, async () => {
+    const { page, waiting, release, done } = await slowPage("/notes/" + noteId, "proposals." + action);
+    const card = page.locator("[data-component=ProposalCard]");
+    const editor = page.locator(".page-paper [contenteditable=true]").first();
+    await editor.waitFor();
+    await card.getByText("Accept", { exact: true }).click();
+    if (action === "undo") {
+      await done();
+      await card.getByText("Undo", { exact: true }).click();
+    }
+    await waiting();
+    await editor.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" for spring");
+    expect(await editor.innerText()).toContain("for spring");
+    release();
+    await done();
+    const draft = page.locator("article").filter({ hasText: "Your draft" });
+    expect(await draft.innerText()).toContain("for spring");
+    await draft.getByText("Keep my draft").waitFor();
+    await page.close();
+  }, 30000);
+}
+
+test("queued tasks keep the picked day and literal title", async () => {
+  const { page, waiting, release } = await slowPage("/tasks?practice", "task");
+  const doOn = "2032-05-04";
+  await page.locator("input[name=do]").fill(doOn);
+  await page.locator("input[name=task]").fill("Seeds");
+  await page.locator("input[name=task]").press("Enter");
+  await waiting();
+  await page.locator("input[name=nextTask]").fill("Plants tomorrow");
+  await page.locator("input[name=nextTask]").press("Enter");
+  await page.getByText("Waiting to save: Plants tomorrow").waitFor();
+  release();
+  await page.locator("input[name=task]").waitFor();
+  await page.waitForFunction(() => Reflect.get(window, "savedTasks")().filter(Boolean).length >= 2);
+  const tasks = await page.evaluate(() => Reflect.get(window, "savedTasks")());
+  expect(tasks).toEqual([{ title: "Seeds", doOn }, { title: "Plants tomorrow", doOn }]);
+  await page.close();
+}, 30000);
+
+test("working hours keep the newer time during save", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "work_hours");
+  const field = page.getByLabel("Work starts");
+  await field.fill("08:00");
+  await page.getByText("Save working hours", { exact: true }).click();
+  await waiting();
+  await field.fill("07:00");
+  release();
+  await done();
+  expect(await field.inputValue()).toBe("07:00");
+  await page.close();
+}, 30000);
+
+test("a delayed upload stays out of the next conversation", async () => {
+  const { page, waiting, release } = await slowPage("/chat", "upload");
+  await page.locator('input[type=file]').setInputFiles({
+    name: "garden.txt", mimeType: "text/plain", buffer: Buffer.from("Seeds"),
+  });
+  await waiting();
+  await page.getByText("Other thread", { exact: true }).click();
+  await page.getByText("Other message", { exact: true }).waitFor();
+  release();
+  await page.getByText("Add a file", { exact: true }).waitFor();
+  expect(await page.getByText("garden.txt", { exact: false }).count()).toBe(0);
+  await page.close();
+}, 30000);
+
+test("returning to the original name during save survives reopening settings", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "name");
+  const field = page.getByLabel("Display name", { exact: true });
+  expect(await field.inputValue()).toBe("Alice");
+  await field.fill("Bob");
+  await field.blur();
+  await waiting();
+  await field.fill("Alice");
+  release();
+  await done();
+  const previous = await field.elementHandle();
+  expect(await page.evaluate(() => Reflect.get(window, "reopenSettings")())).toBe("Bob");
+  await page.waitForFunction(node => !node?.isConnected, previous);
+  expect(await field.inputValue()).toBe("Alice");
+  await page.close();
+}, 30000);
+
+test("failed refresh keeps the last successful page", async () => {
+  const { page } = await slowPage("/notes/" + noteId, "refresh");
+  const editor = page.locator(".page-paper [contenteditable=true]").first();
+  await editor.waitFor();
+  expect(await editor.innerText()).toContain("Seeds");
+  await page.evaluate(async () => {
+    await Reflect.get(window, "changeNote")("Plants");
+    window.dispatchEvent(new Event("focus"));
+  });
+  await editor.filter({ hasText: "Plants" }).waitFor();
+  await page.evaluate(() => {
+    document.body.dataset.failNotes = "yes";
+    window.dispatchEvent(new Event("focus"));
+  });
+  await page.getByText("Couldn’t refresh this page.", { exact: false }).waitFor();
+  expect(await editor.innerText()).toContain("Plants");
+  await page.close();
+}, 30000);
+
+test("typing during a stale page retry keeps remote prose on the next save", async () => {
+  const { page, waiting, release, done } = await slowPage("/notes/" + noteId + "?retry", "retry");
+  const editor = page.locator(".page-paper [contenteditable=true]").first();
+  const save = page.getByRole("button", { name: "Save page" });
+  await editor.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" here");
+  await page.locator("[data-page-draft]").waitFor();
+  await save.click();
+  await waiting();
+  await editor.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" today");
+  release();
+  await done();
+  expect(await editor.innerText()).toContain("Plants");
+  expect(await editor.innerText()).toContain("Soil here today");
+  await save.click();
+  await done();
+  expect(await page.evaluate(() => document.body.dataset.saved)).toBe("Plants\n\nSoil here today");
+  await page.close();
+}, 30000);
+
+test("working hours keep a return to the original time after reopening", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "work_hours");
+  const field = page.getByLabel("Work starts");
+  expect(await field.inputValue()).toBe("09:00");
+  await field.fill("08:00");
+  await page.getByText("Save working hours", { exact: true }).click();
+  await waiting();
+  await field.fill("09:00");
+  release();
+  await done();
+  const previous = await field.elementHandle();
+  await page.evaluate(() => Reflect.get(window, "reopenSettings")());
+  await page.waitForFunction(node => !node?.isConnected, previous);
+  expect(await field.inputValue()).toBe("09:00");
+  await page.close();
+}, 30000);
+
+test("time zone typed after the write survives the delayed reload", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "zone reload");
+  const field = page.locator("input[name=zone]");
+  const original = await field.inputValue();
+  expect(original).not.toBe("Europe/Paris");
+  await field.fill("Europe/Paris");
+  await field.blur();
+  await waiting();
+  await field.fill(original);
+  release();
+  await done();
+  const previous = await field.elementHandle();
+  await page.evaluate(() => Reflect.get(window, "reopenSettings")());
+  await page.waitForFunction(node => !node?.isConnected, previous);
+  expect(await field.inputValue()).toBe(original);
+  await page.close();
+}, 30000);
+
+test("working hours edited in a reopened section survive the first save", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "work_hours");
+  const field = page.getByLabel("Work starts");
+  const search = page.getByLabel("Search settings");
+  async function reopen() {
+    await search.fill("theme");
+    await field.waitFor({ state: "detached" });
+    await search.fill("");
+    await field.waitFor();
+  }
+  await field.fill("08:00");
+  await page.getByText("Save working hours", { exact: true }).click();
+  await waiting();
+  await reopen();
+  await field.fill("07:00");
+  release();
+  await done();
+  await reopen();
+  expect(await field.inputValue()).toBe("07:00");
+  await page.close();
+}, 30000);
+
+test("queued tasks keep the picked day behind an expired task resend", async () => {
+  const { page, waiting, release } = await slowPage("/tasks?practice", "expired task");
+  await page.getByText("We could not confirm that Seeds", { exact: false }).waitFor();
+  await page.locator("input[name=task]").press("Enter");
+  await waiting();
+  await page.locator("input[name=nextTask]").fill("Call Sam");
+  await page.locator("input[name=nextTask]").press("Enter");
+  await page.getByText("Waiting to save: Call Sam").waitFor();
+  release();
+  await page.waitForFunction(() => Reflect.get(window, "savedTasks")().filter(Boolean).length >= 2);
+  const doOn = "2032-05-04";
+  expect(await page.evaluate(() => Reflect.get(window, "savedTasks")())).toEqual([
+    { title: "Seeds", doOn }, { title: "Call Sam", doOn },
+  ]);
+  await page.close();
+}, 30000);

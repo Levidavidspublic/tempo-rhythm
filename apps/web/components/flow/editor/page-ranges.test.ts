@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { Schema } from "@milkdown/kit/prose/model";
-import { pageRanges } from "./page-editor";
+import { editorStateCtx } from "@milkdown/kit/core";
+import { newTaskBlock, tempoFence } from "../../../lib/editor/markdown-model";
+import { createPageEditor, pageMarkdown, pageRanges } from "./page-editor";
 
 const schema = new Schema({ nodes: { doc: { content: "text*" }, text: {} } });
 
@@ -14,3 +16,23 @@ for (const text of ["موعد 11:45-13:30", "פגישה 11:45–13:30", "موع�
     expect(doc.textContent).toBe(text);
   });
 }
+
+test("only exact Tempo fences become task nodes beside ordinary code examples", async () => {
+  const task = tempoFence(newTaskBlock("Call"));
+  const body = [
+    task.replaceAll("```", "~~~"),
+    task.replaceAll("```", "````"),
+    task.replaceAll("```", "  ```"),
+    task,
+  ].join("\n\n");
+  const editor = await createPageEditor(body).enableView(false).create();
+  try {
+    const doc = editor.action(ctx => ctx.get(editorStateCtx).doc);
+    expect(doc.content.content.map(node => node.type.name)).toEqual([
+      "code_block", "code_block", "code_block", "tempo",
+    ]);
+    expect(editor.action(pageMarkdown)).toBe(body);
+  } finally {
+    await editor.destroy();
+  }
+});

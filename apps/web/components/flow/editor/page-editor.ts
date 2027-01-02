@@ -15,11 +15,21 @@ import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { parseTempoBlocks } from "@tempo/utils";
 
 
-// Only a root json tempo fence belongs to the page. A code example in a
-// quote or a list stays code. Keep the payload out of the editable DOM.
-const tempoFences = $remark("tempoFences", () => () => (tree) => {
+// Remark gives tilde, indented and longer fences the same language and
+// metadata. Match the root node to a whole fence in the original page.
+const tempoFences = $remark("tempoFences", () => () => (tree, file) => {
+  const fences = new Map<number, number>();
+  for (const part of parseTempoBlocks(String(file))) {
+    if (part.kind === "markdown") continue;
+    if (part.kind === "broken" && ["unclosed_fence", "body_too_large", "too_many_blocks", "duplicate_id"].includes(part.errorCode)) continue;
+    // The codec includes the closing line break. Remark stops before it.
+    fences.set(part.start, part.start + part.source.replace(/(?:\r\n?|\n)$/, "").length);
+  }
   for (const child of tree.children) {
-    if (child.type === "code" && child.lang === "json" && child.meta === "tempo") {
+    if (child.type !== "code" || child.lang !== "json" || child.meta !== "tempo") continue;
+    const start = child.position?.start.offset;
+    const end = child.position?.end.offset;
+    if (start !== undefined && end !== undefined && fences.get(start) === end) {
       Object.assign(child, { type: "tempo" });
     }
   }
