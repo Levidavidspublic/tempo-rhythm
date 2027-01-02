@@ -4,7 +4,7 @@ acknowledgedAccounts();
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { finishAnswer } from "../../apps/web/lib/sources/search";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
-import { route as medicineRoute } from "../../apps/web/lib/ai/dose";
+import { MEDICINE_LINES, route as medicineRoute } from "../../apps/web/lib/ai/dose";
 import { followUps, helpPhrases, roomNumbers } from "./help-phrases";
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -686,6 +686,42 @@ for (const scenario of cases) {
     }
   }, 60000);
 }
+
+test("the screen reader hears the same medicine answer that is shown, also without an answer from the server", async () => {
+  const { browser, css, bundle } = await fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (route) => {
+      if (route.request().method() === "GET")
+        return route.fulfill({ contentType: "text/html", body:
+          `<style>*{box-sizing:border-box}fieldset{min-width:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+      const { op, text } = route.request().postDataJSON();
+      if (op !== "ask") return route.fulfill({ json: { chats: [], proposals: [] } });
+      if (text === "My throat is swollen and my chest hurts") return route.fulfill({ status: 429, json: { error: budget, code: "budget" } });
+      return route.fulfill({ json: { text: "I hear you.", meta: { intensity: "fast" } } });
+    });
+    await page.goto("http://localhost:3115/coach");
+    await fixtureScript(page, bundle.stdout.toString());
+    const box = page.getByRole("textbox", { name: "Message", exact: true });
+    const heard = page.locator('.coach-space > .sr-only[aria-live="polite"]');
+    const shown = page.locator("[data-role=assistant]").last();
+    const lines = MEDICINE_LINES.split("\n");
+    for (const [text, answer] of [
+      ["My chest hurts", "I hear you.\n" + MEDICINE_LINES],
+      ["Plan my day", "I hear you."],
+      ["My throat is swollen and my chest hurts", MEDICINE_LINES],
+    ]) {
+      await box.fill(text);
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await check.poll(() => heard.textContent()).toBe("Coach: " + answer);
+      for (const line of lines.filter(line => answer.includes(line))) await check(shown).toContainText(line);
+      if (text === "Plan my day") await check(shown).not.toContainText(lines[0]);
+    }
+  } finally {
+    await page.close();
+  }
+}, 60000);
 
 test("Coach checks the device zone on Send, Try again, stuck and a message from Draft an action", async () => {
   const { browser, css, bundle } = await fixture();
