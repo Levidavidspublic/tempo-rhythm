@@ -597,6 +597,8 @@ html[data-newlook][data-look="glass"]:not(#_#_) {
       .topbar { position: relative; min-height: 64px; padding: 8px 12px; justify-content: space-between; }
       /* Help is open above a keyboard: every pixel belongs to the numbers and the field. */
       main[data-quick-help="short"] > .topbar { min-height: 56px; padding-block: 2px; }
+      /* The browser can move the page up behind a keyboard. The field holds on to the edge that is in sight, not to the one above it. */
+      main[data-quick-help] .look-add { top: calc(var(--help-over, 0px) - 4px); }
       main[data-quick-help] .look-add textarea { max-height: max(48px, 2.6em); overflow-y: auto; }
       .topbar > .brand { display: inline-flex; width: auto; height: auto; align-items: center; gap: 8px; margin: 0; padding: 0 4px; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; font: 500 min(1.1875rem, 5.2vw)/1.2 var(--look-title) !important; color: #fff; background: none; text-shadow: var(--look-title-shadow); }
       .topbar .print-wordmark { position: static; width: auto; height: auto; clip-path: none; }

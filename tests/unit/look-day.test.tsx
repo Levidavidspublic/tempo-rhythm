@@ -315,6 +315,30 @@ test("a task is saved with its words of danger, and the numbers stay in the wind
     await sheet.waitFor({ state: "detached" });
   }), 20000);
 
+// A phone whose keyboard is open, and the page moved up by the browser: 260 px are left, from 80 on.
+test("with help open above the keyboard the whole field stays in sight on the smallest phone", () =>
+  on("/tasks", 320, async (page) => {
+    await page.setViewportSize({ width: 320, height: 480 });
+    const box = page.getByLabel("Quick add", { exact: true });
+    await box.click();
+    await box.evaluate((el) => {
+      const view = visualViewport!;
+      Object.defineProperties(view, { height: { configurable: true, value: 260 }, offsetTop: { configurable: true, value: 80 } });
+      view.dispatchEvent(new Event("resize"));
+      el.closest(".content")!.scrollTop += el.getBoundingClientRect().bottom - 260 - 72;
+      view.dispatchEvent(new Event("scroll"));
+    });
+    await page.keyboard.insertText("I want to di");
+    await box.press("e");
+    await page.getByRole("alert").first().waitFor();
+    await page.waitForTimeout(300);
+    expect(await box.evaluate((el) => {
+      const { top, bottom, left, width, height } = el.getBoundingClientRect();
+      return top >= 80 && bottom <= 340 && [2, height / 2, height - 2].every((y) => el.contains(document.elementFromPoint(left + width / 2, top + y)));
+    })).toBe(true);
+    for (const number of ["101", "1201"]) await page.locator(`a[href="tel:${number}"]:visible`).first().click({ trial: true });
+  }), 20000);
+
 test("without the look both pages are as before", async () => {
   await on("/tasks", 390, async (page) => {
     expect(await page.locator("[class*=look-], .tasks-sheet").count()).toBe(0);

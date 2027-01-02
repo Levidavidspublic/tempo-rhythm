@@ -103,6 +103,8 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
         parent.style.setProperty("--help-top", (view?.offsetTop ?? 0) + "px");
         parent.style.setProperty("--help-height", height + "px");
       }
+      // How much of the page lies above what can be seen.
+      if (pane) parent.style.setProperty("--help-over", Math.max(0, (view?.offsetTop ?? 0) - pane.getBoundingClientRect().top) + "px");
       // Quick add replaces the input when a list starts. Never pull the
       // page back to a detached field or follow a manual scroll.
       if (!quick || touching || event?.type === "scroll") return;
@@ -140,7 +142,7 @@ function useAlertHost(typing?: boolean, closable?: boolean) {
       if (quick) parent.removeAttribute("data-quick-help");
       view?.removeEventListener("resize", fit);
       view?.removeEventListener("scroll", fit);
-      for (const name of ["--help-inset", "--help-top", "--help-height"]) parent.style.removeProperty(name);
+      for (const name of ["--help-inset", "--help-top", "--help-height", "--help-room", "--help-over"]) parent.style.removeProperty(name);
       setHost(null);
     };
   }, [typing, closable]);
