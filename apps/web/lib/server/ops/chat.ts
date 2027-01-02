@@ -34,7 +34,7 @@ import {
   splitMemory,
   statementOf,
 } from "../../ai/coach-memory";
-import { type StuckTask, fallbackStep, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
+import { type StuckTask, fallbackStep, stepReply, stuckAsksAi, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
 import { concern, conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, medicineFree, MEDICINE_HISTORY, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
@@ -483,6 +483,18 @@ async function answerOp(
     }
     throw e;
   };
+  // Chat can still answer without personal rules. Keep this failure distinct from an empty list.
+  let wordsNotice = "";
+  const chatWords = () => ownWords(deps.db, u, guard).catch(() => {
+    wordsNotice = /\p{Script=Hebrew}/u.test(text)
+      ? "לא הצלחתי לקרוא את המילים השמורות שלך כרגע."
+      : "I couldn't read your saved words right now.";
+    return null;
+  });
+  const helpIfUnavailable = () => {
+    const danger = wordsNotice && findDanger(text, talk.words);
+    return danger && helpReply(a, danger.words);
+  };
   const stuck = own === undefined ? stuckTurn(text, history) : null;
   if (own !== undefined) {
     // Tempo answers this itself: no model, no cost. "Remember that ..." still gets its card, in their own words.
@@ -497,7 +509,11 @@ async function answerOp(
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
     const words = stuckRoute(stuck.text, task);
-    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task: stuckTask(task), dial: readDial(given.dial), now: clockNow }, async (asked) => askWithWords(await ownWords(deps.db, u, guard), asked, async (messages) => {
+    const subject = stuckTask(task);
+    const rules = words.own === undefined && stuckAsksAi(subject, stuck.text) ? await chatWords() : null;
+    const help = helpIfUnavailable();
+    if (help) return help;
+    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task: subject, dial: readDial(given.dial), now: clockNow }, async (asked) => askWithWords(rules, asked, async (messages) => {
       const facts = await stepFacts((name, op, args) => flowSql(deps.db, name, u, op, args), (await clockNow.zone()).zone, guard, deps.env);
       out = await call({ messages: [...facts, ...messages], json: true });
       return out.text;
@@ -531,8 +547,10 @@ async function answerOp(
       ),
       daySnapshot((name, op, a) => flowSql(deps.db, name, u, op, a), { browser: presentZone(a.timeZone), own: zoned }, guard, factsOn(deps.env)),
       // Self area: the person's own words and rules go into every answer that a model gives.
-      ownWords(deps.db, u, guard),
+      chatWords(),
     ]);
+    const help = helpIfUnavailable();
+    if (help) return help;
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
     found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
@@ -627,7 +645,9 @@ async function answerOp(
   const split = splitArtifact(memory.text);
   const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
   const answer = finishAnswer(spoken, found, factsOn(deps.env));
-  const answerText = answer.text || nothing;
+  const answerText = wordsNotice && out !== tempo && spoken !== nothing && answer.text
+    ? answer.text + "\n\n" + wordsNotice
+    : answer.text || nothing;
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;

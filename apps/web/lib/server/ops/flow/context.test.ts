@@ -44,3 +44,18 @@ test("a day plan stops before loading skills when words cannot be read", async (
   expect(calls).not.toContain("load");
   expect(calls).not.toContain("save_plan");
 });
+
+test("saved words are unavailable when old wordings cannot be read", async () => {
+  const guard = async () => ({ wordings: null, own: new Map() });
+  await expect(ownWords(async () => ({ words: [] }), u, guard)).rejects.toEqual(unavailable);
+});
+
+test("coach reports unavailable old wordings before asking for a step", async () => {
+  await expect(coach({ u, op: "stuck", input: { text: "I'm stuck on the report" },
+    db: async (_, { op }) => {
+      if (op === "retired") throw Error("offline");
+      if (op === "words") return { words: [] };
+      return {};
+    },
+  })).rejects.toEqual(unavailable);
+});

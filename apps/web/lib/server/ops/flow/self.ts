@@ -40,7 +40,9 @@ const guardOf = (db: Rpc, u: string) => retiredGuard(() => flowSql(db, "flow_coa
 export async function ownWords(db: Rpc, u: string, guard: () => Promise<Retired>): Promise<string | null> {
   try {
     const raw = await flowSql(db, "flow_self", u, "words", {});
-    return wordsMessage(raw.words, (await guard()).wordings);
+    const { wordings } = await guard();
+    if (!wordings) return fail("unavailable");
+    return wordsMessage(raw.words, wordings);
   } catch {
     return fail("unavailable");
   }
