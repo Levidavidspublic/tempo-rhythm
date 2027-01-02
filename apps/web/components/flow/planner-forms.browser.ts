@@ -1,7 +1,7 @@
 import { build } from "bun";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chromium, type Browser } from "@playwright/test";
+import { chromium, type Browser, type Page } from "@playwright/test";
 
 const forms = [
   ["/notes/new", "Start blank", { title: "Light" }],
@@ -338,6 +338,95 @@ test("a delayed upload stays out of the next conversation", async () => {
   await page.close();
 }, 30000);
 
+test("an upload belongs to its conversation, and its late end changes nothing in the next", async () => {
+  const { page } = await slowPage("/chat", "nothing");
+  const uploads: PromiseWithResolvers<void>[] = [];
+  const sent: string[] = [];
+  page.on("request", r => { if (r.postData()?.includes("My question")) sent.push(r.url()); });
+  await page.route("**/api/sources/upload", async route => {
+    const mine = Promise.withResolvers<void>();
+    const name = `garden-${uploads.push(mine)}.txt`;
+    await mine.promise;
+    await route.fulfill({ json: { source: { id: crypto.randomUUID(), name, status: "ready" } } });
+  });
+  const pick = () => page.locator("input[type=file]").setInputFiles({
+    name: "garden.txt", mimeType: "text/plain", buffer: Buffer.from("Seeds"),
+  });
+  const add = page.getByRole("button", { name: "Add a file", exact: true });
+  const adding = page.getByRole("button", { name: "Adding", exact: false });
+  await pick();
+  await adding.waitFor();
+  await page.getByText("Other thread", { exact: true }).click();
+  await page.getByText("Other message", { exact: true }).waitFor();
+  expect(await add.isEnabled()).toBe(true);
+  await pick();
+  await adding.waitFor();
+  expect(uploads).toHaveLength(2);
+  // The first upload ends. The second one, of this chat, still runs.
+  const first = page.waitForResponse(r => r.url().endsWith("/upload"));
+  uploads[0].resolve();
+  await (await first).finished();
+  await page.waitForTimeout(100);
+  expect(await adding.count()).toBe(1);
+  expect(await page.getByText("garden-1.txt", { exact: false }).count()).toBe(0);
+  uploads[1].resolve();
+  await page.getByText("garden-2.txt", { exact: false }).first().waitFor();
+  // A new chat with an upload left behind can send at once.
+  await pick();
+  await adding.waitFor();
+  await page.getByText("Other thread", { exact: true }).click();
+  await add.waitFor();
+  await page.locator("form textarea").fill("My question");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.waitForTimeout(200);
+  expect(sent).toHaveLength(1);
+  uploads[2].resolve();
+  await page.close();
+}, 30000);
+
+for (const end of ["500", "abort"])
+  for (const when of ["while the next chat opens", "after the next chat opened"])
+    test(`an upload that fails ${when} says nothing there (${end})`, async () => {
+      const { page, waiting, release } = await slowPage("/chat", "open");
+      const uploads: PromiseWithResolvers<void>[] = [];
+      await page.route("**/api/sources/upload", async route => {
+        const mine = Promise.withResolvers<void>();
+        uploads.push(mine);
+        await mine.promise;
+        if (end === "abort") await route.abort();
+        else await route.fulfill({ status: 500, json: {} });
+      });
+      const pick = () => page.locator("input[type=file]").setInputFiles({
+        name: "garden.txt", mimeType: "text/plain", buffer: Buffer.from("Seeds"),
+      });
+      const adding = page.getByRole("button", { name: "Adding", exact: false });
+      const warning = page.getByRole("alert").filter({ hasText: "That file didn" });
+      const fail = async () => {
+        const upload = (r: { url: () => string }) => r.url().endsWith("/api/sources/upload");
+        const over = end === "abort" ? page.waitForEvent("requestfailed", upload) : page.waitForEvent("requestfinished", upload);
+        uploads.shift()?.resolve();
+        await over;
+        await page.waitForTimeout(100);
+      };
+      const opened = page.getByText("Other message", { exact: true });
+      await pick();
+      await adding.waitFor();
+      await page.getByText("Other thread", { exact: true }).click();
+      await waiting();
+      if (when.startsWith("while")) await fail();
+      release();
+      await opened.waitFor();
+      if (when.startsWith("after")) await fail();
+      expect(await warning.count()).toBe(0);
+      // A failure of this chat's own upload is said, and stays.
+      await pick();
+      await adding.waitFor();
+      await fail();
+      await warning.waitFor();
+      expect(await warning.count()).toBe(1);
+      await page.close();
+    }, 30000);
+
 test("a chat without its cards says so until they load", async () => {
   const { page } = await slowPage("/chat", "partial chat");
   const notice = page.getByText("Some cards or sources didn’t load. Reopen this chat to try again.");
@@ -491,6 +580,64 @@ test("a reminder time put back while it saves is saved as well, and Undo knows t
   expect(await field.inputValue()).toBe("08:00");
   await page.locator("[data-setting]").filter({ has: field }).getByText("Undo", { exact: true }).click();
   await page.waitForFunction(node => (node as HTMLInputElement | null)?.value === "07:00", await field.elementHandle());
+  await page.close();
+}, 30000);
+
+/** The queue starts the next save right after the last one, so look twice. */
+async function quiet(page: Page, done: () => Promise<void>) {
+  await done();
+  await page.waitForTimeout(300);
+  await done();
+}
+
+test("a time changed and put back while another save blocks the queue is saved as shown", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "name");
+  const field = page.getByLabel("Morning plan", { exact: true });
+  const evening = page.getByLabel("Evening wrap-up", { exact: true });
+  const name = page.getByLabel("Display name", { exact: true });
+  await field.waitFor();
+  await name.fill("Bob");
+  await name.blur();
+  await waiting();
+  for (const time of ["09:00", "08:00"]) {
+    await field.fill(time);
+    await field.blur();
+  }
+  // An emptied field goes back to the time that will be saved.
+  for (const time of ["21:00", ""]) {
+    await evening.fill(time);
+    await evening.blur();
+  }
+  expect(await field.inputValue()).toBe("08:00");
+  expect(await evening.inputValue()).toBe("21:00");
+  release();
+  await quiet(page, done);
+  expect(await field.inputValue()).toBe("08:00");
+  expect(await evening.inputValue()).toBe("21:00");
+  // Nothing is left as a draft, so a reload shows what the server has.
+  expect(await page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1") ?? "")).not.toContain("settings:");
+  await page.reload();
+  await field.waitFor();
+  expect(await field.inputValue()).toBe("08:00");
+  expect(await evening.inputValue()).toBe("21:00");
+  await page.close();
+}, 30000);
+
+test("a name changed and put back while another save blocks the queue is saved as shown", async () => {
+  const { page, waiting, release, done } = await slowPage("/settings", "reminder");
+  const field = page.getByLabel("Morning plan", { exact: true });
+  const name = page.getByLabel("Display name", { exact: true });
+  await field.fill("07:00");
+  await field.blur();
+  await waiting();
+  for (const next of ["Bob", "Alice"]) {
+    await name.fill(next);
+    await name.blur();
+  }
+  release();
+  await quiet(page, done);
+  expect(await name.inputValue()).toBe("Alice");
+  expect(await page.evaluate(() => Reflect.get(window, "savedName")())).toBe("Alice");
   await page.close();
 }, 30000);
 
