@@ -24,13 +24,14 @@ the checked commit to Amit. Hostinger deploys the live site only from `release`.
    **Never merge a reading copy.** After pushing new commits to one or more copies,
    post `@coderabbitai review` once per copy that changed. Automatic re-review is off.
    Before merging the release PR, Amit verifies that CodeRabbit itself has left an **APPROVED**
-   review on **all five** copies, each on its current head commit. The branch checks do not verify those five approvals.
+   review on **all five** copies, each on its current head commit. The branch checks do not
+   verify those five approvals.
 3. **Preview and checks.** Hostinger builds a preview of the release PR. For same-repository PRs
    into `release`, `release-pr-label.yml` adds `release-review` automatically to trigger review
-   (see `.coderabbit.yaml`). After new commits to the release PR, request its review once with
-   `@coderabbitai review`. The same five checks run, plus the `CodeRabbit` check. On a release PR
-   `e2e-preview` must test the real Hostinger preview. It fails when no preview is configured
-   (`FACTORY_HAS_PREVIEW` is not `true`).
+   (see `.coderabbit.yaml`). If the release head changes, update the affected reading copies
+   and repeat step 2 for those copies. The release PR runs the five checks from step 1 plus
+   the `CodeRabbit` check. Here `e2e-preview` must test the real Hostinger preview. It fails
+   when no preview is configured (`FACTORY_HAS_PREVIEW` is not `true`).
    **Owner label.** `config-guard` and `scope-guard` waive their ticket, scope and guarded-file rules for a
    release PR only while it carries the `release-approved` label, last added by Division6066 on the current head
    commit. Amit verifies the head just before adding the label. After a push to `integration`, Amit checks
@@ -40,9 +41,8 @@ the checked commit to Amit. Hostinger deploys the live site only from `release`.
    and the live site serves it. Nobody pushes to `release` directly.
 
    Amit also checks the following by hand.
-   - **Before merging:** verify the **APPROVED** review on the current head of each PR under
-     review, including all five reading copies. A green
-     `CodeRabbit` check on the release PR can also mean the review was skipped (follow-up #2276).
+   - **Before merging:** verify the **APPROVED** reviews for the current commits in step 2.
+     A green `CodeRabbit` check on the release PR can also mean the review was skipped (follow-up #2276).
    - **Before merging:** the "Before promotion" checks in `docs/operations/hostinger-insforge-release.md`
      (InsForge migration ledger, approved account gates, recorded recovery build) (follow-up #2277).
    - **Before merging: compare the InsForge migration ledger with production by hand.** This release flow
