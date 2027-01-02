@@ -148,7 +148,9 @@ export const steps: AreaStep[] = [
     name: "Coach draft survives proxy refusal during " + fault,
     async run({ page, width, beta, signedInTab, failInsforge, user }) {
       const expired = fault === "expired";
-      const tab = expired ? await signedInTab() : await page.context().newPage();
+      // Keep the expected refresh refusal off the sign-in page watched by the runner.
+      const context = (expired ? await signedInTab() : page).context();
+      const tab = await context.newPage();
       const words = "Keep this thought " + fault + width;
       const text = tab.getByRole("textbox", { name: "Message", exact: true });
       try {
