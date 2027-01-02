@@ -61,6 +61,7 @@ export type RoomViewBodyProps = {
   agents: readonly RoomAgent[];
   messages: readonly RoomMessage[];
   stopping?: readonly string[];
+  stopFailed?: readonly string[];
   busy?: boolean;
   error?: string | null;
   initialDraft?: string;
@@ -183,6 +184,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
           onSaved={room.archived_at ? undefined : props.onSaved}
           agents={agents}
           stopping={props.stopping}
+          stopFailed={props.stopFailed}
           onStop={props.onStop}
         />
       </aside>
@@ -299,6 +301,7 @@ export function RoomScreen({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [stopping, setStopping] = useState<string[]>([]);
+  const [stopFailed, setStopFailed] = useState<string[]>([]);
   const alive = useRef(true);
   const generation = useRef(0);
   const loading = useRef(false);
@@ -322,9 +325,14 @@ export function RoomScreen({ id }: { id: string }) {
       const messages = Array.isArray(out.messages) ? (out.messages as RoomMessage[]) : [];
       const at = performance.now();
       setSeen((prev) => new Map(messages.map((m) => [m.id, prev.get(m.id) ?? at])));
+      const agents = Array.isArray(out.agents) ? (out.agents as RoomAgent[]) : [];
+      // An agent that is done needs no Stop any more, so its next turn starts without the old warning.
+      setStopFailed((s) =>
+        s.filter((h) => agents.some((a) => a.handle === h && statusOf(a.status) === "working"))
+      );
       setData(old => ({
         room,
-        agents: Array.isArray(out.agents) ? (out.agents as RoomAgent[]) : [],
+        agents,
         messages,
         brief: normalizeBrief(out.brief),
         approvals: !aps && old?.room.id === room.id ? old.approvals :
@@ -455,10 +463,12 @@ export function RoomScreen({ id }: { id: string }) {
 
   const stop = async (handle: string) => {
     setStopping((s) => [...s, handle]);
+    setStopFailed((s) => s.filter((h) => h !== handle));
     try {
       await roomsApi({ op: "stop", room: id, handle });
     } catch {
-      // The next check shows the real status.
+      // A later check of the room can work and still show "Working", so the failure is said by itself.
+      if (alive.current) setStopFailed((s) => [...s.filter((h) => h !== handle), handle]);
     } finally {
       setStopping((s) => s.filter((h) => h !== handle));
       void load();
@@ -502,6 +512,7 @@ export function RoomScreen({ id }: { id: string }) {
       agents={data.agents}
       messages={messages}
       stopping={stopping}
+      stopFailed={stopFailed}
       busy={busy}
       error={error}
       onStop={(h) => void stop(h)}
