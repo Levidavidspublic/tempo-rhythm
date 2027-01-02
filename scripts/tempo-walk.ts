@@ -224,6 +224,7 @@ const serviceFunctions = new Set([
 	"source_context",
 	"source_vector_search",
 	"flow_proposal",
+	"capture_breakdown",
 	"flow_access",
 	...walkAreas.map((area) => "flow_" + area),
 ]);
@@ -597,18 +598,7 @@ const hidden: Screen[] = ["chat", "jobs", "rooms", "room", "needsYou", "agentMap
 // Some are also steps of the older shell below, so here they get their own names.
 const menuLabel = (key: Screen) => (hidden.includes(key) ? "menu " + routes[key].path.slice(1) : routes[key].path.slice(1));
 const screens = destinations.map(menuLabel);
-const steps = wanted.length ? [
-	"sign-in",
-	"verify",
-	"login",
-	"first words",
-	"onboarding",
-	...areaSteps.map((s) => s.label),
-	"diagnostics",
-] : [
-	"pending",
-	"pending chat and jobs",
-	"pending wave 3",
+const signInSteps = [
 	"replay form",
 	"sign-in",
 	"verify",
@@ -617,6 +607,16 @@ const steps = wanted.length ? [
 	"first words",
 	"used code",
 	"onboarding",
+];
+const steps = wanted.length ? [
+	...signInSteps,
+	...areaSteps.map((s) => s.label),
+	"diagnostics",
+] : [
+	"pending",
+	"pending chat and jobs",
+	"pending wave 3",
+	...signInSteps,
 	"add task",
 	"edit task",
 	"plan",

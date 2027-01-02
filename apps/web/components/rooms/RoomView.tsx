@@ -69,6 +69,7 @@ export type RoomViewBodyProps = {
   onSaved?: () => void;
   onStop: (handle: string) => void;
   onSend: (text: string) => Promise<boolean> | boolean;
+  onEdit?: () => void;
   /** Cards in this room that wait for a yes (P15). */
   approvals?: readonly NeedsYouItem[];
   busyOf?: (item: NeedsYouItem) => Decision | null;
@@ -276,6 +277,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
               following.current = true;
               return props.onSend(text);
             }}
+            onEdit={props.onEdit}
           />
         )}
         <div key={`${last?.id}-${first?.id}-${props.busy}`} ref={followEnd} />
@@ -442,6 +444,12 @@ export function RoomScreen({ id }: { id: string }) {
     }
   }, [data, error, id]);
 
+  // The first edit ends a retry, even if the same words come back.
+  const edit = () => {
+    if (pendingSend.current) pendingSend.current.edited = true;
+    pendingSend.current = null;
+  };
+
   const send = async (text: string) => {
     setSending((rooms) => [...rooms, id]);
     setError(null);
@@ -450,17 +458,7 @@ export function RoomScreen({ id }: { id: string }) {
         `[data-room-id="${CSS.escape(id)}"] [data-component="RoomComposer"] textarea`
       );
       if (pendingSend.current?.room !== id || pendingSend.current.body !== text) {
-        const draft = { room: id, body: text, requestId: crypto.randomUUID(), edited: false };
-        pendingSend.current = draft;
-        // The first edit ends this retry, even if the same words come back.
-        field?.addEventListener(
-          "input",
-          () => {
-            draft.edited = true;
-            if (pendingSend.current === draft) pendingSend.current = null;
-          },
-          { once: true }
-        );
+        pendingSend.current = { room: id, body: text, requestId: crypto.randomUUID(), edited: false };
       }
       const sending = pendingSend.current;
       const pending = roomsApi({ op: "post", room: id, body: text, requestId: sending.requestId });
@@ -551,6 +549,7 @@ export function RoomScreen({ id }: { id: string }) {
       error={error}
       onStop={(h) => void stop(h)}
       onSend={send}
+      onEdit={edit}
       gone={gone}
       approvals={[...data.approvals, ...waitingWords]}
       busyOf={busyOf}

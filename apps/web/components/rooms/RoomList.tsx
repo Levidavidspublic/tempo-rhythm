@@ -205,6 +205,7 @@ export type NewRoomFormViewProps = {
 function Check(props: {
   id: string;
   checked: boolean;
+  disabled?: boolean;
   label: string;
   hint?: string;
   onChange: (on: boolean) => void;
@@ -214,6 +215,7 @@ function Check(props: {
       <Checkbox
         id={props.id}
         checked={props.checked}
+        disabled={props.disabled}
         onCheckedChange={(on) => props.onChange(on === true)}
       />
       <Label htmlFor={props.id} style={{ display: "grid", gap: 2, minWidth: 0 }}>
@@ -269,6 +271,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         <Input
           id={`${id}-name`}
           dir="auto"
+          readOnly={busy}
           value={form.title}
           onChange={(e) => set({ title: e.target.value })}
         />
@@ -283,6 +286,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
           dir="auto"
           rows={2}
           aria-describedby={`${id}-purpose-hint`}
+          readOnly={busy}
           value={form.purpose}
           onChange={(e) => set({ purpose: e.target.value })}
         />
@@ -305,6 +309,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
           <Check
             id={`${id}-conductor`}
             checked={form.conductor}
+            disabled={busy}
             label={`${t("rooms.agent.conductor")} (@conductor)`}
             hint={t("rooms.agent.conductorHint")}
             onChange={(on) => set({ conductor: on })}
@@ -312,6 +317,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
           <Check
             id={`${id}-coach`}
             checked={form.coach}
+            disabled={busy}
             label={`${t("rooms.agent.coach")} (@coach)`}
             hint={t("rooms.agent.coachHint")}
             onChange={(on) => set({ coach: on })}
@@ -320,6 +326,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
             <Check
               id={`${id}-fake`}
               checked={form.fake}
+              disabled={busy}
               label={`${t("rooms.form.test")} (@helper)`}
               onChange={(on) => set({ fake: on })}
             />
@@ -343,6 +350,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
                 key={tool.path}
                 id={`${id}-tool-${i}`}
                 checked={form.tools.includes(tool.path)}
+                disabled={busy}
                 label={tool.path.replace(/^tools\./, "")}
                 hint={tool.read ? t("rooms.agent.readTool") : t("rooms.agent.writeTool")}
                 onChange={(on) =>
@@ -360,6 +368,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
           <Check
             id={`${id}-webhook`}
             checked={form.webhook}
+            disabled={busy}
             label={t("rooms.form.webhook")}
             onChange={(on) => set({ webhook: on })}
           />
@@ -377,6 +386,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
                 autoComplete="off"
                 spellCheck={false}
                 aria-describedby={`${id}-wh-hint`}
+                readOnly={busy}
                 value={form.webhookHandle}
                 onChange={(e) => set({ webhookHandle: e.target.value.toLowerCase() })}
               />
@@ -392,6 +402,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
               <Input
                 id={`${id}-wh-name`}
                 dir="auto"
+                readOnly={busy}
                 value={form.webhookName}
                 onChange={(e) => set({ webhookName: e.target.value })}
               />
@@ -406,6 +417,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
                 id={`${id}-wh-url`}
                 type="url"
                 dir="ltr"
+                readOnly={busy}
                 value={form.webhookUrl}
                 onChange={(e) => set({ webhookUrl: e.target.value })}
               />

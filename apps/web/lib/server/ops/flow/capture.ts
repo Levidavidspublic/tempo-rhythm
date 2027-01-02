@@ -7,6 +7,7 @@ import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
 import { doseSentence, doseTalk, leaveMedicine, markedAnswer, medicineFree, namesMedicine } from "../../../ai/dose";
 import { conversationDose, selfHarm } from "../../../ai/crisis";
+import { dangerNow } from "../../../ai/danger-now";
 import { MarkError } from "../../../ai/dose-lines";
 import { medicineSentences } from "../../../ai/dose-sentences";
 import { ProviderError } from "../../../ai/provider";
@@ -361,7 +362,7 @@ function withoutFalseLists(text: string) {
 
 /** The whole text as cards, and the words without one. `ask` gets what a model may read, and gives its answer. */
 export async function sortDump(text: string, ctx: SplitContext, ask: (rest: string) => string | Promise<string>) {
-  if (selfHarm(text) === "clear") {
+  if (selfHarm(text) === "clear" || dangerNow(text)) {
     const title = titled(text);
     const item: ProposalItem = { kind: "page", title, payload: { title, body: text, pageType: "plain" }, confidence: 1, why: doseSentence("emergency", text) };
     return { items: [item], later: [] };
@@ -657,7 +658,7 @@ export function sameCaptureThing(
   cal: Cal = utc
 ) {
   if (marksConflict(marksOf(a, payloadA, cal), marksOf(b, payloadB, cal))) return false;
-  if (!sameNumbers(a, b)) return false;
+  if (!sameNumbers(a, b) || percentages(a) !== percentages(b)) return false;
   if (!latinOnly(a) || !latinOnly(b)) {
     // The attachment was checked above. Keep the original word order and punctuation.
     const words = (s: string) => collapse(s).replace(/(\p{N}) (?=\p{Sc})|(\p{Sc}) (?=\p{N})/gu, "$1$2");
@@ -797,10 +798,9 @@ async function breakDown(db: Rpc, u: string, input: Input) {
   );
   if (answer instanceof MarkError) return { firstStep: markedAnswer(answer.code, title), steps: [] };
   const out = safeSteps(readSteps(answer)) ?? fail("unavailable");
-  // One waiting card per task: a new answer takes the place of the one before it.
   const from: ProposalSource = { area: "capture", id: input.taskId };
-  for (const { id } of await waiting(db, u, from)) await flowSql(db, "flow_proposal", u, "reject", { id });
-  await propose(db, u, {
+  // One waiting card per task: the new one is saved and the one before it refused in one step, or nothing changes.
+  await flowSql(db, "capture_breakdown", u, "propose", {
     items: [
       {
         kind: "task",

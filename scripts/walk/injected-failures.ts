@@ -1,6 +1,6 @@
 import type { BrowserContext, Page, Request, Route } from "@playwright/test";
 
-type Fault = { abortAfter: Promise<void> } | "failed" | "internetdisconnected" | ({ status: number } & Parameters<Route["fulfill"]>[0]);
+type Fault = "abortOnReload" | { abortAfter: Promise<void> } | "failed" | "internetdisconnected" | ({ status: number } & Parameters<Route["fulfill"]>[0]);
 
 // One instance per area step. A retry is a different Request, even at the same URL.
 export class InjectedFailures {
@@ -51,6 +51,11 @@ export class InjectedFailures {
   }
 
   failRoute = (route: Route, fault: Fault) => {
+    if (fault === "abortOnReload") {
+      // Navigation itself ends this route. A second abort after reload would fail.
+      this.requests.set(route.request(), "net::ERR_ABORTED");
+      return Promise.resolve();
+    }
     if (typeof fault === "object" && "abortAfter" in fault) {
       // A reload can cancel the request before the held route is released.
       this.requests.set(route.request(), "net::ERR_ABORTED");

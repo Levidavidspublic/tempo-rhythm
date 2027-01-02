@@ -106,10 +106,11 @@ async function stopChildren() {
 function certificate() {
 	const cert = join(dir, "local.crt");
 	const key = join(dir, "local.key");
-	if (!existsSync(cert)) {
+	const quiet = { env: { PATH: process.env.PATH }, stdout: "ignore", stderr: "ignore" } as const;
+	if (!existsSync(key) || !existsSync(cert) || !Bun.spawnSync(["openssl", "verify", "-CAfile", cert, cert], quiet).success) {
 		const made = Bun.spawnSync(
 			["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "365", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1"],
-			{ env: { PATH: process.env.PATH }, stdout: "ignore", stderr: "ignore" },
+			quiet,
 		);
 		if (!made.success) throw Error("openssl could not make the local certificate");
 		chmodSync(key, 0o600);
@@ -228,7 +229,9 @@ async function main() {
 	closers.push(() => standIn.stop(true));
 
 	const cron = crypto.randomUUID();
-	if (await fetch(APP).then(() => true, () => false)) throw Error(`port ${ports.app} is in use. Stop the program that has it`);
+	const probe = AbortSignal.timeout(1000);
+	if (await fetch(APP, { signal: probe, redirect: "manual" }).then(() => true, () => probe.aborted))
+		throw Error(`port ${ports.app} is in use. Stop the program that has it`);
 	const web = start(
 		["apps/web/node_modules/.bin/next", "start", "apps/web", "--hostname", "127.0.0.1", "-p", new URL(APP).port],
 		{ ...env, ...aiEnv(process.env), INSFORGE_API_KEY: service, TEMPO_CRON_SECRET: cron, BYOK_ENCRYPTION_KEY: state.byokKey },
@@ -238,16 +241,15 @@ async function main() {
 	for (let i = 0; ; i++) {
 		if (stopping) return;
 		if (web.exitCode !== null || i > 200) throw Error("the web app did not start. Read " + join(dir, "web.log"));
-		if (await fetch(APP + "/api/health").then((r) => r.ok, () => false)) break;
+		if (await fetch(APP + "/api/health", { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false)) break;
 		await Bun.sleep(300);
 	}
 
 	let last = "";
 	const tick = async () => {
-		const answer = await fetch(APP + "/api/flow/tick", { method: "POST", headers: { [CRON_HEADER]: cron }, signal: AbortSignal.timeout(55_000) }).then(
-			async (r) => `${r.status} ${(await r.text()).slice(0, 200)}`,
-			() => "no answer",
-		);
+		const answer = await fetch(APP + "/api/flow/tick", { method: "POST", headers: { [CRON_HEADER]: cron }, signal: AbortSignal.timeout(55_000) })
+			.then(async (r) => `${r.status} ${(await r.text()).slice(0, 200)}`)
+			.catch(() => "no answer");
 		if (answer !== last && !stopping) say(`Tick: ${answer}`);
 		last = answer;
 		return answer;

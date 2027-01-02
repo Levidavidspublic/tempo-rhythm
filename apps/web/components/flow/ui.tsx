@@ -620,6 +620,54 @@ function wayBack() {
     });
   };
 }
+/**
+ * On a phone: while the keyboard is open, a sheet with help stands above it (`data-help-sheet=""`, coach.css).
+ * The sheet does not change under a finger: what is pressed stays where it is until the tap is over.
+ */
+function aboveKeyboard(box: HTMLElement | null) {
+  const view = window.visualViewport;
+  if (!box || !view) return;
+  // Upright or on its side. It can be turned while the sheet is open, so this is asked each time.
+  const phone = matchMedia("(max-width: 640px), (max-height: 480px)");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let held = false;
+  const fit = () => {
+    if (!held) box.dataset.helpSheet = phone.matches && view.height * view.scale < innerHeight - 100 ? "" : "rest";
+  };
+  const hold = () => {
+    if (box.dataset.helpSheet || !box.querySelector(":scope > .writing-phones")) return;
+    clearTimeout(timer);
+    held = true;
+    const { top, height } = getComputedStyle(box);
+    Object.assign(box.style, { top, height, bottom: "auto", maxHeight: "none" });
+  };
+  // The click of a tap can come a little after the finger is up.
+  const release = () => {
+    if (!held) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      held = false;
+      Object.assign(box.style, { top: "", height: "", bottom: "", maxHeight: "" });
+      fit();
+    }, 300);
+  };
+  const stop = new AbortController();
+  const { signal } = stop;
+  view.addEventListener("resize", fit, { signal });
+  phone.addEventListener("change", fit, { signal });
+  box.addEventListener("pointerdown", hold, { signal });
+  window.addEventListener("pointerup", release, { signal });
+  window.addEventListener("pointercancel", release, { signal });
+  fit();
+  return () => {
+    clearTimeout(timer);
+    stop.abort();
+  };
+}
+/**
+ * It is drawn inside the page's own fieldset (see `portalHome`), so a running save switches its fields off as well.
+ * DialogContent supplies 90dvh and vertical scrolling.
+ */
 export function Sheet({
   close,
   label,
@@ -636,6 +684,8 @@ export function Sheet({
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
         hideCloseButton
+        ref={aboveKeyboard}
+        data-help-sheet="rest"
         aria-describedby={undefined}
         // A press beside it must not throw away what is typed. Escape and Close do close it.
         onInteractOutside={(e) => e.preventDefault()}

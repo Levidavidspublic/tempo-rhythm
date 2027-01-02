@@ -3,7 +3,7 @@ acknowledgedAccounts();
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { itemsApart } from "../../apps/web/lib/ai/dose";
+import { itemsApart, line } from "../../apps/web/lib/ai/dose";
 import { pages } from "../../apps/web/lib/server/ops/flow/pages";
 
 test("only list items split, keeping indentation, markers and line endings", () => {
@@ -62,3 +62,26 @@ for (const [file, name] of [["crisis", "conversationDose"], ["dose", "medicineFr
     });
   }
 }
+
+test("a report of danger on the page gets the numbers and no draft", async () => {
+  const calls: string[] = [];
+  const revise = (title: string, body: string) => pages({
+    u: "owner", op: "draft", input: { noteId, ask: "Tidy this" },
+    db: async (name, args) => {
+      calls.push(name);
+      if (name === "flow_pages") return { note: { id: noteId, title, body } };
+      if (name === "ai_budget") return {};
+      return { proposals: (args.a as { items: unknown[] }).items };
+    },
+  });
+  for (const said of ["I need an ambulance", "אני לא מצליחה לנשום", "I have chest pain", "I swallowed poison", "יש לי כאב בחזה", "בלעתי רעל"]) {
+    for (const [title, body] of [["Garden", `Seeds\n${said}`], [said, "Seeds"]]) {
+      const { proposal } = await revise(title, body) as { proposal: { why: string; status: string } };
+      expect(proposal.status).toBe("rejected");
+      expect(proposal.why).toBe(line("emergency", `Tidy this ${body}`));
+    }
+  }
+  expect(new Set(calls)).toEqual(new Set(["flow_pages"]));
+  await revise("Garden", "Buy an ambulance costume");
+  expect(calls).toContain("ai_budget");
+});

@@ -25,6 +25,7 @@ import {
 } from "../../apps/web/components/flow/Capture";
 import { editedSteps, StepsCard } from "../../apps/web/components/flow/Tasks";
 import { Context, type View } from "../../apps/web/components/flow/ui";
+import { doseSentence } from "../../apps/web/lib/ai/dose";
 import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
 import { captureReplies, messyText } from "../../apps/web/lib/ai/fakes/capture";
 import type { Proposal, ProposalItem } from "../../apps/web/lib/insforge/flow/contract";
@@ -56,8 +57,11 @@ const db = async (name: string, args: Input): Promise<Input> => {
   calls.push({ name, args });
   if (name === "ai_budget") return { usd: 0 };
   if (name === "flow_capture") return context;
-  if (name !== "flow_proposal") throw new Error(`unexpected call ${name}`);
   const a = args.a as Input;
+  // One step: the cards that wait for this task are refused, and the new one is saved below.
+  if (name === "capture_breakdown")
+    for (const p of rows) if (p.status === "pending" && p.from.id === (a.from as Proposal["from"]).id) p.status = "rejected";
+  if (name !== "flow_proposal" && name !== "capture_breakdown") throw new Error(`unexpected call ${name}`);
   if (args.op === "list")
     return {
       proposals: rows.filter((p) => p.status === "pending" && p.from.id === (a.from as Proposal["from"]).id),
@@ -410,6 +414,22 @@ test("too much in front of another thing on the same line is a card with the num
   }
 });
 
+test("a report of danger in a capture is a card with the numbers, and no AI gets it", async () => {
+  const sort = async (text: string) => {
+    const asked: string[] = [];
+    const { items } = await sortDump(text, { cal, today: "2027-01-04", projects: [] }, (rest) => { asked.push(rest); return '{"items":[]}'; });
+    return { asked, items };
+  };
+  for (const said of ["I need an ambulance", "אני לא מצליחה לנשום", "I have chest pain", "I swallowed poison", "יש לי כאב בחזה", "בלעתי רעל"]) {
+    const { asked, items } = await sort(`Buy milk\n${said}`);
+    expect(asked, said).toEqual([]);
+    expect(items).toHaveLength(1);
+    expect(items[0].why).toBe(doseSentence("emergency", `Buy milk\n${said}`));
+    expect(items[0].payload.body).toContain(said);
+  }
+  expect((await sort("Buy an ambulance costume")).asked).toHaveLength(1);
+});
+
 describe("break_down", () => {
   beforeEach(() => {
     context = { title: "Measure the wall", description: null, checklist: [{ id: "old", text: "Find a pen", completed: true }] };
@@ -432,6 +452,29 @@ describe("break_down", () => {
     expect(new Set(steps.map((s) => s.id)).size).toBe(3);
     expect(steps.every((s) => s.completed === false)).toBe(true);
     expect(calls.some(({ args }) => args.op === "accept")).toBe(false);
+  });
+  test("a new answer is one call, and when it cannot be saved the old card waits on", async () => {
+    await call("break_down", { taskId: TASK, level: 1 });
+    calls = [];
+    await expect(capture({ u: "owner", op: "break_down", input: { taskId: TASK, level: 3 }, db: async (name, args) =>
+      name.startsWith("flow_proposal") || name === "capture_breakdown" ? { error: "unavailable" } : db(name, args) }))
+      .rejects.toMatchObject({ code: "unavailable" });
+    expect(rows.map((p) => p.status)).toEqual(["pending"]);
+    calls = [];
+    await call("break_down", { taskId: TASK, level: 1 });
+    expect(calls.filter(({ name }) => name !== "ai_budget").map(({ name, args }) => `${name} ${args.op}`)).toEqual([
+      "flow_capture break_down", "capture_breakdown propose",
+    ]);
+    expect(rows.map((p) => p.status)).toEqual(["rejected", "pending"]);
+  });
+  test("a new card that is accepted in another tab right after it is saved leaves no old card to accept", async () => {
+    await call("break_down", { taskId: TASK, level: 1 });
+    await capture({ u: "owner", op: "break_down", input: { taskId: TASK, level: 3 }, db: async (name, args) => {
+      const out = await db(name, args);
+      if (args.op === "propose") (rows.at(-1) as Proposal).status = "accepted";
+      return out;
+    } });
+    expect(rows.map((p) => p.status)).toEqual(["rejected", "accepted"]);
   });
   test("refuses a wrong level or task before it asks the AI", async () => {
     for (const input of [{ taskId: TASK, level: 0 }, { taskId: TASK, level: 6 }, { taskId: TASK, level: 1.5 }, { taskId: TASK, level: "3" }, { level: 3 }])
@@ -1737,3 +1780,8 @@ test("209 waiting cards show a lower bound until replies and reload reveal the o
     await page.close();
   }
 }, 30000);
+
+test("different percentage units keep separate capture items", () => {
+  expect(sameCaptureThing("Review 5% fee", "Review 5‰ fee")).toBe(false);
+  expect(sameCaptureThing("Review 5% fee", "Review 5 fee")).toBe(false);
+});

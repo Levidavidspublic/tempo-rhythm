@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
-import { usePlannerText } from "../../flow/Pages";
-import { elapsed } from "../../flow/Life";
+import { Drafts, usePlannerText } from "../../flow/Pages";
+import { elapsed, useEndedSessions } from "../../flow/Life";
 import { TooLong } from "../../flow/TooLong";
 import { Button, To, useFlow } from "../../flow/ui";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -13,7 +13,7 @@ import { Metronome, SmallWindow, softAir, Sound, type CalmSound, type Face } fro
 import "./focus.css";
 
 type Note = Row<"notes">;
-type Saved = { note: Note; session: Session };
+type Saved = { note: Note; session: Session; ended?: boolean };
 type Undo = Saved & { editor?: "note" | "smaller" | "stop"; fields?: Record<string, string> };
 type Ports = { face?: Face; sound?: CalmSound };
 
@@ -51,10 +51,15 @@ function PendingFields({ draft }: { draft: ReturnType<typeof usePlannerText> }) 
 
 export default function Focus({ face: Face = Metronome, sound = softAir }: Ports) {
   const { rows, cal, client, uid, mock, create, update, run, focus, setFocus, device } = useFlow();
+  const ended = useEndedSessions();
+  const drafts = useContext(Drafts);
   const [saved, save] = useState<Saved | undefined>(() => {
     for (const note of rows.notes.slice().sort((a, b) => b.updatedAt - a.updatedAt)) {
       const session = restoreJournal(note);
-      if (session) return { note, session };
+      if (!session) continue;
+      if (!ended.has(session.timer.startedAt)) return { note, session };
+      // Keep unfinished writing available for wrap-up without restarting the clock.
+      if (drafts?.pages.has("form:beside:" + note._id)) return { note, session, ended: true };
     }
   });
   const [undo, remember] = useState<Undo>();
@@ -83,6 +88,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
   }
 
   const [mode, show] = useState<"normal" | "smaller" | "stop" | "return" | "note">(() => {
+    if (saved?.ended) return "stop";
     // Reopen all contributing fields together if the first draft would hide help.
     if (current && [memo, smaller, result].filter(Boolean).length > 1 &&
         readSession(withDrafts(current), result)) return "stop";
@@ -90,7 +96,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
   });
   const [attempt, renew] = useState(uuid);
   const completed = useRef("");
-  const now = useNow(!!current && !finished);
+  const now = useNow(!!current && !finished && !saved?.ended);
   const editing = mode === "smaller" || mode === "note";
   const conflict = focus && focus.startedAt !== current?.timer.startedAt;
   const live = current && focus && !conflict ? { ...current, timer: focus } : current;
@@ -111,8 +117,8 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
   }, [stage, warning]);
 
   useEffect(() => {
-    if (current && !focus && !finished && !warning) setFocus(current.timer);
-  }, [current, focus, finished, warning, setFocus]);
+    if (current && !focus && !finished && !warning && !saved?.ended) setFocus({ ...current.timer, beside: true });
+  }, [current, focus, finished, warning, saved?.ended, setFocus]);
 
   function start() {
     if (warning || !goal.trim() || !step.trim() || goal.length > 120 || step.length > 240) return;
@@ -122,7 +128,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
     run(() => create("notes", note, attempt), () => {
       save({ session: s, note: { ...note, _id: attempt, createdAt: s.timer.startedAt, updatedAt: s.timer.startedAt } });
       setup.clear();
-      setFocus(s.timer);
+      setFocus({ ...s.timer, beside: true });
     });
   }
 
@@ -144,9 +150,9 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
         ...saved, session: live ?? saved.session, editor,
         fields: done ? draft.fields : editing ? { [mode]: draft.fields[mode] } : undefined,
       });
-      save({ session: next, note: { ...note, body } });
+      save({ ...saved, session: next, note: { ...note, body } });
       finish(done);
-      setFocus(done ? undefined : next.timer);
+      if (!saved.ended) setFocus(done ? undefined : { ...next.timer, beside: true });
       show("normal");
       if (action === "undo") {
         if (undo?.fields) draft.change(undo.fields);
@@ -201,7 +207,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
     return <>
       <Face still={still} looking={checking} />
       {!warning && <p dir="auto">{live.goal}</p>}
-      <strong className="beside-clock" role="timer" dir="ltr">{clock(timing.remaining)}</strong>
+      {!saved?.ended && <strong className="beside-clock" role="timer" dir="ltr">{clock(timing.remaining)}</strong>}
       <h2 ref={heading} tabIndex={-1} aria-live="polite" dir="auto">
         {ending ? "Time to wrap up" : mode === "return" ? "Welcome back" : mode === "smaller" ? "One smaller step" : mode === "note" ? "A note for later" : message}
       </h2>
@@ -211,7 +217,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
         <PendingFields draft={draft} />
         <label>What I did<input autoComplete="off" required dir="auto" {...draft.field("result")} /></label><TooLong text={result} limit={500} />
         <Button type="submit" className="primary">Save to my day</Button>
-        {timing.state !== "end" && <Button onClick={() => show("normal")}>Go back</Button>}
+        {!saved?.ended && timing.state !== "end" && <Button onClick={() => show("normal")}>Go back</Button>}
       </form> : editing ? <form onSubmit={e => {
         e.preventDefault();
         if (text.length > 240) return;
@@ -237,7 +243,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
           {!quietNow && <Sound sound={sound} />}
         </div>
       </>}
-      {!warning && <SmallWindow Face={Face} still={still} looking={checking} time={clock(timing.remaining)} message={message} />}
+      {!saved?.ended && !warning && <SmallWindow Face={Face} still={still} looking={checking} time={clock(timing.remaining)} message={message} />}
     </>;
   }
 

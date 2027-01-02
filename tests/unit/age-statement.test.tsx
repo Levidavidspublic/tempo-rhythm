@@ -1,7 +1,8 @@
 // "I am at least 13 years old": the server's side of it, and the question for people who were here before.
 // The rules themselves run on a real Postgres: insforge/tests/age_statement.sql.
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { arrive, hasAccount, keepStatement } from "../../apps/web/lib/access/age";
 import { SERVER } from "../../apps/web/lib/access/db";
@@ -34,13 +35,15 @@ test("deployment instructions require the server key for InsForge sign-in", () =
 
 test("a missing server key is named in the log once, so sign-in never stops without a reason", async () => {
   // Its own process: the line is written once for each start of the server.
+  const cwd = mkdtempSync(join(tmpdir(), "age-statement-"));
+  const age = new URL("../../apps/web/lib/access/age.ts", import.meta.url).href;
   const ask = async (env: Record<string, string>) => {
-    const child = Bun.spawn([process.execPath, "-e", `
+    const child = Bun.spawn([process.execPath, "--no-env-file", "-e", `
       globalThis.fetch = async () => Response.json({ known: true });
-      const { hasAccount } = await import("./apps/web/lib/access/age");
+      const { hasAccount } = await import(${JSON.stringify(age)});
       for (let i = 0; i < 2; i++) console.log(await hasAccount("${email}").catch(() => "refused"));
     `], {
-      cwd: join(import.meta.dir, "../.."),
+      cwd,
       env: { PATH: process.env.PATH, NEXT_PUBLIC_INSFORGE_URL: "https://insforge.example.invalid", ...env },
       stdout: "pipe",
       stderr: "pipe",
@@ -49,12 +52,18 @@ test("a missing server key is named in the log once, so sign-in never stops with
     expect(await child.exited, log).toBe(0);
     return { out: out.trim().split("\n"), log: log.trim() };
   };
-  for (const env of [{}, { INSFORGE_API_KEY: " " }])
-    expect(await ask(env)).toEqual({
-      out: ["refused", "refused"],
-      log: "InsForge sign-in cannot work: INSFORGE_API_KEY is not set. See DEPLOY.md.",
-    });
-  expect(await ask({ INSFORGE_API_KEY: crypto.randomUUID() })).toEqual({ out: ["true", "true"], log: "" });
+  try {
+    // A developer's local .env must not supply a value the test left out.
+    writeFileSync(join(cwd, ".env"), "INSFORGE_API_KEY=fixture-only\n");
+    for (const env of [{}, { INSFORGE_API_KEY: " " }])
+      expect(await ask(env)).toEqual({
+        out: ["refused", "refused"],
+        log: "InsForge sign-in cannot work: INSFORGE_API_KEY is not set. See DEPLOY.md.",
+      });
+    expect(await ask({ INSFORGE_API_KEY: crypto.randomUUID() })).toEqual({ out: ["true", "true"], log: "" });
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 describe("before and after a code", () => {
