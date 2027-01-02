@@ -71,3 +71,35 @@ for (const detail of ["at 12:30", "on 2027-01-03", "for $30"]) {
     expect(result.later).toEqual([detail]);
   });
 }
+
+const event = (quote: string, title: string) =>
+  read([{ quote, title, kind: "event", day: "tomorrow", start: "12:30" }], quote);
+
+for (const [quote, title] of [
+  ["12:30 lunch with Dana", "Lunch with Dana at 12:30"],
+  ["Lunch with Dana at 12:30", "12:30 lunch with Dana at the cafe"],
+  ["Dentist 15:30", "Dentist at 15:30"],
+  ["Meeting 9–11", "Meeting 9-11"],
+  ["Meeting 9-11", "Meeting 9—11"],
+  ["Meeting 9−11", "Meeting 9–11"],
+  ["$30 lunch", "Lunch for $30"],
+  ["Dentist@3pm", "Dentist"],
+]) {
+  test("list one event for " + quote + " titled " + title, () => {
+    const result = event(quote, title);
+    expect(result.items.map(item => item.kind)).toEqual(["event"]);
+    expect(result.later).toEqual(quote === "Dentist@3pm" ? ["@3pm"] : []);
+  });
+}
+
+for (const [a, b] of [
+  ["Pay Alice $30 and Bob 40", "Pay Alice 30 and Bob $40"],
+  ["-5 then 3", "5 then -3"],
+  ["9–11", "9 11"],
+  ["30% then 40", "30 then 40%"],
+]) {
+  test("both directions keep original amounts for " + a, () => {
+    expect(event(a, b).later).toEqual([a]);
+    expect(event(b, a).later).toEqual([b]);
+  });
+}

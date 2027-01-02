@@ -197,20 +197,24 @@ const whole = (text: string, spans: Span[]) =>
   spans.filter((s) => !inWord(text, s.start) && !inWord(text, s.end));
 
 const significant = /[\p{S}%‰٪#@]|[\p{Pd}.,:/](?=\p{N})/u;
-const signedTokens = (v: string) => v.toLowerCase().match(/[\p{L}\p{N}]+|[\p{S}%‰٪#@]|[\p{Pd}.,:/](?=\p{N})/gu) ?? [];
+const normalizeRanges = (text: string) => text.replace(/(?<=\p{N})[\p{Pd}−](?=\p{N})/gu, "-");
+const signedAmounts = (text: string) =>
+  text.match(/\p{N}+|[\p{S}%‰٪#@]|[\p{Pd}.,:/](?=\p{N})/gu)?.join(" ") ?? "";
 
 /** Where a card's title is in its own quote. A title often starts with a capital that the text does not have. */
 function titleIn(quote: string, title: string): Span | undefined {
   // The match already includes internal signs. Don't cut off a prefix or suffix at its edges.
   const found = quoteIndex(quote).foldedWords(title).filter(({ start, end }) => {
-    let left = start;
-    let right = end;
-    if (/^\p{N}/u.test(title)) while (left && /\s/.test(quote[left - 1])) left--;
-    if (/\p{N}$/u.test(title)) while (right < quote.length && /\s/.test(quote[right])) right++;
-    const before = quote.slice(Math.max(0, left - 2), left);
-    return !/[\p{S}%‰٪#@]$/u.test(before) &&
-      !(/[\p{Pd}.,:/]$/u.test(before) && /^\p{N}/u.test(title)) &&
-      !/^[\p{S}%‰٪#@]|^[\p{Pd}.,:/]\p{N}/u.test(quote.slice(right, right + 3));
+    if (/^\p{N}/u.test(title)) {
+      while (start && /\s/.test(quote[start - 1])) start--;
+      if (/[\p{S}%‰٪#@\p{Pd}.,:/]$/u.test(quote.slice(Math.max(0, start - 2), start))) return false;
+    }
+    // In "Dentist@3pm" the marker belongs to the remaining time, not the title.
+    if (/\p{N}$/u.test(title)) {
+      while (end < quote.length && /\s/.test(quote[end])) end++;
+      if (/^[\p{S}%‰٪#@]|^[\p{Pd}.,:/]\p{N}/u.test(quote.slice(end, end + 3))) return false;
+    }
+    return true;
   });
   return found.find((s) => quote.slice(s.start + 1, s.end) === title.slice(1)) ?? found[0];
 }
@@ -262,8 +266,9 @@ function unsaved(text: string, { start, end }: Span, saved: Uint8Array, loose: S
 
 /** Does the title have every word of the quote, as often as the quote? Keep symbols in order, including signs and units on amounts. */
 function holds(title: string, quote: string): boolean {
-  if (significant.test(title) || significant.test(quote))
-    return sameNumbers(title, quote) && signedTokens(title).join(" ") === signedTokens(quote).join(" ");
+  const a = normalizeRanges(title);
+  const b = normalizeRanges(quote);
+  if (!sameNumbers(a, b) || signedAmounts(a) !== signedAmounts(b)) return false;
   const list = (v: string): string[] => v.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const has = list(title);
   return list(quote).every((word) => has.includes(word) && has.splice(has.indexOf(word), 1).length);
