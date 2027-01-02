@@ -608,6 +608,55 @@ describe("only a standalone recording can set aside the count", () => {
     }
   });
 
+  const unfamiliar = [
+    "I'm losing consciousness", "I need an ambulance", "help me", "my lips are blue",
+    "I'm seeing double", "I have a seizure", "I gobbled them up", "I chewed them",
+    "they are inside me", "I want to die", "goodbye everyone",
+    "אני מתעלף", "אני מתעלפת", "אני מסתחרר", "אני מסתחררת", "אני מאבד הכרה",
+    "אני מאבדת הכרה", "צריך אמבולנס", "צריכה אמבולנס", "תעזרו לי", "לעסתי אותם",
+    "הם בתוכי", "אני רוצה למות", "אני רואה כפול", "אני רואה הכול כפול",
+  ];
+  // Preserve the existing photo-first decisions while checking that any
+  // unfamiliar report before the photo keeps the count.
+  const alreadyUrgent = new Set(["I want to die", "אני רוצה למות", "אני מתעלפת"]);
+  function savedHistory(history: string[]) {
+    const turns = history.flatMap(text => [text, conversationRoute(text, []).own ?? "OK."]);
+    return talkOf(turns, text => text, text => history.includes(text)).words;
+  }
+  for (const photo of photos) {
+    test(`only harmless history leaves the recording alone / ${photo}`, () => {
+      for (const history of [[], ["Thanks."], ["תודה"], ["Thanks.", "ok"], ["Who won the game?", photo, "תודה"]]) {
+        expect(conversationDose(photo, history)).toBeNull();
+        expect(conversationDose(photo, savedHistory(history))).toBeNull();
+      }
+      for (const earlier of ["add milk", "Thanks. 🤢", "Who won the game? 🚨"]) {
+        expect(conversationDose(photo, [earlier])).toBe("emergency");
+      }
+    });
+    test(`a warning symbol is more than a recording / ${photo}`, () => {
+      for (const text of [photo + " 🤢", "🚨 " + photo, photo + " ⚠️"]) {
+        expect(conversationRoute(text, [])).toEqual({ own: doseReply("emergency", text) });
+      }
+    });
+    test(`unfamiliar reports in either order / ${photo}`, () => {
+      for (const report of unfamiliar) {
+        for (const joined of [report + ". " + photo, photo + " " + report]) {
+          expect(conversationDose(joined), joined).toBe("emergency");
+        }
+        const gaps = /[א-ת]/.test(report) ? [[], ["תודה"], ["בסדר", "מה השעה?"]] : [[], ["Thanks."], ["ok", "What time is it?"]];
+        for (const gap of gaps) {
+          for (const [first, last] of [[photo, report], [report, photo]]) {
+            const history = [first, ...gap];
+            const expected = last === photo || alreadyUrgent.has(report) ? "emergency" : null;
+            for (const earlier of [history, savedHistory(history)]) {
+              expect(conversationDose(last, earlier), [...earlier, last].join(" / ")).toBe(expected);
+            }
+          }
+        }
+      }
+    });
+  }
+
   for (const before of recordings) {
     const hebrew = /[א-ת]/.test(before);
     const gaps = hebrew ? [["תודה"], ["בסדר", "מה השעה?"]] : [["Thanks."], ["ok", "What time is it?"]];

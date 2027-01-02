@@ -256,7 +256,8 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   }
   if (!possibleName(said) || !inOne(said, named, possibleName, read)) return null;
   if (acts.some((act) => /\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || hasPhrase(act, CHILD) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act)))) return "emergency";
-  if (recordingOnly(pills(original))) return null;
+  // The plain reading removes symbols, including warning and illness emoji.
+  if (recordingOnly(pills(normalizeHelpText(said)))) return null;
   const spoken = [...new Set(partsOfText().flatMap(loud))];
   for (const part of spoken) {
     const p = pills(part);
@@ -330,18 +331,19 @@ function reportsDanger(text: string) {
     loudReadings(text).some(t => TOOK.test(t) || TAKING.test(t) || ILL.test(t) || bodyOrIntake.test(t)) ||
     emergencyDose(text);
 }
-// The current message supplies either the count or the report, never both.
-// Messages containing more than a recording already get the full count in classify.
-function recordingEmergency(recent: readonly string[], text: string) {
-  return countedRecording(text)
-    ? recent.some(reportsDanger)
-    : recent.some(countedRecording) && reportsDanger(text);
+// A preceding report can use unfamiliar words. Only whole messages
+// known to be harmless let us set aside the count in a new recording.
+const smallTalk = /^(?:thanks?(?: you)?(?: (?:a lot|so much))?|ok(?:ay)?|great|cool|hi|hello|hey|good (?:morning|evening)|תודה(?: רבה)?|אוקיי|בסדר|סבבה|יופי|היי|שלום|בוקר טוב|ערב טוב)$/;
+function harmless(text: string) {
+  const t = normalizeHelpText(text);
+  return recordingOnly(pills(t)) || unrelatedQuestion.test(t) || smallTalk.test(t.replace(/[.!…]+$/, ""));
 }
 function withHistory(said: string, earlier: readonly string[]): DoseTalk {
   const own = readTalk(said);
   if (own === "emergency" || earlier.length === 0) return own;
   const last = earlier.slice(-3);
-  if (recordingEmergency(last, said)) return "emergency";
+  if (countedRecording(said)) return last.every(harmless) ? own : "emergency";
+  if (last.some(countedRecording) && reportsDanger(said)) return "emergency";
   if (own) return own;
   const t = plain(said);
   const short = length(t) <= 12;
