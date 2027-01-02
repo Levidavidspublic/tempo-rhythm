@@ -27,9 +27,45 @@ test.describe("calendar add event", () => {
     await page.goto("/calendar");
     await expect(page.getByRole("textbox", { name: "Event title" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Add event|One moment/ })).toBeVisible();
-    await page.getByRole("textbox", { name: "Event title" }).fill("pw local event");
-    await page.getByRole("button", { name: "Add event" }).click();
+    const title = page.getByRole("textbox", { name: "Event title" });
+    const add = page.getByRole("button", { name: "Add event", exact: true });
+    await expect(title).toBeEditable();
+    await expect(add).toBeEnabled();
+    await title.fill("pw local event");
+    await expect(title).toHaveValue("pw local event");
+    await add.click();
     await expect(page.getByTestId("day-events")).toContainText("pw local event");
     await expect(page.getByText("Sign in again")).toHaveCount(0);
   });
+});
+
+test("calendar cannot accept input before hydration and saves the first event afterwards", async ({
+  page,
+}) => {
+  // Hold the client bundle so the server-rendered form can be examined deterministically.
+  let release!: () => void;
+  const scripts = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/*", async (route) => {
+    if (route.request().resourceType() === "script") await scripts;
+    await route.continue();
+  });
+  const title = page.getByRole("textbox", { name: "Event title" });
+  const add = page.locator(".cal-add button[type=submit]");
+  try {
+    await page.goto("/calendar", { waitUntil: "commit" });
+    await title.waitFor();
+    expect(await title.isDisabled()).toBe(true);
+    expect(await page.getByLabel("Event date").isDisabled()).toBe(true);
+    expect(await add.isDisabled()).toBe(true);
+  } finally {
+    release();
+  }
+  await expect(title).toBeEditable();
+  await title.fill("First event after hydration");
+  await add.click();
+  await expect(page.getByTestId("day-events")).toContainText("First event after hydration");
+  await page.reload();
+  await expect(page.getByTestId("day-events")).toContainText("First event after hydration");
 });

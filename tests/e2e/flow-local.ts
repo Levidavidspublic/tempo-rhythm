@@ -3,6 +3,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { chromium, expect } from "@playwright/test";
+import { firstUse } from "../../scripts/walk/first-words";
 import { fixture } from "./flow-insforge";
 import { exercisePlan } from "./flow-plan";
 import { checkFacade } from "./flow-facade";
@@ -11,6 +12,8 @@ const cert = process.env.NODE_EXTRA_CA_CERTS!;
 const server = await fixture(
 	readFileSync(cert, "utf8"),
 	readFileSync(cert.replace(/\.crt$/, ".key"), "utf8"),
+	undefined,
+	process.env.INSFORGE_API_KEY,
 );
 const browser = await chromium.launch();
 const page = await browser.newPage({
@@ -52,7 +55,9 @@ async function login(name: string, lang = "en") {
 	await page.goto(app + "/sign-in?lang=" + lang);
 	await page.locator("input[type=email]").fill(server.users.get(name)!.email);
 	await button("Request sign-in code").click();
-	await page.locator("#otp-code").fill("012345");
+	const code = page.locator("#otp-code");
+	await code.waitFor();
+	await code.fill(server.inbox.get(server.users.get(name)!.email)!);
 	await page.locator("form button[type=submit]").click();
 	if (name === "pending") {
 		await page.getByText(/not on the list yet/).waitFor();
@@ -63,8 +68,9 @@ async function login(name: string, lang = "en") {
 		await page.locator("input[type=email]").waitFor();
 		return;
 	}
+	await firstUse(page);
 	await page.locator(".tf input[name=name]").fill("Owner " + name);
-	await expect(page.locator(".tf select[name=locale]")).toHaveCount(0);
+	await expect(page.locator(".tf :is([name=locale], [data-name=locale])")).toHaveCount(0);
 	await page.locator(".tf button[type=submit]").click();
 	await page.locator("[data-screen=today] fieldset").waitFor();
 }

@@ -17,7 +17,9 @@ export NODE_EXTRA_CA_CERTS="$temp/local.crt"
 export TEMPO_SURFACE=invite-beta BETA_ALLOWLIST_EMAILS=local@example.invalid
 export NEXT_PUBLIC_DATA_BACKEND=insforge NEXT_PUBLIC_INSFORGE_URL=https://127.0.0.1:47119
 export NEXT_PUBLIC_INSFORGE_ANON_KEY=local-test NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud
-unset INSFORGE_API_KEY
+# Made for this run and gone with it. The server counts sign-in tries, and the fixture knows this key only.
+INSFORGE_API_KEY=$(openssl rand -hex 32)
+export INSFORGE_API_KEY
 bun run --cwd apps/web build
 apps/web/node_modules/.bin/next start apps/web --hostname 127.0.0.1 -p 3219 &
 pid=$!

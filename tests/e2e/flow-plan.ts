@@ -56,13 +56,14 @@ export async function exercisePlan(
 	const day = await date.inputValue();
 	const intention = "Private plan for the launch";
 	await field("aim").fill(intention);
-	await field("energy").selectOption("high");
+	await page.locator("[data-slot=select-trigger][data-name=energy]").click();
+	await page.getByRole("option", { name: "High", exact: true }).click();
 	for (const title of tasks.slice(0, 3)) await check(title).check();
 	await expect(check(tasks[3])).toBeDisabled();
 	await savePlan();
 	await reload();
 	await expect(field("aim")).toHaveValue(intention);
-	await expect(field("energy")).toHaveValue("high");
+	await expect(page.locator("[data-slot=select-trigger][data-name=energy]")).toHaveAttribute("data-value", "high");
 	for (const title of tasks.slice(0, 3))
 		await expect(check(title)).toBeChecked();
 
@@ -129,11 +130,9 @@ export async function exercisePlan(
 	const changeZone = async (zone: string) => {
 		await open("/settings/preferences");
 		await field("zone").fill(zone);
-		await field("zone")
-			.locator("xpath=ancestor::form")
-			.getByRole("button", { name: "Save" })
-			.click();
-		await expect(page.locator(".saved")).toHaveText("Saved");
+		await field("zone").blur();
+		await expect(page.locator("[data-setting]").filter({ has: field("zone") }).locator("output")).toHaveText("Saved");
+		await expect(field("zone")).toHaveValue(zone);
 		await ready();
 	};
 	await changeZone("America/Los_Angeles");
@@ -151,10 +150,10 @@ export async function exercisePlan(
 		await page.setViewportSize({ width, height: 900 });
 		await expect(dialog).toBeVisible();
 		const issues = await page
-			.locator(".plan-layout, .date-nav, dialog")
+			.locator(".plan-layout, .date-nav, [role=dialog]")
 			.evaluateAll((roots) =>
 				roots.flatMap((root) =>
-					Array.from(root.querySelectorAll("button, input, select")).flatMap(
+					Array.from(root.querySelectorAll("button, input, select:not([aria-hidden=true])")).flatMap(
 						(el) => {
 							const target = el.matches("[type=checkbox]")
 								? el.closest("label")!

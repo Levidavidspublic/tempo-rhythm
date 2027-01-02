@@ -1,0 +1,11 @@
+@import "../web/app/globals.css";
+@source "../web/components/ui/button.tsx";
+@source "../web/components/ui/input.tsx";
+@source "../web/components/ui/checkbox.tsx";
+
+@font-face {
+  font-family: Newsreader;
+  src: url("../web/fonts/newsreader/Newsreader-latin.woff2") format("woff2");
+  font-display: swap;
+}
+:root { --font-newsreader: Newsreader; }

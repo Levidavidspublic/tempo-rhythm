@@ -154,6 +154,16 @@ jobs:
         if: steps.preview.outputs.url != '' || steps.preview.outputs.fallback == 'true'
         with:
           bun-version: '1.3.9'
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.preview.outputs.url != ''
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-packages-bun-1.3.9-${{ hashFiles('bun.lock') }}
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.preview.outputs.url != ''
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-chromium-bun-1.3.9-${{ hashFiles('bun.lock') }}
       - name: Install dependencies and Chromium
         if: steps.preview.outputs.url != ''
         run: |

@@ -1,13 +1,16 @@
 # Tempo Flow: Roadmap
 
-> **Last updated 2026-10-03** (IDT) · Written by Grok Bot from the sources below · Decisions are Amit's.
+> **Last updated 2026-12-26** (IDT) · Written by Grok Bot from the sources below · Decisions are Amit's.
 > **Sources:** factory-v2 product docs v2 (20 Sep 2026): `06-ROADMAP.md` with its 30 Sep decision update · Basic Memory notes `Factory Decisions — 2026-09-18`, `Factory merge and deploy policy` (30 Sep), `Weekend factory plan 2026-10-02`, `Weekend goals 2026-10-02`, `Next week — factory decisions and research 2026-10-03` (updates 15:25, 15:32, 15:38) · plan-v4 `PLAN-FINAL.md` (3 Oct 15:44 IDT) · plan-v3 `WEEKEND-PLAN.md` · umbrella [#546](https://github.com/Division6066/tempo-rhythm/issues/546) and the 3 Oct run log.
 > **Markers:** UNKNOWN = not known or not decided. (EXTRAPOLATED) = Grok Bot's own fill, not a decision. Newer Amit decisions win over older sources; conflicts are listed in §7.
 > **Companion docs:** [PRD](./PRD.md) · [TRD](./TRD.md) · [App flow](./APP-FLOW.md) · [UI brief](./UI-BRIEF.md) · [Backend schema](./BACKEND-SCHEMA.md)
+> **Brought up to date on 26 December 2026.** §9 is the roadmap now. **§§1 to 8 are replaced** and stay for history: their dates, tickets, lanes and phases belong to October and November.
 
 A roadmap of phases, not a ticket list. Calendar dates are not set (UNKNOWN), except where a date is stated.
 
 ## 1. Ground rules for every phase
+
+> **[REPLACED 26 Dec, see §9]**
 
 - Stages inside each phase: **isolate → build → prove → ship**.
 - Tickets: 11 fields (FOR, WHEN, WHY, GOAL, SCOPE, MUTATES, STEPS, DONE, EVIDENCE, DO NOT, REPORT); scope 3 files + 1 test; DONE is a command with its expected output. From PLAN-FINAL step 4, STEPS start with a Graphify query of the MUTATES files and their dependents.
@@ -18,6 +21,8 @@ A roadmap of phases, not a ticket list. Calendar dates are not set (UNKNOWN), ex
 - Tooling is Bun + Turborepo. A ticket isn't done until its diagrams in `docs/diagrams/` are true.
 
 ## 2. Now: weekend of 2–4 Oct 2026
+
+> **[REPLACED 26 Dec, see §9]**
 
 ### 2.1 State at 3 Oct ~16:00 IDT
 - **Ticket releases and automations are paused** (Amit, 3 Oct 14:40 / PLAN-FINAL). No `ready` labels are being added.
@@ -38,6 +43,8 @@ A roadmap of phases, not a ticket list. Calendar dates are not set (UNKNOWN), ex
 A1 magic link only on www · A2 sign-up cap 30 with a cap test · A3 legal pages EN + HE · A4 every signed-in control works · A5 greeting shows the name · A6 AI actions answer · A7 live release by Amit (#327 + live Convex deploy). Status on Sunday: filled in by evidence (Weekend goals note).
 
 ## 3. Sunday daily planner (#546), order when releases resume
+
+> **[REPLACED 26 Dec, see §9]**
 
 | Step | Issue | Ticket |
 |---|---|---|
@@ -60,6 +67,8 @@ Whether the Sunday-morning target still holds after the pause: UNKNOWN.
 
 ## 4. Next week (from Sun 4 Oct)
 
+> **[REPLACED 26 Dec, see §9]**
+
 | Area | Items |
 |---|---|
 | Sign-up | Approval flow: unlimited sign-ups, each approved by Amit by email; earlier approvals kept. Turnstile on sign-up. |
@@ -72,6 +81,8 @@ Whether the Sunday-morning target still holds after the pause: UNKNOWN.
 Amit's Bagrut maths studies start Sunday 11 Oct; the factory should be set up before then.
 
 ## 5. Product phases (20 Sep, updated)
+
+> **[REPLACED 26 Dec, see §9]**
 
 | Phase | Goal | Exit check (short) | First tickets |
 |---|---|---|---|
@@ -93,6 +104,8 @@ How the #546 planner work and the weekend goals fit these phases: they are V0 fi
 
 ## 6. Parked
 
+> **[REPLACED 26 Dec, see §9]**
+
 An outside memory engine (EverOS, Mega Memory; the port allows it later) · Jev ideas · the PRD's LATER list · closing the 46 stale PRs (Amit decides) · payments this weekend · store submissions this weekend.
 
 ## 7. Conflicts resolved by newer decisions
@@ -108,6 +121,8 @@ An outside memory engine (EverOS, Mega Memory; the port allows it later) · Jev 
 
 ## 8. Coach presence placement (added 28 Nov 2026)
 
+> **[REPLACED 26 Dec, see §9]**
+
 Serves [PRD](./PRD.md) §15 and [TRD](./TRD.md) §5e. Every placement below is **(EXTRAPOLATED)**, for Amit to confirm. Nothing is built.
 
 | Feature (PRD §15) | Phase it joins | Exit check | First three ticket titles |
@@ -119,3 +134,21 @@ Serves [PRD](./PRD.md) §15 and [TRD](./TRD.md) §5e. Every placement below is *
 | R-17 Telegram / Discord bridges | Parked (Gen 2+, §6) | — | — |
 
 Gates before these phases run: the avatar runtime licence (Live2D vs VRM, UNKNOWN), a G-1-cleared vision service for screen view (UNKNOWN), and the InsForge backend migration (`docs/backlog/INSFORGE-MIGRATION-PLAN.md`).
+
+## 9. The roadmap now (26 December 2026)
+
+The dates in steps 1, 2 and 4 are Amit's, 26 December.
+
+| Step | When | What a person gets | Ready when |
+|---|---|---|---|
+| 1. All original goals, on the live site | **Monday 28 December** | Testers sign up on tempoflow.dev, Amit approves them and gives them the $20 plan for free. Every screen is polished | stage 1 and section 2b of [week-28-dec.md](./contracts/week-28-dec.md), gate G-1 (PRD §13.4) passed or changed in writing by Amit, and his label on each release |
+| 2. The clunky version | **7 January** | The agents went on after Monday. All 19 features are in, some still rough: plan my week, both plans, payment in test mode, the phone app's shell, self-hosting | each row passes its done check on the test link |
+| 3. Maintenance | from 7 January, every day | It keeps working, and gets a little better each week | section 5b of the build plan |
+| 4. Second stage of the soft launch | **10 January**, hoped for | Mini marketing. New people come in groups from the waiting list | the front page is true, and Amit has passed goal 16 himself |
+| 5. First paying people | when Amit says yes to live payments | The $20 plan | the written DeepInfra agreement (PRD §7), one real payment and one refund, done by Amit |
+| 6. Live voice | after the closed beta | The $50 plan can be bought | a spoken conversation works on a phone and a computer |
+| 7. Own database for tempoflow.dev | **before 31 March 2027** | Nothing changes for people, and nothing is lost | a tested copy, a tested way back, Amit's yes |
+
+**Order:** faults a tester would hit first, then the look of every screen, then what is missing. The web app comes first, then the phone app's shell, then self-hosting. The last two touch different files, so they can overlap.
+
+**Later:** widgets on the phone, a watch app, moods over time, help with the tone of a text, email through Executor, a browser extension, text from pictures, body doubling, study tools, a cloud computer for each person, tables and databases in pages, a larger plan where Tempo does things for the person.

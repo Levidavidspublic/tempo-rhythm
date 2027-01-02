@@ -156,9 +156,9 @@ If you think you need a forbidden dependency, open an issue first with the justi
 
 ## 14. License hygiene
 
-**Rule.** Do not add a dependency with a license that restricts BSL 1.1 → Apache 2.0 conversion. AGPL direct deps are not acceptable. LGPL dynamic linking, MIT, BSD, Apache, MPL, ISC, Unlicense, CC0 are all acceptable.
+**Rule.** Do not add a dependency with a license that restricts shipping under MIT. AGPL direct deps are not acceptable. LGPL dynamic linking, MIT, BSD, Apache, MPL, ISC, Unlicense, CC0 are all acceptable.
 
-**Rationale.** The whole license story only works if we can convert to Apache 2.0 in four years. A single AGPL import would block that. License review is part of every `package.json` diff in PRs.
+**Rationale.** Tempo Flow is MIT (Amit, 2026-12-24). A single AGPL import would put stricter terms on everyone who installs it. License review is part of every `package.json` diff in PRs.
 
 ---
 

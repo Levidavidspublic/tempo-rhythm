@@ -1,3 +1,4 @@
+import { waveFixtureColours } from "../../scripts/sync-colours";
 import {
 	afterAll,
 	afterEach,
@@ -17,6 +18,7 @@ import {
 	chromium,
 	type Page,
 } from "@playwright/test";
+import { clearOldPipes, launchChrome } from "./launch-chrome";
 
 const root = resolve(import.meta.dir, "../..");
 const exec = promisify(execFile);
@@ -92,14 +94,14 @@ beforeAll(async () => {
 		},
 	);
 	const script = await readFile(join(directory, "bundle.js"));
-	const css = (
+	const css = waveFixtureColours((
 		await Promise.all(
 			["docs/design/v3/tokens.css", "apps/web/app/tempo.css"].map((file) =>
 				readFile(join(root, file), "utf8"),
 			),
 		)
 	)
-		.join("\n")
+		.join("\n"))
 		.replace(/^@import[^\n]*\n/gm, "");
 	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <style>${css}
@@ -107,6 +109,7 @@ beforeAll(async () => {
     main { margin: var(--tp-space-4); padding: var(--tp-space-4); max-width: var(--tp-measure); }
     button { margin-block-start: var(--tp-space-4); min-height: var(--tp-touch); }
     </style></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>`;
+	clearOldPipes(); // Before the server opens: launchChrome clears them too, and could close the server's own connection.
 	server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
@@ -125,7 +128,7 @@ beforeAll(async () => {
 	].find(existsSync);
 	if (!executablePath)
 		throw new Error("Chromium is required for the mounted checkbox regression");
-	browser = await chromium.launch({
+	browser = await launchChrome({
 		executablePath,
 		args: ["--no-sandbox"],
 		timeout: 30_000,

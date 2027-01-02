@@ -6,16 +6,17 @@
 > **Precedence:** HARD_RULES > ticket > PRD > chat prompt.
 > **Amendment (8 Oct 2026):** see §13. It records the owner's clarified daily-life-support direction and a bounded weekend target, and it marks which earlier statements it supersedes. Everything else in this file is unchanged history.
 > **Amendment (28 Nov 2026):** see §15. Coach presence: body doubling, screen-share tutoring, animated coach avatar, reflection, daily journal, tools over MCP.
+> **Amendment (26 Dec 2026):** see §16. It is the newest and it wins. It says what works today, what the two plans give, and how "plan my week" goes. Lines above it that no longer hold carry the mark **[REPLACED 26 Dec, see §16]**. They stay for history.
 > **Tags:** every feature carries one horizon: **[NW]** next week · **[MVP]** · **[END]** end product. `[EXTRAPOLATED]` = filled in by Claude, for Amit to confirm. `UNKNOWN` = not verifiable from the sources or official docs.
 
 ## 0. Verdict
 
 Tempo Flow is an executive-function coach and daily planner: an agent-first, modifiable markdown note taker with a coach chat beside it, plus scheduled jobs.
 Every page is markdown with JSON blocks inside it. json-render draws each block as its own element, and the user never sees JSON.
-The coach talks (live voice, English and Hebrew), reads your pages and memory, and changes the app for you.
+**[REPLACED 26 Dec, see §16]** The coach talks (live voice, English and Hebrew), reads your pages and memory, and changes the app for you.
 It writes notes, adds tasks to Today, and builds new templates and modules, the way Claude Code writes its own mods (§5).
 
-**Next week's target:** a real person opens `preview.tempoflow.dev`, signs in with a magic link, writes a note, and talks or types to the coach. This works in English or Hebrew, right-to-left or left-to-right, and the coach can act on their notes and Today. It is built in 2–3 days and polished for the rest of the week.
+**[REPLACED 26 Dec, see §16]** **Next week's target:** a real person opens `preview.tempoflow.dev`, signs in with a magic link, writes a note, and talks or types to the coach. This works in English or Hebrew, right-to-left or left-to-right, and the coach can act on their notes and Today. It is built in 2–3 days and polished for the rest of the week.
 
 ## 1. Vision and positioning
 
@@ -24,8 +25,8 @@ It writes notes, adds tasks to Today, and builds new templates and modules, the 
 - **Closest product:** today.ai (memory, acts before it is asked, to-dos, notes). It is built for neurotypical users. Tempo is that for a neurodivergent user: it **paces** and **nags**.
 - **What Tempo is at its core:** markdown + built-in templates + a chat with memory that can modify the app itself. "Kind of like how Claude Code can now modify itself. That's basically what Tempo Flow is with the chat and memory." (Amit, 5 Oct)
 - **Design references:** Memos (design and behaviour only, no code), with Joplin secondary. The UX bar is NotePlan + StudyFetch, and parity means features, not look.
-- **Look:** the Anthropic colour palette and taxonomy, because Amit finds them calming. It must look polished, not vibe-coded.
-- **Language:** English first. Hebrew is fully supported, and the layout works right-to-left and left-to-right (§4.7).
+- **[REPLACED 26 Dec, see §16]** **Look:** the Anthropic colour palette and taxonomy, because Amit finds them calming. It must look polished, not vibe-coded.
+- **[REPLACED 26 Dec, see §16]** **Language:** English first. Hebrew is fully supported, and the layout works right-to-left and left-to-right (§4.7).
 
 ## 2. Users
 
@@ -39,6 +40,8 @@ It writes notes, adds tasks to Today, and builds new templates and modules, the 
 | Escalation | Three nights without sleep, severe distress or an escalating crisis → show real resources for the user's country, stop coaching. |
 
 ## 3. Horizons
+
+> **[REPLACED 26 Dec, see §16.2]** The dates and the "next week" list below belong to October. The feature ideas stay valid unless §16 says otherwise.
 
 ### 3.1 Next week [NW]
 
@@ -72,7 +75,7 @@ This is the web PWA as a product people can pay for: the next-week build plus th
 - View modules.
 - Memory view, forget and export.
 - English speech-to-speech on NVIDIA once its licence is verified.
-- Visible billing on Polar (web).
+- **[REPLACED 26 Dec, see §16]** Visible billing on Polar (web).
 - Runtime models back on the Nemotron + Inkling ladder.
 
 The boundary is Claude's reading of "V0.5 polished" in the 16 Sep PRD plus the patch's "nags are core".
@@ -90,8 +93,8 @@ The boundary is Claude's reading of "V0.5 polished" in the 16 Sep PRD plus the p
 
 | ID | Feature | Horizon | Source |
 |---|---|---|---|
-| F-01 | Sign-in by magic link only (Resend), plus sign-out. No password, no passkeys. | NW (on `integration`) | 1 Oct ruling; repo |
-| F-01a | **Approval-gated sign-up:** a new person enters their email and becomes a pending request. Only after Amit approves it does Resend send them a magic link. An unapproved email can never sign in. **Every approved user gets the premium tier.** Where Amit approves (admin screen, Convex dashboard, or an email link): UNKNOWN. | NW | Amit 5 Oct |
+| F-01 | **[REPLACED 26 Dec, see §16]** Sign-in by magic link only (Resend), plus sign-out. No password, no passkeys. | NW (on `integration`) | 1 Oct ruling; repo |
+| F-01a | **[REPLACED 26 Dec, see §16]** **Approval-gated sign-up:** a new person enters their email and becomes a pending request. Only after Amit approves it does Resend send them a magic link. An unapproved email can never sign in. **Every approved user gets the premium tier.** Where Amit approves (admin screen, Convex dashboard, or an email link): UNKNOWN. | NW | Amit 5 Oct |
 | F-02 | Every page is one markdown document. Tasks, events, habits, nags and templates are JSON blocks inside it, drawn by json-render. **The JSON is never shown on any screen.** | NW | patch 1; 20 Sep ruling |
 | F-03 | Note editor: write markdown; blocks draw as their own elements; a broken block draws as a quiet card with Undo. | NW | patch 1; 20 Sep app flow (EXTRAPOLATED there) |
 | F-04 | Built-in templates: Daily page, Weekly page, Project page, Plain note [EXTRAPOLATED set]. Starting content is adapted from popular public Joplin, Notesnook, Notion and Obsidian templates: structure only, never copied text. | NW (Daily + Plain note); MVP (rest) [EXTRAPOLATED split] | Amit 5 Oct; patch 4 |
@@ -123,9 +126,9 @@ The boundary is Claude's reading of "V0.5 polished" in the 16 Sep PRD plus the p
 | F-30 | **Live voice mode with the coach** is the number-one feature. It is a hands-free conversation where you can interrupt the coach mid-sentence, and every spoken reply is also shown as text (read-back). | NW | Amit 5 Oct |
 | F-31 | Voice can do everything the text coach does: new note, task added to Today, template filled or built. | NW | Amit 5 Oct ("all of the above") |
 | F-32 | English: Deepgram Flux streaming speech-to-text → runtime model → text-to-speech. | NW [EXTRAPOLATED pipeline] | Amit 5 Oct ("the Deepgram new model") |
-| F-33 | Hebrew: Deepgram Nova-3 `he` → runtime model → Chatterbox multilingual (Hebrew verified). | NW | Known facts; 16 Sep §7 |
+| F-33 | **[REPLACED 26 Dec, see §16]** Hebrew: Deepgram Nova-3 `he` → runtime model → Chatterbox multilingual (Hebrew verified). | NW | Known facts; 16 Sep §7 |
 | F-34 | English speech-to-speech on NVIDIA Nemotron 3 Voicechat. Its licence for a paid product and its language list (Hebrew) are UNKNOWN. | MVP, once verified | Known facts; Amit 5 Oct |
-| F-35 | Walkie-talkie push-to-talk on every tier. Live conversation on Pro/Max at 90/180 minutes a day. | MVP (with billing) | 16 Sep §4 |
+| F-35 | **[REPLACED 26 Dec, see §16]** Walkie-talkie push-to-talk on every tier. Live conversation on Pro/Max at 90/180 minutes a day. | MVP (with billing) | 16 Sep §4 |
 | F-36 | Audio recap of a note set; screen sharing with the coach. | END | 16 Sep SHOULD |
 
 > *28 Nov: screen sharing is now specified as body doubling and tutoring in §15 (R-11, R-12).*
@@ -168,16 +171,16 @@ The full model is in §5.
 
 | ID | Feature | Horizon | Source |
 |---|---|---|---|
-| F-70 | Website copy and app copy in English and Hebrew. | NW | Amit 5 Oct |
-| F-71 | The layout switches left-to-right / right-to-left with the language, built so other right-to-left languages (Arabic, Persian and others) work without redesign. | NW | Amit 5 Oct |
+| F-70 | **[REPLACED 26 Dec, see §16]** Website copy and app copy in English and Hebrew. | NW | Amit 5 Oct |
+| F-71 | **[REPLACED 26 Dec, see §16]** The layout switches left-to-right / right-to-left with the language, built so other right-to-left languages (Arabic, Persian and others) work without redesign. | NW | Amit 5 Oct |
 | F-72 | Mixed Hebrew and English inside one note renders each paragraph in its own direction. | NW [EXTRAPOLATED] | follows F-71 |
-| F-73 | The coach and voice answer in the user's chosen language. | NW [EXTRAPOLATED] | follows F-30, F-70 |
+| F-73 | **[REPLACED 26 Dec, see §16]** The coach and voice answer in the user's chosen language. | NW [EXTRAPOLATED] | follows F-30, F-70 |
 
 ### 4.8 Look
 
 | ID | Feature | Horizon | Source |
 |---|---|---|---|
-| F-80 | Polished look on the Anthropic palette and taxonomy. | NW | 20 Sep ruling; Amit 5 Oct "quite polished" |
+| F-80 | **[REPLACED 26 Dec, see §16]** Polished look on the Anthropic palette and taxonomy. | NW | 20 Sep ruling; Amit 5 Oct "quite polished" |
 | F-81 | Per-component animations; chat button at the bottom right; avatar in the top header (inspiration "Taby"; link UNKNOWN). | MVP [EXTRAPOLATED horizon] | 2 Oct ruling |
 | F-82 | Typeface: Atkinson Hyperlegible vs Anthropic type (patch C3) is UNKNOWN. The Hebrew typeface is UNKNOWN. | — | patch C3 |
 
@@ -200,11 +203,11 @@ The full model is in §5.
 
 | ID | Feature | Horizon | Source |
 |---|---|---|---|
-| F-110 | Billing visible, never hidden. Polar on web, RevenueCat on mobile, no Stripe. Trial $1 / 3 weeks → Basic $10 → Pro $20 → Max $40; annual = two months free; notices at 3 days, 1 day and 1 hour before conversion. | MVP (web); END (mobile) | 16 Sep §8; 5 Oct |
-| F-120 | Web PWA on Vercel (`tempo-web`). | NW | Known facts |
+| F-110 | **[REPLACED 26 Dec, see §16]** Billing visible, never hidden. Polar on web, RevenueCat on mobile, no Stripe. Trial $1 / 3 weeks → Basic $10 → Pro $20 → Max $40; annual = two months free; notices at 3 days, 1 day and 1 hour before conversion. | MVP (web); END (mobile) | 16 Sep §8; 5 Oct |
+| F-120 | **[REPLACED 26 Dec, see §16]** Web PWA on Vercel (`tempo-web`). | NW | Known facts |
 | F-121 | One-to-one Expo native shell (not a WebView), Android APK, iOS TestFlight. | END (Gen 1) | 16 Sep §3 |
 | F-122 | Store-grade native: push notifications, camera; App Store + Google Play. | END (V1.5) | 16 Sep §3 |
-| F-123 | Rust desktop (Tauri 2) + VPS spawning the real `claude` binary. | END (V2) | 16 Sep §3 |
+| F-123 | **[CHANGED by Amit 27 Dec: Electron for Mac, Windows and Linux, plus a headless version, now. See [shells.md](./contracts/shells.md)]** Rust desktop (Tauri 2) + VPS spawning the real `claude` binary. | END (V2) | 16 Sep §3 |
 | F-130 | Per-user isolation, `/api/health`, Playwright smoke tests. | NW (merged) | Known facts |
 | F-131 | Soft delete with 30-day grace; Undo for 5 minutes on internal changes; confirmation before any external write. | NW (rule) | 16 Sep §4 |
 
@@ -247,12 +250,12 @@ Tempo does the same for a daily planner, with one deliberate difference: **data 
 
 ## 6. Rules (locks)
 
-- Stack: Convex + Next.js 16 PWA on Vercel + Expo, on Bun + Turborepo. pnpm is not adopted.
-- Markdown with JSON blocks, rendered with json-render.
-- Sign-in by magic link only.
+- **[REPLACED 26 Dec, see §16]** Stack: Convex + Next.js 16 PWA on Vercel + Expo, on Bun + Turborepo. pnpm is not adopted.
+- **[REPLACED 26 Dec, see §16]** Markdown with JSON blocks, rendered with json-render.
+- **[REPLACED 26 Dec, see §16]** Sign-in by magic link only.
 - Tailwind v4 on web; shadcn primitives; native `fetch` only.
 - Executor, never Composio. Details: `docs/TRD.md`.
-- **Never:** OpenRouter or any gateway · Anthropic keys in third-party code · Electron · Supabase · Auth0, Clerk, NextAuth, BetterAuth · Stripe · Redux, Zustand, Jotai, Recoil, MobX · axios, ky, got · Tailwind v3 on web · Notion, Linear, Airtable as product integrations · code from Memos or Joplin · image generation · stock nag copy or emoji in nags · JSON shown to the user · code running outside a sandbox.
+- **Never:** OpenRouter or any gateway · Anthropic keys in third-party code · ~~Electron~~ (allowed since 27 Dec for the desktop shell only, [shells.md](./contracts/shells.md)) · Supabase · Auth0, Clerk, NextAuth, BetterAuth · Stripe · Redux, Zustand, Jotai, Recoil, MobX · axios, ky, got · Tailwind v3 on web · Notion, Linear, Airtable as product integrations · code from Memos or Joplin · image generation · stock nag copy or emoji in nags · JSON shown to the user · code running outside a sandbox.
 - **The Vercel AI SDK is permitted (Amit 5 Oct)**, together with Convex's official components (Agent, RAG). Single-vendor AI SDKs stay banned.
 - Runtime models (what Tempo runs) and code models (what writes Tempo) are different. Every ticket says which it means.
 - Agents merge into `integration` when every machine check passes. **Only Amit deploys to live.**
@@ -276,13 +279,15 @@ Tempo does the same for a daily planner, with one deliberate difference: **data 
 
 ## 8. Billing and distribution
 
-Tiers, prices and unit economics are as in `04-PRD-TEMPO-FLOW.md` §8 (16 Sep), unchanged: every tier passes the 30% floor; the $1 trial is knowingly priced as acquisition spend.
+**[REPLACED 26 Dec, see §16]** Tiers, prices and unit economics are as in `04-PRD-TEMPO-FLOW.md` §8 (16 Sep), unchanged: every tier passes the 30% floor; the $1 trial is knowingly priced as acquisition spend.
 
-Changed on 5 Oct: Polar on web, RevenueCat on mobile, no Stripe (Amit can't get Stripe as an Israeli seller).
+**[REPLACED 26 Dec, see §16]** Changed on 5 Oct: Polar on web, RevenueCat on mobile, no Stripe (Amit can't get Stripe as an Israeli seller).
 
 Channels: web PWA first (MVP), then APK + TestFlight (Gen 1), then the stores (V1.5).
 
 ## 9. Environments
+
+> **[REPLACED 26 Dec, see §16.1]** Vercel and Convex are no longer used for Tempo.
 
 | | Preview (internal testing) | Live |
 |---|---|---|
@@ -334,7 +339,7 @@ Channels: web PWA first (MVP), then APK + TestFlight (Gen 1), then the stores (V
 
 ### 13.1 Direction
 
-Tempo Flow focuses on daily-life support for people with ADHD, autism and dyslexia. The tone is warm, accepting and capability-oriented. It promotes independence and human relationships and does not replace them. This narrows the emphasis of §1 and §2; "a coach, not a therapist" still holds. Other adaptations are **Future** forks, outside this focus. The current LICENSE is Business Source License 1.1; an open-source or fork-sharing licence is a future choice that is still undecided. This amendment changes no LICENSE and gives no legal guarantee about what others may do with the code. A permissioned book may inform source-grounded coaching only after the text is received and permission is confirmed. No teachings are invented before then.
+Tempo Flow focuses on daily-life support for people with ADHD, autism and dyslexia. The tone is warm, accepting and capability-oriented. It promotes independence and human relationships and does not replace them. This narrows the emphasis of §1 and §2; "a coach, not a therapist" still holds. Other adaptations are **Future** forks, outside this focus. **[REPLACED 26 Dec, see §16]** The current LICENSE is Business Source License 1.1; an open-source or fork-sharing licence is a future choice that is still undecided. This amendment changes no LICENSE and gives no legal guarantee about what others may do with the code. A permissioned book may inform source-grounded coaching only after the text is received and permission is confirmed. No teachings are invented before then.
 
 ### 13.2 Weekend target (9–11 Oct), separate from long-term scope
 
@@ -373,11 +378,11 @@ These are dated targets. They are not delivered work and not a promise that all 
 
 ### 13.4 Unresolved gates and decisions
 
-- **G-1. Provider privacy verification.** Check EU hosting and no-training terms in writing for each model service before any sensitive data is sent to it. A gate, not an implementation claim. Status: **UNKNOWN**.
+- **G-1. Provider privacy verification.** Check EU hosting and no-training terms in writing for each model service before any sensitive data is sent to it. A gate, not an implementation claim. Status: **OPEN, not passed** (26 December). No training and no storage stand in [DeepInfra's terms](https://deepinfra.com/terms), sections 5 and 7(b). EU hosting does not: its own blog speaks of data centres in the United States. **Decided by Amit, 27 December, 14:32: closed for the beta.** Every beta tester is in Israel, so the European standard is not needed for now. Invited testers in Israel may use their own words with DeepInfra in the United States. A page before the first use says where the words go and that it is an AI; only invited people in Israel are let in; the gate comes back before anybody in Europe is let in. The decision is about DeepInfra only; Deepgram (voice) stays closed for private words.
 - **G-2. Voice evidence.** Tested browser and capture source, plus English and Hebrew results. Status: **UNKNOWN**.
 - **G-3. Integration access.** For each of Slack, Gmail, Outlook and WhatsApp: a supported API, an access route and secret setup. Status: **UNKNOWN**.
 - **G-4. Inbox source access.** Which links, PDFs, transcripts and social references Tempo may lawfully and technically read. Status: **UNKNOWN**.
-- **G-5. Shared-modification licence.** The repository's current LICENSE is Business Source License 1.1. The open-source or fork-sharing licence Tempo wants is a future choice that is still undecided. This PRD changes no LICENSE and gives no legal guarantee about what others may do with the code.
+- **G-5. Licence. DECIDED (Amit, 2026-12-24): MIT**, because he wants more people to install it. Versions published before that date came under the Business Source License 1.1. Third-party parts keep their own licences.
 - **G-6. Book adaptation.** Depends on receipt of the book and on permission. Not started.
 - **G-7. Retention.** How long raw audio and imported source text are kept, and the exact deletion and retrieval-exclusion behaviour. Status: **UNKNOWN** beyond the rules above.
 - **G-8. Optional Sign in with ChatGPT (subscription login).** Unresolved. The official documentation covers open-source and local-app use and directs paid or remotely hosted apps to an interest route. Open-source status alone does not make this hosted Tempo app eligible. The preview gives no access to private ChatGPT conversations or account memory, and offers no audio or video input or transcription API. Not a promised weekend feature. No OAuth setup, legal acceptance, entitlement assertion or service call is made. Sources: https://developers.openai.com/siwc/token-sharing-open-source and https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations . Status: **UNKNOWN**.
@@ -429,7 +434,7 @@ These are dated targets. They are not delivered work and not a promise that all 
 
 - OpenAmika (`github.com/zeekk0/OpenAmika`) is an open-source companion harness. Its own code is MIT, so it may be adapted with its copyright notice kept (HARD_RULES §3). Its character, voice, art and model files belong to their owner under a personal-use licence and are **never** used.
 - What it shows: a browser avatar on PixiJS with pixi-live2d-display, a speech-to-text → model → emotion-tagged speech loop (its authors claim about 900 ms per reply), memory search by keyword plus meaning, an on-screen "eyes" vision step, MCP tools, and Telegram and Discord bridges.
-- **Licence gate:** its avatar runtime (Live2D Cubism Core) is proprietary, not MIT. Whether it fits Tempo's BSL 1.1 → Apache 2.0 path (HARD_RULES §3) is **UNKNOWN** until its licence is read. A VRM-based avatar is a possible fallback, also **UNKNOWN** until checked. One of its optional helpers is GPL-3.0; Tempo does not depend on it.
+- **Licence gate:** its avatar runtime (Live2D Cubism Core) is proprietary, not MIT. Whether it fits Tempo's MIT licence (HARD_RULES §3) is **UNKNOWN** until its licence is read. A VRM-based avatar is a possible fallback, also **UNKNOWN** until checked. One of its optional helpers is GPL-3.0; Tempo does not depend on it.
 
 ### 15.4 Open questions for Amit
 
@@ -444,3 +449,110 @@ These are dated targets. They are not delivered work and not a promise that all 
 - Animates store listings: Apple App Store (`apps.apple.com/us/app/animates-life-companions/id6758621319`) and Google Play (`inc.animation.animate`), read 28 Nov 2026. Review-only items are labelled user-reported in the research note.
 - OpenAmika repository README and its MekaHime product page, read 28 Nov 2026.
 - Owner request, 28 Nov 2026.
+
+---
+
+## 16. Amendment — 26 December 2026: what is true now
+
+> **Owner request:** Amit Levin. This section wins over everything above it.
+> **EXTRAPOLATED** = filled in by Claude, for Amit to confirm. **UNKNOWN** = nobody has checked it. **OPEN** = waits for Amit.
+> The build plan that follows from it: [`docs/contracts/week-28-dec.md`](./contracts/week-28-dec.md).
+
+**In one line:** if Notion and a proactive personal agent were one thing, designed as an ADHD coach. It is a coach, not a therapist.
+
+**Ready for the closed beta when:** the owner imports his memories, his words and his skills, and Tempo either plans his day or directs his agents.
+
+### 16.1 Decisions that replace older lines
+
+| Subject | Now | Replaces |
+|---|---|---|
+| Language | English only. A person may write in any language | §1, F-33, F-70, F-71, F-73, G-2 |
+| Licence | MIT | §13.1 |
+| Hosting | The live site is on Hostinger. Vercel is not used | F-120, §6, §9 |
+| Database and sign-in | InsForge (Postgres). A code by email | §6, F-01, F-50 |
+| Sign-up | Open to everyone, onto a waiting list. Amit approves by hand. An email he approved beforehand gets in at once. Paying does not skip the approval (EXTRAPOLATED: the open sign-up decision of 24 December is newer than the paid way in of 8 November) | F-01a, §10 item 9 |
+| Payments | Paddle | F-110, §8 |
+| Prices | $20 and $50 a month | F-110, §8 |
+| Components | One clean set, shadcn/ui, with texture and shadows on top | §1 Look, F-80 |
+| Look | `docs/design/zen/DESIGN.md` and the approved drawing `docs/contracts/look/tempo.html` | §1, F-80, F-82 |
+| Interactive pieces in the chat | OpenUI | json-render in §0, §5, §6 |
+| Phone app | A new app from Expo's own starter. Nothing from `apps/mobile` | F-121 |
+| Order | Web app, then the phone app's shell, then self-hosting on Railway or Hostinger | §3.3 |
+
+### 16.2 What works today
+
+Source: `docs/contracts/tempo-status.md`, 26 December, 18:59 UTC. The goals were walked once, on the private test link, by one invented person with the real model. That is one walk, not proof of every case.
+
+| Goal | State |
+|---|---|
+| 1 Brain dump, 2 Plan for the day, 4 "I'm stuck", 5 Very bad day, 6 Pages, 7 Memory, 8 Jobs with a yes, 9 Agent rooms, 10 Progress updates, 13 Sign-up with a waiting list, 14 Agent test account | Pass |
+| 17 Calendar, 18 Habits, 19 Projects | Passed the same walk. On a phone the calendar has four views, not five, on purpose |
+| 16 Bring yourself in | On the link since 18:54 UTC. The try with 200 memories, 36 word pairs and 20 skills is running. Only Amit's own try can pass it |
+| The Coach knows the task list | On the link since 18:54 UTC. Every answer in the try had the right tasks. Three of 14 began with another task than number 1 of Today, and said why |
+| 3 The coach speaks first | Built. Nobody has seen a message arrive yet |
+| 11 Your own AI key | A false key is refused with a clear sentence. A true key was never tried |
+| 12 The guide that sees your shared screen | Its base is in the work branch since 27 December, 10:09 UTC. Never tried with a real model, and not on the test link yet |
+| Two agents on one job | In the work branch since 27 December, 10:09 UTC. Not on the test link yet |
+| "Good morning" in the evening, and medicine answers to harmless sentences | Being repaired |
+| Missing | "Plan my week", the phone app, self-hosting, prices and payment, a user guide |
+
+### 16.3 The two plans
+
+Decided: $20 is the essential plan and stays affordable. $50 adds live voice (Amit, 5 November).
+
+| | $20 a month | $50 a month |
+|---|---|---|
+| Brain dump, day plan, week plan, "I'm stuck", hard days | Yes | Yes |
+| Coach that speaks first, memory, your words, your skills | Yes | Yes |
+| Pages, tasks, projects, habits, calendar | Yes | Yes |
+| Jobs with your yes, agent rooms, progress updates | Yes | Yes |
+| The guide that sees your shared screen | Yes (EXTRAPOLATED) | Yes |
+| Your own AI key | Yes (EXTRAPOLATED) | Yes |
+| Push to talk, and answers read aloud | Yes | Yes |
+| Talk with the coach live, hands free | No | Yes. **Not built in the Workspace yet** |
+| Phone app, once it is there | Yes (EXTRAPOLATED) | Yes |
+| AI use each month | A fair amount. The number is OPEN: measure it on the test link first | More. The number is OPEN |
+
+- **Rule (EXTRAPOLATED):** the $50 plan is shown with "Not on yet" and cannot be bought until live voice works. OPEN: what it gives before that.
+- Testers in the closed beta pay nothing.
+- A larger plan, where Tempo does things for the person, comes later.
+- OPEN: whether the $1 trial stays.
+
+**In the test (Amit, 26 December, 22:14):** he approves a person and gives them the $20 plan for free, like a voucher. He himself has the $50 plan. Nobody sees a tool that does not work yet. The limits on AI use are in the [build plan](./contracts/week-28-dec.md), section 7.
+
+### 16.4 "Plan my week"
+
+EXTRAPOLATED until Amit answers. On the evening the person chose, the coach says the week can be planned. It takes about ten minutes, one thing on each screen, and it can stop at any moment and go on later.
+
+1. **How full should this week be?** Light, normal or full. In words, not numbers.
+2. **What is left over.** One open task at a time: this week, later, or let it go. No counts and no word like "overdue".
+3. **What is already fixed.** The calendar of the coming week, and what is missing from it.
+4. **Three things that matter.** The coach proposes at most three for the week, each with a reason from the person's own tasks and memories.
+5. **Spread them out.** Two or three tasks on each day, with free room drawn on purpose. The person moves them. Nothing is saved before Accept, and one press takes it all back.
+6. **The first small step for tomorrow.** Then it is done.
+
+A bad day in the week makes the rest lighter. It never piles up.
+
+### 16.5 A guide for every screen
+
+Amit, 26 December: the agent that tests a screen also writes the documentation for a new user, and he is a new user himself. The rule is in `docs/HARD_RULES.md`, section 11.
+
+### 16.6 What others have and we don't
+
+Read on their own public pages on 26 December 2026. Features only.
+
+| Product | Has, and we don't | Where it goes |
+|---|---|---|
+| [Tiimo](https://www.tiimoapp.com) | Widgets and live timers on the phone's screen, an Apple Watch app, an overview of moods over time | Later, after the phone app |
+| [Saner.AI](https://www.saner.ai/pricing) | iPhone and Android apps, an inbox for email, a browser extension, reading text from pictures | Phone app: this week. Email: through Executor, later. The rest: later |
+| [Goblin Tools](https://goblin.tools) | A tool that changes the tone of a text, one that reads the feeling in a text, and phone apps | Tone help was already under Later |
+
+None of the three pages names a coach that plans the week with you. That does not prove that they lack it.
+
+### 16.7 Open for Amit
+
+1. "Plan my week" on a Sunday evening: is 16.4 right?
+2. What the first testers see on day one, and what he wants to ask them.
+3. Which of his agents Tempo directs first.
+4. What the $50 plan gives before live voice works, and whether the $1 trial stays.
+5. Gate G-1 (§13.4) is not passed. DeepInfra's published terms (sections 5 and 7(b)) do promise not to train on the data and not to keep it. EU hosting is not established. The written DeepInfra agreement (§7) is still UNKNOWN. Real testers and his own import both meet them. **Closed for the beta by Amit, 27 December, see G-1 in §13.4.** The written agreement for paid plans stays open.

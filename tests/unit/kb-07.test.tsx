@@ -1,3 +1,4 @@
+import { waveFixtureColours } from "../../scripts/sync-colours";
 import { afterAll, describe, expect, test as unitTest } from "bun:test";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
@@ -128,7 +129,7 @@ describe("KB-07 hydrated gallery", () => {
         "docs/design/v3/tokens.css", "apps/web/app/tempo.css", "apps/web/app/v3/goals.css", "apps/web/app/v3/kb-07.css",
       ].map((file) => readFile(join(root, file), "utf8")));
       const generatedCss = await Promise.all(bundle.outputs.filter((output) => output.path.endsWith(".css")).map((output) => output.text()));
-      const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css.join("\n")}\n${generatedCss.join("\n")}</style></head><body style="margin:0;background:var(--tp-ground)"><div id="root"></div><script>window.process={env:{NODE_ENV:"production"}};</script><script src="/bundle.js"></script></body></html>`;
+      const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${waveFixtureColours(css.join("\n"))}\n${generatedCss.join("\n")}</style></head><body style="margin:0;background:var(--tp-ground)"><div id="root"></div><script>window.process={env:{NODE_ENV:"production"}};</script><script src="/bundle.js"></script></body></html>`;
       server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
         return new Response(new URL(request.url).pathname === "/bundle.js" ? script : html, {
           headers: { "Content-Type": new URL(request.url).pathname === "/bundle.js" ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8" },

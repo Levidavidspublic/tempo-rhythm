@@ -1,68 +1,87 @@
 /* Tempo Flow — Ukiyo-e Calm tokens, draft 2 (8 Nov 2026).
    Same --tp-* names as apps/web/app/globals.css so the app can switch values without renaming. */
+:root {
+  --tp-foam: #FFFFFF;
+  --tp-mist: #DCEAF5;
+  --tp-water: #5C97CC;
+  --tp-wave: #2F6CAB;
+  --tp-indigo: #1F4E8C;
+  --tp-deep: #163A6B;
+}
+
 :root,
 [data-theme="light"] {
-  --tp-ground: #F7F3EA;
-  --tp-paper: #FBF9F4;
-  --tp-input: #FFFDF8;
-  --tp-sunken: #EFE8DA;
-  --tp-hover: #EDE6DA;
-  --tp-ink: #1C1B19;
-  --tp-ink-muted: #57514A;
-  --tp-ink-subtle: #6B645C;
-  --tp-line: #D9D0C1;
-  --tp-line-strong: #B9AE9C;
-  --tp-line-control: #877C6B;
-  --tp-accent: #1F3A5F;          /* wave indigo: one main action per screen, links, focus */
+  --tp-ground: #F3F8FC;
+  --tp-paper: #FFFFFF;
+  --tp-input: #FFFFFF;
+  --tp-sunken: #E3EDF6;
+  --tp-hover: #E8F1F9;
+  --tp-ink: #10233F;
+  --tp-ink-muted: #3F5877;
+  --tp-ink-subtle: #4F6886;
+  --tp-line: #D3E0EC;
+  --tp-line-strong: #A9BFD5;
+  --tp-line-control: #6481A0;
+  --tp-accent: #1F4E8C;
   --tp-on-accent: #FFFFFF;
-  --tp-accent-wash: #E0E7EE;
-  --tp-seal: #B3362B;            /* logo seal, delete (with a word) */
+  --tp-accent-wash: #DCEAF5;
+  --tp-seal: #1F4E8C;
   --tp-on-seal: #FFFFFF;
-  --tp-sakura: #B4436A;          /* small accents */
-  --tp-sakura-chip: #F7E1E8;
-  --tp-on-sakura-chip: #8E2F52;
-  --tp-sakura-wash: #F2C6CF;     /* decoration only */
-  --tp-wave-wash: #5B7FA6;       /* decoration only */
-  --tp-done: #3B6948;
-  --tp-done-wash: #E3EBDF;
-  --tp-danger: var(--tp-seal);
-  --tp-wood: #E9D3AE;            /* mascot */
-  --tp-wood-dark: #D2B183;
-  --tp-glass: rgba(251, 249, 244, 0.82);
-  --tp-glass-solid: #FBF9F4;
-  --tp-scrim: rgba(28, 27, 25, 0.28);
+  --tp-sakura: #1F4E8C;
+  --tp-sakura-chip: #DCEAF5;
+  --tp-on-sakura-chip: #10233F;
+  --tp-sakura-wash: #DCEAF5;
+  --tp-wave-wash: #2F6CAB;
+  --tp-done: #2A6650;
+  --tp-done-wash: #DFEFE9;
+  --tp-danger: #A3262E;
+  --tp-wood: #DCEAF5;
+  --tp-wood-dark: #5C97CC;
+  --tp-glass: rgba(255, 255, 255, 0.82);
+  --tp-glass-solid: #FFFFFF;
+  --tp-scrim: rgba(16, 35, 63, 0.28);
+  --tp-shade: #10233F;
+  --tp-highlight: #FFFFFF;
+  --tp-wave-light: #5C97CC;
+  --tp-caution: #735200;
+  --tp-caution-wash: #F5EDD2;
 }
 
 [data-theme="dark"] {
-  --tp-ground: #12161D;
-  --tp-paper: #1A202A;
-  --tp-input: #1E2531;
-  --tp-sunken: #0E1218;
-  --tp-hover: #232B37;
-  --tp-ink: #F2ECE2;
-  --tp-ink-muted: #B5AC9F;
-  --tp-ink-subtle: #9E9588;
-  --tp-line: #38332D;
-  --tp-line-strong: #5C554C;
-  --tp-line-control: #7F7669;
-  --tp-accent: #9DB7D8;
-  --tp-on-accent: #12161D;
-  --tp-accent-wash: #22314A;
-  --tp-seal: #E8806F;
-  --tp-on-seal: #12161D;
-  --tp-sakura: #E7A3B8;
-  --tp-sakura-chip: #3A2730;
-  --tp-on-sakura-chip: #F2C6CF;
-  --tp-sakura-wash: #3A2730;
-  --tp-wave-wash: #2A3A50;
-  --tp-done: #8FC09C;
-  --tp-done-wash: #1F2D23;
-  --tp-danger: var(--tp-seal);
-  --tp-wood: #C9B08A;
-  --tp-wood-dark: #A88C62;
-  --tp-glass: rgba(26, 32, 42, 0.86);
-  --tp-glass-solid: #1A202A;
-  --tp-scrim: rgba(0, 0, 0, 0.48);
+  --tp-ground: #0A182B;
+  --tp-paper: #12263F;
+  --tp-input: #12263F;
+  --tp-sunken: #071220;
+  --tp-hover: #1A3352;
+  --tp-ink: #EAF3FB;
+  --tp-ink-muted: #A9C3DD;
+  --tp-ink-subtle: #93AEC9;
+  --tp-line: #27436A;
+  --tp-line-strong: #3F6190;
+  --tp-line-control: #6F93BC;
+  --tp-accent: #9CC8EE;
+  --tp-on-accent: #0A182B;
+  --tp-accent-wash: #1B3A5F;
+  --tp-seal: #9CC8EE;
+  --tp-on-seal: #0A182B;
+  --tp-sakura: #9CC8EE;
+  --tp-sakura-chip: #1B3A5F;
+  --tp-on-sakura-chip: #EAF3FB;
+  --tp-sakura-wash: #1B3A5F;
+  --tp-wave-wash: #5C97CC;
+  --tp-done: #8FD0B5;
+  --tp-done-wash: #12362F;
+  --tp-danger: #F2A0A6;
+  --tp-wood: #DCEAF5;
+  --tp-wood-dark: #5C97CC;
+  --tp-glass: rgba(18, 38, 63, 0.86);
+  --tp-glass-solid: #12263F;
+  --tp-scrim: rgba(16, 35, 63, 0.48);
+  --tp-shade: #10233F;
+  --tp-highlight: #FFFFFF;
+  --tp-wave-light: #27436A;
+  --tp-caution: #E3C56B;
+  --tp-caution-wash: #33301A;
 }
 
 :root {
@@ -104,8 +123,8 @@
   --tp-radius-xl: 20px;
   --tp-radius-pill: 999px;
 
-  --tp-shadow-card: 0 1px 2px rgba(27, 25, 22, 0.05), 0 4px 10px -8px rgba(27, 25, 22, 0.16);
-  --tp-shadow-lift: 0 2px 4px rgba(27, 25, 22, 0.06), 0 12px 28px -14px rgba(27, 25, 22, 0.24);
+  --tp-shadow-card: 0 1px 2px color-mix(in srgb, var(--tp-shade) 5%, transparent), 0 4px 10px -8px color-mix(in srgb, var(--tp-shade) 16%, transparent);
+  --tp-shadow-lift: 0 2px 4px color-mix(in srgb, var(--tp-shade) 6%, transparent), 0 12px 28px -14px color-mix(in srgb, var(--tp-shade) 24%, transparent);
 
   --tp-touch: 44px;
   --tp-button-h: 48px;

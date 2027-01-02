@@ -52,6 +52,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - &packages
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-packages-bun-1.3.9-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Run typecheck
@@ -68,14 +73,16 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - *packages
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Run lint
         run: bun run lint
 
-  test:
-    name: Test
-    runs-on: ubuntu-latest
+  test-proof:
+    name: Prove test coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v7
@@ -84,19 +91,61 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - *packages
       - name: Install dependencies
         run: bun install --frozen-lockfile
-      - name: Run browser suites one at a time (each boots a Chromium)
-        # tests/unit/kb-*.test.tsx each start a browser and a fixture server. Serially, in one
-        # process per suite, they cannot starve each other on a 4-core runner (see
-        # scripts/test-suites.ts). This used to share a single `bun run test` invocation with the
-        # rest of the suite, and a starved KB-64 took the whole merge-queue run down.
-        timeout-minutes: 30
-        run: bun run test:browser
+      - name: Check every Bun file and Playwright test runs exactly once
+        run: bun scripts/test-shards.ts prove
 
-      - name: Run tests (enforcing — failures block the PR)
-        timeout-minutes: 20
-        run: bun run test:unit
+  # Explicit jobs give the required check a distinct result for every shard.
+  # All five need Chromium and may start PostgreSQL 16 (absent on 26.04).
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps: &test-steps
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - *packages
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-chromium-bun-1.3.9-${{ hashFiles('bun.lock') }}
+      - name: Install Playwright browsers
+        run: bunx playwright install --with-deps chromium
+      - name: Run assigned suites (serial browsers and isolated bundles)
+        run: bun scripts/test-shards.ts "${{ github.job }}"
+
+  test-2:
+    name: Test (2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps: *test-steps
+
+  test-3:
+    name: Test (3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps: *test-steps
+
+  test-4:
+    name: Test (4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps: *test-steps
+
+  test-5:
+    name: Test (5)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps: *test-steps
 
   scan:
     name: Scans (forbidden-tech, ram-only-audit, design-tokens)
@@ -109,6 +158,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - *packages
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
@@ -135,6 +185,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - *packages
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Check THIRD-PARTY-NOTICES.md covers every runtime dependency
@@ -143,7 +194,10 @@ jobs:
   e2e:
     name: E2E (Playwright)
     runs-on: ubuntu-latest
-    steps:
+    timeout-minutes: 25
+    env:
+      E2E_SHARD: '--grep'
+    steps: &e2e-steps
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v7
         with:
@@ -151,12 +205,25 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - *packages
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-chromium-bun-1.3.9-${{ hashFiles('bun.lock') }}
       - name: Install Playwright browsers
         run: bunx playwright install --with-deps chromium
       - name: Run Playwright e2e tests
-        run: bunx playwright test
+        run: bunx playwright test "$E2E_SHARD" 'public-look[.]spec[.]ts'
+
+  e2e-2:
+    name: E2E (Playwright 2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      E2E_SHARD: '--grep-invert'
+    steps: *e2e-steps
 
   build:
     name: Build
@@ -169,6 +236,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-packages-bun-1.3.9-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Run build
@@ -182,7 +253,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [typecheck, lint, test, scan, notices, e2e, build]
+    needs: [typecheck, lint, test-proof, test, test-2, test-3, test-4, test-5, scan, notices, e2e, e2e-2, build]
     runs-on: ubuntu-latest
     steps:
       - name: All CI jobs passed?

@@ -1,3 +1,4 @@
+import { waveFixtureColours } from "../../scripts/sync-colours";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -224,7 +225,7 @@ export const useMutation = () => () => { throw new Error("Unexpected mutation in
         (path) => Bun.file(path).text()
       )
     );
-    const css = `${styles.join("\n").replace(/@import url\([^;]+;/g, "")}\n${await bundleCss.text()}`;
+    const css = `${waveFixtureColours(styles.join("\n")).replace(/@import url\([^;]+;/g, "")}\n${await bundleCss.text()}`;
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,

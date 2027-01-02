@@ -1,5 +1,7 @@
 # Tempo v3 — Design system
 
+> **Replaced (26 December 2026).** The design document that counts is [`docs/design/zen/DESIGN.md`](../zen/DESIGN.md). This file stays for history. Do not delete or move this folder: older screens and tests still read `tokens.css` here.
+
 Stage 1 · direction for owner approval · 12 Oct 2026
 
 Tempo is an ADHD-friendly planner. Every page is a Markdown document, and Tempo blocks render inside it as quiet cards. This file is the single reference for the look. `tokens.css` holds every value, `tempo.css` holds every shared component, and `tempo.js` holds shared behaviour. Screens add layout only.

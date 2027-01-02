@@ -17,7 +17,7 @@ Set the `NEXT_PUBLIC_*` names before the build, wherever it runs. Never write en
 
 ## Server only
 
-- `INSFORGE_API_KEY` (ops, later)
+- `INSFORGE_API_KEY` (required for InsForge sign-in on every surface, including existing accounts and age checks)
 - `MISTRAL_API_KEY` (setting this on Hostinger does not configure the current Convex AI runtime; its router reads `DEEPINFRA_API_KEY` from the Convex environment)
 - `WHOP_WEBHOOK_SECRET`
 - `WHOP_API_KEY`
@@ -25,6 +25,7 @@ Set the `NEXT_PUBLIC_*` names before the build, wherever it runs. Never write en
 - `TEMPO_CHECKOUT_ENABLED`
 - `BETA_FOUNDER_EMAIL`
 - `BETA_ALLOWLIST_EMAILS`
+- `TEMPO_BETA_OPEN_PAGES` (only the exact value 1 opens `/sign-up`, `/features`, `/download`, `/helpers`, `/changelog`, `/coming-soon` and `/sitemap.xml` to visitors of the beta; unset, they go to sign-in)
 - `BETA_MAX_TESTERS`
 - `TEMPO_CRON_SECRET` (later)
 

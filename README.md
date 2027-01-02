@@ -6,29 +6,25 @@ Tempo Flow is an open-source, overwhelm-first AI daily planner and personal oper
 
 ## Status
 
-- **License:** Business Source License 1.1 (converts to Apache License 2.0 four years after each versioned release). See [`LICENSE`](./LICENSE).
-- **Current phase:** Tempo 1.0 "Foundation" — active development.
-- **Repository visibility:** public / source-available.
-- **Production hosting:** reserved to the Licensor. Self-hosting for your own individual or internal organizational use is expressly permitted — see the Additional Use Grant in `LICENSE`.
+- **License:** MIT. See [`LICENSE`](./LICENSE).
+- **Current phase:** closed beta in preparation. What is planned and when: [`docs/ROADMAP.md`](./docs/ROADMAP.md), section 9.
+- **Repository visibility:** public, open source.
+- **Hosting:** anyone may host it, for themselves or for others.
 
-## Tech stack (this repository — MVP target)
+## Tech stack (what runs now, December 2026)
 
-- **Web:** Next.js 16 (App Router, Turbopack) deployable on Vercel, Progressive Web App–ready
-- **Mobile:** Expo SDK 54 (React Native) for iOS and Android, NativeWind 4
-- **Backend:** Convex at repo root `convex/` (queries, mutations, actions, HTTP routes, scheduled jobs, file storage)
-- **Auth:** Convex Auth (`@convex-dev/auth`)
-- **Payments:** RevenueCat on mobile; Polar (`@polar-sh/nextjs`) for web checkout in this repo — align with PRD over time
-- **AI routing:** Mistral API via native `fetch` in Convex actions — `convex/lib/ai_router.ts` (`fast` / `balanced` / `deep` tiers with escalation)
-- **Styling:** Tailwind CSS v4 + PostCSS in `apps/web`; NativeWind + Tailwind 3.x in `apps/mobile`
-- **Shared packages:** `packages/types`, `packages/utils`, `packages/ui` (tokens and shared UI to grow here)
-- **Typography (target):** Newsreader, Inter, IBM Plex Mono, OpenDyslexic toggle per PRD
-- **Compliance (target):** GetTerms.io
-- **Analytics (target):** PostHog (opt-in)
-- **Observability (target):** Sentry + PostHog
-- **Package manager:** Bun (`bun@1.3.9`, `bun.lock` at repo root)
-- **Monorepo:** Turborepo (`apps/*`, `packages/*`)
+- **Web:** Next.js 16 (App Router), a standalone Node server on Hostinger. English only
+- **Database and sign-in:** InsForge (Postgres). Every row belongs to one person. Sign-in with a code by email. Migrations and their undo are in `insforge/`
+- **AI:** open-weight models at DeepInfra, through `apps/web/lib/ai/`, with a daily spending limit. People can add their own key
+- **Look:** shadcn/ui parts on Radix with Tempo's own colours, Tailwind CSS v4
+- **Payments (planned):** Paddle
+- **Phone app (planned):** made fresh from Expo's own starter, in `apps/phone`
+- **Self-hosting (planned):** Railway or Hostinger, or your own server
+- **Package manager:** Bun 1.3.9. **Monorepo:** Turborepo (`apps/*`, `packages/*`)
 
-See [`docs/HARD_RULES.md`](./docs/HARD_RULES.md) for the full non-negotiables list and [`docs/brain/PRDs/PRD_Phase_1_MVP.md`](./docs/brain/PRDs/PRD_Phase_1_MVP.md) for the full MVP spec.
+Older parts are still in the code and are not the plan: Convex (`convex/`), RevenueCat, Polar, Mistral and `apps/mobile`. The details are in [`docs/TRD.md`](./docs/TRD.md), section 10.
+
+The rules nobody breaks are in [`docs/HARD_RULES.md`](./docs/HARD_RULES.md). The product is described in [`docs/PRD.md`](./docs/PRD.md).
 
 ## Coding session workflow
 
@@ -37,24 +33,17 @@ Pick three tasks, implement, tick off — see [`docs/SESSION_WORKFLOW.md`](./doc
 ## Quick start
 
 ```bash
-# 1. Clone
-git clone https://github.com/<your-org>/tempo-flow.git
-cd tempo-flow
-
-# 2. Install dependencies
-bun install
-
-# 3. Start Convex dev backend (runs in a separate terminal; keep it running)
-bun run convex:dev
-
-# 4. Start the web app (Next.js)
-bun run dev:web
-
-# 5. (Optional) Start the mobile app
-bun run dev:mobile
+git clone https://github.com/Levidavidspublic/tempo-rhythm.git
+cd tempo-rhythm
+bun install --frozen-lockfile
+bunx playwright install --with-deps chromium
+bun run lint
+bun run typecheck
+bun run test
 ```
 
-Required environment variables are documented in `.env.example` at the repo root. Copy to `.env.local` and fill in values from your own Convex, Mistral, RevenueCat, and GetTerms accounts before running.
+This checks the code. The names of the web app's settings are in `apps/web/.env.example`, the others in `.env.example`. A guide to run your own Tempo with one command is being built: see rows 16 and 17 of the [build plan](./docs/contracts/week-28-dec.md).
+
 - See [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md) for the full four-mode contract and [docs/SHIP_STATE.md](docs/SHIP_STATE.md) for what's shipped vs planned.
 
 ## Documentation tree
@@ -64,25 +53,17 @@ All project documentation lives under [`./docs/`](./docs/).
 - [`docs/HARD_RULES.md`](./docs/HARD_RULES.md) — non-negotiables. Read this first every session.
 - [`docs/CURSOR_RULES.md`](./docs/CURSOR_RULES.md) — expanded rules with rationale.
 - [`docs/CURSOR_PROMPTS.md`](./docs/CURSOR_PROMPTS.md) — prompt library for Cursor IDE and Cursor Cloud agents.
-- [`docs/brain/TASKS.md`](./docs/brain/TASKS.md) — master task list, owner-tagged.
+- [`docs/contracts/week-28-dec.md`](./docs/contracts/week-28-dec.md) — the build plan: what is built next, and how it is checked.
 - [`docs/SESSION_WORKFLOW.md`](./docs/SESSION_WORKFLOW.md) — `/whats-next` / `/tick-task` session flow.
 - [`docs/CI.md`](./docs/CI.md) — GitHub Actions jobs, required checks, frozen lockfile.
 - [`docs/MOBILE_EAS.md`](./docs/MOBILE_EAS.md) — Expo/EAS project, build profiles, secrets.
 - [`docs/REVENUECAT_SETUP.md`](./docs/REVENUECAT_SETUP.md) — subscription webhook and env vars.
-- [`docs/brain/PRDs/`](./docs/brain/PRDs/) — one PRD per public phase (1.0, 1.1, 1.5, 2.0, 3.0).
-- [`docs/brain/AGENT_SETUP/`](./docs/brain/AGENT_SETUP/) — Tempo-specific setup guides for Zo Computer, Twin.so, Pokee AI, and the overall agent handoff map.
 
 For project-agnostic agent workflow patterns that can be reused across other projects, see the separate `reusable-workflows/` folder distributed alongside this repo.
 
-## Roadmap (public phases)
+## Roadmap
 
-1. **Tempo 1.0 "Foundation"** — full MVP, all 42 screens, web PWA + iOS App Store + Google Play Store.
-2. **Tempo 1.1 "Presence"** — polish, founder vlog embed, public `CONTRIBUTING`, community changelog, plugin SDK skeleton.
-3. **Tempo 1.5 "Memory"** — bring-your-own-key providers, offline on-device inference, privacy modes, NotebookLM-style scoped retrieval, flashcards, spaced repetition, Anki export, RemNote sync, public plugin SDK.
-4. **Tempo 2.0 "Connected"** — calendar and health integrations, chat history import, MCP server, CLI, browser extension, REST API, photo accountability, messaging bridges, Bluetooth sync, avatar body-double for the top tier.
-5. **Tempo 3.0 "Ecosystem"** — learning-platform integrations, bi-directional builder sync, community template gallery, user-selectable EU/Swiss inference region, plugin marketplace.
-
-See the full roadmap in the strategy `.docx` files distributed with this repo, and per-phase PRDs under `docs/brain/PRDs/`.
+The roadmap that counts is [`docs/ROADMAP.md`](./docs/ROADMAP.md), section 9.
 
 ## Supporting the project
 
@@ -141,10 +122,14 @@ cd apps/mobile && bun run lint
 
 See `CONTRIBUTING.md` (published alongside the Tempo 1.1 release). Until then, open an issue before starting work on a significant change, and follow [`docs/HARD_RULES.md`](./docs/HARD_RULES.md) rigorously.
 
-Third-party plugins built against the public plugin API (published in Tempo 1.5) may be monetized by their authors through GitHub Sponsors, Patreon, Ko-fi, Buy Me a Coffee, or similar patronage platforms. See the Additional Use Grant in `LICENSE` for the full wording.
+Third-party plugins built against the public plugin API (published in Tempo 1.5) may be monetized by their authors through GitHub Sponsors, Patreon, Ko-fi, Buy Me a Coffee, or similar patronage platforms.
 
 ## License
 
-Business Source License 1.1. Converts to Apache License 2.0 four years after each versioned release. Full text in [`LICENSE`](./LICENSE).
+MIT. Full text in [`LICENSE`](./LICENSE). Versions published before 24 December 2026 came under the Business Source License 1.1.
+
+The MIT licence does not cover `apps/mobile`. That folder started from someone else's template and will be replaced.
+
+Third-party packages, fonts and agent skills keep their own licences: see [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) and the licence file beside each one. The MIT licence covers the code. It gives no right to use the Tempo Flow name or logo to present another product as Tempo Flow.
 
 Copyright © 2026 Amit Levin.

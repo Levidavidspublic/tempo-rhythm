@@ -1,0 +1,250 @@
+/* What the approved look asks of this page, on top of the design export: day and night, quiet
+   sign-in, a header of one row, and nothing that repeats in a rhythm. The export's own stylesheet
+   (export.generated.css) stays as it is, so this file comes after it. */
+/* The same variant as in ../marketing-pages/night.css. */
+@custom-variant night {
+  html[data-theme="dark"] & {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme]) & {
+      @slot;
+    }
+  }
+}
+.tf-page {
+  --tf-glass: color-mix(in srgb, var(--tp-paper) 58%, transparent);
+  --tf-glass-low: color-mix(in srgb, var(--tp-paper) 66%, transparent);
+  --tf-rim: color-mix(in srgb, var(--tp-highlight) 75%, transparent);
+  --tf-gleam: color-mix(in srgb, var(--tp-highlight) 85%, transparent);
+  --tf-cast: color-mix(in srgb, var(--tp-shade) 35%, transparent);
+  --tf-hair: color-mix(in srgb, var(--tp-ink) 8%, transparent);
+  --tf-sea: color-mix(in srgb, var(--tp-accent-wash) 90%, transparent);
+  --tf-sea-low: color-mix(in srgb, var(--tp-accent-wash) 55%, transparent);
+  --tf-glow: color-mix(in srgb, var(--tp-ground) 97%, transparent);
+  --tf-band: var(--tp-accent);
+  --tf-on-band: var(--tp-ground);
+  --tf-on-band-low: var(--tp-ground);
+}
+.tf-page {
+  @variant night {
+    --tf-glass: var(--tp-glass);
+    --tf-glass-low: var(--tp-glass);
+    --tf-rim: var(--tp-line);
+    --tf-gleam: transparent;
+    --tf-cast: color-mix(in srgb, var(--tp-shade) 60%, transparent);
+    --tf-hair: var(--tp-line);
+    --tf-sea: var(--tp-accent-wash);
+    --tf-sea-low: var(--tp-paper);
+    --tf-glow: color-mix(in srgb, var(--tp-ink) 14%, transparent);
+    --tp-wave-light: var(--tp-wave-wash);
+    --tf-band: var(--tp-accent-wash);
+    --tf-on-band: var(--tp-ink);
+    --tf-on-band-low: var(--tp-ink-muted);
+  }
+}
+
+/* The page's own ground also behind the gap over the header. */
+.tf-page .tf-root {
+  display: flow-root;
+}
+
+.tf-launch #top .tf-beta:disabled {
+  color: var(--tf-tester-ink, var(--tp-ink));
+  @variant night {
+    --tf-tester-ink: var(--tp-accent);
+  }
+}
+
+/* The export sets muted ink inline over the painted washes. */
+.tf-page #top h1 span,
+.tf-page #top h1 + p,
+.tf-page #top form ~ p,
+.tf-page section:has(.tf-inside) h2 + p {
+  color: var(--tp-ink) !important;
+}
+/* Match the heading on the closing band in both themes. */
+.tf-page #signin h2 + p {
+  color: inherit !important;
+}
+
+/* Petals, floating cards and waves stand still. What plays once still plays once. */
+.tf-page .tf-petal,
+.tf-page .tf-petal[class],
+.tf-page .tf-float,
+.tf-page .tf-float[class],
+.tf-page .tf-wv-swell[class],
+.tf-page .tf-wv-drift[class] {
+  animation: none;
+}
+.tf-page .tf-petal[class] {
+  opacity: 0.8;
+}
+/* No petal lies behind the words. */
+@media (max-width: 1199px) {
+  .tf-page .tf-petal[class] {
+    display: none;
+  }
+}
+
+.tf-page .tf-tab[data-slot] {
+  border-color: var(--tp-line-control);
+  background: var(--tp-paper);
+}
+.tf-page .tf-tab[aria-selected="true"][data-slot] {
+  border-color: var(--tp-accent);
+  background: var(--tp-accent);
+}
+
+.tf-page .tf-inside {
+  margin: 0;
+  font: 17px / 1.55 "Source Sans 3", sans-serif;
+  color: var(--tp-ink);
+}
+.tf-page .tf-inside > div {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 4px 24px;
+  padding: 18px 0;
+}
+.tf-page .tf-inside > div + div {
+  border-top: 1px solid var(--tf-hair);
+}
+.tf-page .tf-inside dt {
+  font: 500 20px / 1.3 "Newsreader Opsz", Newsreader, serif;
+}
+.tf-page .tf-inside dd {
+  margin: 0;
+  color: var(--tp-ink-muted);
+}
+
+/* Sign in stays quiet: the one filled button of the first view is "Join the waitlist". */
+.tf-launch header .tf-beta[class] {
+  padding-inline: 14px;
+  background: transparent;
+  color: var(--tp-ink-muted);
+  opacity: 1;
+}
+.tf-launch header a.tf-beta[class] {
+  color: var(--tp-ink);
+}
+.tf-launch .tf-beta[class] {
+  opacity: 1;
+}
+/* The washes behind the closing words are lighter than the export's, so every word stands out. */
+.tf-page #signin .tf-wc-layer[class] {
+  opacity: 0.6;
+}
+/* Under the words, the mascot's glow stays on its own side of the gap. */
+@media (max-width: 1000px) {
+  .tf-page #signin .tf-fade-close > [aria-hidden="true"] {
+    inset: -4% -32% -28% !important;
+  }
+}
+/* The answer is a line of text with a quiet way to put it away. */
+.tf-page [data-joined] {
+  scroll-margin-block: 96px 24px;
+  overflow-wrap: anywhere;
+}
+.tf-page .tf-close {
+  min-height: 44px;
+  margin-inline-start: -14px;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 22px;
+  background: transparent;
+  font: 600 16px / 1.4 "Source Sans 3", sans-serif;
+  color: var(--tp-ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.tf-launch #signin .tf-beta[class] {
+  color: var(--tf-on-band);
+}
+/* A button of two lines is as round as a button of one. */
+.tf-page .tf-tab[data-slot] {
+  padding-block: 8px;
+  border-radius: 22px;
+}
+.tf-launch .tf-beta[class] {
+  box-sizing: border-box;
+  border-radius: 24px;
+}
+.tf-launch #signin .tf-beta[class] {
+  padding-block: 8px;
+}
+/* Large text makes the page longer, never wider. */
+.tf-page :is(h1, h2, h3, p, li, label, a, button) {
+  overflow-wrap: break-word;
+}
+.tf-page [data-slot="button"] {
+  max-width: 100%;
+  white-space: normal;
+}
+@media (max-width: 640px) {
+  /* The first view holds the words, the field and the button. */
+  .tf-page #top > div:has(form) {
+    padding-top: 24px !important;
+  }
+  .tf-page #top .tf-wc-layer[class] {
+    opacity: 0.5;
+  }
+  .tf-page .tf-inside > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The cards leave the metronome's face free. */
+  .tf-page #top .tf-fade-close-t {
+    margin-bottom: 96px;
+  }
+  .tf-page .tf-float[class] {
+    top: -5% !important;
+  }
+  .tf-page .tf-float.f2[class] {
+    top: auto !important;
+    bottom: -27% !important;
+  }
+  .tf-page .tf-float.f3[class] {
+    display: none !important;
+  }
+  .tf-launch .tf-nav-bar[class] {
+    display: flex;
+    padding: 8px 6px 8px 14px;
+    border-radius: 31px;
+  }
+  /* One row as long as the longest words fit beside each other. Large text takes two. */
+  .tf-launch header nav > .tf-beta[class] {
+    flex: 1 1 90px;
+    justify-content: flex-end;
+    text-align: end;
+  }
+  .tf-launch header a[href="#demo"][href] {
+    display: none;
+  }
+  .tf-launch header .tf-beta[class] {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 360px) {
+  .tf-launch .tf-nav-bar[class] {
+    gap: 4px;
+  }
+  .tf-launch header nav > .tf-beta[class] {
+    padding-inline: 2px;
+  }
+  .tf-page #top[id] {
+    padding-top: 8px !important;
+  }
+  .tf-page #top > div:has(form) {
+    padding-top: 12px !important;
+  }
+  .tf-page #top h1[class] {
+    margin-top: 12px !important;
+    font-size: 34px !important;
+  }
+  .tf-page #top h1 + p[class] {
+    margin-block: 12px 16px !important;
+    font-size: 17px !important;
+    line-height: 1.5 !important;
+  }
+}
