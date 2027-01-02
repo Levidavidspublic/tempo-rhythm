@@ -71,7 +71,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
       const owner = owners[tid];
       if (!open || current?.status !== "working") return { ok: false };
       if (a.start) {
-        if (owner?.by && owner.by !== a.worker) return { ok: false };
+        if (owner?.by && owner.by !== a.from && (owner.by !== a.worker || owner.asked)) return { ok: false };
         owners[tid] = { by: a.worker as string };
         ended(tid, null);
       } else {

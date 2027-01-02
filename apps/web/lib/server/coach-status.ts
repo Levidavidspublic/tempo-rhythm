@@ -76,7 +76,11 @@ export async function coachStatus(request: NextRequest, db: Rpc = rpc, identity 
         },
       } });
       if (!sent || !/^4[.!]?$/.test(result.text.trim())) throw new ProviderError("bad_response");
-      state = await db("coach_check", { u, op: "good", probe });
+      try {
+        state = await db("coach_check", { u, op: "good", probe });
+      } catch {
+        return reply({ error: "The coach answered, but the result could not be saved. Try later." }, 503);
+      }
       if (state.admin !== true) return reply({}, 403);
       return reply({ checks: checks(env, state), elapsedMs: Date.now() - start });
     } catch (error) {

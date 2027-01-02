@@ -141,7 +141,7 @@ export async function saveWeek(call: AreaCall, connect: (call: AreaCall) => Prom
   const planner = await connect(call);
   const { weekStart, timeZone } = preview;
   if (planner.zone !== timeZone ||
-      weekStart !== shift(startOfWeek(calendar(timeZone).date(), planner.startsOn), 7)) fail("stale");
+      (op === "apply" && weekStart !== shift(startOfWeek(calendar(timeZone).date(), planner.startsOn), 7))) fail("stale");
 
   const read = () => planner.read(weekStart);
   const { write } = planner;

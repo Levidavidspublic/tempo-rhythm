@@ -106,7 +106,8 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string, 
       const handle = el.querySelector<HTMLElement>(".rule-handle")?.offsetWidth ?? 0;
       const letter = Number.parseFloat(words.fontSize);
       // The wood says where the gutter ends, so there is one number for it: in today.css.
-      const gutter = (el.querySelector<HTMLElement>(".rule-wood")?.offsetLeft ?? 50) + 24;
+      const wood = el.querySelector(".rule-wood");
+      const gutter = (wood ? Math.round(Number.parseFloat(getComputedStyle(wood).insetInlineStart) || 0) : 50) + 24;
       const little = getComputedStyle(el.querySelector(".rule-open small") ?? el);
       const font = (style: CSSStyleDeclaration, weight = style.fontWeight) => `${weight} ${style.fontSize} ${style.fontFamily}`;
       const pen = document.createElement("canvas").getContext("2d");

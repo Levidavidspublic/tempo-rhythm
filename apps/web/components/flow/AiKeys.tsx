@@ -37,8 +37,8 @@ const WORDS: Record<string, string> = {
   first_words: "Before you test a key, review how AI works in Settings → Privacy.",
   notice_unavailable: "We couldn’t check your AI choice. Try again in a moment.",
   unreachable: "We couldn’t reach the provider. Check the connection, then try again in a moment.",
-  missing: "That key is no longer here. The list is up to date again.",
-  stale: "This key changed since you opened it. Here it is as it is now.",
+  missing: "That key is no longer here.",
+  stale: "This key changed since you opened it. Nothing was changed now.",
   bad_url: "That address can’t be used. Use a public address that starts with https://.",
   bad_input: "Something is missing or too long. A key has no spaces inside.",
   sealed_broken: "This saved key can’t be opened any more. Replace it with a new one.",
@@ -339,7 +339,10 @@ function SavedKey({
     // This one form. If it was closed and opened again since, that is another one, and it stays.
     const form = event.currentTarget;
     const open = () => form.isConnected;
-    if ((await replace(value(new FormData(form), "key"), open)) && open()) close("replace");
+    const typed = () => value(new FormData(form), "key");
+    const sent = typed();
+    // A key typed while this one was tried was not sent, so the form stays open with it.
+    if ((await replace(sent, open)) && open() && typed() === sent) close("replace");
   }
   return (
     <li className="keys-saved" data-key={item.id}>
@@ -615,8 +618,10 @@ function Providers() {
   }
   /** A change that the server did not make. The list is loaded again, because it may be old. */
   async function notMade(code: string, row: string): Promise<Said> {
-    if (code === "missing" || code === "stale") await reread(row);
-    return { text: why(code), wrong: true };
+    const old = code === "missing" || code === "stale";
+    const text = why(code);
+    if (!old) return { text, wrong: true };
+    return { text: `${text} ${(await reread(row)) ? "The list is up to date again." : UNREAD_LIST}`, wrong: true };
   }
 
   const act: RowActions = {
@@ -637,7 +642,7 @@ function Providers() {
             return { ...(await notMade(String(code), row.id)), field: fieldFor(code, has) };
           }
           if (said.wrong) {
-            if (stays) await reread(row.id);
+            if (stays && !(await reread(row.id))) return { ...said, text: `${said.text} ${UNREAD_LIST}` };
             return said;
           }
           out.list = (await reread(row.id))?.saved;

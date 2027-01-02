@@ -205,6 +205,7 @@ export function parseLinkUrl(raw: string): URL | LinkErrorCode {
     return "blocked_address";
   }
   url.hash = "";
+  if (url.href.length > LINK_MAX_URL_CHARS) return "bad_url";
   return url;
 }
 
@@ -407,6 +408,7 @@ function separator(tag: string) {
 /** Read each tag once. An unfinished tag stops at the next "<" and stays visible. */
 export function htmlToText(html: string, xhtml = false): { title: string; text: string } {
   const tags = /<!--|<\/?[a-z!?]/gi;
+  const afterQuote = /[\s/>]|[a-z_:@][\w:.-]*\s*=\s*["']/iy;
   const containers: string[] = [];
   const open = new Map<string, number>();
   let title: string | undefined;
@@ -420,25 +422,21 @@ export function htmlToText(html: string, xhtml = false): { title: string; text: 
       continue;
     }
 
-    // Only an attribute value can open a quote. Remember the first possible
-    // end so a missing quote cannot swallow a later tag or force a rescan.
-    let quote = "";
+    // A matched value can contain whole tags. Skip it in one step. If the
+    // next quote cannot end a value, recover at the ordinary tag boundary.
     let tagEnd = 0;
     let previous = "";
     let cursor = tags.lastIndex;
     for (; cursor < html.length; cursor++) {
       const c = html[cursor];
-      if (quote) {
-        if (c === quote) quote = "";
-        else if (c === ">" && !tagEnd) tagEnd = cursor + 1;
-        else if (c === "<" && tagEnd && /[a-z/!?]/i.test(html[cursor + 1]) && !html.startsWith("<!--", cursor)) break;
-      } else if (c === "<") break;
+      if (c === "<") break;
       else if (c === ">") {
         tagEnd = ++cursor;
         break;
       } else if ((c === '"' || c === "'") && previous === "=") {
-        quote = c;
-        tagEnd = 0;
+        const end = html.indexOf(c, cursor + 1);
+        afterQuote.lastIndex = end + 1;
+        if (end >= 0 && afterQuote.test(html)) cursor = end;
       }
       if (!/\s/.test(c)) previous = c;
     }

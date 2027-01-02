@@ -1,5 +1,5 @@
 import type { DraftReason } from "../chat/CoachThread";
-import { TaskReview, useReviewHelp } from "./TaskReview";
+import { TaskReview, useReviewHelp, useReviewRecovery } from "./TaskReview";
 import { earlierRows, invalidPlan, planItems, readRows, replan, type ReviewRow } from "./task-review";
 import { ChevronDown } from "lucide-react";
 import { restoredItems } from "../chat/checklist";
@@ -468,8 +468,16 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const group = useId();
   const [plans, setPlans] = useState(() => {
     const fields = drafts?.pages.get(storageKey)?.fields;
-    return { cleared: fields?.cleared === "yes", one: readRows(fields?.one), lines: readRows(fields?.lines), single: fields?.taskMode === "one" || (!fields?.taskMode && fields?.source === "message") };
+    const one = readRows(fields?.one);
+    const lines = readRows(fields?.lines);
+    const unread = [one === null && fields?.one, lines === null && fields?.lines].filter(Boolean).join("\n");
+    return {
+      cleared: fields?.cleared === "yes", one: one ?? [], lines: lines ?? [],
+      single: fields?.taskMode === "one" || (!fields?.taskMode && fields?.source === "message"),
+      ...(unread ? { unread } : {}),
+    };
   });
+  const recovery = useReviewRecovery(storageKey, plans.unread);
   const oneTask = plans.single;
   const tasks = oneTask ? plans.one : plans.lines;
   const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
@@ -497,7 +505,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
     }, items);
   }
   function remember(value: string, next: typeof plans, items?: string[]) {
-    setPlans(next);
+    setPlans({ ...next, unread: undefined });
     if (!drafts) return;
     if (value || next.lines.length || next.one.length) {
       drafts.pages.set(storageKey, {
@@ -532,6 +540,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   }
   const starters = (waiting: boolean) => (
     <div className="coach-start">
+      {mock && !panel && recovery}
       <p>
         {mock
           ? "Live replies are off, but you can still draft and review an action here."
@@ -565,6 +574,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
       {panel === "draft" && (
         <>
           <h2 tabIndex={-1} ref={focusDraft}>Draft an action</h2>
+          {recovery}
           <p>Send is off while you draft an action. Write below, then choose what to save.</p>
           {!mock && !proposal && <SkillCoach text={text} apply={steps => updateDraft(steps, "skill")} />}
           {!proposal ? (
@@ -713,7 +723,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
     <UniversalChat
       embedded
       coach={{ storageKey, mock, text, write: updateDraft, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp: stepWarning }}
-      cards={(state) => <Cards {...state} />}
+      cards={(state) => <>{!panel && recovery}<Cards {...state} /></>}
     />
   );
 }
@@ -773,22 +783,24 @@ export const openCards = (all: readonly Proposal[], now: number) =>
 /** What the coach wants to keep or forget in this chat, each waiting for a yes. */
 function Cards({ opened, made, lastTurn, lastMessage, savedMessageAt, decided }: ChatCards) {
   const [waiting, setWaiting] = useState<Proposal[]>([]);
-  const [failed, setFailed] = useState(false);
+  const [failedAttempt, setFailedAttempt] = useState<number>();
+  const [attempt, retry] = useState(0);
+  const failed = failedAttempt === attempt;
   useEffect(() => {
     setWaiting([]);
-    setFailed(false);
+    setFailedAttempt(undefined);
     if (!opened) return;
     let live = true;
     callFlow<{ proposals: Proposal[] }>("coach", "proposals.list", {
       from: { area: "coach", id: opened },
     }).then(
       (out) => live && setWaiting(openCards(out.proposals, Date.now())),
-      () => live && setFailed(true)
+      () => live && setFailedAttempt(attempt)
     );
     return () => {
       live = false;
     };
-  }, [opened]);
+  }, [opened, attempt]);
   // One answer may produce several siblings. Preserve decisions (including Undo)
   // across replies, but never offer an older pending batch alongside a new one.
   const batch = made.findLast(m => m.proposals?.length || m.forget.length);
@@ -822,10 +834,11 @@ function Cards({ opened, made, lastTurn, lastMessage, savedMessageAt, decided }:
       {(failed || made.at(-1)?.proposals === null) && (
         <p role="alert">
           {failed
-            ? "The cards of this chat didn’t load. Open this chat again in a moment."
+            ? "The cards of this chat didn’t load."
             : "I couldn’t make the card to keep that. Nothing is saved. Tell me again in a moment."}
         </p>
       )}
+      {failed && <Button onClick={() => retry(n => n + 1)}>Try loading cards again</Button>}
     </div>
   );
 }

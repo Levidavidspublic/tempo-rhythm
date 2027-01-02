@@ -138,11 +138,11 @@ function world(opts: { handles?: string[]; max_hops?: number; rules?: RoomRule[]
         const owner = agent.owners[id];
         const card = approvals.find((x) => x.turn_id === id);
         if (a.start) {
-          if (owner?.by && owner.by !== a.worker) return { ok: false };
+          if (owner?.by && owner.by !== a.from && (owner.by !== a.worker || owner.asked)) return { ok: false };
           agent.owners[id] = { by: a.worker as string };
           if (card) card.turn_asked = false;
         } else if (a.release) {
-          if (owner?.by && owner.by !== a.worker) return { ok: false };
+          if (owner?.asked || (owner?.by && owner.by !== a.worker)) return { ok: false };
           delete agent.owners[id];
           delete agent.turns[id];
           agent.status = a.release as RoomAgent["status"];
@@ -465,6 +465,25 @@ describe("P15 Needs-you list", () => {
     });
     expect(jobs.runs).toEqual([JOB]);
     expect(jobs.declines).toEqual([JOB2]);
+  });
+
+  test("decide_job: a failed attempt is never told as already decided", async () => {
+    const w = world();
+    const jobs = fakeJobs([job(JOB)]);
+    const ask = (decision: "approved" | "declined", port: Partial<JobsPort>) =>
+      decideJob(U, { id: JOB, decision }, { db: w.db, adapters: {}, jobs: { ...jobs.port, ...port } });
+    const lost = async () => { throw Error("lost"); };
+    for (const run of [lost, async () => null])
+      expect(await ask("approved", { run })).toEqual({ ok: false, error: "not_saved" });
+    for (const decline of [lost, async () => false])
+      for (const declined of [lost, async () => false])
+        expect(await ask("declined", { decline, declined })).toEqual({ ok: false, error: "not_saved" });
+    // The no was saved and only its reply got lost: the job itself says so.
+    expect(await ask("declined", { decline: lost, declined: async () => true })).toMatchObject({ ok: true, decision: "declined" });
+    // Nothing was decided by all this, so the same card still works.
+    expect(await ask("approved", {})).toMatchObject({ ok: true, job: { state: "done" } });
+    expect(await ask("approved", {})).toEqual({ ok: false, error: "already_decided" });
+    expect(jobs.runs).toEqual([JOB]);
   });
 
   test("decide_job on a job with a room card decides the card too", async () => {

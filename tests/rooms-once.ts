@@ -472,6 +472,113 @@ if (socket) {
       assert.deepEqual(await said(), ["@reed was removed before it answered.", ...(left === "one" ? [] : ["Done."])], label);
       console.log("OK", label);
     }
+    // "Asked" is saved, both confirmations get lost, the release fails too, and the agent is never called. Then the turn
+    // runs out. The yes stays used up, and one new card waits. Only a new yes to it asks the agent, once.
+    for (const needs of ["rule", "hop", "agent"] as const)
+      for (const between of ["nothing", "another server tries again"] as const) {
+        const place = ((await real("room", { op: "create", a: { title: "Ran out" } })).room as { id: string }).id;
+        await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } });
+        const asked: string[] = [];
+        const adapters: EngineDeps["adapters"] = { builtin: { kind: "builtin", async send(env) { asked.push(env.text); return { kind: "final", text: "Done." }; } } };
+        const payload = needs === "agent" ? { from: "reed", message: "Water it?" } : { from: "human", to: "reed", verb: "instruct", text: "Water it", complete: true };
+        const first = (await real("room", { op: "approval_add", a: { room: place, reason: needs === "hop" ? "hop_limit" : "send", payload } })).approval as { id: string };
+        const yes = (id: string, link: Rpc = real) => decideApproval(person, { id, decision: "approved" }, { db: link, adapters })
+          .then((out) => (out.ok ? "ok" : out.error), (error: Error) => error.message);
+        const label = `${needs}, asked is saved, both confirmations and the release are lost, then ${between}, then the turn runs out`;
+        let confirmations = 0, releases = 0;
+        assert.equal(await yes(first.id, async (name, args) => {
+          const a = args.a as Record<string, unknown>;
+          if (a.release) { releases++; throw Error("not arrived"); }
+          const answer = await real(name, args);
+          if (args.op === "heartbeat" && !a.start) { assert.equal(answer.ok, true); confirmations++; throw Error("reply lost"); }
+          return answer;
+        }), "reply lost", label);
+        const [card] = await db`select status,turn_asked from room_approvals where id=${first.id}`;
+        assert.deepEqual([confirmations, releases, asked.length, card], [2, 1, 0, { status: "approved", turn_asked: true }], label);
+        // A server that did not start this turn cannot know whether the agent was called, so it does not call it.
+        if (between !== "nothing") {
+          const other = Bun.spawn([process.execPath, import.meta.path, path, person], { stdout: "pipe", stderr: "inherit" });
+          workers.push(other);
+          const port = new TextDecoder().decode((await other.stdout.getReader().read()).value).trim();
+          const ask = async (url: string, data: object) => (await fetch(`http://127.0.0.1:${port}${url}`, { method: "POST",
+            headers: { "content-type": "application/json", "x-tempo-session": "1" }, body: JSON.stringify(data) })).json() as Promise<{ error?: string; calls?: number }>;
+          assert.equal((await ask("/api/rooms", { op: "decide", id: first.id, decision: "approved" })).error, "already_decided", label);
+          assert.equal((await ask("/calls", {})).calls, 0, label);
+          other.kill();
+        }
+        await db`update room_agents set turns=(select jsonb_object_agg(k,clock_timestamp()-interval '1 second') from jsonb_object_keys(turns) k) where room_id=${place}`;
+        // Both ways to look give back the same one new card.
+        const waits = async () => (await real("room", { op: "approvals", a: { room: place } })).approvals as { id: string; reason: string; payload: object }[];
+        await real("room", { op: "get", a: { id: place } });
+        const cards = await waits();
+        assert.deepEqual(cards.map((c) => [c.id !== first.id, c.reason, c.payload]), [[true, needs === "hop" ? "hop_limit" : "send", payload]], label + ": nothing to say yes to");
+        assert.equal(await yes(first.id), "already_decided", label);
+        assert.equal(asked.length, 0, label + ": the used yes asked the agent");
+        assert.equal(await yes(cards[0].id), "ok", label);
+        assert.equal(await yes(cards[0].id), "already_decided", label);
+        assert.deepEqual([asked, await waits()], [[needs === "agent" ? "Approved by you. Water it?" : "Water it"], []], label);
+        console.log("OK", label);
+      }
+    // An asked turn has run out. What the person does then comes first: no card for Stop, for an agent that is gone, or in
+    // an archived room. Once that room is open again, its card comes, if its agent is still there.
+    for (const does of ["Stop", "removes the agent", "archives", "archives, opens it and removes the agent"] as const)
+      for (const by of ["to", "from"] as const) {
+        const place = ((await real("room", { op: "create", a: { title: "Ran out, then" } })).room as { id: string }).id;
+        const agent = ((await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } })).agent as { id: string }).id;
+        const { id } = (await real("room", { op: "approval_add", a: { room: place, reason: "send", payload: { [by]: "reed", text: "Water it" } } })).approval as { id: string };
+        const turn = { room: place, handle: "reed", turn_id: crypto.randomUUID(), worker: "one" };
+        await real("room", { op: "decide", a: { id, decision: "approved", turn: { agent_id: agent, turn_id: turn.turn_id } } });
+        await real("room", { op: "heartbeat", a: { ...turn, start: true } });
+        assert.equal((await real("room", { op: "heartbeat", a: turn })).ok, true);
+        await db`update room_agents set turns=jsonb_build_object(${turn.turn_id}::text,clock_timestamp()-interval '1 second') where id=${agent}`;
+        const label = `an asked turn has run out, then the person: ${does} (${by})`;
+        const cards = async () => {
+          await real("room", { op: "get", a: { id: place } });
+          await real("room", { op: "approvals", a: {} });
+          return (await db`select 1 from room_approvals where room_id=${place} and status='pending'`).length;
+        };
+        if (does === "Stop") assert.deepEqual(await stopRoom(person, place, { db: real, adapters: {} }), { stopped: 1 }, label);
+        if (does.startsWith("archives")) await real("room", { op: "archive", a: { id: place } });
+        if (does === "removes the agent") assert.equal((await real("room", { op: "remove_agent", a: { room: place, handle: "reed" } })).ok, true);
+        assert.equal(await cards(), 0, label + ": a card that nobody can use");
+        assert.equal(await cards(), 0, label);
+        assert.equal((await db`select status from room_approvals where id=${id}`)[0].status, "approved", label);
+        if (does.startsWith("archives")) {
+          await real("room", { op: "unarchive", a: { id: place } });
+          if (does !== "archives") assert.equal((await real("room", { op: "remove_agent", a: { room: place, handle: "reed" } })).ok, true);
+          assert.equal(await cards(), does === "archives" ? 1 : 0, label + ", then opens the room again");
+          assert.equal(await cards(), does === "archives" ? 1 : 0, label);
+        }
+        console.log("OK", label);
+      }
+    // The list of cards and the person's Stop or removal meet at a turn that has run out. Whoever comes first ends it, and
+    // the other one finds nothing to end: either one new card and "did not answer", or the person's own end and no card.
+    for (const first of ["list", "person"] as const)
+      for (const does of ["Stop", "removal"] as const) {
+        const place = ((await real("room", { op: "create", a: { title: "Both orders" } })).room as { id: string }).id;
+        const agent = ((await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } })).agent as { id: string }).id;
+        const { id } = (await real("room", { op: "approval_add", a: { room: place, reason: "send", payload: { to: "reed", text: "Water it" } } })).approval as { id: string };
+        const turn = { room: place, handle: "reed", turn_id: crypto.randomUUID(), worker: "one" };
+        await real("room", { op: "decide", a: { id, decision: "approved", turn: { agent_id: agent, turn_id: turn.turn_id } } });
+        await real("room", { op: "heartbeat", a: { ...turn, start: true } });
+        assert.equal((await real("room", { op: "heartbeat", a: turn })).ok, true);
+        await db`update room_agents set turns=jsonb_build_object(${turn.turn_id}::text,clock_timestamp()-interval '1 second') where id=${agent}`;
+        const label = `an asked turn has run out, ${first === "list" ? `the list is read, then ${does}` : `${does}, then the list is read`}`;
+        const list = () => real("room", { op: "approvals", a: {} });
+        if (first === "list") await list();
+        if (does === "Stop")
+          assert.deepEqual(await stopRoom(person, place, { db: real, adapters: {} }, "reed", [turn.turn_id]), { stopped: first === "list" ? 0 : 1 }, label);
+        else assert.equal((await real("room", { op: "remove_agent", a: { room: place, handle: "reed" } })).ok, true, label);
+        await list();
+        await real("room", { op: "get", a: { id: place } });
+        await list();
+        const said = (await db`select body from room_messages where room_id=${place}`).map((m) => m.body);
+        const cards = (await db`select 1 from room_approvals where room_id=${place} and status='pending'`).length;
+        assert.deepEqual([said, cards], first === "list" ? [["@reed did not answer. You can ask again."], 1]
+          : [[does === "Stop" ? "Stopped @reed." : "@reed was removed before it answered."], 0], label);
+        assert.deepEqual({ ...(await db`select turns,owners from room_agents where id=${agent}`)[0] }, { turns: {}, owners: {} }, label);
+        console.log("OK", label);
+      }
     // Stop is pressed for a turn that has ended by now. The one that began since goes on.
     {
       const place = ((await real("room", { op: "create", a: { title: "Shown" } })).room as { id: string }).id;
@@ -542,6 +649,80 @@ if (socket) {
     console.log("Database and editor agree on 1500 pages with", found, "live task blocks");
     assert(found > 500);
   };
+  // Two connections at once: a page and its task, and a breakdown in two tabs.
+  const tabs = async () => {
+    const [one, two] = [connect(path), connect(path)];
+    try {
+      for (const link of [one, two]) await link`set role project_admin`;
+      const blocked = (pid: number) => until(async () => (await db`select 1 from pg_locks where pid=${pid} and not granted`).length > 0);
+      const pidOf = async (link: typeof db) => (await link`select pg_backend_pid() as pid`)[0].pid as number;
+      const second = await pidOf(two);
+      // A task is renamed and holds its note, and an assistant takes the last block out of it. Both are saved.
+      const h = "f".repeat(64);
+      await db`select connect_tokens(${u},'create',${JSON.stringify({ name: "Tabs", prefix: "tmcp_abc", hash: h })}::text::jsonb)`;
+      const block = { type: "task", id: "blk_01K5F3Z8Q2C9P4Q6R8T0V2X4D1", v: 1, data: { status: "later", title: "Old", order: 1, inelastic: false } };
+      const source = "```json tempo\n" + JSON.stringify(block) + "\n```\n";
+      const mcp = async (link: typeof db, op: string, a: object) => (await link`select connect_mcp(${h},${op},${JSON.stringify(a)}::text::jsonb) as r`)[0].r;
+      const note = (await mcp(db, "note_create", { title: "Two", body: source, links: [{ id: block.id, source, start: 1, block }] })).note.id as string;
+      const [link] = await db`select task_id from page_tasks where note_id=${note}`;
+      let update: Promise<{ note?: object }> | undefined;
+      await one.begin(async (tx) => {
+        // As the trigger of a task does: the task, then its note. The links come last.
+        await tx`select 1 from tasks where id=${link.task_id} for update`;
+        await tx`select 1 from notes where id=${note} for update`;
+        update = mcp(two, "note_update", { noteId: note, body: "Empty", links: [] });
+        update.catch(() => undefined);
+        await blocked(second);
+        await tx`update tasks set title='New' where id=${link.task_id}`;
+      });
+      assert((await update)?.note, "the note was not saved");
+      const [after] = await db`select t.title,n.body,p.start_pos from page_tasks p join tasks t on t.id=p.task_id join notes n on n.id=p.note_id where p.note_id=${note}`;
+      assert.deepEqual({ ...after }, { title: "New", body: "Empty", start_pos: 0 });
+      console.log("OK a task is renamed while its last block leaves the note");
+
+      const [{ id: task }] = await db`insert into tasks(user_id,title,status,priority,created_at,updated_at) values(${u},'Measure','todo','medium',1,1) returning id`;
+      const step = (text: string) => ({ from: { area: "capture", id: task }, items: [{ kind: "task", title: "Measure", confidence: 0.7, why: "Steps",
+        payload: { taskId: task, title: "Measure", checklist: [{ id: crypto.randomUUID(), text, completed: false }] } }] });
+      const replace = async (link: typeof db, a: object, who = u) => (await link`select capture_breakdown(${who},'propose',${JSON.stringify(a)}::text::jsonb) as r`)[0].r;
+      const decide = async (link: typeof db, op: string, id: string) => (await link`select flow_proposal(${u},${op},${JSON.stringify({ id })}::text::jsonb) as r`)[0].r;
+      const states = async () => (await db`select status from flow_proposals where user_id=${u} and from_id=${task} order by created_at,id`).map((p) => p.status);
+      const old = (await replace(db, step("First"))).proposals[0].id as string;
+      // A card that cannot be saved changes nothing. Neither does another person, or a call for another area.
+      assert.equal((await replace(db, { ...step("Bad"), items: [{ kind: "task" }] })).error, "validation");
+      assert.equal((await replace(db, { ...step("Bad"), from: { area: "coach", id: task } })).error, "validation");
+      const stranger = crypto.randomUUID();
+      await db`reset role`;
+      await db`insert into auth.users(id,email,email_verified) values (${stranger},'tabs@example.invalid',true)`;
+      await db`set role project_admin`;
+      await replace(db, step("Theirs"), stranger);
+      assert.deepEqual(await states(), ["pending"]);
+      // The new card is being saved. An accept of the old one waits, and is refused. Then the new one counts, once.
+      let late: Promise<{ error?: string }> | undefined;
+      let fresh = "";
+      await one.begin(async (tx) => {
+        fresh = (await replace(tx as unknown as typeof db, step("Second"))).proposals[0].id;
+        late = decide(two, "accept", old);
+        late.catch(() => undefined);
+        await blocked(second);
+      });
+      assert.equal((await late)?.error, "stale");
+      assert.equal((await decide(two, "accept", fresh)).proposal.status, "accepted");
+      assert.equal((await decide(two, "accept", old)).error, "stale", "the same steps twice");
+      assert.deepEqual(await states(), ["rejected", "accepted"]);
+      assert.deepEqual((await db`select checklist from tasks where id=${task}`)[0].checklist.map((s: { text: string }) => s.text), ["Second"]);
+      // Two new answers at once leave one card.
+      for (let round = 0; round < 10; round++) await Promise.all([one, two].map((link) => replace(link, step("Round " + round))));
+      assert.equal((await states()).filter((s) => s === "pending").length, 1);
+      assert.equal((await db`select 1 from flow_proposals where user_id=${stranger} and status='pending'`).length, 1);
+      assert.equal((await db`select has_function_privilege('authenticated','public.capture_breakdown(uuid,text,jsonb)','execute') as may`)[0].may, false);
+      await db`reset role`;
+      await db`delete from auth.users where id=${stranger}`;
+      await db`set role project_admin`;
+      console.log("OK a new breakdown takes the place of the old one in one step");
+    } finally {
+      await Promise.all([one.close(), two.close()]);
+    }
+  };
   const migration = "insforge/migrations/20261227130000_rooms-once.sql";
   const briefMigration = "insforge/migrations/20261231211600_room-brief.sql";
   try {
@@ -553,6 +734,7 @@ if (socket) {
     await db`update account_gate set approval_status='approved' where user_id=${u}`;
     await replies();
     await pages();
+    await tabs();
     const [left, right] = await Promise.all([start(), start()]);
     const room = (await left.room({ op: "create", title: "Two servers", answer_rule: "all" })).room.id;
     const add = (handle: string) => left.room({ op: "add_agent", room, handle, display_name: handle, kind: "builtin" });

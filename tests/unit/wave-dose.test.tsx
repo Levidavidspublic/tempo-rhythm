@@ -2904,9 +2904,10 @@ describe.serial("an answer that ran out of room", () => {
     expect((await ask("תכנני לי את המשך היום.", "✂")).text).toBe(lost.he);
   });
   test("half a page never takes the place of a whole one", async () => {
-    const draft = (note: object | null) => withModel("# Plan\nOne. Two. Thr✂", () => pages({ u: A, op: "draft", input: { ask: "a plan", ...(note ? { noteId: TASK } : {}) }, db: fakeDb((n) => (n === "flow_pages" ? { note } : undefined)) }));
+    const draft = (note: object | null, answer = "# Plan\nOne. Two. Thr✂") => withModel(answer, () => pages({ u: A, op: "draft", input: { ask: "a plan", ...(note ? { noteId: TASK } : {}) }, db: fakeDb((n) => (n === "flow_pages" ? { note } : undefined)) }));
     await expect(draft({ id: TASK, title: "Plan", body: "# Plan\nOne. Two. Three. Four." })).rejects.toMatchObject({ code: "unavailable" });
-    expect(await draft(null)).toMatchObject({ proposal: { payload: { body: "# Plan\nOne. Two." } } });
+    await expect(draft(null)).rejects.toMatchObject({ code: "unavailable" });
+    expect(await draft(null, "# Plan\nOne. Two.")).toMatchObject({ proposal: { payload: { body: "# Plan\nOne. Two." } } });
   });
   test("fast has room for thinking and an answer", async () => {
     let room = 0;

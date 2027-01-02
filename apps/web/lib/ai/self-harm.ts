@@ -72,7 +72,8 @@ const ordinaryCut = new RegExp(String.raw`(?:(?:(?:${returning.source}) )?(?:${c
 /** "Cut it again", behind a thing that was named. */
 const sameCut = new RegExp(String.raw`(?:${cut.source}) (?:(?:it|them|those|these)\b|אות[הוםן](?!\p{L}))`, "gu");
 function cuttingAgain(s: string): true | string {
-  if (!cut.test(s) || !returning.test(s)) return s;
+  // The letters come first: they are found much faster than the whole words.
+  if (!/cut|חו?ת/.test(s) || !cut.test(s) || !returning.test(s)) return s;
   const rest = s.replace(ordinaryCut, "_");
   if (harmSign.test(s) || rest === s) return true;
   const other = rest.replace(sameCut, "_");
@@ -116,7 +117,7 @@ function possibleHarm(text: string) {
   if (s === true) return true;
   if (noReason(s) || inOrder(s, /לא רוצה (?:לקום|להתעורר) /, /לעולם/)) return true;
   const hurt = s.replace(/cut myself (?:some slack|(?:a|another) (?:slice|piece))/g, "_");
-  if ((injuryEn.test(hurt) && targetEn.test(hurt)) || (injuryHe.test(s) && (targetHe.test(s) || inOrder(s, /עד ש/, /דם/)))) return true;
+  if ((injuryEn.test(hurt) && targetEn.test(hurt)) || ((targetHe.test(s) || inOrder(s, /עד ש/, /דם/)) && injuryHe.test(s))) return true;
   if (/\b(?:height|bridge|roof|balcony|tracks|pills)\b|גובה|גשר|גג|מרפסת|פסי רכבת|כדורים/.test(s) &&
       /jump|nearly|thought (?:of|about)|לקפוץ|חשבתי/.test(s)) return true;
   if (farewell.test(s) && recipients.test(s) && /letter|note|מכתב/.test(s)) return true;

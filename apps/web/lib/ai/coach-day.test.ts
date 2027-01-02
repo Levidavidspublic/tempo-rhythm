@@ -36,3 +36,19 @@ test("a calendar tool round after local midnight filters tasks for the new date"
     now.mockRestore();
   }
 });
+
+test("a task that reports danger is not read out to the model with the day", async () => {
+  const tasks = ["I can't breathe", "אני צריכה אמבולנס", "Buy an ambulance costume"]
+    .map((title, i) => ({ id: String(i), status: "todo", title, doOn: "2026-12-01" }));
+  const now = spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-01T10:00:00Z"));
+  try {
+    const snapshot = await daySnapshot(async () => ({ tasks, plan: { timezone: "UTC" }, events: [], blocks: [] }),
+      { browser: "UTC", own: Promise.resolve({ zone: "UTC" }) }, async () => ({ wordings: [], own: new Map() }), true);
+    const day = (await snapshot.facts!.run(JSON.stringify({ op: "day", date: "2026-12-01" }))).message;
+    expect(day).toContain("ambulance costume");
+    expect(day).not.toContain("breathe");
+    expect(day).not.toContain("אמבולנס");
+  } finally {
+    now.mockRestore();
+  }
+});
