@@ -467,19 +467,21 @@ async function beginTurn(ctx: RunCtx, agent: RoomAgent, turn: Turn, reserved = f
     reserved
       ? (await twice(() => beat({ start: true }))).ok === true && (await twice(() => beat())).ok === true
       : (await twice(() => roomCall(u, "set_status", initial, deps.db))).ok === true;
+  // Stop has to find this turn while the answers are still on their way, so it is listed before the first question.
+  const control = new AbortController();
+  const untrack = track(room, { u, control, handle: agent.handle, turnId: turn.turn_id });
   let mine = false;
   try {
     mine = await ours();
   } finally {
     if (!mine) {
+      untrack();
       // This worker never asks the agent now. If it has the turn all the same, a retry may go on in its name.
       gaveUp.add(turn.worker);
       setTimeout(() => gaveUp.delete(turn.worker), 120_000).unref?.();
     }
   }
   if (!mine) return null;
-  const control = new AbortController();
-  const untrack = track(room, { u, control, handle: agent.handle, turnId: turn.turn_id });
   const timer = setInterval(() => {
     void beat()
       .then((out) => {
@@ -643,11 +645,6 @@ async function runAgent(
   }
   if (!active) return reserved ? stopped : removed();
   const { control, turn, close, report } = active;
-  // Stop may have come between the start of the turn and this line.
-  if (control.signal.aborted) {
-    close();
-    return stopped;
-  }
   const fail = async (
     text: string,
     outcome: "failed" | "offline" = "failed"
@@ -681,6 +678,8 @@ async function runAgent(
     taskId: message.task_id,
   };
   try {
+    // The last look before the agent is asked, with no wait in between: Stop may have come since the turn began.
+    control.signal.throwIfAborted();
     if (!adapter) return await fail(`@${handle} cannot be reached from here yet.`);
     // About a medicine Tempo answers itself, so its own agent is not asked: safeReply puts the answer in.
     // Outside agents have their own progress and callback contract for direct requests.
@@ -1066,7 +1065,8 @@ export async function decideApproval(
     }
     const active = agent ? await beginTurn(ctx, agent, turnFor(agent, newTurn(yesKey(message)))) : null;
     // The job was not run. It still waits in the list of jobs.
-    if (agent && !active) return { ok: false, error: "no_jobs" };
+    if (active?.control.signal.aborted) active.close();
+    if (agent && (!active || active.control.signal.aborted)) return { ok: false, error: "no_jobs" };
     const after = await jobs
       .run(u, job)
       .catch(() => null)

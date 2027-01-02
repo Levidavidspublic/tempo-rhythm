@@ -636,6 +636,7 @@ describe("room recovery", () => {
       return out;
     };
     await expect(roomsOp(U, input, { adapters: { builtin: fake }, db: lossy })).rejects.toThrow("down");
+    expect(runningIn(ROOM)).toBe(0);
     expect([fake.calls.length, w.agents[0].status]).toEqual([0, "working"]);
     // Another server cannot know whether that worker still asks. It says neither yes nor no, and asks nobody.
     const other = await freshEngine();

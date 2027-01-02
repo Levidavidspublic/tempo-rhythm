@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { SQL } from "bun";
 import type { Rpc } from "../apps/web/lib/server/ops/connect";
 import { autoPatchBrief } from "../apps/web/lib/server/ops/room-brief";
-import { decideApproval, type EngineDeps, postMessage, roomsRoute } from "../apps/web/lib/server/ops/rooms";
+import { decideApproval, type EngineDeps, postMessage, roomsRoute, runningIn, stopRoom } from "../apps/web/lib/server/ops/rooms";
 import { parseTempoBlocks } from "../packages/utils/src/blocks";
 
 const [, , socket, owner] = Bun.argv;
@@ -392,6 +392,35 @@ if (socket) {
       assert.equal(calls, 1);
       console.log("OK Stop before the agent is asked leaves the card");
     }
+    // The database has confirmed both answers of a start, and the last one is still on its way. Stop is pressed and saved
+    // before it arrives: nobody is asked. Without Stop the same slow start asks once. Nothing stays listed as running.
+    for (const kind of ["send", "yes"] as const)
+      for (const stop of [true, false]) {
+        const place = ((await real("room", { op: "create", a: { title: "Slow" } })).room as { id: string }).id;
+        await real("room", { op: "add_agent", a: { room: place, handle: "reed", display_name: "Reed", kind: "builtin" } });
+        let calls = 0, beats = 0, stopped = -1;
+        const slow: Rpc = async (name, args) => {
+          const answer = await real(name, args);
+          if (args.op !== "heartbeat" || ++beats !== 2) return answer;
+          assert.equal(answer.ok, true);
+          assert.equal(runningIn(place), 1, "Stop cannot find a turn that is starting");
+          if (stop) stopped = (await stopRoom(person, place, { db: real, adapters: {} })).stopped;
+          await Bun.sleep(100);
+          return answer;
+        };
+        const deps: EngineDeps = { db: slow, adapters: { builtin: { kind: "builtin", async send() { calls++; return { kind: "final", text: "Done." }; } } } };
+        const payload = { from: "human", to: "reed", verb: "instruct", text: "Water it" };
+        const out = kind === "send"
+          ? await postMessage(person, { room: place, sender: { kind: "human", handle: "human" }, body: "@reed hello", requestId: crypto.randomUUID() }, deps)
+          : await decideApproval(person, { id: ((await real("room", { op: "approval_add", a: { room: place, reason: "send", payload } })).approval as { id: string }).id, decision: "approved" }, deps);
+        const label = `${kind}, slow confirmation, ${stop ? "Stop" : "no Stop"}`;
+        assert.deepEqual([calls, stopped], stop ? [0, 1] : [1, -1], label);
+        assert(out.ok && out.results[0].outcome === (stop ? "stopped" : "reply"), label);
+        const said = (await db`select body from room_messages where room_id=${place} and sender_kind<>'human'`).map((m) => m.body);
+        assert.deepEqual(said, [stop ? "Stopped." : "Done."], label);
+        assert.equal(runningIn(place), 0, label);
+        console.log("OK", label + ", calls", calls);
+      }
     await db`reset role`;
     await db`delete from auth.users where id=${person}`;
     for (const who of people) await db`delete from auth.users where id=${who}`;
