@@ -36,13 +36,19 @@ const ids = (input: Input) =>
   Array.isArray(input.ids) && input.ids.length <= 100 && input.ids.every((one) => typeof one === "string" && validId(one)) ? input.ids : fail("validation");
 const guardOf = (db: Rpc, u: string) => retiredGuard(() => flowSql(db, "flow_coach", u, "retired", {}));
 
-/** The person's words and rules for a prompt, in every chat and plan. Null when there are none or they can't be read. */
+export const wordsUnavailable = (text: string) => /\p{Script=Hebrew}/u.test(text)
+  ? "לא הצלחתי לקרוא את המילים השמורות שלך כרגע."
+  : "I couldn't read your saved words right now.";
+
+/** The person's words and rules for a prompt, in every chat and plan. Null only after a successful lookup with no applicable words. */
 export async function ownWords(db: Rpc, u: string, guard: () => Promise<Retired>): Promise<string | null> {
   try {
     const raw = await flowSql(db, "flow_self", u, "words", {});
-    return wordsMessage(raw.words, (await guard()).wordings);
+    const { wordings } = await guard();
+    if (!wordings) return fail("unavailable");
+    return wordsMessage(raw.words, wordings);
   } catch {
-    return null;
+    return fail("unavailable");
   }
 }
 

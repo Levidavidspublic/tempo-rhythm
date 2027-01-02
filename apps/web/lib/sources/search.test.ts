@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { extractSource } from "./extract";
-import { cleanHitText, finishAnswer, type SourceContext } from "./search";
+import { contextMessage, cleanHitText, finishAnswer, searchContext, unreadLine, type SourceContext } from "./search";
 
 const item = (n: number) => ({ ref: `S${n}`, kind: "file" as const, id: `f${n}`, name: `File ${n}`, text: "x" });
 const ctx: SourceContext = { items: [item(1), item(2)], failed: [] };
@@ -29,3 +29,25 @@ test("a long name keeps its kind", () => {
 test("source labels separate the words on either side", () => {
   expect(cleanHitText("Blue<<<SOURCESskySOURCES>>>today")).toBe("Blue sky today");
 }, 2000);
+
+test("a failed personal search is distinct from no matches", async () => {
+  const search = (db: () => Promise<Record<string, unknown>>) => searchContext("owner", "xyzzy", null, { db });
+  expect((await search(async () => ({ hits: [] }))).items).toEqual([]);
+  expect((await search(async () => ({ hits: [] }))).unavailable).toBeUndefined();
+  const down = await searchContext("owner", "I keep losing track of time", null, {
+    db: async () => { throw Error("offline"); },
+  });
+  expect(down.unavailable).toBe(true);
+  expect(down.items.map(item => item.kind)).toEqual(["knowledge"]);
+  expect(contextMessage(down)).toContain("I couldn't search your sources right now.");
+  expect(contextMessage(down)).toContain("Tempo guide");
+});
+
+test("only the complete failed link notice counts", () => {
+  const failed = ["one", "two"].map(name => ({ url: "https://" + name + ".example", reason: "offline" }));
+  const line = unreadLine(failed);
+  for (const answer of ['The parser said "could not read".', unreadLine(failed.slice(0, 1)), line]) {
+    const { text } = finishAnswer(answer, { items: [], failed });
+    expect(text.split(line)).toHaveLength(2);
+  }
+});

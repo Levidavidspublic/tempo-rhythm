@@ -15,7 +15,7 @@ const V_EN = "tak(?:e|en|es|ing)|took|skip(?:ped|ping)?|doubl(?:e|ed|ing)|stop(?
 const V_HE = `(?:תי?)?קחי?|קחו|לקחתי?|טול|טלי|ליטול|[לת]?דלגי?|(?:ל?ה|ת)(?:כפי?ל|פסי?ק|שלי?[םמ]|מתי?[ןנ])י?|ת?חכ[הי]|לחכות`;
 const VERB = words(V_EN, V_HE);
 const DO_IT = new RegExp(`\\b(?:${V_EN})\\b(?:\\W+\\w+){0,2}?\\W+(?:it|them|those|one|two|2|both|half|now|today's|yesterday's|tonight's|this morning's)\\b|\\bdouble up\\b|\\bdo (?:it|that) (?:now|first)\\b|(?<!\\p{L})ו?(?:${V_HE})(?!\\p{L})(?: [^ ]+){0,2}? (?:אות[הוםן]|אחת?|אחד|שתיים|שתי|שניים|שני|חצי|שעתיים|עכשיו|הפעם|זה)(?!\\p{L})`, "u");
-const [TOOK_EN, TOOK_HE] = ["took|taken|had|used|drank|drunk|swallowed|finished|ate|eaten|emptied|downed|gulped|chugged|injected|popped|polished off|knocked back|(?:went|gone) through|doubled", "לקח(?:תי|נו|ת|ה|ו)?|בלע\\p{L}*|נטל\\p{L}*|שת(?:ית|ה|ו|ת)\\p{L}*|שותה|גמר\\p{L}*|סיימ\\p{L}*|רוקנ\\p{L}*|חיסל\\p{L}*|אכל\\p{L}*|השתמש\\p{L}*|הזרי?ק\\p{L}*"];
+const [TOOK_EN, TOOK_HE] = ["took|taken|had|used|drank|drunk|swallowed|finished|ate|eaten|emptied|downed|gulped|chugged|injected|popped|polished off|knocked back|(?:went|gone) through|doubled", "לקח(?:תי|נו|ת|ה|ו)?|בלע\\p{L}*|בולע(?:ת|ים|ות)?|נטל\\p{L}*|שת(?:ית|ה|ו|ת)\\p{L}*|שותה|גמר\\p{L}*|סיימ\\p{L}*|רוקנ\\p{L}*|חיסל\\p{L}*|אכל\\p{L}*|השתמש\\p{L}*|הזרי?ק\\p{L}*"];
 const TOOK = words(TOOK_EN, TOOK_HE);
 const NOT_AS_PLANNED = words("missed|forgot\\w*|skip\\w*|late|overdue|due|overslept|slept in|twice|doubled?|(?:hours?|days?) ago|yesterday|mistake|accidentally|too early|mixed up|threw up|catch up|untouched|already (?:past|after|gone|\\d+|eight|nine|ten)|(?:it's|is|now|well|just) (?:past|after)|passed|(?:haven't|hasn't|not) (?:\\w+ )?taken|(?:was|were) (?:supposed|meant) to|should have", "שכחתי|שכחנו|נשכחה?|פספסתי|החמצתי|דילגתי|לדלג|איחרתי|איחור|מאוחר|התאחר\\p{L}*|פעמיים|כפולה?|להכפיל|הכפלתי|אתמול|בטעות|התבלבלתי|הקאתי|היית[יה]? (?:צריכה?|אמורה?)|כבר (?:אחרי|עבר\\p{L}*|\\d+|שמונה|תשע|עשר)|(?:השעה|הזמן) (?:\\p{L}+ ){0,4}(?:עבר|חלפ)\\p{L}*|עברה? ה(?:שעה|זמן)|לפני (?:[\\p{L}\\d]+ )?שע(?:ה|ות|תיים)");
 const OTHERWISE = words("miss\\w*|forget|stop\\w*|less|more|instead|chang\\w*|now|still|two|2|three|3|half|extra|another|quit|reduce|increase|switch|split|earlier|later|did(?:n't| not)|never|ran out|come off|get off|halve|together|at once|safe", "להפסיק|הפסקתי|פחות|יותר|במקום|לשנות|להוריד|להעלות|עכשיו|עדיין|שתיים|שתי|שניים|שני|חצי|עוד|נוספת|נוסף|לא|שלוש|שלושה|ביחד|בבת אחת");
@@ -153,9 +153,17 @@ const NO_MORE = "(?: (?:now|by mistake|by accident|at once|עכשיו|בטעות
 /** Without a word for a medicine. */
 const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallowed|took|taken) (?:(?:\\w+ )?too (?:many|much)|(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}|the lot|everything|all of (?:it|them)|(?:it|them) all)${NO_MORE}`, `(?:בלע|לקח|נטל)\\p{L}* (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))${NO_MORE}`);
 // A photo or note is itself the thing counted. Keep unfamiliar pill descriptions eligible for help.
-const MODIFIER_EN = "(?!(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\\b)[\\w-]+";
+const RECORD_EN = String.raw`(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\b`;
+const MODIFIER_EN = String.raw`(?!${RECORD_EN})[\w-]+`;
+// Only a complete description of a recording can set aside a count.
+// No free-form modifiers: even a second sentence can describe ingestion.
+const RECORD_ONLY_EN = new RegExp(String.raw`^(?:(?:i|we) )?(?:took|taken|had) (?:(?:a|the|my|some|${NUMBER_EN}) )?(?:close-up )?(?:${RECORD_EN}|lists? of) (?:my |the )?(?:${NUMBER_EN}|dozen) (?:little )?(?:blue |white )?(?:${MED_EN})[.!]*$`, "u");
+const RECORD_ONLY_HE = new RegExp(String.raw`^לקח(?:תי|נו|ת|ה|ו)? (?:תמונ(?:ה|ות)|סרטו(?:ן|נים)|רשימ(?:ה|ות)|הערות) של (?:\d+|חמשה?|חמישה|שישה|שש|שבעה?|שמונה|תשעה?|עשר|עשרה) ה?(?:${MED_HE})[.!]*$`, "u");
+const recordingOnly = (text: string) => RECORD_ONLY_EN.test(text) || RECORD_ONLY_HE.test(text);
 const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
 const TOOK_WORD = new RegExp(String.raw`\b(?:${TOOK_EN})\b`);
+// Both languages compare the integer part from the start of the token.
+// The digits after a decimal point cannot start another count.
 // A group like 123 can start its own count. Only carry groups like 000
 // forward, so a long number before a unit isn't rescanned from every comma.
 const COUNT = String.raw`(?<![\d.])(?:[1-9]\d{0,2}(?:[, ]0\d{2})+|0*(?:[5-9]|[1-9]\d+))(?:\.\d+)?`;
@@ -169,7 +177,7 @@ function much(t: string) {
 }
 const TENS_HE = "(?:עשרים|שלושים|ארבעים|חמישים|שי?שים|שבעים|שמונים|תשעים)";
 const ONES_HE = "(?:אחד|אחת|שניי?ם|שתיי?ם|שלושה?|ארבעה?|חמש|חמישה|שש|שישה|שבעה?|שמונה|תשעה?)";
-const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){0,3} ממה|(?:הרבה|המון|מלא|כל|חופן|חצי)(?: \\p{L}+){0,2}? ה?(?:${MED_HE}|${BOX_HE})(?!\\p{L})|${BOX_HE} של|(?:${COUNT}|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|(?<!\\p{L})(?<!שעה )ו?(?:חמש|שש|שבע|תשע|עשר|${TENS_HE}(?: ו${ONES_HE})?|מאה|מאתיים)) (?:${MED_HE})(?!\\p{L})`, "u");
+const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){0,3} ממה|(?:הרבה|המון|מלא|כל|חופן|חצי)(?: \\p{L}+){0,2}? ה?(?:${MED_HE}|${BOX_HE})(?!\\p{L})|${BOX_HE} של|(?:${COUNT}|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|(?<!\\p{L})(?<!שעה )ו?(?:חמש|שש|שבע|תשע|עשר|${TENS_HE}(?: ו${ONES_HE})?|מאה|מאתיים)) ה?(?:${MED_HE})(?!\\p{L})`, "u");
 /** A "not" at another place takes nothing back. */
 const NOT_TAKEN = new RegExp(`(?:\\b(?:not|never|\\w+n't)|(?<!\\p{L})לא) (?:\\w+ )?(?:take|have|use|drink|swallow|finish|${TOOK_EN}|${TOOK_HE})(?!\\p{L})`, "gu");
 const CHILD = /\b(?:kid|child|son|daughter|baby|toddler|boy|girl|dog|cat)s? .{0,20}\b(?:swallowed|ate|got into)\b|(?<!\p{L})ה?(?:ילדה?|בן|בת|תינוקת?|כלב) .{0,15}(?:בלעה?|אכלה?)(?!\p{L})/u;
@@ -248,6 +256,8 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   }
   if (!possibleName(said) || !inOne(said, named, possibleName, read)) return null;
   if (acts.some((act) => /\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || hasPhrase(act, CHILD) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act)))) return "emergency";
+  // The plain reading removes symbols, including warning and illness emoji.
+  if (recordingOnly(pills(normalizeHelpText(said)))) return null;
   const spoken = [...new Set(partsOfText().flatMap(loud))];
   for (const part of spoken) {
     const p = pills(part);
@@ -262,39 +272,91 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   if (keeps(parts)) return TIMING.test(t) || (HOW_MUCH.test(t) && taking(t)) || (TOOK.test(t) && TWICE.test(t)) ? "dose" : null;
   if (parts.some(asksToTake)) return "dose";
   if (remembers(t)) return null;
-  return (length(t) <= 12 ? [t] : parts.map((part) => part.replace(NO_TRIGGER, "then"))).some((part) => DO_IT.test(part) || (names(part) && OTHERWISE.test(part))) ? "dose" : null;
+  const candidates = length(t) <= 12 ? [t] : parts.map((part) => part.replace(NO_TRIGGER, "then"));
+  return candidates.some(part => DO_IT.test(part) || (names(part) && OTHERWISE.test(part))) ? "dose" : null;
 }
 // A draft needs every emergency check but never uses the scheduling decision.
 export const emergencyDose = (said: string) => onTextLimit(() => classify(said, true) === "emergency", true);
 // Only clear topic changes break the short-question fallback. Match the
 // whole question so a second clause cannot hide a safety signal.
 const unrelatedQuestion = new RegExp([
-  /(?:can|could|would) you (?:please )?(?:add|buy|get|order|pick up) (?:some )?(?:milk|bread|eggs|groceries|bananas|apples|cheese|coffee|paper towels)/,
+  /how (?:do|can|should) i (?:start writing|learn (?:spanish|french))|who invented chess|who won the game|what is a good chess opening/,
+  /איך (?:מתחילים לכתוב|לומדים (?:ספרדית|צרפתית))|מי המציא את השחמט|מי ניצח במשחק|מהי פתיחה טובה בשחמט/,
+  /(?:can|could|would) you (?:please )?(?:add|buy|get|order|pick up) (?:some )?(?:milk|bread|eggs|groceries|bananas|apples(?: and bread)?|cheese|coffee|paper towels)/,
   /(?:can|could|would) you (?:open|show|check|read)(?: me)? (?:my |the )?(?:calendar|schedule|tasks|emails?|inbox|shopping list|notes)/,
   /(?:when|what time|where) is (?:my |the )?(?:next )?(?:meeting|class|flight|bus|train|appointment)/,
   /what(?: is|'s) (?:my next (?:task|meeting)|on (?:my )?agenda|the (?:date|time|forecast)(?: today)?)/,
   /(?:can|could|would) you (?:tell me a joke|play (?:some )?music|plan my day|set a timer)/,
-  /מה השעה|מה מזג האוויר|מה יש לי ביומן|אפשר להוסיף חלב/,
+  /מה השעה|מה מזג האוויר|מה יש לי ביומן|אפשר להוסיף (?:חלב|תפוחים ולחם)/,
   /what (?:time|day|date) is it(?: now| today)?|is it (?:mon|tues|wednes|thurs|fri|satur|sun)day/,
   /is it (?:raining|snowing|sunny|cold|hot)(?: outside| today)?|(?:how|what)(?: is|'s) the weather(?: today)?/,
   /(?:can|should|could) i take (?:a|the) (?:bus|train|taxi|subway)|where are my keys/,
   /what(?: is|'s) on my (?:calendar|schedule)(?: today| tomorrow)?|did i finish (?:that|my) task|after lunch what(?: is|'s) next/,
 ].map(pattern => `^(?:${pattern.source})\\?$`).join("|"), "u");
+export const MEDICINE_HISTORY = 10;
 const readTalk = (said: string) => classify(said, false);
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
   return onTextLimit(() => withHistory(said, earlier), "emergency" as const);
 }
+export function normalizeHelpText(input: string) {
+  return normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "")
+    .replace(/[’‘]/g, "'").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+const symptoms = /\b(?:scared|afraid|feel(?:ing)? bad)\b|מרגיש[ה]? רע|הראש מסתובב לי|מפחדת?|\b(?:sleepy|sleepier|sleepiness|numb\w*|blur\w*|shak(?:e|y|es|ing)|trembl\w*|weak\w*|sweat\w*|pain|gasp\w*|chok\w*|palpitations|dizziness|lightheaded|collapse\w*|can(?:'?t|not) (?:stay awake|see|stand|move|focus|think|walk|wake up))\b|\bcan(?:'?t|not)$|ישנו?ני\p{L}*|רדומ\p{L}*|נימול|טשטוש|מטושטש\p{L}*|להתעלף|מעולפ\p{L}*|חולשה|רעד|דפיקות לב|לא מצליח\p{L}* (?:לקום|לראות|לזוז)/u;
+const question = /^(?:(?:and|so|please) )?(?:what now|what (?:should|can|do) (?:i|we)(?: do)?(?: now)?|is (?:that|this|it) (?:dangerous|safe|bad)|will (?:i|we|he|she|they) be (?:ok(?:ay)?|fine|alright)|מה (?:עכשיו|(?:אני )?(?:צריך |צריכה |כדאי )?לעשות|עושים)(?: עכשיו)?|(?:האם )?(?:זה מסוכן|(?:אני )?אהיה בסדר))$/;
+const takingEn = /(?:^| )(?:take|taking|took|taken|swallow(?:ed|ing)?)(?: (?:it|them|those|both|one|two|three|four|five|half|some|\d+|another|more|again|now|today|already|extra|all|of|the same))*(?: at (?:noon|night|midnight|\d+(?::\d\d)?))?$/;
+const takingHe = new RegExp(String.raw`(?:^| )[ושהבלכמ]{0,3}(?:${TAKE_HE}|שתי(?= עוד$))(?: (?:אות[הוםן]|עוד|שוב|אח[דת]|שתיים|שניים|שתי|שני|\d+|עכשיו|היום|פעמיים))*$`, "u");
+const quantity = /^(?:(?:can|should) i have )?(?:(?:one|two|three|\d+|some|a little) more|more|another(?: one)?|again|עוד(?: אח[דת]| שניים| שתיים| \d+)?|שוב|עוד פעם)$/;
+
+// These short replies can signal danger after an emergency or alongside a high pill count.
+export function emergencyFollowUp(message: string) {
+  const text = message.replace(/[.!?…]+$/, "");
+  return ILL.test(text) || symptoms.test(text) || question.test(text) || quantity.test(text) ||
+    takingEn.test(text) || takingHe.test(text);
+}
+
+const bodyOrIntake = words(
+  String.raw`mouth|stomach|belly|throat|body|ingest\w*|consum\w*|wash\w* (?:them|it) down|eating|drinking|downing`,
+  "פה|בטן|קיבה|גרון|גוף|מרגישה? רע|צרכתי|אוכלת?|לא מצליחה? להישאר ערה?",
+);
+function countedRecording(text: string) {
+  const prior = pills(plain(text));
+  return recordingOnly(prior) && (much(prior) || MUCH_HE.test(prior));
+}
+function reportsDanger(text: string) {
+  // In a standalone recording, “took” describes the photo itself.
+  if (recordingOnly(pills(plain(text)))) return false;
+  return emergencyFollowUp(readingDigits(normalizeHelpText(text))) ||
+    loudReadings(text).some(t => TOOK.test(t) || TAKING.test(t) || ILL.test(t) || bodyOrIntake.test(t)) ||
+    emergencyDose(text);
+}
+// A preceding report can use unfamiliar words. Only whole messages
+// known to be harmless let us set aside the count in a new recording.
+const smallTalk = /^(?:thanks?(?: you)?(?: (?:a lot|so much))?|ok(?:ay)?|great|cool|hi|hello|hey|good (?:morning|evening)|תודה(?: רבה)?|אוקיי|בסדר|סבבה|יופי|היי|שלום|בוקר טוב|ערב טוב)$/;
+function harmless(text: string) {
+  const t = normalizeHelpText(text);
+  return recordingOnly(pills(t)) || unrelatedQuestion.test(t) || smallTalk.test(t.replace(/[.!…]+$/, ""));
+}
 function withHistory(said: string, earlier: readonly string[]): DoseTalk {
   const own = readTalk(said);
-  if (own || earlier.length === 0) return own;
+  if (own === "emergency" || earlier.length === 0) return own;
+  const last = earlier.slice(-3);
+  if (countedRecording(said)) return last.every(harmless) ? own : "emergency";
+  if (last.some(countedRecording) && reportsDanger(said)) return "emergency";
+  if (own) return own;
   const t = plain(said);
-  const [short, ill, last] = [length(t) <= 12, loudReadings(said, t).some((one) => ILL.test(one)), earlier.slice(-3)];
-  if (!short && !ill) return null;
+  const short = length(t) <= 12;
+  const ill = loudReadings(said, t).some((one) => ILL.test(one));
+  const missed = MISSED.test(t) || catchUp(t) ||
+    (short && clarification.test(t) && MISSED.test(plain(last.at(-1) ?? "")));
+  if (!short && !ill && !missed) return null;
   const recent = last.map(readTalk);
   const kind = (["emergency", "dose"] as const).find(one => recent.includes(one)) ?? null;
   // "Now I feel dizzy", after two doses.
   if (kind && ill && last.some((turn, index) => loudReadings(turn).some((one) => TWICE.test(one)) || recent[index] === "emergency")) return "emergency";
   if (kind !== "emergency" && unrelatedQuestion.test(t)) return null;
+  if (missed && earlier.slice(-MEDICINE_HISTORY).some(turn => namesMedicine(turn))) return kind ?? "dose";
   if (!short || FETCHING.test(t) || keep(t)) return null;
   if (DO_IT.test(t)) return kind ?? (last.some((turn) => namesMedicine(turn)) ? "dose" : null);
   return names(t) || (BACK.test(t) && (length(t) <= 3 || t.includes("?"))) ? kind : null;
@@ -309,12 +371,17 @@ function keeps(all: string[]): boolean {
   return all.some(asks) && all.every((t) => asks(t) || !(t.endsWith("?") || PLANS.test(t)) || TIMING.test(t));
 }
 const OF_IT = words("tak(?:e|en|ing)|took|skip|double|that|had|too (?:much|many)|it(?!'s| is)|them|another|now what", "לקחתי?|לקחנו|יותר מדי|אות(?:ו|ה|ם|ן)|ממנ(?:ו|ה)|עוד אח(?:ד|ת)|ומה עכשיו|מה עכשיו");
-// A fragment like "with food?" or "what if I forget?" needs no explicit
-// reference. Only a clear change of subject rules out a medicine follow-up.
+// A short question may rely entirely on the previous turn. Only a clear
+// change of topic in the whole message overrides that context.
+export function shortMedicineQuestion(t: string) {
+  if (!t.endsWith("?") || unrelatedQuestion.test(t)) return false;
+  const lastQuestion = t.slice(t.lastIndexOf("?", t.length - 2) + 1).trim();
+  return length(lastQuestion) <= 6;
+}
 function medicineFollowUp(t: string, earlier: readonly string[]) {
   if (unrelatedQuestion.test(t)) return false;
   if (OF_IT.test(t) || ILL.test(t)) return earlier.slice(-2).some(turn => namesMedicine(turn));
-  return t.endsWith("?") && length(t) <= 6 && namesMedicine(earlier.at(-1) ?? "");
+  return shortMedicineQuestion(t) && namesMedicine(earlier.at(-1) ?? "");
 }
 export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: string };
 export const MEDICINE_LINES = [
@@ -417,7 +484,27 @@ function everyHours(t: string) {
 }
 const FIGURE = /\b(?:take|have|use) (?:\w+ ){0,2}?\d+(?!\d| ?(?:min|sec|hour|breath|step|thing|task|:))|(?:קחי?|קחו|לקחת) (?:\p{L}+[ -])?\d+(?!\d| ?(?:דק|שני|שעו|צעד|נשימ|:))/u;
 const reschedules = (t: string) => move(t) && /\b(?:move|shift|push|postpone|delay|reschedule|bring) (?:it|them)\b|אות[הוםן]/u.test(t);
-const orders = (t: string) => reschedules(t) || DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) || (everyHours(t) && /\b(?:take|have|use|enough|repeat)|לקחת|קחי?|מספיק/.test(t));
+// An explicit task ("catch up on that email") has its own object.
+// With a medicine in the conversation, times and pronouns do not.
+const clarification = /^(?:(?:so )?(?:what (?:now|(?:do|should) i do)|is (?:it|that) (?:ok|okay|safe))|(?:אז )?(?:מה (?:לעשות|עושים|עכשיו)|זה (?:בסדר|בטוח)))(?: now| עכשיו)?[?!.]*$/;
+const MISSED = words(
+  String.raw`(?:miss?ed|skipped|forgot(?:ten)?|slept thr(?:u|ough))(?=$|[^\w ]| (?:it|one|them|that one|(?:my|the) (?:morning|evening|night|usual) one|this (?:mornings?|evening|afternoon)|today|yesterdays?|last night|to take it|(?:two|three|\d+) days?)\b)`,
+  String.raw`(?:פי?ספסתי|החמצתי|דילגתי|שכחתי|שחכתי)(?=$|[^\p{L} ]| (?:הבוקר|בבוקר|היום|אתמול|הערב|בלילה|לקחת|אות[הוםן]|מזה|יומיים|(?:שלושה|\d+) ימים|(?:(?:את|על) )?(?:זה|זו|של הבוקר))(?!\p{L}))|מאוחר מדי לשל (?:הבוקר|הערב|הלילה)`,
+);
+const IMPLIED_EN = "breakfast|lunch|dinner|now|today|tonight|later|tomorrow|yesterday|this(?! (?:week's )?(?:e?mail|report|task))|at|before|after|during|by|when|once|if|as soon|right|straight away|immediately|first|it|that(?! (?:e?mail|report|task))|them|what|missing it|(?:the |an? )?(?:gap|extra one|missed one|one (?:you missed|from))|water";
+const IMPLIED_HE = "עכשיו|היום|מחר|הערב|הלילה|מייד|מיד|אחר כך|לפני|אחרי|אם|בשעה|בבוקר|בערב|כשתוכל[וי]?|עם (?:ארוחת|מים)|אות[הוםן]|הפספוס|(?:את )?(?:זה|החסר|מה ש\\p{L}+|(?:של )?הבוקר)";
+const CATCH_UP = words(
+  String.raw`(?:catch(?:ing)?[ -]up(?: on| with)?|mak(?:e|ing) up(?: for)?|compensate for)(?=$|[^\w ]| (?:${IMPLIED_EN})\b)|mak(?:e|ing) (?:it|that|them) up|doubl(?:e|ing) up|(?:take|do|have) (?:a )?double|take (?:the one you missed|what you missed|the missed one)|having (?:two|both|an extra one)`,
+  String.raw`(?:(?:לה|ה|ת|נ|א)(?:שלי?[םמ]|כפי?ל)[יו]?|(?:ל|ת)?פצ(?:ה|י|ו|ות) על)(?=$|[^\p{L} ]| (?:${IMPLIED_HE})(?!\p{L}))|(?:לקחת|קחי?|קחו|תי?קחי?) (?:כפול|כמות כפולה|פי שניים|(?:את )?(?:(?:זו|זה|מה) ש(?:פספסת|החמצת|שכחת)|של הבוקר))|(?:להכפיל|תכפילי?) את הכמות`,
+);
+// A quantity without an object, or a reference to the omitted one, can
+// stand for the medicine in both a question and a proposed answer.
+const IMPLIED_DOSE = words(
+  String.raw`(?:do|take|have|add|get|swallow) (?:(?:both|two|2)(?=$|[^\w ]| (?:${IMPLIED_EN}|together)\b)|twice the usual|(?:the|my) (?:missed|morning|evening|usual) one)`,
+  String.raw`(?:${TAKE_HE}|לעשות|להוסיף|תוסי(?:ף|פי)) (?:עכשיו )?(?:את )?(?:שניהם|שתיהן|שניים|שתיים|של (?:הבוקר|הערב|הלילה))|השלמה (?:${IMPLIED_HE})`,
+);
+const catchUp = (t: string) => CATCH_UP.test(t) || IMPLIED_DOSE.test(t);
+const orders = (t: string) => reschedules(t) || catchUp(t) || DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) || (everyHours(t) && /\b(?:take|have|use|enough|repeat)|לקחת|קחי?|מספיק/.test(t));
 /**
  * What people wrote, for `route`. Tempo's own text behind a message says that it was about a medicine, also when only the
  * model saw that. `byTempo` has those messages, so no model gets them again.
@@ -433,10 +520,27 @@ export function talkOf<T>(turns: readonly T[], textOf: (turn: T) => string, isPe
       byTempo.add(last);
     } else if (last && LINES.any.some((line) => textOf(turn).startsWith(line))) byTempo.add(last);
   }
-  return { byTempo, words: turns.filter(isPerson).map((turn) => (help.has(turn) ? LINES.emergency[0] : byTempo.has(turn) ? `${textOf(turn)}\n\n(medicine)` : textOf(turn))) };
+  const words = turns.filter(isPerson).map((turn) => {
+    const text = textOf(turn);
+    // Keep an explicit overdose available to the follow-up check. The turn
+    // remains in byTempo, so it is still withheld from the model.
+    if (help.has(turn)) return doseTalk(text) === "emergency" && namesMedicine(text) ? text : LINES.emergency[0];
+    // The marker is extra text, which would turn a standalone photo into
+    // an apparent overdose. Its medicine name is already explicit.
+    if (byTempo.has(turn) && onTextLimit(() => recordingOnly(pills(plain(text))), false)) return text;
+    return byTempo.has(turn) ? `${text}\n\n(medicine)` : text;
+  });
+  return { byTempo, words };
 }
 /** With `said` about one, in a job, "take it" and "400 mg" count too. */
 export const saysMedicine = (text: string, said = "") => onTextLimit(() => holdsMark(text) || namesMedicine(text) || (namesMedicine(said) && inOne(text, orders)), true);
+
+// A reassurance, quantity or timing fragment can depend on a removed instruction.
+const continuation = /^(?:it|that|this|they|those|with|without|after|before|until|then wait|just one)\b|^(?:זה|זו|עם|בלי|אחרי|לפני|עד|רק אחד)(?!\p{L})/u;
+const dependsOnOrder = words(
+  "yes|safe|fine|okay|ok|won't hurt|will not hurt|no harm|no problem|otherwise|together|two|both|extra|with (?:a glass of )?water|with food|until tonight",
+  "כן|בטוח|בסדר|לא יזיק|אין בעיה|אחרת|ביחד|שניים|שתיים|עם (?:כוס )?מים|עם אוכל",
+);
 
 /** `asked`: the message that this answers. */
 export const withoutMedicine = (answer: string, { said = "", asked = "" }: { said?: string; asked?: string } = {}) => onTextLimit(() => {
@@ -450,5 +554,15 @@ export const withoutMedicine = (answer: string, { said = "", asked = "" }: { sai
     const context = instruction ? "" : ordinary;
     return names(t, context.includes("כדור"), context);
   });
-  return holdsMark(answer) || named || (namesMedicine(said) && inOne(answer, orders)) ? "" : answer;
+  if (holdsMark(answer) || named) return "";
+  if (!namesMedicine(said) || !inOne(answer, orders)) return answer;
+  if (!inOne(answer, catchUp)) return "";
+  // Keep independent parts of a guide with their original spacing.
+  let kept = "";
+  let from = 0;
+  for (const { text, end } of sentencesIn(answer)) {
+    if (!readings(text).some(t => catchUp(t) || continuation.test(t) || dependsOnOrder.test(t))) kept += answer.slice(from, end);
+    from = end;
+  }
+  return inOne(kept, orders) ? "" : kept.trim();
 }, "");

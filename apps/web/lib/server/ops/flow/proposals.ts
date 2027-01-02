@@ -53,7 +53,7 @@ class PendingMedicine extends Error { readonly code = "unavailable"; }
 
 /**
  * The one check before a card is accepted, from any screen, also a repaired block. Null: go on. A suggested time for a
- * medicine is taken back instead, and the card says why. A card that is not found here is none of its business.
+ * medicine is taken back instead, and the card says why. On a full page, check the requested ID separately.
  */
 export async function refusedMedicine(db: Rpc, u: string, id: unknown): Promise<{ proposal: Proposal } | null> {
   const { proposals } = await flowSql(db, "flow_proposal", u, "list", { status: "pending", from: { area: "coach" } });

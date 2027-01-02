@@ -17,7 +17,7 @@ import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "
 import { liveProvider } from "../chat";
 import type { Input } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
-import { askWithWords, ownWords } from "./self";
+import { askWithWords, ownWords, wordsUnavailable } from "./self";
 
 /** A text from the input. Absent and null both mean "not given". Blank counts as not given too. */
 function given(input: Input, key: string, longest: number): string | undefined {
@@ -37,7 +37,10 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   const guard = retiredGuard(() => flowSql(db, "flow_coach", u, "retired", {}));
   if (op === "context") {
     const text = needed(input, "text", 8000);
-    return contextWithoutRetired(await flowSql(db, "flow_coach", u, op, { text }), await guard());
+    const context = await flowSql(db, "flow_coach", u, op, { text });
+    const retired = await guard();
+    if (!retired.wordings) return fail("unavailable");
+    return contextWithoutRetired(context, retired);
   }
   if (op === "remember") {
     const replaces = givenId(input, "replaces");
@@ -67,7 +70,10 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   // Self area: the person's own words and rules, as in the chat. Read only when the AI is asked.
   const clockNow = personClock(db, u, input.timeZone);
   const clock = stuckAsksAi(guarded.task, guarded.text) ? clockNow : undefined;
-  return stuckStep({ ...guarded, now: clock }, async (asked) => askWithWords(await ownWords(db, u, guard), asked, async (messages) => {
+  // Without old wordings the step can use only the current request. Report that omission
+  // separately from a failed words query, which must still stop before the model call.
+  const words = clock && out ? await ownWords(db, u, guard) : null;
+  const step = await stuckStep({ ...guarded, now: clock }, async (asked) => askWithWords(words, asked, async (messages) => {
     const facts = await stepFacts((name, op, args) => flowSql(db, name, u, op, args), (await clockNow.zone()).zone, guard, process.env);
     const out = await chatWithBudget(
       { userId: u, intensity: "fast", json: true, messages: withSaveRule([...facts, ...messages]) },
@@ -78,4 +84,6 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
     if (!(error instanceof MarkError)) throw error;
     return { firstStep: markedAnswer(error.code, guarded.text || String((task as StuckTask | null)?.title ?? "")), minutes: 1, askNext: ASK_NEXT, alone: true as const };
   });
+  if (!clock || out || step.alone) return step;
+  return { ...step, words: "unavailable", firstStep: step.firstStep + "\n\n" + wordsUnavailable(state.text) };
 };

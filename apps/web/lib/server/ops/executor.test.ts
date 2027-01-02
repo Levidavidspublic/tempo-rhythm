@@ -57,6 +57,26 @@ test("a job whose key is refused is kept as unknown, and the connection is marke
   expect(down.ops).toEqual(["read", "job claim", "job finish unknown"]);
 });
 
+test("a late refusal of an older key leaves the connection that was renewed meanwhile", async () => {
+  for (const renewed of [false, true]) {
+    const { sealed, provider } = await setup(false, () => new Response("", { status: 401 }));
+    let stored = sealed;
+    let status = "connected";
+    const db = async (_: string, { op, a }: Record<string, unknown>) => {
+      if (op === "read") return { id: "connection", sealed: stored };
+      // As in connect_executor: without the older grant every refusal counts.
+      const { before } = a as { before?: string };
+      if (op === "reauth" && (!before || before === stored)) status = "needs_reauth";
+      return {};
+    };
+    await expect(executor("u", db as never, provider).use(async (session) => {
+      if (renewed) stored = "newer grant";
+      return session.listTools();
+    })).rejects.toThrow();
+    expect(status).toBe(renewed ? "connected" : "needs_reauth");
+  }
+});
+
 test("disconnect also ends a renewal that finishes later", async () => {
   const { sealed } = await setup(true, () => { throw Error("local only"); });
   const started = Promise.withResolvers<void>();

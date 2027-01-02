@@ -67,6 +67,8 @@ export type View = ReturnType<typeof operations> & {
   taskSaved?: () => void;
   screen: Screen;
   id: string;
+  /** One object for each go(screen, id), so that the same id asked for twice counts twice. */
+  asked?: { id: string };
   rows: Tables;
   uid: string;
   client: Backend;
@@ -84,7 +86,8 @@ export type View = ReturnType<typeof operations> & {
   preferences: (fields: Fields["user_preferences"]) => Promise<void>;
   refreshAccount: () => Promise<void>;
   focus?: Timer;
-  setFocus: (timer?: Timer) => void;
+  /** A function gets the timer that runs now. Late work uses it, so it can only end its own timer. */
+  setFocus: (timer?: Timer | ((now?: Timer) => Timer | undefined)) => void;
   memoryReview: ReturnType<typeof candidates>;
   setMemoryReview: React.Dispatch<React.SetStateAction<View["memoryReview"]>>;
   draft: string;
@@ -632,7 +635,7 @@ export function Sheet({
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
-        showCloseButton={false}
+        hideCloseButton
         aria-describedby={undefined}
         // A press beside it must not throw away what is typed. Escape and Close do close it.
         onInteractOutside={(e) => e.preventDefault()}

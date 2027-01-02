@@ -85,7 +85,11 @@ const SAFE = [
 ];
 
 /** Only these local steps are used when the provider fails or neither reply is usable. */
-export const fallbackStep = (text?: string) => SAFE.some(({ step }) => step === text);
+export function fallbackStep(text?: string) {
+  // A notice about saved words may follow the step.
+  const first = text?.split("\n", 1)[0];
+  return SAFE.some(({ step }) => step === first);
+}
 
 const PROMPT = `The person is stuck and wants to begin. Give exactly one next step.
 - One physical action they can finish in two minutes or less. "Open the file" is good. "Work on the report" is too big.

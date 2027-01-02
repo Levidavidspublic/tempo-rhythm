@@ -30,11 +30,6 @@ export function useVoice(onWords: (words: string) => void) {
   const mic = useRef<Recognition | null>(null);
   const current = useRef<SpeechSynthesisUtterance | null>(null);
 
-  useEffect(() => {
-    setCanTalk(!!recognition());
-    setCanSpeak(!!window.speechSynthesis && !!window.SpeechSynthesisUtterance);
-  }, []);
-
   const quiet = useCallback(() => {
     attempt.current++;
     if (current.current) {
@@ -50,6 +45,12 @@ export function useVoice(onWords: (words: string) => void) {
     active?.abort();
     setListening(false);
   }, [quiet]);
+
+  useEffect(() => {
+    setCanTalk(!!recognition());
+    setCanSpeak(!!window.speechSynthesis && !!window.SpeechSynthesisUtterance);
+    return stop;
+  }, [stop]);
 
   async function talk() {
     if (mic.current) {

@@ -70,28 +70,34 @@ function useReader(rows: ReviewRow[]) {
 export function useReviewHelp(rows: ReviewRow[], checkedSource?: string) {
   const gate = useHelpGate();
   const [last, typed] = useState("");
-  const [closed, dismiss] = useState("");
+  /** What each row's help said when the person closed it. Other words in that row open it again. */
+  const [closed, dismiss] = useState<Record<string, string>>({});
   const warnings = rows.map(row => {
     const warning = gate.read(row.title);
     // A possible concern already dismissed in the source field needs only one Close.
     const checked = warning?.hint && row.title === row.sourceLine && checkedSource?.split("\n").includes(row.title);
     return { row, warning: checked ? null : warning };
   });
-  const current = warnings.find(w => w.warning && w.row.id === last)
-    ?? warnings.find(w => w.warning && !w.warning.hint)
-    ?? warnings.find(w => w.warning);
-  const warning = current?.warning;
+  const isClosed = (w: typeof warnings[number]) => closed[w.row.id] === w.warning?.key;
+  const showing = warnings.filter(w => w.warning && !isClosed(w));
+  const current = showing.find(w => w.row.id === last)
+    ?? showing.find(w => !w.warning?.hint)
+    ?? showing[0];
   return {
-    blocked: !!warning,
-    id: warning && warning.key !== closed ? current?.row.id : undefined,
-    hint: warning?.hint,
+    // Closing a hint answers it. Clear words of danger hold the review back, closed or not.
+    blocked: warnings.some(w => w.warning && !(w.warning.hint && isClosed(w))),
+    id: current?.row.id,
+    hint: current?.warning?.hint,
     close() {
-      gate.close(warning ?? null);
-      dismiss(warning?.key ?? "");
+      const key = current?.warning?.key;
+      if (current && key) dismiss(old => ({ ...old, [current.row.id]: key }));
+    },
+    /** These rows got other words. What was closed for their old words is void, also if those words come back. */
+    changed(...ids: string[]) {
+      dismiss(old => Object.fromEntries(Object.entries(old).filter(([id]) => !ids.includes(id))));
     },
     typing(id: string) {
-      gate.reset();
-      dismiss("");
+      this.changed(id);
       typed(id);
     },
   };
@@ -185,9 +191,15 @@ export function TaskReview({ rows, help, change, capture = false }: {
               if (next === rows) {
                 edit(r.id);
                 explain(r.id);
-              } else replace(next);
+              } else {
+                help.changed(r.id);
+                replace(next);
+              }
             }}>Split</Button>
-            {i + 1 < rows.length && !rows[i + 1].earlier && <Button onClick={() => replace(joinRow(rows, i))}>Join next</Button>}
+            {i + 1 < rows.length && !rows[i + 1].earlier && <Button onClick={() => {
+              help.changed(r.id, rows[i + 1].id);
+              replace(joinRow(rows, i));
+            }}>Join next</Button>}
           </div>
           {hint === r.id && <small>Place the cursor between words, then choose Split.</small>}
           {!help.blocked && r.title.length > 500 && <small>This is too long for one task ({r.title.length} of 500 characters).</small>}

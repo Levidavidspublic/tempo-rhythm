@@ -89,7 +89,9 @@ const onlyKey = (row: Saved) =>
   `${ELSEWHERE} Replace on that key changes only the key; its models stay: ${modelsOf(row.models).join(", ")}. To use what you typed, press “Save it as a new key”.`;
 const GONE =
   "The key you sent before was removed somewhere else. Nothing was saved now. To connect it again, press “Save it as a new key”.";
+const UNREAD_LIST = "The list could not be read. Read it again";
 const UNREAD = "Connected. The list could not be read. Read it again";
+const UNREAD_REMOVED = "Removed. The list could not be read, so the key may still show here. Read it again";
 /** The form was changed after it was sent. `row` is what is saved. The form may hold the same again, so no word about that. */
 export const newer = (row: Pick<Saved, "hint" | "models">) =>
   `Your key that ends in ${row.hint}, for ${row.models.join(", ")}, is saved. This form was edited after you last sent it.`;
@@ -599,9 +601,21 @@ function Providers() {
   }
   /** The version that the person sees. A key without one was added after the list was read: 0 is always `stale`. */
   const version = (id: string) => saved.get(id)?.version ?? 0;
+  /**
+   * The list after an answer of the server. That answer stands, also when the list cannot be read: then the row offers
+   * to read it again, and this gives nothing.
+   */
+  async function reread(row: string) {
+    try {
+      return await load();
+    } catch (error) {
+      problem(error);
+      setUnread(row);
+    }
+  }
   /** A change that the server did not make. The list is loaded again, because it may be old. */
-  async function notMade(code: string): Promise<Said> {
-    if (code === "missing" || code === "stale") await load();
+  async function notMade(code: string, row: string): Promise<Said> {
+    if (code === "missing" || code === "stale") await reread(row);
     return { text: why(code), wrong: true };
   }
 
@@ -620,21 +634,16 @@ function Providers() {
           out.next = next;
           if (code || !said) {
             const has: FieldName[] = row.id === "custom" ? ["key", "models", "address"] : ["key", "models"];
-            return { ...(await notMade(String(code))), field: fieldFor(code, has) };
+            return { ...(await notMade(String(code), row.id)), field: fieldFor(code, has) };
           }
           if (said.wrong) {
-            if (stays) await load();
+            if (stays) await reread(row.id);
             return said;
           }
-          try {
-            out.list = (await load()).saved;
-            return said;
-          } catch (error) {
-            problem(error);
-            setUnread(row.id);
-            out.unread = true;
-            return { text: UNREAD };
-          }
+          out.list = (await reread(row.id))?.saved;
+          if (out.list) return said;
+          out.unread = true;
+          return { text: UNREAD };
         },
         // Somebody who is typing in the form again stays there.
         () => !from.changed(),
@@ -647,7 +656,7 @@ function Providers() {
         const { ok, reason: because, code } = await callKeys("test", { id: key.id });
         if (ok) return { text: `${key.label} works.` };
         if (because === "practice") return { text: PRACTICE };
-        if (because === "missing") return notMade(because);
+        if (because === "missing") return notMade(because, row.id);
         return { text: why(code ?? because, key.models[0]), wrong: true };
       }),
     replace: (row, key, secret, open) =>
@@ -656,8 +665,8 @@ function Providers() {
         const { practice, wrong } = await refused(callKeys, { id: item, key: secret });
         if (wrong) return { text: `${why(wrong, key.models[0])} The old key stays.`, wrong: true, field: open() ? fieldFor(wrong, ["key"]) : undefined, item };
         const { code } = await callKeys("replace", { id: item, key: secret, version: version(item) });
-        if (code) return { ...(await notMade(code)), field: open() ? fieldFor(code, ["key"]) : undefined, item };
-        await load();
+        if (code) return { ...(await notMade(code, row.id)), field: open() ? fieldFor(code, ["key"]) : undefined, item };
+        if (!(await reread(row.id))) return { text: practice ? `Replaced. ${PRACTICE} ${UNREAD_LIST}` : `Replaced. The new key works. ${UNREAD_LIST}` };
         return { text: practice ? `Replaced. ${PRACTICE}` : "Replaced. The new key works." };
       }),
     read: (id) =>
@@ -670,8 +679,9 @@ function Providers() {
         row.id,
         async () => {
           const { code } = await callKeys("remove", { id: key.id, version: version(key.id) });
-          if (code) return notMade(code);
-          return { text: removed(row.id === "custom" ? key.label : row.name, (await load()).providers) };
+          if (code) return notMade(code, row.id);
+          const list = await reread(row.id);
+          return { text: list ? removed(row.id === "custom" ? key.label : row.name, list.providers) : UNREAD_REMOVED };
         },
         () => true
       ),

@@ -276,12 +276,12 @@ export function executor(u: string, db: Rpc, provider = live, accounts = false) 
   }
   async function use<T>(work: (session: McpSession, id: string) => Promise<T>) {
     if (accounts) throw Error("Wrong resource");
-    const { resource, tokens, id } = await credentials();
+    const { resource, tokens, id, sealed } = await credentials();
     const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
     try {
       return await work(session, id);
     } catch (e) {
-      if (e instanceof McpCallError && e.kind === "unauthorized") await store("reauth", { id });
+      if (e instanceof McpCallError && e.kind === "unauthorized") await store("reauth", { id, before: sealed });
       throw e;
     } finally {
       session.close();

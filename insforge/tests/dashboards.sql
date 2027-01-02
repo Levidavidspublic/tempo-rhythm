@@ -80,3 +80,34 @@ begin
   raise notice 'A2A disabled, scoped, idempotent, pending, approved, undone, room-gated, rate limited and revoked.';
 end $$;
 rollback;
+
+-- Down and up again, in the order of a real rollback. Saved dashboards come back whole.
+begin;
+select set_config('test.a', :'owner_id', true) \gset
+set local role project_admin;
+insert into public.saved_dashboards(user_id,definition,previous,version,created_at,updated_at,deleted_at)
+  select :'owner_id',d,d||'{"name":"Before"}',n,1,2,case n when 4 then 3 end from generate_series(3,4) n,
+    (select '{"name":"Kept","purpose":"Plan","layout":"stack","blocks":[{}]}'::jsonb as d) x;
+create temporary table kept_boards on commit drop as select * from public.saved_dashboards;
+\ir ../undo/note_tasks.sql
+\ir ../undo/week_apply.sql
+\ir ../undo/saved_records.sql
+\ir ../undo/dashboards.sql
+do $$ begin
+  assert to_regclass('public.saved_dashboards') is null;
+  assert (select count(*) from public.saved_dashboards_undo where definition->>'name'='Kept')=2;
+  assert not has_table_privilege('authenticated','public.saved_dashboards_undo','select');
+  assert (select relrowsecurity from pg_class where oid='public.saved_dashboards_undo'::regclass);
+end $$;
+\ir ../migrations/20261230130000_dashboards.sql
+\ir ../migrations/20270103132100_saved-records.sql
+\ir ../migrations/20270103132200_week-apply.sql
+\ir ../migrations/20270103132300_note-tasks.sql
+do $$ begin
+  assert to_regclass('public.saved_dashboards_undo') is null;
+  assert not exists(select from public.saved_dashboards full join kept_boards using (id)
+    where to_jsonb(saved_dashboards) is distinct from to_jsonb(kept_boards)), 'a saved dashboard changed';
+  assert (select count(*) from public.saved_dashboards where definition->>'name'='Kept'
+    and previous->>'name'='Before')=2;
+end $$;
+rollback;

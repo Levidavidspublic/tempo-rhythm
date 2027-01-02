@@ -53,11 +53,11 @@ function candidate(box: Box, content: string, source: Source, problem: string | 
 }
 
 export const reviewMemories = (raw: string, source: Source): Candidate[] =>
-  splitFacts(raw).map(({ content, day }) => candidate("memories", content, source, content.length <= MAX_FACT ? null : "too long", { day }));
+  splitFacts(raw).map(({ content, day }) => candidate("memories", content, source, [...content].length <= MAX_FACT ? null : "too long", { day }));
 
 export const reviewWords = (raw: string, source: Source): Candidate[] =>
   splitWords(raw).map((word) =>
-    candidate("words", word.word === null ? word.meaning : `${word.word} = ${word.meaning}`, source, word.meaning.length <= MAX_MEANING ? null : "too long", { word })
+    candidate("words", word.word === null ? word.meaning : `${word.word} = ${word.meaning}`, source, !word.meaning.trim() ? "missing meaning" : [...word.meaning].length <= MAX_MEANING ? null : "too long", { word })
   );
 
 export function reviewSkills(docs: readonly Doc[], source: Source): Candidate[] {

@@ -196,9 +196,27 @@ const widen = (text: string, { start, end }: Span): Span => {
 const whole = (text: string, spans: Span[]) =>
   spans.filter((s) => !inWord(text, s.start) && !inWord(text, s.end));
 
+const significant = /[\p{Sc}%‰٪+−]|\p{Pd}(?=\p{N})/u;
+const normalizeRanges = (text: string) => text.replace(/(?<=\p{N})[\p{Pd}−](?=\p{N})/gu, "-");
+// sameNumbers checks prices, ranges and signed numbers. Keep percent signs
+// beside their numbers too, without counting punctuation that joins words.
+const percentages = (text: string) => text.match(/\p{N}+|[%‰٪]/gu)?.join(" ") ?? "";
+
 /** Where a card's title is in its own quote. A title often starts with a capital that the text does not have. */
 function titleIn(quote: string, title: string): Span | undefined {
-  const found = quoteIndex(quote).foldedWords(title);
+  // The match already includes internal signs. Don't cut off a prefix or suffix at its edges.
+  const found = quoteIndex(quote).foldedWords(title).filter(({ start, end }) => {
+    if (/^\p{N}/u.test(title)) {
+      while (start && /\s/.test(quote[start - 1])) start--;
+      if (/[\p{Sc}%‰٪+−\p{Pd}]$|\p{N}[.,:/]$/u.test(quote.slice(Math.max(0, start - 2), start))) return false;
+    }
+    // In "Dentist@3pm" the marker belongs to the remaining time, not the title.
+    if (/\p{N}$/u.test(title)) {
+      while (end < quote.length && /\s/.test(quote[end])) end++;
+      if (/^[\p{Sc}%‰٪]|^[\p{Pd}−.,:/]\p{N}/u.test(quote.slice(end, end + 3))) return false;
+    }
+    return true;
+  });
   return found.find((s) => quote.slice(s.start + 1, s.end) === title.slice(1)) ?? found[0];
 }
 
@@ -247,8 +265,11 @@ function unsaved(text: string, { start, end }: Span, saved: Uint8Array, loose: S
   return parts;
 }
 
-/** Does the title have every word of the quote, as often as the quote? Marks and big letters do not count. */
+/** Does the title have every word of the quote, as often as the quote? Keep symbols in order, including signs and units on amounts. */
 function holds(title: string, quote: string): boolean {
+  const a = normalizeRanges(title);
+  const b = normalizeRanges(quote);
+  if (!sameNumbers(a, b) || percentages(a) !== percentages(b)) return false;
   const list = (v: string): string[] => v.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const has = list(title);
   return list(quote).every((word) => has.includes(word) && has.splice(has.indexOf(word), 1).length);
@@ -465,7 +486,8 @@ export function readSplit(answer: string, text: string, ctx: SplitContext, room 
   for (const { item, at } of placed) {
     // Small words are a lead-in only with another word behind them in the quote.
     const quote = text.slice(at.start, at.end);
-    const core = quote.replace(LEAD, "");
+    const lead = LEAD.exec(quote)?.[0] ?? "";
+    const core = significant.test(quote.slice(0, lead.length + 1)) ? quote : quote.slice(lead.length);
     if (holds(item.title, hasWord(core) ? core : quote)) keep(at);
     if (item.kind !== "task" || !unsaved(text, at, saved, loose).length) continue;
     if (unsure.some((s) => s.start < at.end && s.end > at.start && unsaved(text, { start: Math.max(s.start, at.start), end: Math.min(s.end, at.end) }, saved, loose).length)) continue;

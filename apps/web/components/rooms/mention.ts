@@ -64,7 +64,10 @@ export function composerKey(
   key: string,
   opts: { open: boolean; count: number; active: number; shift?: boolean; keyCode?: number }
 ): ComposerAction {
+  // Safari ends an IME composition with an Enter that only its key code 229 gives away.
   if (opts.keyCode === 229) return { action: "none" };
+  // Shift+Enter is always a new line, also while the @ list is open.
+  if (key === "Enter" && opts.shift) return { action: "none" };
   const { open, count, active } = opts;
   if (open && count > 0) {
     if (key === "ArrowDown") return { action: "move", active: (active + 1) % count };
@@ -72,7 +75,7 @@ export function composerKey(
     if (key === "Enter" || key === "Tab") return { action: "pick", index: active };
   }
   if (open && key === "Escape") return { action: "close" };
-  if (key === "Enter" && !opts.shift) return { action: "send" };
+  if (key === "Enter") return { action: "send" };
   return { action: "none" };
 }
 

@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { isPrivate } from "../ai/coach-memory";
 import { wholeSentences } from "../ai/cut";
 import { talkOf, withoutMedicine } from "../ai/dose";
 import { conversationRoute, emergencyAnswer } from "../ai/crisis";
@@ -6,7 +7,7 @@ import { LINES } from "../ai/dose-lines";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
-import { chatOp, chatRoute, helpFirst, helpReply, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
+import { chatOp, chatRoute, helpFirst, helpReply, liveProvider, MAX_CHARS, openChat, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
 import { readTurn } from "./help-scan";
 
@@ -151,8 +152,12 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   } catch {
     // Refused below.
   }
+  // Use the same owner-scoped snapshot for refusals and for the answer.
+  const chat = a.op === "ask" && u && isChatId(a.chatId) ? a.chatId : null;
+  if (chat) deps = { ...deps, db: readOnce(deps.db) };
+  const opened = chat && u ? await openChat(u, chat, deps, false).catch(() => undefined) : null;
   // Help comes before every refusal, and then nothing is saved.
-  const found = a.op === "ask" ? helpFirst(a) : null;
+  const found = a.op === "ask" ? helpFirst(a, opened) : null;
   const help = found?.reply ?? (danger && helpReply(a, danger.words));
   const refuse = (status: number, place: string, code: string, error: string) =>
     help ? reply(help) : fail(status, place, code, error);
@@ -171,59 +176,71 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   const text = typeof a.text === "string" ? a.text.trim() : "";
   if (!text || text.length > MAX_CHARS || (a.chatId != null && !isChatId(a.chatId)))
     return refuse(400, "input", "bad_input", "Write a message of up to 8,000 characters in an open chat.");
-  if (help) {
-    deps = { ...deps, db: readOnce(deps.db) };
-    if (await refusesChoice(u, a, deps)) return reply(help);
-  }
+  if (help && !chat) deps = { ...deps, db: readOnce(deps.db) };
   // Never log a model string supplied in the body, even for an invalid selection.
   model = a.model && a.model !== DEFAULT_MODEL_ID && a.model !== deps.env.TEMPO_DEFAULT_MODEL
     ? "personal" : deps.env.TEMPO_DEFAULT_MODEL || "unset";
   const turn = isChatId(a.turn) ? a.turn : crypto.randomUUID();
-  const saved = await deps.db("chat_thread", { u, op: "begin", a: {
-    id: a.chatId, user: text, title: chatTitleFrom(text), turn,
-  } }).catch(() => null);
   const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
-  if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
+  // A failed save can still return a fixed answer from the same history.
+  const unsavedReply = () => {
     if (help) return reply(help);
-    // Use browser context only for fixed help when storage is unavailable.
-    const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
+    const talk = talkOf(parseHistory(opened?.turns ?? a.history), turn => turn.content, turn => turn.role === "user");
     const fixed = conversationRoute(text, talk.words).own;
-    if (fixed !== undefined) {
-      log("question", "save");
-      return reply({
-        text: fixed, chatId: null, saved: false, sources: [], artifact: null, ...emptyCards,
-        meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
-      });
-    }
+    if (fixed === undefined) return null;
+    log("question", "save");
+    return reply({
+      text: fixed, chatId: null, saved: false, sources: [], artifact: null, ...emptyCards,
+      meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
+    });
+  };
+  let chatId = chat;
+  const privateTalk = isPrivate(a) || !!opened?.private;
+  if (chat && !opened) {
+    if (opened === undefined) return unsavedReply() ?? fail(503, "history", "unavailable", "Could not load chats. Try again later.");
+    return unsavedReply() ?? fail(400, "history", "bad_input", "This chat is unavailable. Start a new chat.");
   }
-  if (!saved) return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
-  if (!isChatId(saved.id) || !isChatId(saved.question))
-    return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
-  if (typeof saved.answer === "string") return reply({
-    text: saved.answer, chatId: saved.id, saved: true, sources: [], artifact: null, ...emptyCards,
-    meta: saved.meta,
-  });
+  if (help && await refusesChoice(u, a, deps)) return reply(help);
+  // Private retries run afresh. Only saved conversations have a replay record.
+  let questionId: string | null = null;
+  if (!privateTalk) {
+    const saved = await deps.db("chat_thread", { u, op: "begin", a: {
+      id: a.chatId, user: text, title: chatTitleFrom(text), turn,
+    } }).catch(() => null);
+    if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
+      const fixed = unsavedReply();
+      if (fixed) return fixed;
+    }
+    if (!saved) return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
+    if (!isChatId(saved.id) || !isChatId(saved.question))
+      return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
+    if (typeof saved.answer === "string") return reply({
+      text: saved.answer, chatId: saved.id, saved: true, sources: [], artifact: null, ...emptyCards,
+      meta: saved.meta,
+    });
+    chatId = saved.id;
+    questionId = saved.question;
+  }
 
   const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
   const deadline = AbortSignal.timeout(deps.deadlineMs ?? INTENSITY_SETTINGS[intensity].timeoutMs);
   const stop = AbortSignal.any([request.signal, deadline]);
   const user = u;
-  const chatId = saved.id;
-  const questionId = saved.question;
   async function answer(progress?: (text: string) => void) {
     // Reuse chatOp's context, safety and proposal pipeline. Only the storage boundary changes.
     const db: Rpc = async (name, args) => {
       if (name === "chat_thread" && args.op === "save") {
+        if (privateTalk) throw Error("Private conversation");
         const data = args.a as Input;
         stop.throwIfAborted();
         progress?.(String(data.assistant));
         return deps.db("chat_thread", { u, op: "finish", a: { ...data, id: chatId, turn } });
       }
       // New chats have no prior history to open, but already have a searchable question.
-      if (name === "source_context")
+      if (chatId && name === "source_context")
         return deps.db(name, { ...args, a: { ...(args.a as Input), conversation_id: chatId } });
       const result = await deps.db(name, args);
-      if (name === "chat_thread" && args.op === "open" && result.chat) {
+      if (questionId && name === "chat_thread" && args.op === "open" && result.chat) {
         const chat = result.chat as Input;
         if (Array.isArray(chat.messages)) return { chat: { ...chat,
           messages: chat.messages.filter(m => m.id !== questionId) } };
@@ -232,8 +249,11 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
     };
     try {
       stop.throwIfAborted();
+      // Partial sentences cannot be checked against a complete medicine reply.
+      let preview = progress;
       const out = await chatOp(user, a, { ...deps, db,
-        provider: interruptible(deps.provider ?? liveProvider(db, deps.env), stop, text, progress) });
+        holdPreviews: () => { preview = undefined; },
+        provider: interruptible(deps.provider ?? liveProvider(db, deps.env), stop, text, progress && (words => preview?.(words))) });
       stop.throwIfAborted();
       if ("code" in out) {
         const code = out.code === "provider" ? reasons.find(r => plainError(new ProviderError(r)) === out.error) ?? "provider" : out.code;
@@ -248,7 +268,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
         return { status, body: { ...out, error, chatId, ...(code === "no_provider" && { retryable: false }) } };
       }
       if ("text" in out) {
-        if (!out.saved && !emergencyAnswer(out.text)) log("answer", "save");
+        if (!privateTalk && !out.saved && !emergencyAnswer(out.text)) log("answer", "save");
         if (out.modelFailed) log("provider", "empty");
       }
       return { status: 200, body: out };
@@ -272,7 +292,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   return new Response(new ReadableStream({
     async start(controller) {
       const emit = (data: unknown) => controller.enqueue(encoder.encode(JSON.stringify(data) + "\n"));
-      emit({ chatId: saved.id });
+      if (chatId) emit({ chatId });
       const result = await answer(text => emit({ preview: text }));
       if (!request.signal.aborted) emit({ result: result.body });
       controller.close();
