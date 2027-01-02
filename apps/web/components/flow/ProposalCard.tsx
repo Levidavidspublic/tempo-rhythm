@@ -315,7 +315,9 @@ export function ProposalCard({
         )} onSubmitCapture={event => {
           if (!(event.target instanceof HTMLFormElement)) return;
           const data = new FormData(event.target);
-          if (data.get("endDay") && !data.get("endTime")) {
+          const endDay = data.get("endDay");
+          if (endDay && !data.get("endTime") &&
+              endDay !== editFields(proposal, cal).find(field => field.name === "endDay")?.value) {
             event.preventDefault();
             event.stopPropagation();
             requireTime(true);

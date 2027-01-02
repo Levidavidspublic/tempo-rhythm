@@ -1233,3 +1233,19 @@ for (const screen of ["quick", "coach"]) {
     }
   }, 20000);
 }
+
+test("Clearing only the suggested end time accepts an open-ended event", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(`api["coach.proposals.accept"] = ({ payload }) => ({ proposal: { kind: "event", payload, status: "accepted" } });
+      show("proposal", { proposal: { id: "one", kind: "event", status: "pending",
+        payload: { title: "Lunch", startsAtMs: Date.UTC(2026, 9, 25, 12), endsAtMs: Date.UTC(2026, 9, 25, 13) } } })`);
+    await button(page, "Edit").click();
+    expect(await page.getByLabel("End day").inputValue()).toBe("2026-10-25");
+    await page.getByLabel("End time").fill("");
+    await button(page, "Save and accept").click();
+    expect(await calls(page, "coach.proposals.accept")).toMatchObject([{ payload: { endsAtMs: null } }]);
+  } finally {
+    await page.close();
+  }
+}, 20000);
