@@ -72,6 +72,22 @@ async function displayedTime(page: Page, ms: number, timeZone?: string) {
 }
 
 const ready = ".tf .content > fieldset[aria-busy=false]";
+// Keep the deliberate 409 on a separate tab with the same local day.
+async function withStaleTab(page: Page, check: (tab: Page) => Promise<void>) {
+  const tab = await page.context().newPage();
+  try {
+    const session = await page.context().newCDPSession(tab);
+    await session.send("Emulation.setTimezoneOverride", {
+      timezoneId: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+    });
+    await tab.goto(page.url());
+    await tab.locator(ready).waitFor();
+    await check(tab);
+  } finally {
+    await tab.close();
+  }
+}
+
 /** Drags a block down the rule by half an hour, or by `halves` of it. With `out` the hand lets go beside the rule. */
 async function drag(page: Page, title: string, halves = 1, out = false) {
   const handle = page.getByRole("button", { name: "Move " + title, exact: true });
@@ -343,30 +359,24 @@ export const steps: AreaStep[] = [
     name: "two tabs",
     needs: ["keyboard move"],
     async run({ page, width, rows, user }) {
-      const second = await page.context().newPage();
-      const session = await page.context().newCDPSession(second);
-      await session.send("Emulation.setTimezoneOverride", {
-        timezoneId: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
-      });
-      const title = "Sketch" + width;
-      try {
-        await second.goto(page.url());
+      await withStaleTab(page, async second => {
+        const title = "Sketch" + width;
         await second.getByRole("button", { name: "Move " + title }).waitFor();
         await second.locator(cards).first().waitFor();
-        await drag(second, title);
-        await second.getByText("Time moved.", { exact: true }).waitFor();
         const version = async () =>
           (
             await rows`select updated_at from time_blocks where user_id=${user.id} and title=${title}`
           )[0].updated_at;
-        const saved = await version();
+        const before = await version();
         await drag(page, title);
-        await page.getByText(/changed in another tab/).waitFor();
+        await page.getByText("Time moved.", { exact: true }).waitFor();
+        await expect.poll(version).not.toBe(before);
+        const saved = await version();
+        await drag(second, title);
+        await second.getByText(/changed in another tab/).waitFor();
         assert.equal(await version(), saved);
-        await page.getByText(/changed in another tab/).scrollIntoViewIfNeeded();
-      } finally {
-        await second.close();
-      }
+        await second.getByText(/changed in another tab/).scrollIntoViewIfNeeded();
+      });
     },
   },
   {
@@ -374,15 +384,17 @@ export const steps: AreaStep[] = [
     needs: ["two tabs"],
     async run({ page, rows, user, width, flow }) {
       await flow("today");
-      const title = "Read" + width;
-      const card = page.locator(cards).filter({ hasText: title });
-      await card.waitFor();
-      const [result] = await rows`select flow_proposal(user_id,'reject',jsonb_build_object('id',id)) as data
-        from flow_proposals where user_id=${user.id} and title=${title} and status='pending'`;
-      assert.equal(result.data.proposal.status, "rejected");
-      await card.getByRole("button", { name: "Accept", exact: true }).click();
-      await expect(page.locator("#flow-error")).toContainText("This record changed or expired");
-      await expect(page.getByText(/The time changed in another tab/)).toHaveCount(0);
+      await withStaleTab(page, async second => {
+        const title = "Read" + width;
+        const card = second.locator(cards).filter({ hasText: title });
+        await card.waitFor();
+        const [result] = await rows`select flow_proposal(user_id,'reject',jsonb_build_object('id',id)) as data
+          from flow_proposals where user_id=${user.id} and title=${title} and status='pending'`;
+        assert.equal(result.data.proposal.status, "rejected");
+        await card.getByRole("button", { name: "Accept", exact: true }).click();
+        await expect(second.locator("#flow-error")).toContainText("This record changed or expired");
+        await expect(second.getByText(/The time changed in another tab/)).toHaveCount(0);
+      });
     },
   },
   {
@@ -1732,20 +1744,20 @@ export const steps: AreaStep[] = [
               await tab.getByRole("button", { name: "Left over from before", exact: true }).click();
               await control(tab, action).waitFor();
             }
-            await control(second, clear ? "No date" : "Tomorrow").click();
-            await second.getByText(clear ? /^Still due / : /^Planned for tomorrow/).waitFor();
+            await control(page, clear ? "No date" : "Tomorrow").click();
+            await page.getByText(clear ? /^Still due / : /^Planned for tomorrow/).waitFor();
             const saved = await read();
             assert.equal(saved.day, clear ? null : shift(today, 1));
             assert.equal(Number(saved.due_at), due);
-            await control(page, action).click();
-            await page.getByText("This record changed or expired. Reload to continue.").waitFor();
+            await control(second, action).click();
+            await second.getByText("This record changed or expired. Reload to continue.").waitFor();
             assert.deepEqual(await read(), saved);
-            await expect(page.locator(".saved")).toHaveCount(0);
+            await expect(second.locator(".saved")).toHaveCount(0);
             // Recover from the intentional conflict before using the menu again.
-            await page.locator("#flow-error").getByRole("button", { name: "Reload" }).click();
-            await page.locator(ready).waitFor();
-            await expect(page.locator("#flow-error")).toHaveCount(0);
-            await expect(page.locator('[data-task="' + task.id + '"]')).toHaveCount(clear ? 1 : 0);
+            await second.locator("#flow-error").getByRole("button", { name: "Reload" }).click();
+            await second.locator(ready).waitFor();
+            await expect(second.locator("#flow-error")).toHaveCount(0);
+            await expect(second.locator('[data-task="' + task.id + '"]')).toHaveCount(clear ? 1 : 0);
           }
         }
       } finally {
