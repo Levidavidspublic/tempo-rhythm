@@ -100,3 +100,17 @@ test("a ZIP comment can end with another end signature", async () => {
   const commented = Buffer.concat([archive, Buffer.from([80, 75, 5, 6])]);
   expect(await send([commented.toString("base64")])).toEqual({ done: true, saved: [1] });
 });
+
+test("a matching count in a ZIP comment cannot replace the directory", async () => {
+  const archive = Buffer.from(zip([skill(80)]), "base64");
+  const comment = Buffer.alloc(22);
+  comment.writeUInt32LE(0x06054b50, 0);
+  comment.writeUInt16LE(1, 8);
+  comment.writeUInt16LE(1, 10);
+  comment.writeUInt32LE(46, 12);
+  archive.writeUInt16LE(comment.length, archive.length - 2);
+  for (const offset of [0, archive.length - 46]) {
+    comment.writeUInt32LE(offset, 16);
+    expect(await send([Buffer.concat([archive, comment]).toString("base64")])).toEqual({ done: true, saved: [1] });
+  }
+});
